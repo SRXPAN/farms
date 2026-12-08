@@ -1,0 +1,15 @@
+.env
+data/factory.db*
+data/browser_profiles/
+data/assets/
+outbox/
+temp/
+logs/
+backups/
+adapters/*/.venv/
+adapters/**/.venv/
+ui/node_modules/
+ui/dist/
+bin/
+.cache/
+*.exe

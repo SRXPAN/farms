@@ -1,0 +1,59 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "farms/contracts/adapter_request",
+  "title": "AdapterRequest",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "job_id",
+    "stage",
+    "schema_version",
+    "workdir",
+    "payload",
+    "dry_run"
+  ],
+  "properties": {
+    "job_id": {
+      "type": "string",
+      "minLength": 1
+    },
+    "stage": {
+      "type": "string",
+      "enum": ["ingestion", "mutator", "renderer", "publisher", "analytics"]
+    },
+    "schema_version": {
+      "type": "string",
+      "minLength": 1
+    },
+    "workdir": {
+      "type": "string",
+      "minLength": 1
+    },
+    "brand_id": {
+      "type": ["string", "null"]
+    },
+    "payload": {
+      "type": "object"
+    },
+    "items": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["item_id", "payload"],
+        "properties": {
+          "item_id": {
+            "type": "string",
+            "minLength": 1
+          },
+          "payload": {
+            "type": "object"
+          }
+        }
+      }
+    },
+    "dry_run": {
+      "type": "boolean"
+    }
+  }
+}

@@ -1,0 +1,277 @@
+// Package config loads, validates, and redacts runtime configuration from .env
+// files and process environment variables.
+package config
+
+import (
+	"errors"
+	"fmt"
+	"net"
+	"net/url"
+	"os"
+	"slices"
+	"strconv"
+	"strings"
+)
+
+// ErrEnvMissing indicates that the target .env file does not exist.
+var ErrEnvMissing = errors.New("файл .env не знайдено")
+
+var envKeys = []string{
+	"HARDWARE_DEVICE",
+	"LLM_PROVIDER",
+	"LLM_BASE_URL",
+	"LLM_API_KEY",
+	"LLM_MODEL",
+	"TELEGRAM_BOT_TOKEN",
+	"TELEGRAM_ADMIN_CHAT_ID",
+	"DISK_MIN_FREE_GB",
+	"JITTER_MIN_MINUTES",
+	"JITTER_MAX_MINUTES",
+	"HTTP_ADDR",
+}
+
+// Config holds validated runtime configuration loaded from .env and process env.
+type Config struct {
+	HardwareDevice      string
+	LLMProvider         string
+	LLMBaseURL          string
+	LLMAPIKey           string
+	LLMModel            string
+	TelegramBotToken    string
+	TelegramAdminChatID string
+	DiskMinFreeGB       int
+	JitterMinMinutes    int
+	JitterMaxMinutes    int
+	HTTPAddr            string
+	Extras              map[string]string
+
+	parseErrs []error
+}
+
+// Load reads configuration from envPath and lets process environment variables override file values.
+func Load(envPath string) (Config, error) {
+	f, err := os.Open(envPath)
+	if err != nil {
+		if errors.Is(err, os.ErrNotExist) {
+			return Config{}, fmt.Errorf("%w: %s", ErrEnvMissing, envPath)
+		}
+		return Config{}, fmt.Errorf("не вдалося відкрити %s: %w", envPath, err)
+	}
+	defer f.Close()
+
+	values, err := ParseDotenv(f)
+	if err != nil {
+		return Config{}, err
+	}
+
+	for _, key := range envKeys {
+		if envVal, ok := os.LookupEnv(key); ok {
+			values[key] = envVal
+		}
+	}
+
+	extras := make(map[string]string)
+	for k, v := range values {
+		if slices.Contains(envKeys, k) {
+			continue
+		}
+		if envVal, ok := os.LookupEnv(k); ok {
+			v = envVal
+		}
+		extras[k] = strings.TrimSpace(v)
+	}
+
+	cfg := Config{
+		HardwareDevice:      strings.TrimSpace(values["HARDWARE_DEVICE"]),
+		LLMProvider:         strings.TrimSpace(values["LLM_PROVIDER"]),
+		LLMBaseURL:          strings.TrimSpace(values["LLM_BASE_URL"]),
+		LLMAPIKey:           strings.TrimSpace(values["LLM_API_KEY"]),
+		LLMModel:            strings.TrimSpace(values["LLM_MODEL"]),
+		TelegramBotToken:    strings.TrimSpace(values["TELEGRAM_BOT_TOKEN"]),
+		TelegramAdminChatID: strings.TrimSpace(values["TELEGRAM_ADMIN_CHAT_ID"]),
+		HTTPAddr:            strings.TrimSpace(values["HTTP_ADDR"]),
+		Extras:              extras,
+	}
+
+	cfg.DiskMinFreeGB = parseIntField("DISK_MIN_FREE_GB", values["DISK_MIN_FREE_GB"], &cfg.parseErrs)
+	cfg.JitterMinMinutes = parseIntField("JITTER_MIN_MINUTES", values["JITTER_MIN_MINUTES"], &cfg.parseErrs)
+	cfg.JitterMaxMinutes = parseIntField("JITTER_MAX_MINUTES", values["JITTER_MAX_MINUTES"], &cfg.parseErrs)
+
+	return cfg, nil
+}
+
+func parseIntField(name, raw string, errs *[]error) int {
+	trimmed := strings.TrimSpace(raw)
+	if trimmed == "" {
+		*errs = append(*errs, fmt.Errorf("%s: значення обов'язкове та має бути цілим числом", name))
+		return 0
+	}
+	n, err := strconv.Atoi(trimmed)
+	if err != nil {
+		*errs = append(*errs, fmt.Errorf("%s: некоректне ціле число %q", name, trimmed))
+		return 0
+	}
+	return n
+}
+
+// Validate checks all configuration fields and returns all validation errors found.
+func (c Config) Validate() []error {
+	var errs []error
+	errs = append(errs, c.parseErrs...)
+
+	switch c.HardwareDevice {
+	case "cuda", "mps", "cpu":
+	default:
+		errs = append(errs, fmt.Errorf("HARDWARE_DEVICE має бути одним із [cuda, mps, cpu], отримано %q", c.HardwareDevice))
+	}
+
+	switch c.LLMProvider {
+	case "ollama", "openai":
+	default:
+		errs = append(errs, fmt.Errorf("LLM_PROVIDER має бути одним із [ollama, openai], отримано %q", c.LLMProvider))
+	}
+
+	if c.LLMProvider == "openai" && c.LLMAPIKey == "" {
+		errs = append(errs, errors.New("LLM_API_KEY обов'язковий, коли LLM_PROVIDER=openai"))
+	}
+
+	if err := validateHTTPURL(c.LLMBaseURL); err != nil {
+		errs = append(errs, fmt.Errorf("LLM_BASE_URL: %w", err))
+	}
+
+	if strings.TrimSpace(c.LLMModel) == "" {
+		errs = append(errs, errors.New("LLM_MODEL не може бути порожнім"))
+	}
+
+	if c.DiskMinFreeGB <= 0 {
+		errs = append(errs, fmt.Errorf("DISK_MIN_FREE_GB має бути > 0, отримано %d", c.DiskMinFreeGB))
+	}
+
+	if c.JitterMinMinutes > 0 || c.JitterMaxMinutes < 0 || c.JitterMinMinutes >= c.JitterMaxMinutes {
+		errs = append(errs, fmt.Errorf(
+			"JITTER_MIN_MINUTES (%d) та JITTER_MAX_MINUTES (%d) мають задовольняти умову MIN <= 0 <= MAX і MIN < MAX",
+			c.JitterMinMinutes, c.JitterMaxMinutes,
+		))
+	}
+
+	host, port, err := net.SplitHostPort(c.HTTPAddr)
+	if err != nil || host == "" || port == "" {
+		errs = append(errs, fmt.Errorf("HTTP_ADDR має бути у форматі host:port, отримано %q", c.HTTPAddr))
+	} else if p, pErr := strconv.Atoi(port); pErr != nil || p < 1 || p > 65535 {
+		errs = append(errs, fmt.Errorf("HTTP_ADDR має некоректний порт %q", port))
+	}
+
+	return errs
+}
+
+func validateHTTPURL(raw string) error {
+	if raw == "" {
+		return errors.New("значення не може бути порожнім")
+	}
+	u, err := url.Parse(raw)
+	if err != nil {
+		return fmt.Errorf("некоректний URL %q: %w", raw, err)
+	}
+	if (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" {
+		return fmt.Errorf("очікується http:// або https:// URL з хостом, отримано %q", raw)
+	}
+	return nil
+}
+
+// LookupSecret resolves a dynamic secret reference (such as proxies.secret_ref)
+// checking process environment first, then extra .env keys.
+func (c Config) LookupSecret(ref string) (string, bool) {
+	ref = strings.TrimSpace(ref)
+	if ref == "" {
+		return "", false
+	}
+	if envVal, ok := os.LookupEnv(ref); ok {
+		trimmed := strings.TrimSpace(envVal)
+		return trimmed, trimmed != ""
+	}
+	if val, ok := c.Extras[ref]; ok {
+		trimmed := strings.TrimSpace(val)
+		return trimmed, trimmed != ""
+	}
+	return "", false
+}
+
+// SecretValues returns deduplicated secret strings (>= 4 chars) for log redaction,
+// optionally resolving any additional env ref names (such as proxies.secret_ref).
+func (c Config) SecretValues(extraRefs ...string) []string {
+	seen := make(map[string]struct{})
+	var out []string
+	add := func(v string) {
+		v = strings.TrimSpace(v)
+		if len(v) < 4 {
+			return
+		}
+		if _, ok := seen[v]; ok {
+			return
+		}
+		seen[v] = struct{}{}
+		out = append(out, v)
+	}
+
+	add(c.LLMAPIKey)
+	add(c.TelegramBotToken)
+	for k, v := range c.Extras {
+		if isSensitiveEnvKey(k) {
+			add(v)
+		}
+	}
+	for _, ref := range extraRefs {
+		if v, ok := c.LookupSecret(ref); ok {
+			add(v)
+		}
+	}
+	for _, kv := range os.Environ() {
+		k, v, ok := strings.Cut(kv, "=")
+		if !ok {
+			continue
+		}
+		if isSensitiveEnvKey(k) {
+			add(v)
+		}
+	}
+	return out
+}
+
+func isSensitiveEnvKey(k string) bool {
+	return strings.HasPrefix(k, "PROXY_") ||
+		strings.HasSuffix(k, "_SECRET") ||
+		strings.HasSuffix(k, "_TOKEN") ||
+		strings.HasSuffix(k, "_PASSWORD") ||
+		strings.HasSuffix(k, "_API_KEY")
+}
+
+// Redacted returns a map of config keys safe for logging with secrets masked.
+func (c Config) Redacted() map[string]string {
+	m := map[string]string{
+		"HARDWARE_DEVICE":        c.HardwareDevice,
+		"LLM_PROVIDER":           c.LLMProvider,
+		"LLM_BASE_URL":           c.LLMBaseURL,
+		"LLM_API_KEY":            maskSecret(c.LLMAPIKey),
+		"LLM_MODEL":              c.LLMModel,
+		"TELEGRAM_BOT_TOKEN":     maskSecret(c.TelegramBotToken),
+		"TELEGRAM_ADMIN_CHAT_ID": c.TelegramAdminChatID,
+		"DISK_MIN_FREE_GB":       strconv.Itoa(c.DiskMinFreeGB),
+		"JITTER_MIN_MINUTES":     strconv.Itoa(c.JitterMinMinutes),
+		"JITTER_MAX_MINUTES":     strconv.Itoa(c.JitterMaxMinutes),
+		"HTTP_ADDR":              c.HTTPAddr,
+	}
+	for k, v := range c.Extras {
+		m[k] = maskSecret(v)
+	}
+	return m
+}
+
+func maskSecret(s string) string {
+	if s == "" {
+		return ""
+	}
+	if len(s) <= 4 {
+		return "****"
+	}
+	return "****" + s[len(s)-4:]
+}

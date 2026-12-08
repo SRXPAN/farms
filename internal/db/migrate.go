@@ -1,0 +1,79 @@
+package db
+
+import (
+	"context"
+	"database/sql"
+	"fmt"
+	"io/fs"
+	"os"
+	"path"
+	"sort"
+	"time"
+)
+
+// MigrateDir applies all unapplied *.sql migrations from migrationsDir in lexical order.
+func (s *Store) MigrateDir(ctx context.Context, migrationsDir string) error {
+	return s.MigrateFS(ctx, os.DirFS(migrationsDir))
+}
+
+// MigrateFS applies all unapplied *.sql migrations from fsys in lexical order.
+func (s *Store) MigrateFS(ctx context.Context, fsys fs.FS) error {
+	matches, err := fs.Glob(fsys, "*.sql")
+	if err != nil {
+		return fmt.Errorf("пошук міграцій: %w", err)
+	}
+	sort.Strings(matches)
+
+	return s.WithWriteTx(ctx, func(conn *sql.Conn) error {
+		const createMeta = `
+CREATE TABLE IF NOT EXISTS schema_migrations (
+    version    TEXT PRIMARY KEY,
+    applied_at TEXT NOT NULL
+);`
+		if _, err := conn.ExecContext(ctx, createMeta); err != nil {
+			return fmt.Errorf("створення schema_migrations: %w", err)
+		}
+
+		applied := make(map[string]bool)
+		rows, err := conn.QueryContext(ctx, "SELECT version FROM schema_migrations")
+		if err != nil {
+			return fmt.Errorf("читання schema_migrations: %w", err)
+		}
+		for rows.Next() {
+			var v string
+			if err := rows.Scan(&v); err != nil {
+				_ = rows.Close()
+				return err
+			}
+			applied[v] = true
+		}
+		if err := rows.Err(); err != nil {
+			_ = rows.Close()
+			return err
+		}
+		_ = rows.Close()
+
+		for _, name := range matches {
+			version := path.Base(name)
+			if applied[version] {
+				continue
+			}
+			sqlBytes, err := fs.ReadFile(fsys, name)
+			if err != nil {
+				return fmt.Errorf("читання міграції %s: %w", version, err)
+			}
+			if _, err := conn.ExecContext(ctx, string(sqlBytes)); err != nil {
+				return fmt.Errorf("застосування міграції %s: %w", version, err)
+			}
+			if _, err := conn.ExecContext(
+				ctx,
+				"INSERT INTO schema_migrations(version, applied_at) VALUES(?, ?)",
+				version,
+				FormatTime(time.Now()),
+			); err != nil {
+				return fmt.Errorf("фіксація міграції %s: %w", version, err)
+			}
+		}
+		return nil
+	})
+}

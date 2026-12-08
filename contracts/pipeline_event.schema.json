@@ -1,0 +1,65 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "farms/contracts/pipeline_event",
+  "title": "PipelineEvent",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "type",
+    "job_id",
+    "stage",
+    "status",
+    "progress_pct",
+    "step_label",
+    "timestamp"
+  ],
+  "properties": {
+    "type": {
+      "type": "string",
+      "const": "event"
+    },
+    "job_id": {
+      "type": "string",
+      "minLength": 1
+    },
+    "node_id": {
+      "type": "string"
+    },
+    "item_id": {
+      "type": "string"
+    },
+    "entity_type": {
+      "type": "string",
+      "enum": ["source", "clip", "variant", "publication"]
+    },
+    "entity_id": {
+      "type": "string"
+    },
+    "stage": {
+      "type": "string",
+      "enum": ["ingestion", "mutator", "renderer", "publisher", "analytics"]
+    },
+    "brand_id": {
+      "type": ["string", "null"]
+    },
+    "status": {
+      "type": "string",
+      "enum": ["IDLE", "RUNNING", "DONE", "NEEDS_HUMAN", "FAILED"]
+    },
+    "progress_pct": {
+      "type": "number",
+      "minimum": 0,
+      "maximum": 100
+    },
+    "step_label": {
+      "type": "string"
+    },
+    "artifact_path": {
+      "type": ["string", "null"]
+    },
+    "timestamp": {
+      "type": "string",
+      "format": "date-time"
+    }
+  }
+}

@@ -1,0 +1,76 @@
+# PROJECT_MAP.md — Жива карта модулів і контрактів
+
+> **Примітка:** Секція між маркерами `<!-- AUTO:BEGIN -->` та `<!-- AUTO:END -->` генерується автоматично командою `factory map`. Ручні нотатки поза маркерами зберігаються.
+
+<!-- AUTO:BEGIN -->
+## Кореневі файли
+
+| Шлях | Роль |
+|---|---|
+| `CLAUDE.md` | Конституція проєкту та архітектурні правила |
+| `PROJECT_MAP.md` | Жива карта файлів, пакетів і контрактів (`factory map`) |
+| `TASKS.md` | Активна фаза, дорожня карта та чеклісти |
+| `.env.example` | Шаблон змінних середовища |
+| `.gitignore` | Виключення секретів, кешів, бінарників і медіа |
+| `go.mod` | Модуль Go та дозволені залежності |
+
+## Go-пакети (`cmd/`, `internal/`)
+
+| Пакет | Опис | Файли | Тести |
+|---|---|---|---|
+| `farms/cmd/factory` | Command factory is the Fast-Core Frankenstein Content Factory CLI entrypoint. | `cli_ops.go`, `cli_registry.go`, `main.go` | так |
+| `farms/internal/config` | Package config loads, validates, and redacts runtime configuration from .env files and process environment variables. | `config.go`, `dotenv.go` | так |
+| `farms/internal/db` | Package db manages SQLite writer/reader pools, migrations, daemon locking, and atomic CAS state transitions. | `claim.go`, `db.go`, `lock_other.go`, `lock_windows.go`, `migrate.go`, `ops.go`, `registry.go` | так |
+| `farms/internal/doctor` | Package doctor probes system binaries, environment configuration, GPU, LLM, disk space, and runtime directories before starting the factory. | `checks_bin.go`, `checks_env.go`, `disk_other.go`, `disk_windows.go`, `doctor.go`, `report.go` | так |
+| `farms/internal/events` | Package events provides secret redaction, rotating structured logging, and the SQLite-backed PipelineEvent bus. | `bus.go`, `logger.go`, `redactor.go` | так |
+| `farms/internal/mapgen` | Package mapgen scans the repository and deterministically generates the auto-managed section of PROJECT_MAP.md between AUTO markers. | `mapgen.go`, `scan.go` | так |
+| `farms/internal/models` | Package models defines shared domain types, enums, and JSON IPC contracts used between the Go orchestrator and external adapters. | `contracts.go`, `states.go` | так |
+| `farms/internal/orchestrator` | Package orchestrator manages resource semaphore pools and lock ordering rules to prevent VRAM OOMs and deadlocks across concurrent workers. | `locks.go` | так |
+| `farms/internal/runner` | Package runner executes isolated external adapters inside OS process trees with watchdogs, 16 MB JSONL streaming, secret guards, and batch isolation. | `manifest.go`, `proc_other.go`, `proc_windows.go`, `runner.go` | так |
+
+## Контракти (`contracts/*.schema.json`)
+
+| Файл | Title (`$id`) | Обов'язкові поля | Властивості |
+|---|---|---|---|
+| `contracts/adapter_manifest.schema.json` | AdapterManifest (`farms/contracts/adapter_manifest`) | `name`, `stage`, `runtime`, `gpu_required`, `entry_command`, `schema_version`, `min_tool_version`, `timeout_sec`, `idle_timeout_sec`, `supports_batch` | `entry_command`, `gpu_required`, `idle_timeout_sec`, `min_tool_version`, `name`, `runtime`, `schema_version`, `stage`, `supports_batch`, `timeout_sec` |
+| `contracts/adapter_request.schema.json` | AdapterRequest (`farms/contracts/adapter_request`) | `job_id`, `stage`, `schema_version`, `workdir`, `payload`, `dry_run` | `brand_id`, `dry_run`, `items`, `job_id`, `payload`, `schema_version`, `stage`, `workdir` |
+| `contracts/adapter_result.schema.json` | AdapterResult (`farms/contracts/adapter_result`) | `type`, `ok` | `data`, `error_code`, `error_reason`, `items`, `ok`, `type` |
+| `contracts/pipeline_event.schema.json` | PipelineEvent (`farms/contracts/pipeline_event`) | `type`, `job_id`, `stage`, `status`, `progress_pct`, `step_label`, `timestamp` | `artifact_path`, `brand_id`, `entity_id`, `entity_type`, `item_id`, `job_id`, `node_id`, `progress_pct`, `stage`, `status`, `step_label`, `timestamp`, `type` |
+
+## Міграції БД (`migrations/*.sql`)
+
+| Файл | Опис |
+|---|---|
+| `migrations/0001_init.sql` | Initial Phase 1 core schema (8 tables, partial unique indexes, poller indexes) |
+
+## Рецепти обробки (`config/recipes/*.json`)
+
+_Рецепти ще не створені (очікуються з Фази 2 згідно з YAGNI)._
+
+## Адаптери (`adapters/**/adapter.json`)
+
+_Адаптери ще не зареєстровані (очікуються з Фази 2 згідно з YAGNI)._
+<!-- AUTO:END -->
+
+## Як запускати
+
+Якщо `go` ще не підхопився в поточному терміналі через `PATH`, використовуй повний шлях `C:\Program Files\Go\bin\go.exe` і локальний кеш проєкту:
+
+```powershell
+$env:GOCACHE='c:\Users\vadek\Farms\.cache\go-build'
+$env:GOMODCACHE='c:\Users\vadek\Farms\.cache\gomod'
+$env:GOPATH='c:\Users\vadek\Farms\.cache\gopath'
+$env:GOTOOLCHAIN='local'
+Set-Location c:\Users\vadek\Farms
+
+# Тести, лінтер і карта
+& 'C:\Program Files\Go\bin\go.exe' test ./...
+& 'C:\Program Files\Go\bin\go.exe' vet ./...
+
+# Збірка, карта, діагностика
+& 'C:\Program Files\Go\bin\go.exe' build -o bin\factory.exe .\cmd\factory
+.\bin\factory.exe map
+.\bin\factory.exe map --check
+.\bin\factory.exe doctor
+.\bin\factory.exe doctor --json
+```

@@ -1,0 +1,90 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "farms/contracts/adapter_result",
+  "title": "AdapterResult",
+  "description": "Batch adapters return top-level ok=true when the batch protocol succeeded and report per-item failures inside items[]. Top-level ok=false is reserved for fatal startup/pre-loop failures.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "type",
+    "ok"
+  ],
+  "properties": {
+    "type": {
+      "type": "string",
+      "const": "result"
+    },
+    "ok": {
+      "type": "boolean"
+    },
+    "data": {
+      "type": "object"
+    },
+    "items": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["item_id", "ok"],
+        "properties": {
+          "item_id": {
+            "type": "string",
+            "minLength": 1
+          },
+          "ok": {
+            "type": "boolean"
+          },
+          "data": {
+            "type": "object"
+          },
+          "error_code": {
+            "type": "string",
+            "enum": [
+              "INVALID_MEDIA",
+              "NEEDS_HUMAN",
+              "PROXY_DOWN",
+              "EXTRACTOR_OUTDATED",
+              "TRANSIENT_ERROR"
+            ]
+          },
+          "error_reason": {
+            "type": "string"
+          }
+        },
+        "if": {
+          "properties": {
+            "ok": {
+              "const": false
+            }
+          }
+        },
+        "then": {
+          "required": ["error_code"]
+        }
+      }
+    },
+    "error_code": {
+      "type": "string",
+      "enum": [
+        "INVALID_MEDIA",
+        "NEEDS_HUMAN",
+        "PROXY_DOWN",
+        "EXTRACTOR_OUTDATED",
+        "TRANSIENT_ERROR"
+      ]
+    },
+    "error_reason": {
+      "type": "string"
+    }
+  },
+  "if": {
+    "properties": {
+      "ok": {
+        "const": false
+      }
+    }
+  },
+  "then": {
+    "required": ["error_code"]
+  }
+}
