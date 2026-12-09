@@ -6,11 +6,11 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
-	"strconv"
 	"strings"
 	"time"
 
 	"farms/internal/config"
+	"farms/internal/toolchain"
 )
 
 var runtimeDirs = []string{"data", "temp", "logs", "backups"}
@@ -33,6 +33,7 @@ func checkEnvAndSystem(ctx context.Context, deps Deps, root, envPath string) []C
 		checks = append(checks,
 			Check{Name: "config", Status: StatusSKIP, Detail: "пропущено: відсутній або невалідний .env", Required: true},
 			Check{Name: "gpu", Status: StatusSKIP, Detail: "пропущено: відсутній або невалідний .env", Required: false},
+			Check{Name: "ctranslate2", Status: StatusSKIP, Detail: "пропущено: відсутній або невалідний .env", Required: false},
 			Check{Name: "llm", Status: StatusSKIP, Detail: "пропущено: відсутній або невалідний .env", Required: false},
 			Check{Name: "disk", Status: StatusSKIP, Detail: "пропущено: відсутній або невалідний .env", Required: true},
 		)
@@ -70,7 +71,9 @@ func checkEnvAndSystem(ctx context.Context, deps Deps, root, envPath string) []C
 		}
 	}
 
+	layout := toolchain.Resolve(root)
 	checks = append(checks, checkGPU(ctx, deps, cfg))
+	checks = append(checks, checkCTranslate2(ctx, deps, layout, cfg))
 	checks = append(checks, checkLLM(ctx, deps, cfg))
 	checks = append(checks, checkDisk(deps, root, cfg))
 	checks = append(checks, checkRuntimeDirs(root)...)
@@ -79,48 +82,6 @@ func checkEnvAndSystem(ctx context.Context, deps Deps, root, envPath string) []C
 
 func checkGPU(ctx context.Context, deps Deps, cfg config.Config) Check {
 	switch cfg.HardwareDevice {
-	case "cuda":
-		if _, err := deps.LookPath("nvidia-smi"); err != nil {
-			return Check{
-				Name:     "gpu",
-				Status:   StatusFAIL,
-				Detail:   "HARDWARE_DEVICE=cuda, але nvidia-smi не знайдено в PATH",
-				Required: true,
-			}
-		}
-		runCtx, cancel := context.WithTimeout(ctx, 10*time.Second)
-		defer cancel()
-		out, err := deps.Run(runCtx, "nvidia-smi", "--query-gpu=name,memory.total,driver_version", "--format=csv,noheader")
-		if err != nil {
-			return Check{
-				Name:     "gpu",
-				Status:   StatusFAIL,
-				Detail:   fmt.Sprintf("помилка nvidia-smi: %s", formatRunErr(err, out)),
-				Required: true,
-			}
-		}
-		line := firstLine(out)
-		if msg, bad := checkBlackwellDriver(line); bad {
-			return Check{
-				Name:     "gpu",
-				Status:   StatusFAIL,
-				Detail:   fmt.Sprintf("%s — %s", line, msg),
-				Required: true,
-			}
-		}
-		return Check{
-			Name:     "gpu",
-			Status:   StatusOK,
-			Detail:   line,
-			Required: true,
-		}
-	case "mps":
-		return Check{
-			Name:     "gpu",
-			Status:   StatusWARN,
-			Detail:   "HARDWARE_DEVICE=mps доступний лише на macOS Apple Silicon",
-			Required: false,
-		}
 	case "cpu":
 		return Check{
 			Name:     "gpu",
@@ -128,6 +89,7 @@ func checkGPU(ctx context.Context, deps Deps, cfg config.Config) Check {
 			Detail:   "обрано CPU-режим (HARDWARE_DEVICE=cpu)",
 			Required: false,
 		}
+	case "auto", "cuda", "mps":
 	default:
 		return Check{
 			Name:     "gpu",
@@ -136,28 +98,45 @@ func checkGPU(ctx context.Context, deps Deps, cfg config.Config) Check {
 			Required: false,
 		}
 	}
-}
 
-func checkBlackwellDriver(csvLine string) (string, bool) {
-	parts := strings.Split(csvLine, ",")
-	if len(parts) < 3 {
-		return "", false
-	}
-	gpuName := strings.ToUpper(strings.TrimSpace(parts[0]))
-	isBlackwell := strings.Contains(gpuName, "RTX 50") || strings.Contains(gpuName, "BLACKWELL")
-	if !isBlackwell {
-		return "", false
-	}
-	drv := strings.TrimSpace(parts[2])
-	majorStr, _, _ := strings.Cut(drv, ".")
-	major, err := strconv.Atoi(majorStr)
+	prof, err := toolchain.DetectHardware(ctx, cfg.HardwareDevice, toolchain.ProbeDeps{
+		LookPath: deps.LookPath,
+		Run:      deps.Run,
+	})
 	if err != nil {
-		return "", false
+		return Check{
+			Name:     "gpu",
+			Status:   StatusFAIL,
+			Detail:   err.Error(),
+			Required: true,
+		}
 	}
-	if major < 570 {
-		return fmt.Sprintf("для Blackwell (sm_120 / CUDA 12.8) потрібен драйвер NVIDIA >= 570, встановлено %s", drv), true
+	if prof.Warning != "" {
+		return Check{
+			Name:     "gpu",
+			Status:   StatusWARN,
+			Detail:   prof.Warning,
+			Required: false,
+		}
 	}
-	return "", false
+	if cfg.HardwareDevice == "cuda" {
+		return Check{
+			Name:     "gpu",
+			Status:   StatusOK,
+			Detail:   fmt.Sprintf("%s (ML=cuda, encoder=%s)", prof.GPUName, prof.VideoEncoder),
+			Required: true,
+		}
+	}
+	gpuLabel := prof.GPUName
+	if gpuLabel == "" {
+		gpuLabel = "CPU"
+	}
+	return Check{
+		Name:     "gpu",
+		Status:   StatusOK,
+		Detail:   fmt.Sprintf("%s -> %s (ML=%s, encoder=%s)", cfg.HardwareDevice, gpuLabel, prof.EffectiveDevice, prof.VideoEncoder),
+		Required: false,
+	}
 }
 
 func checkLLM(ctx context.Context, deps Deps, cfg config.Config) Check {

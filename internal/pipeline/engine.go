@@ -1,0 +1,152 @@
+// Package pipeline coordinates Phase 2 end-to-end execution across ingestion, triage, transcription, LLM mutation, 9:16 rendering, validation, and manual_outbox export.
+package pipeline
+
+import (
+	"context"
+	"log/slog"
+	"os/exec"
+	"time"
+
+	"farms/internal/config"
+	"farms/internal/db"
+	"farms/internal/llm"
+	"farms/internal/models"
+	"farms/internal/recipes"
+	"farms/internal/runner"
+	"farms/internal/sanity"
+	"farms/internal/toolchain"
+	"farms/internal/validator"
+)
+
+// RunSummary reports how many entities progressed during one pipeline pass.
+type RunSummary struct {
+	SourcesProcessed     int  `json:"sources_processed"`
+	ClipsReady           int  `json:"clips_ready"`
+	VariantsRendered     int  `json:"variants_rendered"`
+	PublicationsExported int  `json:"publications_exported"`
+	DryRun               bool `json:"dry_run"`
+}
+
+// Engine executes one deterministic pass over the Phase 2 content factory state machines.
+type Engine struct {
+	Root          string
+	Config        config.Config
+	Store         *db.Store
+	Runner        *runner.Runner
+	LLM           *llm.Client
+	Cache         *llm.Cache
+	Sanity        *sanity.Gate
+	Recipes       *recipes.Catalog
+	Layout        toolchain.Layout
+	Hardware      toolchain.HardwareProfile
+	Logger        *slog.Logger
+	ValidatorOpts validator.Options
+	RunCmd        validator.RunFunc
+	Now           func() time.Time
+}
+
+type transcriptFile struct {
+	Language string                `json:"language"`
+	Segments []triageTranscriptSeg `json:"segments"`
+}
+
+type triageTranscriptSeg struct {
+	StartMs      int64   `json:"start_ms"`
+	EndMs        int64   `json:"end_ms"`
+	Text         string  `json:"text"`
+	NoSpeechProb float64 `json:"no_speech_prob"`
+}
+
+type extractedClipSpec struct {
+	StartMs   int64   `json:"start_ms"`
+	EndMs     int64   `json:"end_ms"`
+	HookScore float64 `json:"hook_score"`
+	HookType  string  `json:"hook_type"`
+	Summary   string  `json:"summary"`
+}
+
+type extractClipsResult struct {
+	Clips []extractedClipSpec `json:"clips"`
+}
+
+func (e *Engine) now() time.Time {
+	if e.Now != nil {
+		return e.Now()
+	}
+	return time.Now().UTC()
+}
+
+func (e *Engine) runCmd(ctx context.Context, name string, args ...string) (string, error) {
+	if e.RunCmd != nil {
+		return e.RunCmd(ctx, name, args...)
+	}
+	resolved := name
+	if p, _, err := e.Layout.LookPath(name); err == nil {
+		resolved = p
+	}
+	cmd := exec.CommandContext(ctx, resolved, args...)
+	cmd.Env = e.Layout.Env(nil)
+	out, err := cmd.CombinedOutput()
+	return string(out), err
+}
+
+// RunOnce drives pending donors, clips, variants, and due manual_outbox publications once.
+func (e *Engine) RunOnce(ctx context.Context, bootID string, dryRun bool) (RunSummary, error) {
+	var sum RunSummary
+	sum.DryRun = dryRun
+	if dryRun {
+		return e.runDryPreview(ctx)
+	}
+
+	if err := e.processPendingSources(ctx, bootID, &sum); err != nil {
+		return sum, err
+	}
+	if err := e.processTriagedSources(ctx, bootID); err != nil {
+		return sum, err
+	}
+	if err := e.refanoutClippedSources(ctx); err != nil {
+		return sum, err
+	}
+	if err := e.processPendingClips(ctx, bootID, &sum); err != nil {
+		return sum, err
+	}
+	if err := e.processPendingVariants(ctx, bootID); err != nil {
+		return sum, err
+	}
+	if err := e.processMutatedVariants(ctx, bootID, &sum); err != nil {
+		return sum, err
+	}
+	if err := e.processRenderedVariants(ctx, bootID); err != nil {
+		return sum, err
+	}
+	if err := e.scheduleAndExportReady(ctx, &sum); err != nil {
+		return sum, err
+	}
+	return sum, nil
+}
+
+func (e *Engine) runDryPreview(ctx context.Context) (RunSummary, error) {
+	now := e.now()
+	srcs, err := e.Store.ListReadySourcesByStatus(ctx, string(models.SourcePending), now)
+	if err != nil {
+		return RunSummary{DryRun: true}, err
+	}
+	clips, _ := e.Store.ListClipsByStatus(ctx, string(models.ClipPending), now)
+	vars, _ := e.Store.ListVariantsByStatus(ctx, string(models.VariantPending), now)
+	pubs, _ := e.Store.ListOutboxPublications(ctx, string(models.PubScheduled))
+	if e.Logger != nil {
+		e.Logger.Info("dry-run огляд черги",
+			"pending_sources", len(srcs),
+			"pending_clips", len(clips),
+			"pending_variants", len(vars),
+			"scheduled_outbox", len(pubs),
+		)
+	}
+	return RunSummary{
+		SourcesProcessed:     len(srcs),
+		ClipsReady:           len(clips),
+		VariantsRendered:     len(vars),
+		PublicationsExported: len(pubs),
+		DryRun:               true,
+	}, nil
+}

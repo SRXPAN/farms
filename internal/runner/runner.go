@@ -17,6 +17,7 @@ import (
 	"farms/internal/events"
 	"farms/internal/models"
 	"farms/internal/orchestrator"
+	"farms/internal/toolchain"
 )
 
 // MaxJSONLLineBytes allows large transcript/batch JSONL payloads up to 16 MB.
@@ -34,6 +35,7 @@ type EntityRef struct {
 // Call defines one adapter execution request and its lock/redaction metadata.
 type Call struct {
 	Manifest     models.AdapterManifest
+	AdapterDir   string
 	Request      models.AdapterRequest
 	Env          []string
 	Locks        []orchestrator.LockKey
@@ -57,6 +59,7 @@ type Runner struct {
 	bus      *events.Bus
 	redactor *events.Redactor
 	logger   *slog.Logger
+	layout   toolchain.Layout
 }
 
 // New creates a Runner. pools, bus, redactor, or logger may be nil in isolated unit tests.
@@ -72,7 +75,14 @@ func New(pools *orchestrator.Pools, bus *events.Bus, redactor *events.Redactor, 
 		bus:      bus,
 		redactor: redactor,
 		logger:   logger,
+		layout:   toolchain.Resolve("."),
 	}
+}
+
+// WithToolchain overrides the resolved portable toolchain layout for subprocess execution.
+func (r *Runner) WithToolchain(layout toolchain.Layout) *Runner {
+	r.layout = layout
+	return r
 }
 
 // Execute validates argv, acquires ordered resource locks, runs the adapter with watchdogs,
@@ -112,7 +122,26 @@ func (r *Runner) Execute(ctx context.Context, call Call) (Outcome, error) {
 		return out, err
 	}
 
-	proc, err := spawnManaged(call.Manifest.EntryCommand, call.Request.Workdir, call.Env)
+	entryCmd := append([]string(nil), call.Manifest.EntryCommand...)
+	if len(entryCmd) > 0 {
+		if resolved, _, lookErr := r.layout.LookPath(entryCmd[0]); lookErr == nil {
+			entryCmd[0] = resolved
+		}
+	}
+
+	if strings.TrimSpace(call.Request.Workdir) != "" {
+		if mkErr := os.MkdirAll(call.Request.Workdir, 0o755); mkErr != nil {
+			out.CoreErr = models.CoreErrTransient
+			out.ErrorReason = r.redactor.Redact(mkErr.Error())
+			return out, mkErr
+		}
+	}
+	procDir := call.Request.Workdir
+	if strings.TrimSpace(call.AdapterDir) != "" {
+		procDir = call.AdapterDir
+	}
+
+	proc, err := spawnManaged(entryCmd, procDir, r.layout.Env(call.Env))
 	if err != nil {
 		out.CoreErr = models.CoreErrTransient
 		out.ErrorReason = r.redactor.Redact(err.Error())

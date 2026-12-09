@@ -1,0 +1,11 @@
+# Common Spanish LLM refusal phrases (lowercase)
+como modelo de lenguaje
+como inteligencia artificial
+lo siento, pero no puedo
+no puedo ayudar con eso
+no puedo cumplir con esa solicitud
+lamentablemente no puedo
+como asistente de ia
+va en contra de mis políticas
+no tengo la capacidad de
+no me es posible generar

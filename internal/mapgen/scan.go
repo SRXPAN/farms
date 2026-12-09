@@ -21,6 +21,7 @@ var ignoredDirs = map[string]bool{
 	"temp":             true,
 	"logs":             true,
 	"backups":          true,
+	"tools":            true,
 	"node_modules":     true,
 	".venv":            true,
 	"browser_profiles": true,

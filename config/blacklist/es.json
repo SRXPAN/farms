@@ -1,0 +1,13 @@
+{
+  "replacements": {
+    "asesinato": "incidente trágico",
+    "suicidio": "crisis personal",
+    "drogas": "sustancias prohibidas",
+    "porno": "contenido adulto",
+    "armas": "equipo especial",
+    "guerra": "conflicto",
+    "casino": "juegos de azar",
+    "estafa": "esquema deshonesto",
+    "odio": "hostilidad"
+  }
+}

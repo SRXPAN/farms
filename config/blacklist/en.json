@@ -1,0 +1,14 @@
+{
+  "replacements": {
+    "kill": "stop",
+    "murder": "tragic incident",
+    "suicide": "self-harm",
+    "drugs": "banned substances",
+    "porn": "adult content",
+    "weapon": "gear",
+    "casino": "gaming platform",
+    "scam": "unfair scheme",
+    "crypto": "digital assets",
+    "hate": "hostility"
+  }
+}

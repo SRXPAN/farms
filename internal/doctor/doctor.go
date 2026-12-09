@@ -11,6 +11,8 @@ import (
 	"os/exec"
 	"strings"
 	"time"
+
+	"farms/internal/toolchain"
 )
 
 // Status represents the outcome of a single diagnostic check.
@@ -40,13 +42,27 @@ type Deps struct {
 	Now       func() time.Time
 }
 
-// DefaultDeps returns production dependencies bound to the local OS.
+// DefaultDeps returns production dependencies bound to the local OS from the current directory.
 func DefaultDeps() Deps {
+	return DefaultDepsForRoot(".")
+}
+
+// DefaultDepsForRoot returns production dependencies bound to the bundled toolchain under root.
+func DefaultDepsForRoot(root string) Deps {
+	layout := toolchain.Resolve(root)
 	client := &http.Client{Timeout: 3 * time.Second}
 	return Deps{
-		LookPath: exec.LookPath,
+		LookPath: func(file string) (string, error) {
+			p, _, err := layout.LookPath(file)
+			return p, err
+		},
 		Run: func(ctx context.Context, name string, args ...string) (string, error) {
-			cmd := exec.CommandContext(ctx, name, args...)
+			resolved := name
+			if p, _, err := layout.LookPath(name); err == nil {
+				resolved = p
+			}
+			cmd := exec.CommandContext(ctx, resolved, args...)
+			cmd.Env = layout.Env(nil)
 			cmd.WaitDelay = 2 * time.Second
 			var out bytes.Buffer
 			cmd.Stdout = &out
@@ -78,7 +94,7 @@ func Run(ctx context.Context, deps Deps, root, envPath string) []Check {
 		deps.Now = time.Now
 	}
 	if deps.LookPath == nil || deps.Run == nil || deps.HTTPGet == nil || deps.FreeBytes == nil {
-		def := DefaultDeps()
+		def := DefaultDepsForRoot(root)
 		if deps.LookPath == nil {
 			deps.LookPath = def.LookPath
 		}
@@ -93,8 +109,9 @@ func Run(ctx context.Context, deps Deps, root, envPath string) []Check {
 		}
 	}
 
+	layout := toolchain.Resolve(root)
 	var checks []Check
-	checks = append(checks, checkBinaries(ctx, deps)...)
+	checks = append(checks, checkBinaries(ctx, deps, layout)...)
 	checks = append(checks, checkEnvAndSystem(ctx, deps, root, envPath)...)
 	return checks
 }

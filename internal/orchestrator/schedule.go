@@ -1,0 +1,135 @@
+package orchestrator
+
+import (
+	"fmt"
+	"math/rand/v2"
+	"strconv"
+	"strings"
+	"time"
+)
+
+// ScheduleInput defines parameters for computing a staggered Drip-Feed + Jitter publication timestamp.
+type ScheduleInput struct {
+	Now                time.Time
+	TargetTimezone     string
+	WindowStart        string
+	WindowEnd          string
+	MaxPostsPerDay     int
+	BrandOrderIndex    int
+	PlatformOrderIndex int
+	MaxBrandsPerDay    int
+	JitterMin          int
+	JitterMax          int
+	ExistingDayCounts  map[string]int
+}
+
+// ComputeScheduleSlot selects a UTC publication timestamp obeying Drip-Feed brand staggering,
+// target timezone posting windows, daily account limits, inter-platform spacing, and Jitter.
+func ComputeScheduleSlot(in ScheduleInput, jitterFn func(minMin, maxMin int) int) (time.Time, error) {
+	tzName := strings.TrimSpace(in.TargetTimezone)
+	if tzName == "" {
+		tzName = "UTC"
+	}
+	loc, err := time.LoadLocation(tzName)
+	if err != nil {
+		return time.Time{}, fmt.Errorf("невідома таймзона %q: %w", tzName, err)
+	}
+
+	startOff, err := parseHHMMOffset(in.WindowStart, 9*time.Hour)
+	if err != nil {
+		return time.Time{}, err
+	}
+	endOff, err := parseHHMMOffset(in.WindowEnd, 21*time.Hour)
+	if err != nil {
+		return time.Time{}, err
+	}
+	if endOff <= startOff {
+		return time.Time{}, fmt.Errorf("posting_window_end (%s) має бути пізніше за start (%s)", in.WindowEnd, in.WindowStart)
+	}
+
+	maxPosts := in.MaxPostsPerDay
+	if maxPosts <= 0 {
+		maxPosts = 2
+	}
+	maxBrandsDay := in.MaxBrandsPerDay
+	if maxBrandsDay <= 0 {
+		maxBrandsDay = 2
+	}
+
+	if jitterFn == nil {
+		jitterFn = defaultJitter
+	}
+	jitter := jitterFn(in.JitterMin, in.JitterMax)
+	if in.JitterMax >= in.JitterMin {
+		if jitter < in.JitterMin {
+			jitter = in.JitterMin
+		} else if jitter > in.JitterMax {
+			jitter = in.JitterMax
+		}
+	}
+
+	localNow := in.Now.In(loc)
+	baseDay := time.Date(localNow.Year(), localNow.Month(), localNow.Day(), 0, 0, 0, 0, loc)
+	dayOffset := 0
+	if in.BrandOrderIndex > 0 {
+		dayOffset = in.BrandOrderIndex / maxBrandsDay
+	}
+
+	winSpan := endOff - startOff
+	slotStep := winSpan / time.Duration(maxPosts)
+	platformStagger := time.Duration(max(0, in.PlatformOrderIndex)) * 25 * time.Minute
+
+	for d := dayOffset; d < dayOffset+30; d++ {
+		day := baseDay.AddDate(0, 0, d)
+		dateKey := day.Format("2006-01-02")
+		used := 0
+		if in.ExistingDayCounts != nil {
+			used = in.ExistingDayCounts[dateKey]
+		}
+		if used >= maxPosts {
+			continue
+		}
+
+		winStart := day.Add(startOff)
+		winEnd := day.Add(endOff)
+		if d == 0 && !localNow.Before(winEnd) {
+			continue
+		}
+
+		slotCenter := winStart.Add(time.Duration(used)*slotStep + slotStep/2)
+		candidate := slotCenter.Add(platformStagger).Add(time.Duration(jitter) * time.Minute)
+		if d == 0 && !candidate.After(localNow) {
+			candidate = localNow.Add(5*time.Minute + platformStagger)
+			if candidate.After(winEnd) {
+				continue
+			}
+		}
+		return candidate.UTC(), nil
+	}
+
+	return time.Time{}, fmt.Errorf("не знайдено вільного слота в розкладі протягом 30 днів для %s", tzName)
+}
+
+func defaultJitter(minMin, maxMin int) int {
+	if maxMin <= minMin {
+		return minMin
+	}
+	return minMin + rand.IntN(maxMin-minMin+1)
+}
+
+func parseHHMMOffset(raw string, def time.Duration) (time.Duration, error) {
+	s := strings.TrimSpace(raw)
+	if s == "" {
+		return def, nil
+	}
+	parts := strings.Split(s, ":")
+	if len(parts) != 2 {
+		return 0, fmt.Errorf("очікується HH:MM, отримано %q", raw)
+	}
+	hh, err1 := strconv.Atoi(parts[0])
+	mm, err2 := strconv.Atoi(parts[1])
+	if err1 != nil || err2 != nil || hh < 0 || hh > 23 || mm < 0 || mm > 59 {
+		return 0, fmt.Errorf("некоректний час %q", raw)
+	}
+	return time.Duration(hh)*time.Hour + time.Duration(mm)*time.Minute, nil
+}

@@ -1,0 +1,11 @@
+# Common English LLM refusal phrases (lowercase)
+as an ai language model
+as an artificial intelligence
+i cannot fulfill this request
+i cannot assist with that
+i am unable to provide
+sorry, i cannot
+i apologize, but i cannot
+against my safety guidelines
+as an ai assistant
+i do not have the ability to

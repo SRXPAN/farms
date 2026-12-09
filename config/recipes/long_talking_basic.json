@@ -1,0 +1,33 @@
+{
+  "recipe_id": "long_talking_basic",
+  "source_type": "long_talking",
+  "uses_source_video": true,
+  "max_brands_per_clip": 1,
+  "min_source_duration_sec": 120,
+  "clip_min_duration_sec": 20,
+  "clip_max_duration_sec": 60,
+  "min_words_per_clip": 30,
+  "target_aspect": "9:16",
+  "steps": [
+    {
+      "stage": "ingestion",
+      "adapter": "yt-dlp"
+    },
+    {
+      "stage": "ingestion",
+      "adapter": "faster-whisper"
+    },
+    {
+      "stage": "mutator",
+      "adapter": "llm-mutator"
+    },
+    {
+      "stage": "renderer",
+      "adapter": "ffmpeg-stable-ts"
+    },
+    {
+      "stage": "publisher",
+      "adapter": "manual_outbox"
+    }
+  ]
+}

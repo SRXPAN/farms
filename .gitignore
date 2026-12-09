@@ -1,11 +1,14 @@
 .env
 data/factory.db*
 data/browser_profiles/
-data/assets/
+data/assets/*
+!data/assets/fonts/
 outbox/
 temp/
 logs/
 backups/
+tools/*
+!tools/README.md
 adapters/*/.venv/
 adapters/**/.venv/
 ui/node_modules/

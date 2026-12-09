@@ -220,6 +220,70 @@ func TestDoctorCases(t *testing.T) {
 			t.Errorf("gpu status=%s, want FAIL for old Blackwell driver", c.Status)
 		}
 	})
+
+	t.Run("auto mode detects nvidia and amd/bundled fonts", func(t *testing.T) {
+		root := t.TempDir()
+		ytDir := filepath.Join(root, "tools", "yt-dlp")
+		fontsDir := filepath.Join(root, "data", "assets", "fonts")
+		if err := os.MkdirAll(ytDir, 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.MkdirAll(fontsDir, 0o755); err != nil {
+			t.Fatal(err)
+		}
+		bundledYt := filepath.Join(ytDir, "yt-dlp.exe")
+		if err := os.WriteFile(bundledYt, []byte("stub"), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(fontsDir, "Montserrat-Bold.ttf"), []byte("ttf-bytes"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+
+		deps := healthyDeps(now)
+		origLook := deps.LookPath
+		deps.LookPath = func(file string) (string, error) {
+			if file == "yt-dlp" {
+				return bundledYt, nil
+			}
+			return origLook(file)
+		}
+		checks := Run(context.Background(), deps, root, writeValidEnv(t, map[string]string{"HARDWARE_DEVICE": "auto"}))
+		if HasFailures(checks) {
+			t.Fatalf("auto mode nvidia failed: %+v", checks)
+		}
+		if c := findCheck(t, checks, "yt-dlp"); c.Status != StatusOK || !strings.Contains(c.Detail, "[bundled]") {
+			t.Errorf("expected bundled yt-dlp detail, got %+v", c)
+		}
+		if c := findCheck(t, checks, "fonts"); c.Status != StatusOK || !strings.Contains(c.Detail, "Montserrat-Bold.ttf") {
+			t.Errorf("expected fonts OK with Montserrat-Bold.ttf, got %+v", c)
+		}
+		if c := findCheck(t, checks, "gpu"); c.Status != StatusOK || !strings.Contains(c.Detail, "ML=cuda") {
+			t.Errorf("expected auto gpu OK with ML=cuda, got %+v", c)
+		}
+
+		// Without nvidia-smi, Windows host with AMD Radeon reports ML=cpu and h264_amf.
+		depsAMD := deps
+		depsAMD.LookPath = func(file string) (string, error) {
+			if file == "nvidia-smi" {
+				return "", errors.New("not found")
+			}
+			return deps.LookPath(file)
+		}
+		origRun := deps.Run
+		depsAMD.Run = func(ctx context.Context, name string, args ...string) (string, error) {
+			if name == "powershell" {
+				return "GPU=AMD Radeon RX 6600 XT|DRV=32.0.21030.2001", nil
+			}
+			return origRun(ctx, name, args...)
+		}
+		checksAMD := Run(context.Background(), depsAMD, root, writeValidEnv(t, map[string]string{"HARDWARE_DEVICE": "auto"}))
+		if c := findCheck(t, checksAMD, "gpu"); c.Status != StatusOK || !strings.Contains(c.Detail, "ML=cpu") {
+			t.Errorf("expected auto AMD fallback with ML=cpu, got %+v", c)
+		}
+		if c := findCheck(t, checksAMD, "ctranslate2"); c.Status != StatusOK || !strings.Contains(c.Detail, "cpu/int8") {
+			t.Errorf("expected ctranslate2 cpu/int8 OK, got %+v", c)
+		}
+	})
 }
 
 func TestWriteJSONAndTable(t *testing.T) {

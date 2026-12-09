@@ -1,0 +1,11 @@
+# Common Polish LLM refusal phrases (lowercase)
+jako model językowy ai
+jako sztuczna inteligencja
+nie mogę pomóc w tym
+nie mogę spełnić tej prośby
+przepraszam, ale nie mogę
+niestety nie jestem w stanie
+jako asystent ai
+jest to sprzeczne z moimi zasadami
+nie mam możliwości wygenerowania
+nie mogę tego zrobić

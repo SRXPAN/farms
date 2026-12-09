@@ -28,22 +28,32 @@ var envKeys = []string{
 	"JITTER_MIN_MINUTES",
 	"JITTER_MAX_MINUTES",
 	"HTTP_ADDR",
+	"INGEST_MAX_HEIGHT",
+	"INGEST_MAX_SOURCE_MINUTES",
+	"FFMPEG_ENCODER",
+}
+
+var validFFMPEGEncoders = []string{
+	"auto", "h264_nvenc", "h264_amf", "h264_qsv", "h264_videotoolbox", "libx264",
 }
 
 // Config holds validated runtime configuration loaded from .env and process env.
 type Config struct {
-	HardwareDevice      string
-	LLMProvider         string
-	LLMBaseURL          string
-	LLMAPIKey           string
-	LLMModel            string
-	TelegramBotToken    string
-	TelegramAdminChatID string
-	DiskMinFreeGB       int
-	JitterMinMinutes    int
-	JitterMaxMinutes    int
-	HTTPAddr            string
-	Extras              map[string]string
+	HardwareDevice         string
+	LLMProvider            string
+	LLMBaseURL             string
+	LLMAPIKey              string
+	LLMModel               string
+	TelegramBotToken       string
+	TelegramAdminChatID    string
+	DiskMinFreeGB          int
+	JitterMinMinutes       int
+	JitterMaxMinutes       int
+	HTTPAddr               string
+	IngestMaxHeight        int
+	IngestMaxSourceMinutes int
+	FFMPEGEncoder          string
+	Extras                 map[string]string
 
 	parseErrs []error
 }
@@ -90,14 +100,36 @@ func Load(envPath string) (Config, error) {
 		TelegramBotToken:    strings.TrimSpace(values["TELEGRAM_BOT_TOKEN"]),
 		TelegramAdminChatID: strings.TrimSpace(values["TELEGRAM_ADMIN_CHAT_ID"]),
 		HTTPAddr:            strings.TrimSpace(values["HTTP_ADDR"]),
+		FFMPEGEncoder:       strings.TrimSpace(values["FFMPEG_ENCODER"]),
 		Extras:              extras,
+	}
+	if cfg.FFMPEGEncoder == "" {
+		cfg.FFMPEGEncoder = "auto"
 	}
 
 	cfg.DiskMinFreeGB = parseIntField("DISK_MIN_FREE_GB", values["DISK_MIN_FREE_GB"], &cfg.parseErrs)
 	cfg.JitterMinMinutes = parseIntField("JITTER_MIN_MINUTES", values["JITTER_MIN_MINUTES"], &cfg.parseErrs)
 	cfg.JitterMaxMinutes = parseIntField("JITTER_MAX_MINUTES", values["JITTER_MAX_MINUTES"], &cfg.parseErrs)
+	cfg.IngestMaxHeight = parseOptionalIntField("INGEST_MAX_HEIGHT", values["INGEST_MAX_HEIGHT"], 1080, &cfg.parseErrs)
+	cfg.IngestMaxSourceMinutes = parseOptionalIntField("INGEST_MAX_SOURCE_MINUTES", values["INGEST_MAX_SOURCE_MINUTES"], 45, &cfg.parseErrs)
 
 	return cfg, nil
+}
+
+func parseOptionalIntField(name, raw string, def int, errs *[]error) int {
+	trimmed := strings.TrimSpace(raw)
+	if trimmed == "" {
+		return def
+	}
+	n, err := strconv.Atoi(trimmed)
+	if err != nil {
+		*errs = append(*errs, fmt.Errorf("%s: некоректне ціле число %q", name, trimmed))
+		return -1
+	}
+	if n == 0 {
+		return -1
+	}
+	return n
 }
 
 func parseIntField(name, raw string, errs *[]error) int {
@@ -120,9 +152,9 @@ func (c Config) Validate() []error {
 	errs = append(errs, c.parseErrs...)
 
 	switch c.HardwareDevice {
-	case "cuda", "mps", "cpu":
+	case "auto", "cuda", "mps", "cpu":
 	default:
-		errs = append(errs, fmt.Errorf("HARDWARE_DEVICE має бути одним із [cuda, mps, cpu], отримано %q", c.HardwareDevice))
+		errs = append(errs, fmt.Errorf("HARDWARE_DEVICE має бути одним із [auto, cuda, mps, cpu], отримано %q", c.HardwareDevice))
 	}
 
 	switch c.LLMProvider {
@@ -159,6 +191,16 @@ func (c Config) Validate() []error {
 		errs = append(errs, fmt.Errorf("HTTP_ADDR має бути у форматі host:port, отримано %q", c.HTTPAddr))
 	} else if p, pErr := strconv.Atoi(port); pErr != nil || p < 1 || p > 65535 {
 		errs = append(errs, fmt.Errorf("HTTP_ADDR має некоректний порт %q", port))
+	}
+
+	if c.IngestMaxHeight != 0 && (c.IngestMaxHeight < 144 || c.IngestMaxHeight > 2160) {
+		errs = append(errs, fmt.Errorf("INGEST_MAX_HEIGHT має бути в межах [144..2160], отримано %d", c.IngestMaxHeight))
+	}
+	if c.IngestMaxSourceMinutes != 0 && (c.IngestMaxSourceMinutes < 1 || c.IngestMaxSourceMinutes > 240) {
+		errs = append(errs, fmt.Errorf("INGEST_MAX_SOURCE_MINUTES має бути в межах [1..240], отримано %d", c.IngestMaxSourceMinutes))
+	}
+	if c.FFMPEGEncoder != "" && !slices.Contains(validFFMPEGEncoders, c.FFMPEGEncoder) {
+		errs = append(errs, fmt.Errorf("FFMPEG_ENCODER має бути одним із %v, отримано %q", validFFMPEGEncoders, c.FFMPEGEncoder))
 	}
 
 	return errs
@@ -257,8 +299,11 @@ func (c Config) Redacted() map[string]string {
 		"TELEGRAM_ADMIN_CHAT_ID": c.TelegramAdminChatID,
 		"DISK_MIN_FREE_GB":       strconv.Itoa(c.DiskMinFreeGB),
 		"JITTER_MIN_MINUTES":     strconv.Itoa(c.JitterMinMinutes),
-		"JITTER_MAX_MINUTES":     strconv.Itoa(c.JitterMaxMinutes),
-		"HTTP_ADDR":              c.HTTPAddr,
+		"JITTER_MAX_MINUTES":        strconv.Itoa(c.JitterMaxMinutes),
+		"HTTP_ADDR":                 c.HTTPAddr,
+		"INGEST_MAX_HEIGHT":         strconv.Itoa(c.IngestMaxHeight),
+		"INGEST_MAX_SOURCE_MINUTES": strconv.Itoa(c.IngestMaxSourceMinutes),
+		"FFMPEG_ENCODER":            c.FFMPEGEncoder,
 	}
 	for k, v := range c.Extras {
 		m[k] = maskSecret(v)

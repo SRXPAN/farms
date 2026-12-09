@@ -1,0 +1,18 @@
+[project]
+name = "farms-adapter-yt-dlp"
+version = "0.1.0"
+description = "Direct-IP yt-dlp ingestion and section-cut adapter for Fast-Core Frankenstein Farm"
+requires-python = ">=3.11,<3.12"
+dependencies = [
+  "pydantic>=2.7",
+]
+
+[dependency-groups]
+dev = [
+  "pytest>=8.0",
+  "ruff>=0.8",
+]
+
+[tool.ruff]
+line-length = 110
+target-version = "py311"

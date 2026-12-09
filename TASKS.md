@@ -1,6 +1,6 @@
 # TASKS.md — Дорожня карта та прогрес задач
 
-**Активна фаза:** 1
+**Активна фаза:** 2
 
 ## Фаза 0 — Фундамент і середовище (`Bootstrap`)
 - [x] Ініціалізувати git-репозиторій та `.gitignore`
@@ -14,7 +14,7 @@
 - [x] Перевести конституцію на 100% JSON (`adapter.json` і `config/recipes/<recipe_id>.json`) без YAML-парсерів
 - [x] Створити `PROJECT_MAP.md` та `TASKS.md`
 - [x] Пройти повну перевірку (`gofmt`, `go vet`, `go test ./...`, збірка `bin\factory.exe`, прогін `doctor`)
-- Залежності, яких бракує за `factory doctor`: `ffmpeg`, `ffprobe`, `exiftool`, `yt-dlp`, `uv` (`FAIL` — не знайдено в `PATH`), `Ollama` (`WARN` — недоступна на `http://localhost:11434/api/tags`, потрібна з Фази 2). `GPU` (`NVIDIA GeForce RTX 5070, 12227 MiB`) та диск (`386.2 GB вільно`) — `OK`.
+- Середовище та портативний пакет (`tools/`): розгорнуто `tools/` (`ffmpeg`, `ffprobe`, `yt-dlp`, `exiftool`, `uv`, `ruff`, ізольований Python 3.11 у `tools/python/`, прогрітий `tools/python-cache/` з `pytest`/`ruff`/`pydantic`/`faster-whisper`/`stable-ts`, та локальні CTranslate2-моделі `faster-whisper-tiny`/`small` у `tools/models/` (`HF_HOME`)), OFL-шрифти в `data/assets/fonts/`, автовизначення заліза (`HARDWARE_DEVICE=auto` -> AMD Radeon RX 6600 XT: `ML=cpu`, `encoder=h264_amf`) та налаштовано `.env` на Google Gemini OpenAI-сумісний API (`LLM_PROVIDER=openai`, `LLM_MODEL=gemini-2.5-flash`).
 
 ## Фаза 1 — Швидке ядро (`Core Brain`)
 - [x] Реалізувати `factory map` та `factory map --check` (`internal/mapgen/`) для автогенерації `PROJECT_MAP.md` між `<!-- AUTO:BEGIN -->` та `<!-- AUTO:END -->` (сканування Go-пакетів, `contracts/`, `adapter.json`, `migrations/`, `config/recipes/*.json`)
@@ -29,13 +29,13 @@
 - [x] Покрити ядро unit-тестами (`go test ./...`, включно з тестами `proc_windows.go` tree kill + закриття pipe-хендлів, watchdog, конкурентного CAS-захвату між транзакціями `BEGIN IMMEDIATE`, `factory.lock`, `AcquireOrdered`, ізоляції часткового збою батчу)
 
 ## Фаза 2 — Мінімальний робочий конвеєр (`MVP Gate`)
-- [ ] Реалізувати єдиний MVP-рецепт `long_talking_basic` (`config/recipes/long_talking_basic.json`) та Re-fanout для нових брендів; усе, що не `long_talking` -> `UNSUPPORTED_SOURCE`
-- [ ] Додати інгест `yt-dlp` з лімітами (`INGEST_MAX_HEIGHT=1080`, `INGEST_MAX_SOURCE_MINUTES=45`, відхилення `is_live` та без аудіо), `factory source add <url>` і audio-first + мінімальний Triage (`internal/triage/`, `cropdetect`, щільність мовлення)
-- [ ] Додати `config/prompts/` (`extract_clips.md`, `caption.md`) із суворим `{{placeholder}}` рендерером, `429`/`Retry-After` backoff та `"keep_alive": 0` у `internal/llm/`
-- [ ] Підключити батчевий адаптер `faster-whisper`, кеш `data/cache/{source_id}/` (запис LLM лише після Sanity Gate), `cu128` pinning для `torch`-адаптерів та GPU smoke-тест у `doctor` (fallback на CPU для `CTranslate2`)
-- [ ] Реалізувати нарізку, `9:16` blur-fill/center crop, `-fps_mode cfr -r 30 -pix_fmt yuv420p`, `.ass` субтитри зі шрифтами з `data/assets/fonts/` (виняток у `.gitignore`, `fontsdir=data/assets/fonts`), `loudnorm`, `FFMPEG_ENCODER=auto` (`h264_nvenc` -> `libx264` fallback)
-- [ ] Реалізувати `Content Sanity Gate` (`internal/sanity/`, до 2 спроб самокорекції) та Pre-Flight `ffprobe` валідатор (`internal/validator/`)
-- [ ] Реалізувати `manual_outbox` (`outbox/{date}/{account_id}/{publication_id}/`, `factory outbox`, `factory publish confirm`), Drip-Feed/Jitter розклад та `--dry-run`
+- [x] Реалізувати єдиний MVP-рецепт `long_talking_basic` (`config/recipes/long_talking_basic.json`) та Re-fanout для нових брендів; усе, що не `long_talking` -> `UNSUPPORTED_SOURCE`
+- [x] Додати інгест `yt-dlp` з лімітами (`INGEST_MAX_HEIGHT=1080`, `INGEST_MAX_SOURCE_MINUTES=45`, відхилення `is_live` та без аудіо), `factory source add <url>` і audio-first + мінімальний Triage (`internal/triage/`, `cropdetect`, щільність мовлення)
+- [x] Додати `config/prompts/` (`extract_clips.md`, `caption.md`) із суворим `{{placeholder}}` рендерером, `429`/`Retry-After` backoff та `"keep_alive": 0` у `internal/llm/`
+- [x] Підключити батчевий адаптер `faster-whisper`, кеш `data/cache/{source_id}/` (запис LLM лише після Sanity Gate), `cu128` pinning для `torch`-адаптерів та GPU smoke-тест у `doctor` (fallback на CPU для `CTranslate2`)
+- [x] Реалізувати нарізку, `9:16` blur-fill/center crop, `-fps_mode cfr -r 30 -pix_fmt yuv420p`, `.ass` субтитри зі шрифтами з `data/assets/fonts/` (виняток у `.gitignore`, `fontsdir=data/assets/fonts`), `loudnorm`, `FFMPEG_ENCODER=auto` (`h264_nvenc` -> `libx264` fallback)
+- [x] Реалізувати `Content Sanity Gate` (`internal/sanity/`, до 2 спроб самокорекції) та Pre-Flight `ffprobe` валідатор (`internal/validator/`)
+- [x] Реалізувати `manual_outbox` (`outbox/{date}/{account_id}/{publication_id}/`, `factory outbox`, `factory publish confirm`), Drip-Feed/Jitter розклад та `--dry-run`
 - **Ворота MVP:** 1 платформа, 2 бренди, CLI без UI; перехід до Фази 3 після **20 реально опублікованих і підтверджених відео** без дублікатів і завислих процесів.
 
 ## Майбутні фази (орієнтир — не реалізувати до відкриття фази)

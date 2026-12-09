@@ -121,6 +121,9 @@ func TestLoadEnvOverrideAndExtras(t *testing.T) {
 	if errs := cfg.Validate(); len(errs) != 0 {
 		t.Errorf("unexpected validation errors: %v", errs)
 	}
+	if cfg.IngestMaxHeight != 1080 || cfg.IngestMaxSourceMinutes != 45 || cfg.FFMPEGEncoder != "auto" {
+		t.Errorf("unexpected Phase 2 defaults: height=%d mins=%d enc=%q", cfg.IngestMaxHeight, cfg.IngestMaxSourceMinutes, cfg.FFMPEGEncoder)
+	}
 
 	if got, ok := cfg.LookupSecret("PROXY_MOBILE_1_URL"); !ok || got != "socks5://user:pass_file@1.2.3.4:1080" {
 		t.Errorf("LookupSecret(PROXY_MOBILE_1_URL) = %q, %v", got, ok)
@@ -179,10 +182,19 @@ func TestValidateRules(t *testing.T) {
 		{"jitter min equal max", func(c *Config) { c.JitterMinMinutes = 0; c.JitterMaxMinutes = 0 }},
 		{"bad http addr", func(c *Config) { c.HTTPAddr = "not-an-addr" }},
 		{"bad http port", func(c *Config) { c.HTTPAddr = "127.0.0.1:99999" }},
+		{"bad ingest height", func(c *Config) { c.IngestMaxHeight = 80 }},
+		{"bad ingest duration", func(c *Config) { c.IngestMaxSourceMinutes = 500 }},
+		{"bad ffmpeg encoder", func(c *Config) { c.FFMPEGEncoder = "vp9" }},
 	}
 
 	if errs := valid.Validate(); len(errs) != 0 {
 		t.Fatalf("baseline config should be valid, got %v", errs)
+	}
+
+	autoCfg := valid
+	autoCfg.HardwareDevice = "auto"
+	if errs := autoCfg.Validate(); len(errs) != 0 {
+		t.Fatalf("HARDWARE_DEVICE=auto should be valid, got %v", errs)
 	}
 
 	for _, tc := range tests {

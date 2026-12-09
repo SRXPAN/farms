@@ -1,0 +1,185 @@
+package main
+
+import (
+	"context"
+	"encoding/json"
+	"flag"
+	"fmt"
+	"io"
+	"log/slog"
+	"strings"
+	"text/tabwriter"
+	"time"
+
+	"farms/internal/models"
+	"farms/internal/outbox"
+)
+
+func runOutbox(args []string, stdout, stderr io.Writer, logger *slog.Logger) int {
+	fs := flag.NewFlagSet("outbox", flag.ContinueOnError)
+	fs.SetOutput(stderr)
+
+	root := fs.String("root", ".", "коренева директорія")
+	dbPath := fs.String("db", "data/factory.db", "шлях до factory.db")
+	status := fs.String("status", "", "фільтр за статусом (SCHEDULED|EXPORTED|PUBLISHED)")
+	doExport := fs.Bool("export", true, "експортувати заплановані manual_outbox пакети")
+	dryRun := fs.Bool("dry-run", false, "перевірити без запису файлів і змін у БД")
+	asJSON := fs.Bool("json", false, "вивести JSON")
+
+	if err := fs.Parse(args); err != nil {
+		return 2
+	}
+	ctx := context.Background()
+	store, _, err := openMigratedStore(ctx, *root, *dbPath, wasFlagSet(fs, "db"))
+	if err != nil {
+		logger.Error("помилка відкриття БД", "err", err)
+		return 1
+	}
+	defer func() { _ = store.Close() }()
+
+	if *doExport && (*status == "" || *status == string(models.PubScheduled)) {
+		due, err := store.ListOutboxPublications(ctx, string(models.PubScheduled))
+		if err != nil {
+			logger.Error("помилка читання черги outbox", "err", err)
+			return 1
+		}
+		for _, pub := range due {
+			if _, eErr := outbox.ExportPackage(*root, pub, *dryRun); eErr != nil {
+				logger.Error("помилка експорту пакета", "pub_id", pub.ID, "err", eErr)
+				return 1
+			}
+			if !*dryRun {
+				if mErr := store.MarkPublicationExported(ctx, pub.ID, time.Now()); mErr != nil {
+					logger.Error("помилка оновлення статусу EXPORTED", "pub_id", pub.ID, "err", mErr)
+					return 1
+				}
+			}
+		}
+	}
+
+	pubs, err := store.ListOutboxPublications(ctx, *status)
+	if err != nil {
+		logger.Error("помилка списку outbox", "err", err)
+		return 1
+	}
+
+	type outRow struct {
+		ID       string `json:"id"`
+		Date     string `json:"date"`
+		Account  string `json:"account_id"`
+		Platform string `json:"platform"`
+		Status   string `json:"status"`
+		Dir      string `json:"dir"`
+	}
+	rows := make([]outRow, 0, len(pubs))
+	for _, p := range pubs {
+		pkgDir, dateStr, _, _ := outbox.PackageDir(*root, p)
+		rows = append(rows, outRow{ID: p.ID, Date: dateStr, Account: p.AccountID, Platform: p.Platform, Status: p.Status, Dir: pkgDir})
+	}
+
+	if *asJSON {
+		enc := json.NewEncoder(stdout)
+		enc.SetIndent("", "  ")
+		_ = enc.Encode(rows)
+		return 0
+	}
+
+	tw := tabwriter.NewWriter(stdout, 0, 4, 2, ' ', 0)
+	_, _ = fmt.Fprintln(tw, "PUB_ID\tДАТА\tАКАУНТ\tПЛАТФОРМА\tСТАТУС\tПАПКА")
+	for _, r := range rows {
+		_, _ = fmt.Fprintf(tw, "%s\t%s\t%s\t%s\t%s\t%s\n", r.ID, r.Date, r.Account, r.Platform, r.Status, r.Dir)
+	}
+	_ = tw.Flush()
+	return 0
+}
+
+func runPublish(args []string, stdout, stderr io.Writer, logger *slog.Logger) int {
+	if len(args) == 0 || args[0] != "confirm" {
+		_, _ = fmt.Fprintln(stderr, "Використання: factory publish confirm <publication_id> --url <post_url>")
+		return 2
+	}
+	fs := flag.NewFlagSet("publish confirm", flag.ContinueOnError)
+	fs.SetOutput(stderr)
+
+	root := fs.String("root", ".", "коренева директорія")
+	dbPath := fs.String("db", "data/factory.db", "шлях до factory.db")
+	postURL := fs.String("url", "", "публічне посилання на опубліковане відео")
+
+	reordered := reorderFlagsBeforePositional(args[1:], map[string]bool{"root": true, "db": true, "url": true})
+	if err := fs.Parse(reordered); err != nil {
+		return 2
+	}
+	if fs.NArg() != 1 || strings.TrimSpace(*postURL) == "" {
+		_, _ = fmt.Fprintln(stderr, "Використання: factory publish confirm <publication_id> --url <post_url>")
+		return 2
+	}
+
+	ctx := context.Background()
+	store, _, err := openMigratedStore(ctx, *root, *dbPath, wasFlagSet(fs, "db"))
+	if err != nil {
+		logger.Error("помилка відкриття БД", "err", err)
+		return 1
+	}
+	defer func() { _ = store.Close() }()
+
+	pubID := fs.Arg(0)
+	if err := store.ConfirmPublication(ctx, pubID, *postURL, time.Now()); err != nil {
+		logger.Error("помилка підтвердження публікації", "pub_id", pubID, "err", err)
+		return 1
+	}
+	_, _ = fmt.Fprintf(stdout, "Підтверджено публікацію %s -> PUBLISHED (%s)\n", pubID, strings.TrimSpace(*postURL))
+	return 0
+}
+
+func runApprove(args []string, stdout, stderr io.Writer, logger *slog.Logger) int {
+	fs := flag.NewFlagSet("approve", flag.ContinueOnError)
+	fs.SetOutput(stderr)
+
+	root := fs.String("root", ".", "коренева директорія")
+	dbPath := fs.String("db", "data/factory.db", "шлях до factory.db")
+	reordered := reorderFlagsBeforePositional(args, map[string]bool{"root": true, "db": true})
+	if err := fs.Parse(reordered); err != nil {
+		return 2
+	}
+	if fs.NArg() != 1 {
+		_, _ = fmt.Fprintln(stderr, "Використання: factory approve [прапорці] <variant_id>")
+		return 2
+	}
+
+	ctx := context.Background()
+	store, _, err := openMigratedStore(ctx, *root, *dbPath, wasFlagSet(fs, "db"))
+	if err != nil {
+		logger.Error("помилка відкриття БД", "err", err)
+		return 1
+	}
+	defer func() { _ = store.Close() }()
+
+	varID := fs.Arg(0)
+	if err := store.ApproveVariant(ctx, varID, time.Now()); err != nil {
+		logger.Error("помилка схвалення варіанта", "variant_id", varID, "err", err)
+		return 1
+	}
+	_, _ = fmt.Fprintf(stdout, "Варіант %s схвалено -> READY\n", varID)
+	return 0
+}
+
+func reorderFlagsBeforePositional(args []string, valueFlags map[string]bool) []string {
+	var flags, pos []string
+	for i := 0; i < len(args); i++ {
+		a := args[i]
+		if strings.HasPrefix(a, "-") && a != "-" {
+			flags = append(flags, a)
+			name := strings.TrimLeft(a, "-")
+			if eq := strings.IndexByte(name, '='); eq >= 0 {
+				continue
+			}
+			if valueFlags[name] && i+1 < len(args) {
+				i++
+				flags = append(flags, args[i])
+			}
+			continue
+		}
+		pos = append(pos, a)
+	}
+	return append(flags, pos...)
+}

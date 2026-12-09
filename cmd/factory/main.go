@@ -14,6 +14,7 @@ import (
 	"farms/internal/db"
 	"farms/internal/doctor"
 	"farms/internal/mapgen"
+	"farms/internal/toolchain"
 	"farms/migrations"
 )
 
@@ -21,6 +22,7 @@ import (
 const Version = "0.1.0-phase1"
 
 func main() {
+	_ = toolchain.Resolve(".").ActivateProcess()
 	logger := slog.New(slog.NewTextHandler(os.Stderr, &slog.HandlerOptions{Level: slog.LevelInfo}))
 	os.Exit(run(os.Args[1:], os.Stdout, os.Stderr, logger))
 }
@@ -40,6 +42,16 @@ func run(args []string, stdout, stderr io.Writer, logger *slog.Logger) int {
 		return runBrand(args[1:], stdout, stderr, logger)
 	case "account":
 		return runAccount(args[1:], stdout, stderr, logger)
+	case "source":
+		return runSource(args[1:], stdout, stderr, logger)
+	case "outbox":
+		return runOutbox(args[1:], stdout, stderr, logger)
+	case "publish":
+		return runPublish(args[1:], stdout, stderr, logger)
+	case "approve":
+		return runApprove(args[1:], stdout, stderr, logger)
+	case "run":
+		return runPipelineCommand(args[1:], stdout, stderr, logger)
 	case "status":
 		return runStatus(args[1:], stdout, stderr, logger)
 	case "retry":
@@ -69,8 +81,9 @@ func runDoctor(args []string, stdout, stderr io.Writer, logger *slog.Logger) int
 		return 2
 	}
 
+	_ = toolchain.Resolve(*root).ActivateProcess()
 	resolvedEnv := resolveDoctorEnvPath(*root, *envPath, wasFlagSet(fs, "env"))
-	checks := doctor.Run(context.Background(), doctor.DefaultDeps(), *root, resolvedEnv)
+	checks := doctor.Run(context.Background(), doctor.DefaultDepsForRoot(*root), *root, resolvedEnv)
 
 	var err error
 	if *asJSON {
@@ -182,15 +195,17 @@ func printUsage(w io.Writer) {
             Прапорці: --root . --file PROJECT_MAP.md --check
   brand     Керування брендами: add | list | pause | resume
   account   Керування акаунтами платформ: add | list | pause | resume | ban
+  source    Керування донорами: add <url> | list
+  outbox    Експорт/список ручних публікацій (manual_outbox)
+  publish   Підтвердження публікації: publish confirm <publication_id> --url <post_url>
+  approve   Схвалення варіанта в REVIEW_BUFFER: approve <variant_id>
+  run       Запустити одноразовий конвеєр обробки (--dry-run)
   status    Показати стан демона, лічильники статусів та проблемні задачі (--json)
   retry     Повторити збійну задачу: retry [--force-reupload] <source|clip|variant|publication> <id>
   version   Показати версію програми
   help      Показати цю довідку
 
 Заплановані команди:
-  source    Додати джерело в чергу (Фаза 2+)
-  outbox    Експорт/підтвердження ручних публікацій (Фаза 2+)
-  run       Запустити одноразовий конвеєр обробки (Фаза 2+)
   serve     Запустити оркестратор, Web UI та Telegram-бота (Фаза 3+)
 `, Version)
 }

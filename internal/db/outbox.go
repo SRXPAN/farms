@@ -1,0 +1,207 @@
+package db
+
+import (
+	"context"
+	"database/sql"
+	"errors"
+	"fmt"
+	"strings"
+	"time"
+
+	"farms/internal/models"
+)
+
+// Publication mirrors one row in the publications table.
+type Publication struct {
+	ID                 string  `json:"id"`
+	VariantID          string  `json:"variant_id"`
+	AccountID          string  `json:"account_id"`
+	Platform           string  `json:"platform"`
+	CaptionText        string  `json:"caption_text"`
+	CommitPointReached int     `json:"commit_point_reached"`
+	ScheduledAt        string  `json:"scheduled_at"`
+	PublishedAt        *string `json:"published_at,omitempty"`
+	ExternalPostID     *string `json:"external_post_id,omitempty"`
+	PostURL            *string `json:"post_url,omitempty"`
+	RedirectSlug       *string `json:"redirect_slug,omitempty"`
+	Status             string  `json:"status"`
+	RetryCount         int     `json:"retry_count"`
+	ErrorCode          *string `json:"error_code,omitempty"`
+	ErrorReason        *string `json:"error_reason,omitempty"`
+	CreatedAt          string  `json:"created_at"`
+	UpdatedAt          string  `json:"updated_at"`
+}
+
+// PublicationDetail combines publication fields with brand/account/variant metadata for outbox export (never proxies).
+type PublicationDetail struct {
+	Publication
+	BrandID        string
+	BrandName      string
+	TargetTimezone string
+	OfferURL       string
+	CTAMode        string
+	CTAText        string
+	Handle         string
+	ExecutionMode  string
+	VideoPath      string
+	CoverPath      string
+	DurationSec    float64
+}
+
+// CreateOrGetPublication idempotently creates a SCHEDULED publication for (variant_id, platform) when non-SUPERSEDED.
+func (s *Store) CreateOrGetPublication(ctx context.Context, p Publication, now time.Time) (Publication, bool, error) {
+	if strings.TrimSpace(p.ID) == "" {
+		p.ID = "pub_" + shortHashHex(p.VariantID+":"+p.Platform+":"+FormatTime(now), 10)
+	}
+	if !models.IsValidSafeID(p.ID) {
+		return Publication{}, false, fmt.Errorf("небезпечний publication_id %q", p.ID)
+	}
+	ts := FormatTime(now)
+	var out Publication
+	var existed bool
+
+	err := s.WithWriteTx(ctx, func(conn *sql.Conn) error {
+		const selQ = `
+SELECT id, variant_id, account_id, platform, caption_text, commit_point_reached,
+       scheduled_at, published_at, external_post_id, post_url, redirect_slug,
+       status, retry_count, error_code, error_reason, created_at, updated_at
+FROM publications
+WHERE variant_id = ? AND platform = ? AND status != 'SUPERSEDED'`
+		existing, sErr := scanPublication(conn.QueryRowContext(ctx, selQ, p.VariantID, p.Platform))
+		if sErr == nil {
+			out, existed = existing, true
+			return nil
+		}
+		if !errors.Is(sErr, sql.ErrNoRows) {
+			return sErr
+		}
+
+		const insQ = `
+INSERT INTO publications(
+    id, variant_id, account_id, platform, caption_text, scheduled_at, redirect_slug, status, created_at, updated_at
+) VALUES(?, ?, ?, ?, ?, ?, ?, 'SCHEDULED', ?, ?)`
+		if _, iErr := conn.ExecContext(ctx, insQ, p.ID, p.VariantID, p.AccountID, p.Platform, p.CaptionText, p.ScheduledAt, p.RedirectSlug, ts, ts); iErr != nil {
+			return iErr
+		}
+		p.Status, p.CreatedAt, p.UpdatedAt = string(models.PubScheduled), ts, ts
+		out = p
+		return nil
+	})
+	return out, existed, err
+}
+
+// AccountScheduledCountsByLocalDate counts non-superseded/non-failed publications per YYYY-MM-DD in tzName.
+func (s *Store) AccountScheduledCountsByLocalDate(ctx context.Context, accountID, tzName string) (map[string]int, error) {
+	if strings.TrimSpace(tzName) == "" {
+		tzName = "UTC"
+	}
+	loc, err := time.LoadLocation(tzName)
+	if err != nil {
+		return nil, err
+	}
+
+	rows, err := s.reader.QueryContext(ctx, `
+SELECT scheduled_at FROM publications
+WHERE account_id = ? AND status NOT IN ('SUPERSEDED', 'FAILED')`, accountID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+
+	counts := make(map[string]int)
+	for rows.Next() {
+		var raw string
+		if err := rows.Scan(&raw); err != nil {
+			return nil, err
+		}
+		if parsed, pErr := ParseTime(raw); pErr == nil {
+			counts[parsed.In(loc).Format("2006-01-02")]++
+		}
+	}
+	return counts, rows.Err()
+}
+
+// MarkPublicationExported moves a manual_outbox publication SCHEDULED -> EXPORTED.
+func (s *Store) MarkPublicationExported(ctx context.Context, pubID string, now time.Time) error {
+	return s.AdvanceStatus(ctx, TablePublications, pubID, string(models.PubScheduled), string(models.PubExported), now)
+}
+
+// ConfirmPublication marks an EXPORTED publication as PUBLISHED and records post_url and published_at.
+func (s *Store) ConfirmPublication(ctx context.Context, pubID, postURL string, now time.Time) error {
+	postURL = strings.TrimSpace(postURL)
+	if postURL == "" {
+		return errors.New("необхідно вказати --url опублікованого відео")
+	}
+	ts := FormatTime(now)
+	return s.WithWriteTx(ctx, func(conn *sql.Conn) error {
+		const q = `
+UPDATE publications
+SET status = 'PUBLISHED', post_url = ?, published_at = ?, updated_at = ?
+WHERE id = ? AND status = 'EXPORTED'
+RETURNING id`
+		var retID string
+		err := conn.QueryRowContext(ctx, q, postURL, ts, ts, pubID).Scan(&retID)
+		if errors.Is(err, sql.ErrNoRows) {
+			return fmt.Errorf("публікацію %q у статусі EXPORTED не знайдено", pubID)
+		}
+		return err
+	})
+}
+
+// ListOutboxPublications returns manual_outbox publications with variant/brand/account details.
+func (s *Store) ListOutboxPublications(ctx context.Context, statusFilter string) ([]PublicationDetail, error) {
+	q := `
+SELECT p.id, p.variant_id, p.account_id, p.platform, p.caption_text, p.commit_point_reached,
+       p.scheduled_at, p.published_at, p.external_post_id, p.post_url, p.redirect_slug,
+       p.status, p.retry_count, p.error_code, p.error_reason, p.created_at, p.updated_at,
+       b.id, b.name, b.target_timezone, b.offer_url,
+       pa.cta_mode, COALESCE(NULLIF(pa.cta_text_override, ''), b.cta_text),
+       pa.handle, pa.execution_mode,
+       COALESCE(v.video_path, ''), COALESCE(v.cover_path, ''), COALESCE(v.duration_sec, 0)
+FROM publications p
+JOIN variants v ON v.id = p.variant_id
+JOIN brands b ON b.id = v.brand_id
+JOIN platform_accounts pa ON pa.id = p.account_id
+WHERE pa.execution_mode = 'manual_outbox'`
+	var args []any
+	if strings.TrimSpace(statusFilter) != "" {
+		q += " AND p.status = ?"
+		args = append(args, strings.TrimSpace(statusFilter))
+	}
+	q += " ORDER BY p.scheduled_at ASC, p.id ASC"
+
+	rows, err := s.reader.QueryContext(ctx, q, args...)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+
+	var out []PublicationDetail
+	for rows.Next() {
+		var d PublicationDetail
+		err := rows.Scan(
+			&d.ID, &d.VariantID, &d.AccountID, &d.Platform, &d.CaptionText, &d.CommitPointReached,
+			&d.ScheduledAt, &d.PublishedAt, &d.ExternalPostID, &d.PostURL, &d.RedirectSlug,
+			&d.Status, &d.RetryCount, &d.ErrorCode, &d.ErrorReason, &d.CreatedAt, &d.UpdatedAt,
+			&d.BrandID, &d.BrandName, &d.TargetTimezone, &d.OfferURL,
+			&d.CTAMode, &d.CTAText,
+			&d.Handle, &d.ExecutionMode,
+			&d.VideoPath, &d.CoverPath, &d.DurationSec,
+		)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, d)
+	}
+	return out, rows.Err()
+}
+
+func scanPublication(r rowScanner) (Publication, error) {
+	var p Publication
+	err := r.Scan(
+		&p.ID, &p.VariantID, &p.AccountID, &p.Platform, &p.CaptionText, &p.CommitPointReached,
+		&p.ScheduledAt, &p.PublishedAt, &p.ExternalPostID, &p.PostURL, &p.RedirectSlug,
+		&p.Status, &p.RetryCount, &p.ErrorCode, &p.ErrorReason, &p.CreatedAt, &p.UpdatedAt,
+	)
+	return p, err
+}

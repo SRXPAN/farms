@@ -3,7 +3,10 @@ package doctor
 import (
 	"context"
 	"fmt"
+	"strings"
 	"time"
+
+	"farms/internal/toolchain"
 )
 
 type binSpec struct {
@@ -22,13 +25,14 @@ var binarySpecs = []binSpec{
 	{name: "node", args: []string{"--version"}, required: false},
 }
 
-func checkBinaries(ctx context.Context, deps Deps) []Check {
-	checks := make([]Check, 0, len(binarySpecs)+1)
+func checkBinaries(ctx context.Context, deps Deps, layout toolchain.Layout) []Check {
+	checks := make([]Check, 0, len(binarySpecs)+2)
 
 	for _, spec := range binarySpecs {
-		checks = append(checks, probeBinary(ctx, deps, spec))
+		checks = append(checks, probeBinary(ctx, deps, layout, spec))
 	}
 
+	checks = append(checks, checkFonts(layout))
 	checks = append(checks, Check{
 		Name:     "camoufox",
 		Status:   StatusSKIP,
@@ -39,7 +43,7 @@ func checkBinaries(ctx context.Context, deps Deps) []Check {
 	return checks
 }
 
-func probeBinary(ctx context.Context, deps Deps, spec binSpec) Check {
+func probeBinary(ctx context.Context, deps Deps, layout toolchain.Layout, spec binSpec) Check {
 	path, err := deps.LookPath(spec.name)
 	if err != nil {
 		st := StatusWARN
@@ -72,26 +76,57 @@ func probeBinary(ctx context.Context, deps Deps, spec binSpec) Check {
 		}
 	}
 
+	tag := ""
+	if layout.IsBundledPath(path) {
+		tag = " [bundled]"
+	}
+
 	if spec.name == "yt-dlp" {
 		if msg, stale := checkYtDlpFreshness(ver, deps.Now()); stale {
 			return Check{
 				Name:     spec.name,
 				Status:   StatusWARN,
-				Detail:   fmt.Sprintf("%s (%s) — %s", path, ver, msg),
+				Detail:   fmt.Sprintf("%s%s (%s) — %s", path, tag, ver, msg),
 				Required: spec.required,
 			}
 		}
 	}
 
-	detail := path
+	detail := path + tag
 	if ver != "" {
-		detail = fmt.Sprintf("%s (%s)", path, ver)
+		detail = fmt.Sprintf("%s%s (%s)", path, tag, ver)
 	}
 	return Check{
 		Name:     spec.name,
 		Status:   StatusOK,
 		Detail:   detail,
 		Required: spec.required,
+	}
+}
+
+func checkFonts(layout toolchain.Layout) Check {
+	fonts, err := layout.FontFiles()
+	if err != nil {
+		return Check{
+			Name:     "fonts",
+			Status:   StatusWARN,
+			Detail:   fmt.Sprintf("помилка читання %s: %v", layout.FontsDir, err),
+			Required: false,
+		}
+	}
+	if len(fonts) == 0 {
+		return Check{
+			Name:     "fonts",
+			Status:   StatusWARN,
+			Detail:   fmt.Sprintf("не знайдено .ttf/.otf шрифтів у %s (потрібно для субтитрів Фази 2)", layout.FontsDir),
+			Required: false,
+		}
+	}
+	return Check{
+		Name:     "fonts",
+		Status:   StatusOK,
+		Detail:   fmt.Sprintf("%d шрифт(ів) у %s (%s)", len(fonts), layout.FontsDir, strings.Join(fonts, ", ")),
+		Required: false,
 	}
 }
 

@@ -1,0 +1,23 @@
+[project]
+name = "farms-adapter-ffmpeg-stable-ts"
+version = "0.1.0"
+description = "9:16 FFmpeg + ASS karaoke renderer with Safe Zones, loudnorm, and NVENC/AMF/x264 fallback"
+requires-python = ">=3.11,<3.12"
+dependencies = [
+  "pydantic>=2.7",
+]
+
+[dependency-groups]
+dev = [
+  "pytest>=8.0",
+  "ruff>=0.8",
+]
+
+[[tool.uv.index]]
+name = "pytorch-cu128"
+url = "https://download.pytorch.org/whl/cu128"
+explicit = true
+
+[tool.ruff]
+line-length = 110
+target-version = "py311"

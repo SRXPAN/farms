@@ -18,15 +18,22 @@
 
 | Пакет | Опис | Файли | Тести |
 |---|---|---|---|
-| `farms/cmd/factory` | Command factory is the Fast-Core Frankenstein Content Factory CLI entrypoint. | `cli_ops.go`, `cli_registry.go`, `main.go` | так |
+| `farms/cmd/factory` | Command factory is the Fast-Core Frankenstein Content Factory CLI entrypoint. | `cli_ops.go`, `cli_outbox.go`, `cli_registry.go`, `cli_run.go`, `cli_source.go`, `main.go` | так |
 | `farms/internal/config` | Package config loads, validates, and redacts runtime configuration from .env files and process environment variables. | `config.go`, `dotenv.go` | так |
-| `farms/internal/db` | Package db manages SQLite writer/reader pools, migrations, daemon locking, and atomic CAS state transitions. | `claim.go`, `db.go`, `lock_other.go`, `lock_windows.go`, `migrate.go`, `ops.go`, `registry.go` | так |
-| `farms/internal/doctor` | Package doctor probes system binaries, environment configuration, GPU, LLM, disk space, and runtime directories before starting the factory. | `checks_bin.go`, `checks_env.go`, `disk_other.go`, `disk_windows.go`, `doctor.go`, `report.go` | так |
+| `farms/internal/db` | Package db manages SQLite writer/reader pools, migrations, daemon locking, and atomic CAS state transitions. | `claim.go`, `db.go`, `lock_other.go`, `lock_windows.go`, `migrate.go`, `ops.go`, `outbox.go`, `pipeline.go`, `registry.go`, `sources.go`, `variants.go` | так |
+| `farms/internal/doctor` | Package doctor probes system binaries, environment configuration, GPU, LLM, disk space, and runtime directories before starting the factory. | `checks_bin.go`, `checks_ct2.go`, `checks_env.go`, `disk_other.go`, `disk_windows.go`, `doctor.go`, `report.go` | так |
 | `farms/internal/events` | Package events provides secret redaction, rotating structured logging, and the SQLite-backed PipelineEvent bus. | `bus.go`, `logger.go`, `redactor.go` | так |
+| `farms/internal/llm` | Package llm provides a strict placeholder prompt renderer, rate-limit-aware OpenAI/Ollama JSON client, and Sanity-gated disk caching. | `cache.go`, `client.go`, `prompts.go` | так |
 | `farms/internal/mapgen` | Package mapgen scans the repository and deterministically generates the auto-managed section of PROJECT_MAP.md between AUTO markers. | `mapgen.go`, `scan.go` | так |
 | `farms/internal/models` | Package models defines shared domain types, enums, and JSON IPC contracts used between the Go orchestrator and external adapters. | `contracts.go`, `states.go` | так |
-| `farms/internal/orchestrator` | Package orchestrator manages resource semaphore pools and lock ordering rules to prevent VRAM OOMs and deadlocks across concurrent workers. | `locks.go` | так |
-| `farms/internal/runner` | Package runner executes isolated external adapters inside OS process trees with watchdogs, 16 MB JSONL streaming, secret guards, and batch isolation. | `manifest.go`, `proc_other.go`, `proc_windows.go`, `runner.go` | так |
+| `farms/internal/orchestrator` | Package orchestrator manages resource semaphore pools and lock ordering rules to prevent VRAM OOMs and deadlocks across concurrent workers. | `locks.go`, `schedule.go` | так |
+| `farms/internal/pipeline` | Package pipeline coordinates Phase 2 end-to-end execution across ingestion, triage, transcription, LLM mutation, 9:16 rendering, validation, and manual_outbox export. | `engine.go`, `helpers.go`, `stages_fanout.go`, `stages_ingest.go`, `stages_render.go` | так |
+| `farms/internal/recipes` | Package recipes loads declarative JSON processing recipes and computes brand re-fanout assignments. | `recipes.go` | так |
+| `farms/internal/runner` | Package runner executes isolated external adapters inside OS process trees with watchdogs, 16 MB JSONL streaming, secret guards, and batch isolation. | `manifest.go`, `proc_other.go`, `proc_windows.go`, `runner.go`, `whisper.go` | так |
+| `farms/internal/sanity` | Package sanity enforces the Content Sanity Gate for language matching, LLM refusal detection, stopword euphemisms, and speaking-rate duration bounds. | `loader.go`, `sanity.go` | так |
+| `farms/internal/toolchain` | Package toolchain resolves bundled portable binaries under tools/, configures isolated subprocess environments, and auto-detects host hardware capabilities. | `detect.go`, `toolchain.go` | так |
+| `farms/internal/triage` | Package triage classifies media donors by aspect ratio, cropdetect pillarboxing, duration, and speech density before heavy processing. | `triage.go` | так |
+| `farms/internal/validator` | Package validator runs pre-flight ffprobe and audio loudness checks on rendered 9:16 videos before publication. | `validator.go` | так |
 
 ## Контракти (`contracts/*.schema.json`)
 
@@ -45,30 +52,35 @@
 
 ## Рецепти обробки (`config/recipes/*.json`)
 
-_Рецепти ще не створені (очікуються з Фази 2 згідно з YAGNI)._
+| Файл | ID рецепта | Тип донора |
+|---|---|---|
+| `config/recipes/long_talking_basic.json` | `long_talking_basic` | `long_talking` |
 
 ## Адаптери (`adapters/**/adapter.json`)
 
-_Адаптери ще не зареєстровані (очікуються з Фази 2 згідно з YAGNI)._
+| Назва | Етап | Runtime | GPU | Timeout / Idle (с) | Batch | Шлях |
+|---|---|---|---|---|---|---|
+| `faster-whisper` | `ingestion` | `uv-python` | true | 900 / 120 | true | `adapters/ingestion/faster_whisper/adapter.json` |
+| `yt-dlp` | `ingestion` | `uv-python` | false | 600 / 120 | false | `adapters/ingestion/yt_dlp/adapter.json` |
+| `ffmpeg-stable-ts` | `renderer` | `uv-python` | false | 600 / 120 | false | `adapters/renderer/ffmpeg_stable_ts/adapter.json` |
 <!-- AUTO:END -->
 
 ## Як запускати
 
-Якщо `go` ще не підхопився в поточному терміналі через `PATH`, використовуй повний шлях `C:\Program Files\Go\bin\go.exe` і локальний кеш проєкту:
+Ядро `factory.exe` автоматично підхоплює портативні утиліти з `tools/` (`ffmpeg`, `ffprobe`, `yt-dlp`, `exiftool`, `uv`, `python`, `python-cache`) і має fallback на системний `PATH`.
 
 ```powershell
-$env:GOCACHE='c:\Users\vadek\Farms\.cache\go-build'
-$env:GOMODCACHE='c:\Users\vadek\Farms\.cache\gomod'
-$env:GOPATH='c:\Users\vadek\Farms\.cache\gopath'
-$env:GOTOOLCHAIN='local'
-Set-Location c:\Users\vadek\Farms
+$env:GOCACHE = Join-Path $PWD '.cache\go-build'
+$env:GOMODCACHE = Join-Path $PWD '.cache\gomod'
+$env:GOPATH = Join-Path $PWD '.cache\gopath'
+$env:GOTOOLCHAIN = 'local'
 
 # Тести, лінтер і карта
-& 'C:\Program Files\Go\bin\go.exe' test ./...
-& 'C:\Program Files\Go\bin\go.exe' vet ./...
+go test ./...
+go vet ./...
 
 # Збірка, карта, діагностика
-& 'C:\Program Files\Go\bin\go.exe' build -o bin\factory.exe .\cmd\factory
+go build -o bin\factory.exe .\cmd\factory
 .\bin\factory.exe map
 .\bin\factory.exe map --check
 .\bin\factory.exe doctor
