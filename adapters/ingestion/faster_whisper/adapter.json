@@ -12,7 +12,7 @@
   ],
   "schema_version": "1.1",
   "min_tool_version": "1.0.0",
-  "timeout_sec": 900,
+  "timeout_sec": 3600,
   "idle_timeout_sec": 120,
   "supports_batch": true
 }

@@ -192,7 +192,8 @@ func (s *Store) RecordFailure(
 		var nextRetryAt any
 		newRetries := retryCount
 		finalCode := string(errCode)
-		finalReason := redactedReason
+		// error_code is stored separately: never repeat it as the reason prefix ("CODE: CODE: ...").
+		finalReason := strings.TrimSpace(strings.TrimPrefix(redactedReason, finalCode+":"))
 
 		switch {
 		case table == TablePublications && commitPoint == 1:

@@ -59,6 +59,21 @@ FW.fmtTime = function (iso) {
   const d = new Date(iso);
   return isNaN(d) ? iso : d.toLocaleString();
 };
+// fmtClock renders any ISO/RFC3339 timestamp (Go events and adapter events alike, both UTC on the
+// wire) as local browser time HH:MM:SS, so the live log has one time zone.
+FW.fmtClock = function (iso) {
+  const d = new Date(iso);
+  if (!iso || isNaN(d)) return '';
+  return d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit', hour12: false });
+};
+// errText joins error_code and error_reason without repeating the code ("CODE: CODE: …").
+FW.errText = function (code, reason) {
+  code = code || '';
+  reason = (reason || '').trim();
+  if (!code) return reason;
+  if (!reason) return code;
+  return reason.startsWith(code) ? reason : code + ': ' + reason;
+};
 FW.fmtMs = function (ms) {
   ms = Number(ms) || 0;
   const s = ms / 1000;
@@ -97,6 +112,24 @@ FW.retryButton = (entity, id) =>
     }),
   });
 
+// retryCell: FAILED/QUARANTINE/NEEDS_HUMAN -> Retry; waiting in backoff (next_retry_at in the
+// future) -> next attempt time + «Retry now» (ends the backoff and runs it immediately).
+FW.retryCell = function (entity, row) {
+  if (/^(FAILED|QUARANTINE|NEEDS_HUMAN)$/.test(row.status)) return FW.retryButton(entity, row.id);
+  const next = row.next_retry_at ? new Date(row.next_retry_at) : null;
+  if (!next || isNaN(next) || next <= new Date()) return '';
+  return FW.el('div', { class: 'row wrap' },
+    FW.el('span', { class: 'muted small', text: 'спроба о ' + FW.fmtClock(row.next_retry_at) }),
+    FW.el('button', {
+      class: 'btn small primary', text: 'Retry now',
+      onclick: (e) => FW.busy(e.target, async () => {
+        await FW.api('POST', '/api/retry-now', { entity, id: row.id });
+        FW.toast('Backoff знято — ' + entity + '/' + row.id + ' обробляється зараз', 'ok');
+        FW.emit('refresh');
+      }),
+    }));
+};
+
 FW.registerTab = function (name, onShow) { FW.tabs[name] = onShow; };
 FW.showTab = function (name) {
   if (!FW.tabs[name]) name = 'dashboard';
@@ -113,7 +146,7 @@ function connectEvents() {
   es.addEventListener('run', (e) => {
     const run = JSON.parse(e.data);
     const pill = document.getElementById('run-pill');
-    pill.textContent = run.running ? (run.dry_run ? 'Конвеєр: Dry-Run…' : 'Конвеєр: Run…') : 'Конвеєр: idle';
+    pill.textContent = run.running ? 'Задача: ' + (run.kind || 'Run') + '…' : 'Конвеєр: idle';
     pill.classList.toggle('running', run.running);
     if (FW.lastRunning && !run.running) FW.emit('refresh');
     FW.lastRunning = run.running;
@@ -138,7 +171,6 @@ document.addEventListener('DOMContentLoaded', () => {
   document.querySelectorAll('.tabs button').forEach((b) => b.addEventListener('click', () => { location.hash = b.dataset.tab; }));
   window.addEventListener('hashchange', () => FW.showTab(location.hash.slice(1)));
   FW.on('refresh', () => FW.current && FW.tabs[FW.current]());
-  FW.registerTab('topics', () => {}); // static description until Wave 3 (Topic-First Autopilot)
   loadInfo();
   connectEvents();
   FW.showTab(location.hash.slice(1) || 'dashboard');

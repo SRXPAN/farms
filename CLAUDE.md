@@ -7,9 +7,9 @@
 **«Fast-Core Frankenstein Farm»:**
 - **Ядро на Go (`go 1.23+`)** — єдиний `factory.exe`: SQLite (`modernc.org/sqlite`), оркестратор рецептів, черги, Content Sanity Gate, валідатор, диспетчер процесів (Windows Job Objects), локальний Workbench UI.
 - **Ізольовані адаптери (`adapters/<stage>/<name>/`)** — не пишемо з нуля те, що вирішили open-source інструменти (`yt-dlp`, `faster-whisper`, FFmpeg/libass, `ExifTool`…). Кожен живе у власному середовищі (`binary` або `uv` + Python 3.11) і говорить із ядром лише через JSON/JSONL-контракт.
-- **Local-First:** оркестрація, БД, черги, медіа й рендер — 100% локально. Зовнішні сервіси — лише хмарний LLM API (Gemini/OpenAI, якщо не локальна модель), а з наступних фаз — проксі, Telegram, R2, редирект-домен.
+- **Local-First:** оркестрація, БД, черги, медіа й рендер — 100% локально. Зовнішні сервіси — лише хмарний LLM API (Gemini/OpenAI, якщо не локальна модель), а з наступних фаз — проксі, Telegram, R2, редирект-домен. Для Фази 2.7 дозволено також `edge-tts` (хмарний TTS Microsoft, без навантаження на GPU; локальний `kokoro` — опція на майбутнє).
 
-**Режими продукту:** (1) донорський `long_talking_basic` (активний, Фаза 2); (2) **Topic-First Autopilot** — користувач вводить лише тему (напр. `"GTA 6"`), ферма шукає чисті вихідники, тегує плани через Gemini Vision, пише сценарій + кадрівку з пам'яттю знятих кутів, озвучує й монтує по сценах (Фаза 2.7 / Хвиля 3, специфікація — `docs/future_phases.md`, старт лише за командою користувача).
+**Режими продукту:** (1) донорський `long_talking_basic` (Фаза 2); (2) **Topic-First Autopilot** (`topic_autopilot`, Фаза 2.7): тема (напр. `"GTA 6"`) -> чисті вихідники -> Gemini Vision тегує плани -> сценарій + кадрівка з пам'яттю кутів -> edge-tts -> монтаж по сценах. Ролики обох режимів зараховуються у ворота MVP (20 відео).
 
 **Реальне залізо (Windows 10):** AMD Radeon RX 6600 XT -> `HARDWARE_DEVICE=auto` дає ML на CPU (`faster-whisper` CTranslate2 `cpu/int8`, локальні моделі в `tools/models/`), кодер `h264_amf` з fallback на `libx264`. NVIDIA — опціональна підтримка: `cuda` + `h264_nvenc` (`NVENC` не займає `GPU_LOCK`); для Blackwell (`sm_120`) `torch`-адаптери фіксують `torch>=2.7` з індексу `cu128`, драйвер `>= 570` (перевіряє `factory doctor`).
 
@@ -51,7 +51,7 @@
 - **Шляхи:** адаптер працює з `cwd = AdapterDir`, тому **всі шляхи в запиті абсолютні**: `pipeline.BuildEngine` робить корінь абсолютним, раннер додатково абсолютизує `workdir`.
 - **Атомарність:** артефакти пишуться в `*.part` -> `fsync` -> `rename`; `recover_stuck_jobs()` видаляє сироти `*.part`.
 - **Батчинг і poison-pill:** `items[]` (`{item_id, payload}`); кожен готовий елемент -> `PipelineEvent(DONE, item_id, artifact_path)`. При збої фіксуються лише елементи з `DONE`, `retry_count++` — лише для незавершених. `AdapterResult.ok=false` — тільки фатальна помилка старту.
-- **Потоки і секрети:** `stdin` = `AdapterRequest`, `stdout` = JSONL `PipelineEvent` + фінальний `AdapterResult`, `stderr` -> `logs/factory.log` через Redactor. Секрети ніколи не йдуть в `argv` — лише `stdin`/env. `error_reason` і `step_label` редагуються (`Config.SecretValues()` + regex `scheme://user:pass@host`).
+- **Потоки і секрети:** `stdin` = `AdapterRequest`, `stdout` = JSONL `PipelineEvent` + фінальний `AdapterResult`, `stderr` -> `logs/factory.log` через Redactor. Секрети ніколи не йдуть в `argv` — лише `stdin`/env. `error_reason` і `step_label` редагуються (`Config.SecretValues()` + regex `scheme://user:pass@host`). Python-адаптери завжди працюють з UTF-8 stdio: раннер задає `PYTHONUTF8=1` і `PYTHONIOENCODING=utf-8`, адаптери викликають `force_utf8_stdio()` (інакше Windows-пайпи йдуть у cp1251).
 - **Безпечні імена:** у шляхах `temp/`, `data/cache/`, `outbox/` — лише ASCII ID `^[a-z0-9_-]{1,64}$` і фіксовані імена (`video.mp4`, `subs.ass`, `cover.jpg`, `caption.txt`, `meta.json`).
 - **`brand_id` у батчах** підставляє раннер з мапи `item_id -> brand_id`.
 - **Кеш:** `data/cache/{source_id}/` (`transcript.json`, `llm/{prompt_id}_{sha256}.json`) перевикористовується лише після валідації схеми (LLM — лише після Sanity Gate); важкі медіа — у `temp/{source_id}/`.
@@ -59,12 +59,12 @@
 
 ### 2.2. Інгест і Triage (Фаза 2)
 - Лише прямий IP хоста (без проксі). Спершу `yt-dlp --dump-json`: відхиляти стріми (`is_live` / `duration == null`), донорів довших за `INGEST_MAX_SOURCE_MINUTES`, без аудіо (`acodec == none`). Якість <= `INGEST_MAX_HEIGHT`.
-- **Audio-first (> 180 с):** спершу лише аудіо (`-f ba`) + 3-секундний probe 360p для `cropdetect`; відео кліпу — `cut_section` (`--download-sections` + `--force-keyframes-at-cuts`) із запасом `pad_ms`.
+- **Audio-first (> 180 с):** спершу лише аудіо (`-f ba`) + 3-секундний probe 360p для `cropdetect`; відео кліпу — `cut_section` (`--download-sections` + `--force-keyframes-at-cuts`) із запасом `pad_ms`. Тріаж audio-first бере наявність звуку з `audio_path`, а ширину/висоту/тривалість — з `--dump-json`; probe лише для `cropdetect` на його власних ~3 с. Відхилений донор зберігає метадані й зрозумілу причину.
 - **Triage (`internal/triage/`):** орієнтація + `cropdetect` (pillarbox у `16:9`), тривалість, щільність мовлення (`>= 30` слів/кліп, фільтр галюцинацій Whisper), мова. Паспорт (включно з мовою й слів/хв після транскрипції) зберігається в `sources.triage_json`. Непідтримуваний тип -> `FAILED (UNSUPPORTED_SOURCE)`.
 - **Re-fanout:** повторний URL — не помилка; для нових `ACTIVE` брендів добираються пари `(clip, brand)` у межах `max_brands_per_clip`, з кешу транскрипту. Помилки re-fanout логуються в `RunSummary.Warnings`, не ковтаються.
 
 ### 2.3. Рецепти (`config/recipes/<recipe_id>.json`)
-Ядро не хардкодить пайплайн — рецепт обирається за `source_type`. Активний лише `long_talking_basic` (горизонтальне, з мовленням, `> 2 хв`; `max_brands_per_clip=1`; кліпи `20..60 с`). Інші рецепти — `docs/future_phases.md`.
+Ядро не хардкодить пайплайн — рецепт обирається за `source_type`. Активний лише `long_talking_basic` (горизонтальне, з мовленням, `> 2 хв`; `max_brands_per_clip=1`; кліпи `20..60 с`). Інші рецепти — `docs/future_phases.md`. `topic_autopilot` (`source_type=topic`) — для тем, див. §2.6.
 
 ### 2.4. LLM, Sanity Gate, рендер і валідація
 - **LLM-клієнт (`internal/llm/`):** поки лише текст + JSON (multimodal/Vision для Gemini додається у Хвилі 3); провайдери `gemini` (дефолт), `lmstudio`, `openai`, `ollama` — усі через OpenAI-сумісний `/chat/completions`; порожній `LLM_BASE_URL` = дефолт провайдера. Ollama **не обов'язкова**; `keep_alive: 0` надсилається лише для `ollama`. **Гібрид (`LLM_ROUTING_MODE=hybrid`):** клас задачі за `prompt_id` — `caption` = routine -> локальний LM Studio (`LOCAL_LLM_*`, temperature 0.5), усе інше = strict -> хмарний `LLM_PROVIDER` (0.3); fallback local -> cloud, коли LM Studio недоступний (refused/timeout/401/404/5xx), і cloud -> local при будь-якій помилці хмари; ліміти 429 окремі на endpoint. Відповіді очищаються від `<think>…</think>` і ```` ```json ```` перед парсингом; до LM Studio йдуть `reasoning_effort: "none"` (вимикає thinking Qwen3.5: ~49 с -> ~0.5 с) і `presence_penalty: 0`; поле, відхилене HTTP 400, тихо прибирається з повтором. **`GPU_LOCK` береться лише для локальної моделі** (loopback URL); хмара (Gemini / віддалений OpenAI) його не займає. JSON-mode (`response_format=json_object`) — крім LM Studio; при HTTP 400 через `response_format` — повтор без нього. `429`/`Retry-After` + експоненційний backoff зі спільним `rateLimitUntil`. До 2 самокорекцій із зауваженням Sanity Gate перед `CONTENT_REJECTED`.
@@ -81,6 +81,13 @@
 - **Ізоляція експорту:** битий пакет або помилка слота не зупиняє прогін: пакет -> `FAILED (INVALID_MEDIA)`, решта експортується (`outbox.ExportDue`, спільний для `run`, `outbox`, UI).
 - **Drip-Feed:** вікно `posting_window_start..end` у `target_timezone`, ліміт `max_posts_per_day`, Jitter `JITTER_MIN..MAX`, пауза між платформами; **зсув днів рахується за порядком варіанта в межах свого `source_id`** (макс. 2 бренди донора на добу), а не по всіх READY-варіантах. Вже заплановані варіанти не перераховуються.
 - Інші драйвери (`camoufox-browser`, `official_api`, `android-adb`), CTA-стратегія й аналітика — `docs/future_phases.md`.
+
+### 2.6. Topic-First Autopilot (Фаза 2.7)
+- **Один конвеєр:** тема має синтетичне джерело `src_<topic_id>` (`origin_platform=topic`, `CLIPPED`, ніколи не re-fanout); кожен ролик = кліп-слот + варіант `topic_autopilot` у статусі `MUTATED` зі сторібордом у `script_json`. Далі звичайний прохід: TTS + `multi_scene` (`RENDERING -> RENDERED`) -> валідатор -> Approve -> Outbox -> Publish (CAS, retry, recovery, Drip-Feed — без змін).
+- **Футаж і права:** `footage_scout` качає лише відеопотік (`bv*`, <= 1080p), ріже плани 2–5 с з `-an`, відкидає інтро/аутро (12 с), сирі завантаження видаляє; файли — лише ASCII у `data/assets/topics/{topic_id}/`. Оригінальний звук ніколи не потрапляє у вихід: `multi_scene` мапить тільки озвучку (+ опційну музику).
+- **Vision:** контактні сітки (по 16 пронумерованих кадрів) -> Gemini (`TaskVision`: лише хмара, без `GPU_LOCK`, без текстового fallback). Ручний вердикт у галереї («Поганий»/«Добрий», `manual=1`) Vision ніколи не перезаписує; сценарії беруть лише `is_clean=1`.
+- **Сценарій:** `topic_storyboard` (strict -> хмара): новий кут (пам'ять `topic_angles`), унікальні шоти, бюджет слів ~40 с, Content Sanity Gate; озвучка edge-tts з `WordBoundary`; сцени ріжуться на межах слів, довгі сцени добираються запасними чистими шотами; `CheckTTSDuration` 15..59 с.
+- **Фонові задачі UI** (Run, Dry-Run, Scout, Generate) взаємовиключні й ідуть під `data/factory.lock` (`pipeline.withLockedEngine`).
 
 ---
 
@@ -118,14 +125,14 @@
 - `factory ui` / `start_factory.bat`: вбудований (`go:embed`) HTML/CSS/vanilla JS без Node-білда; слухає **лише loopback** (`HTTP_ADDR`, дефолт `127.0.0.1:8080`) — авторизації немає.
 - Захист: перевірка `Host` на loopback (anti DNS-rebinding), мутуючі запити вимагають заголовок `X-Factory-UI: 1` і same-origin `Origin` (anti-CSRF), CSP `default-src 'self'`, явні MIME-типи статики (реєстр Windows може віддавати `.js` як `text/plain`), дані з БД вставляються лише через `textContent`.
 - Медіа (`video.mp4`, `cover.jpg`, `subs.ass`) роздаються **лише за ID сутності** з БД і лише в межах `temp/`, `outbox/`, `data/` (після `EvalSymlinks`), з підтримкою Range.
-- Вкладки: Dashboard/Doctor (індикатори, провайдер, «Тест LLM», лічильники, прогрес воріт MVP), Brands & Accounts, Sources & Pipeline (Add Source, Dry-Run, Run, таблиці, Retry, SSE-події), Outbox & Preview (плеєр, хук/підпис, репліки `.ass` з підсвіткою, Approve, Export to Outbox, Publish Confirm), Topics (до Хвилі 3 — лише статичний опис режиму, без бекенду).
+- Вкладки: Dashboard/Doctor (індикатори, провайдер, «Тест LLM», лічильники, прогрес воріт MVP), Brands & Accounts, Sources & Pipeline (Add Source, Dry-Run, Run, таблиці, Retry, SSE-події), Outbox & Preview (плеєр, хук/підпис, репліки `.ass` з підсвіткою, Approve, Export to Outbox, Publish Confirm), Topics (теми, Scout Footage, Generate Video, галерея планів із бракуванням і програванням, використані кути).
 - UI не має власної бізнес-логіки: лише виклики тих самих функцій `internal/db`, `internal/pipeline`, `internal/outbox`, `internal/doctor`, що й CLI.
 
 ---
 
 ## 6. ОБОВ'ЯЗКОВІ ТЕСТИ
 - **Go Core:** переходи 5 машин станів; ідемпотентність унікальних ключів; конкурентний CAS (2 горутини -> рівно один переможець без `database is locked`); `recover_stuck_jobs()`; `AcquireOrdered`; **`proc_windows.go`** (tree kill + закриття pipe-хендлів); watchdog; батч `items[]` + ізоляція часткового збою; абсолютний `workdir`; Re-fanout і мовний фільтр брендів; суворий рендерер промптів; кеш `data/cache/`; Sanity Gate; `ffprobe` валідатор; Drip-Feed по `source_id` + Jitter; ізоляція битого пакета outbox; межі кліпів `<= 60 с`; провайдери LLM (`GPU_LOCK` лише локально, JSON-mode fallback); doctor по обраному провайдеру; захист і медіа Workbench.
-- **Python-адаптери (`pytest`):** контракт `stdin` JSON -> JSONL `stdout` -> `result` (включно з `items[]`); `cut_section` + `pad_ms`; вікно рендера та синхрон субтитрів (включно з реальним FFmpeg-рендером cut-секції).
+- **Python-адаптери (`pytest`):** контракт `stdin` JSON -> JSONL `stdout` -> `result` (включно з `items[]`) і UTF-8 stdio; `cut_section` + `pad_ms`; DASH `has_audio_stream`; вікно рендера та синхрон субтитрів (реальний FFmpeg); footage_scout (реальні PySceneDetect + FFmpeg, плани без аудіо); edge-tts таймкоди; реальний `multi_scene`.
 
 ---
 

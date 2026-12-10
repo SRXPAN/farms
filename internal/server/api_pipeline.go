@@ -2,50 +2,14 @@ package server
 
 import (
 	"context"
-	"errors"
 	"fmt"
 	"net/http"
 	"strings"
-	"sync"
 	"time"
 
+	"farms/internal/db"
 	"farms/internal/pipeline"
 )
-
-// runState tracks the single background pipeline pass started from the UI.
-type runState struct {
-	mu         sync.Mutex
-	wg         sync.WaitGroup
-	running    bool
-	dryRun     bool
-	startedAt  string
-	finishedAt string
-	summary    *pipeline.RunSummary
-	lastErr    string
-}
-
-type runSnapshot struct {
-	Running    bool                 `json:"running"`
-	DryRun     bool                 `json:"dry_run"`
-	StartedAt  string               `json:"started_at"`
-	FinishedAt string               `json:"finished_at"`
-	Summary    *pipeline.RunSummary `json:"summary"`
-	Error      string               `json:"error"`
-}
-
-func (rs *runState) snapshot() runSnapshot {
-	rs.mu.Lock()
-	defer rs.mu.Unlock()
-	return runSnapshot{rs.running, rs.dryRun, rs.startedAt, rs.finishedAt, rs.summary, rs.lastErr}
-}
-
-func (rs *runState) isRunning() bool {
-	rs.mu.Lock()
-	defer rs.mu.Unlock()
-	return rs.running
-}
-
-func (rs *runState) wait() { rs.wg.Wait() }
 
 func (s *Server) handleSources(w http.ResponseWriter, r *http.Request) {
 	list, err := s.opts.Store.ListSources(r.Context())
@@ -53,7 +17,13 @@ func (s *Server) handleSources(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusInternalServerError, err)
 		return
 	}
-	writeJSON(w, http.StatusOK, nonNil(list))
+	donors := make([]db.Source, 0, len(list))
+	for _, src := range list {
+		if src.OriginPlatform != db.TopicOrigin { // topic anchors live in the Topics tab
+			donors = append(donors, src)
+		}
+	}
+	writeJSON(w, http.StatusOK, donors)
 }
 
 // handleSourceAdd mirrors `factory source add <url>`.
@@ -110,62 +80,24 @@ func (s *Server) handleRunStart(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusBadRequest, err)
 		return
 	}
-	cfg, err := s.loadConfig()
+	opts, err := s.passOptions(!body.DryRun, body.DryRun)
 	if err != nil {
 		writeErr(w, http.StatusBadRequest, err)
 		return
 	}
-	if errs := cfg.Validate(); len(errs) > 0 && !body.DryRun {
-		writeErr(w, http.StatusBadRequest, fmt.Errorf("невалідний .env: %w", errs[0]))
-		return
-	}
-
-	rs := s.run
-	rs.mu.Lock()
-	if rs.running {
-		rs.mu.Unlock()
-		writeErr(w, http.StatusConflict, errors.New("прогін уже виконується"))
-		return
-	}
-	rs.running, rs.dryRun, rs.lastErr, rs.summary = true, body.DryRun, "", nil
-	rs.startedAt, rs.finishedAt = time.Now().UTC().Format(time.RFC3339), ""
-	rs.wg.Add(1)
-	rs.mu.Unlock()
-
-	mode := "Run"
+	kind := "Run"
 	if body.DryRun {
-		mode = "Dry-Run"
+		kind = "Dry-Run"
 	}
-	s.feed.add("info", mode+" запущено")
-	go func() {
-		defer rs.wg.Done()
-		// Detached from the HTTP request: closing the tab must not kill a render mid-way.
-		sum, runErr := pipeline.RunPass(context.Background(), pipeline.PassOptions{
-			Root: s.opts.Root, Config: cfg, Store: s.opts.Store, LockPath: s.opts.LockPath,
-			DryRun: body.DryRun, Logger: s.opts.Logger,
-		})
-		rs.mu.Lock()
-		rs.running, rs.summary = false, &sum
-		rs.finishedAt = time.Now().UTC().Format(time.RFC3339)
-		if runErr != nil {
-			rs.lastErr = runErr.Error()
-		}
-		rs.mu.Unlock()
-		s.reportRun(mode, sum, runErr)
-	}()
-	writeJSON(w, http.StatusAccepted, s.run.snapshot())
-}
-
-func (s *Server) reportRun(mode string, sum pipeline.RunSummary, err error) {
+	snap, err := s.startJob(kind, body.DryRun, func(ctx context.Context) (*pipeline.RunSummary, string, error) {
+		sum, rErr := pipeline.RunPass(ctx, opts)
+		return &sum, runMessage(sum), rErr
+	})
 	if err != nil {
-		s.feed.add("error", mode+" завершився з помилкою: "+err.Error())
+		writeErr(w, http.StatusConflict, err)
 		return
 	}
-	s.feed.add("info", fmt.Sprintf("%s завершено: sources=%d, clips=%d, rendered=%d, exported=%d, failed_exports=%d",
-		mode, sum.SourcesProcessed, sum.ClipsReady, sum.VariantsRendered, sum.PublicationsExported, sum.PublicationsFailed))
-	for _, warn := range sum.Warnings {
-		s.feed.add("warn", warn)
-	}
+	writeJSON(w, http.StatusAccepted, snap)
 }
 
 // handleRetry mirrors `factory retry [--force-reupload] <entity> <id>`.
@@ -186,4 +118,46 @@ func (s *Server) handleRetry(w http.ResponseWriter, r *http.Request) {
 	}
 	s.feed.add("info", fmt.Sprintf("Retry %s/%s -> %s", body.Entity, body.ID, status))
 	writeJSON(w, http.StatusOK, map[string]string{"status": status})
+}
+
+// handleRetryNow ends the retry backoff of a waiting job ({"entity","id"}) and runs it at once:
+// a variant gets a targeted pass (only that variant), a source/clip a normal pipeline pass.
+func (s *Server) handleRetryNow(w http.ResponseWriter, r *http.Request) {
+	var body struct {
+		Entity string `json:"entity"`
+		ID     string `json:"id"`
+	}
+	if err := decodeJSON(r, &body); err != nil {
+		writeErr(w, http.StatusBadRequest, err)
+		return
+	}
+	if s.run.isRunning() {
+		writeErr(w, http.StatusConflict, fmt.Errorf("дочекайтеся завершення поточної задачі"))
+		return
+	}
+	opts, err := s.passOptions(true, false)
+	if err != nil {
+		writeErr(w, http.StatusBadRequest, err)
+		return
+	}
+	status, err := s.opts.Store.RetryNow(r.Context(), strings.TrimSpace(body.Entity), strings.TrimSpace(body.ID), time.Now())
+	if err != nil {
+		writeErr(w, http.StatusBadRequest, err)
+		return
+	}
+	snap, err := s.startJob("Retry now "+body.ID, false, func(ctx context.Context) (*pipeline.RunSummary, string, error) {
+		var sum pipeline.RunSummary
+		var rErr error
+		if body.Entity == "variant" {
+			sum, rErr = pipeline.RunVariants(ctx, opts, []string{body.ID})
+		} else {
+			sum, rErr = pipeline.RunPass(ctx, opts)
+		}
+		return &sum, runMessage(sum), rErr
+	})
+	if err != nil {
+		writeErr(w, http.StatusConflict, err)
+		return
+	}
+	writeJSON(w, http.StatusAccepted, map[string]any{"status": status, "run": snap})
 }

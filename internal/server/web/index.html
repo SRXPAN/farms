@@ -119,21 +119,23 @@
     </section>
 
     <section id="tab-topics" class="tab-panel" hidden>
-      <article class="card topics-card">
-        <div class="card-head">
+      <div class="grid two">
+        <article class="card">
+          <h2>Нова тема</h2>
+          <form id="topic-form" class="form" autocomplete="off"></form>
+        </article>
+        <article class="card topics-card">
           <h2>Topic-First Autopilot</h2>
-          <span class="badge wait">активується у Хвилі 3</span>
-        </div>
-        <p>Режим «тема → готовий ролик»: ви вводите лише тему (наприклад, <strong>GTA 6</strong>), а ферма робить усе інше.</p>
-        <ol class="steps">
-          <li>Пошук чистих вихідників (трейлери, геймплей без коментарів) і нарізка на плани 2–5 с.</li>
-          <li>Тегування планів через Gemini Vision, відбраковка вебкамер, чужих субтитрів і логотипів.</li>
-          <li>Унікальний сценарій і кадрівка з пам'яттю вже знятих тем.</li>
-          <li>Озвучка (TTS) і монтаж планів під таймкоди голосу з караоке-субтитрами.</li>
-          <li>Готовий ролик з'являється у вкладці «Outbox &amp; Preview».</li>
-        </ol>
-        <p class="muted small">Зараз доступний донорський режим (вкладка «Sources &amp; Pipeline»). Topics стартує після живого тесту Workbench і команди «Продовжуй Хвилю 3».</p>
-      </article>
+          <ol class="steps">
+            <li><strong>Scout Footage</strong> — пошук чистих вихідників, нарізка планів 2–5 с <em>без оригінального звуку</em>, без інтро/аутро.</li>
+            <li>Gemini Vision тегує плани й відбраковує вебкамери, чужі субтитри, логотипи. Перевірте галерею й позначте погані шоти вручну.</li>
+            <li><strong>Generate Video</strong> — сценарій із новим кутом (пам'ять тем), озвучка edge-tts, монтаж під голос із караоке-субтитрами.</li>
+            <li>Готовий ролик — у вкладці «Outbox &amp; Preview»: Approve → Export → Publish Confirm (рахується у ворота MVP).</li>
+          </ol>
+        </article>
+      </div>
+      <article class="card"><h2>Теми</h2><div id="topics-table"></div></article>
+      <article class="card" id="topic-gallery" hidden></article>
     </section>
   </main>
 
@@ -144,5 +146,6 @@
   <script src="registry.js"></script>
   <script src="pipeline.js"></script>
   <script src="outbox.js"></script>
+  <script src="topics.js"></script>
 </body>
 </html>

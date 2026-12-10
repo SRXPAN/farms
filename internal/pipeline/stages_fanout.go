@@ -25,7 +25,7 @@ func (e *Engine) refanoutClippedSources(ctx context.Context, sum *RunSummary) er
 		return err
 	}
 	for _, src := range sources {
-		if src.SourceType == nil {
+		if src.SourceType == nil || src.OriginPlatform == db.TopicOrigin { // topic sources have no donor transcript
 			continue
 		}
 		recipe, rErr := e.Recipes.MatchSourceType(*src.SourceType)

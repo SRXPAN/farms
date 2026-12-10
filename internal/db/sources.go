@@ -35,6 +35,7 @@ type Source struct {
 	ErrorReason    *string  `json:"error_reason,omitempty"`
 	CreatedAt      string   `json:"created_at"`
 	UpdatedAt      string   `json:"updated_at"`
+	NextRetryAt    *string  `json:"next_retry_at,omitempty"` // set while waiting in retry backoff
 }
 
 // ParseSourceURL extracts canonical (origin_platform, external_id) and a deterministic
@@ -119,7 +120,7 @@ func (s *Store) AddOrGetSource(ctx context.Context, rawURL string, now time.Time
 		const selQ = `
 SELECT id, url, origin_platform, external_id, title, duration_sec, width, height,
        source_type, triage_json, viral_score, audio_path, media_path, status,
-       retry_count, error_code, error_reason, created_at, updated_at
+       retry_count, error_code, error_reason, created_at, updated_at, next_retry_at
 FROM sources
 WHERE origin_platform = ? AND external_id = ?`
 		existing, scanErr := scanSource(conn.QueryRowContext(ctx, selQ, platform, extID))
@@ -201,7 +202,7 @@ func (s *Store) ListSources(ctx context.Context) ([]Source, error) {
 	const q = `
 SELECT id, url, origin_platform, external_id, title, duration_sec, width, height,
        source_type, triage_json, viral_score, audio_path, media_path, status,
-       retry_count, error_code, error_reason, created_at, updated_at
+       retry_count, error_code, error_reason, created_at, updated_at, next_retry_at
 FROM sources
 ORDER BY created_at DESC, id ASC`
 	rows, err := s.reader.QueryContext(ctx, q)
@@ -231,7 +232,7 @@ func scanSource(r rowScanner) (Source, error) {
 		&src.ID, &src.URL, &src.OriginPlatform, &src.ExternalID, &src.Title,
 		&src.DurationSec, &src.Width, &src.Height, &src.SourceType, &src.TriageJSON,
 		&src.ViralScore, &src.AudioPath, &src.MediaPath, &src.Status,
-		&src.RetryCount, &src.ErrorCode, &src.ErrorReason, &src.CreatedAt, &src.UpdatedAt,
+		&src.RetryCount, &src.ErrorCode, &src.ErrorReason, &src.CreatedAt, &src.UpdatedAt, &src.NextRetryAt,
 	)
 	return src, err
 }

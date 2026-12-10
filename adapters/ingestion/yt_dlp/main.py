@@ -107,9 +107,15 @@ def classify_ytdlp_error(stderr: str) -> AdapterErrorCode:
 
 
 def has_audio_stream(meta: dict[str, Any]) -> bool:
+    """True if any audio-bearing format exists.
+
+    YouTube DASH keeps audio in a separate format: the top-level ``acodec`` may be missing or
+    ``none`` while ``requested_formats`` / ``formats`` contain an audio-only stream.
+    """
     if meta.get("acodec") not in (None, "", "none"):
         return True
-    return any(isinstance(f, dict) and f.get("acodec") not in (None, "", "none") for f in (meta.get("formats") or []))
+    candidates = [*(meta.get("requested_formats") or []), *(meta.get("formats") or [])]
+    return any(isinstance(f, dict) and f.get("acodec") not in (None, "", "none") for f in candidates)
 
 
 def atomic_finalize(part_path: Path, final_path: Path) -> Path:
@@ -273,7 +279,15 @@ def process_request(req: AdapterRequest) -> AdapterResult:
     return handle_ingest(req, workdir)
 
 
+def force_utf8_stdio() -> None:
+    """Windows pipes default to the ANSI code page; the Go core speaks UTF-8 JSON."""
+    for stream in (sys.stdin, sys.stdout, sys.stderr):
+        if hasattr(stream, "reconfigure"):
+            stream.reconfigure(encoding="utf-8")
+
+
 def main() -> int:
+    force_utf8_stdio()
     try:
         req = AdapterRequest.model_validate_json(sys.stdin.read())
         res = process_request(req)

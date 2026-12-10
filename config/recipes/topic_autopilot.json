@@ -1,0 +1,33 @@
+{
+  "recipe_id": "topic_autopilot",
+  "source_type": "topic",
+  "uses_source_video": false,
+  "max_brands_per_clip": 1,
+  "min_source_duration_sec": 0,
+  "clip_min_duration_sec": 20,
+  "clip_max_duration_sec": 55,
+  "min_words_per_clip": 0,
+  "target_aspect": "9:16",
+  "steps": [
+    {
+      "stage": "ingestion",
+      "adapter": "footage-scout"
+    },
+    {
+      "stage": "mutator",
+      "adapter": "llm-storyboard"
+    },
+    {
+      "stage": "mutator",
+      "adapter": "edge-tts"
+    },
+    {
+      "stage": "renderer",
+      "adapter": "ffmpeg-stable-ts"
+    },
+    {
+      "stage": "publisher",
+      "adapter": "manual_outbox"
+    }
+  ]
+}

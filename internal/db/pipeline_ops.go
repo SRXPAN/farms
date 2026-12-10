@@ -39,6 +39,20 @@ func (s *Store) UpdateSourcePassport(ctx context.Context, id, triageJSON string,
 	})
 }
 
+// UpdateSourceMeta stores donor metadata (title, size, duration, classified type, passport) without
+// touching the state machine, so rejected donors still show what they were in the Workbench.
+func (s *Store) UpdateSourceMeta(ctx context.Context, id, title string, durationSec float64, width, height int,
+	sourceType, triageJSON string, now time.Time) error {
+	return s.WithWriteTx(ctx, func(conn *sql.Conn) error {
+		_, err := conn.ExecContext(ctx, `
+UPDATE sources
+SET title = ?, duration_sec = NULLIF(?, 0), width = NULLIF(?, 0), height = NULLIF(?, 0),
+    source_type = NULLIF(?, ''), triage_json = ?, updated_at = ?
+WHERE id = ?`, title, durationSec, width, height, sourceType, triageJSON, FormatTime(now), id)
+		return err
+	})
+}
+
 // RecordVariantDuration stores the duration measured by ffprobe on the rendered file, so meta.json
 // reports the real video length instead of the clip bounds.
 func (s *Store) RecordVariantDuration(ctx context.Context, id string, durationSec float64, now time.Time) error {
@@ -53,12 +67,38 @@ func (s *Store) RecordVariantDuration(ctx context.Context, id string, durationSe
 	})
 }
 
+var retryNowTables = map[string]EntityTable{
+	"source": TableSources, "clip": TableSourceClips, "variant": TableVariants, "publication": TablePublications,
+}
+
+// RetryNow ends the exponential backoff of a job waiting in its calm checkpoint (next_retry_at in
+// the future), so the next pass takes it immediately. FAILED/QUARANTINE/NEEDS_HUMAN jobs use
+// ManualRetry instead. Returns the job status.
+func (s *Store) RetryNow(ctx context.Context, entity, id string, now time.Time) (string, error) {
+	table, ok := retryNowTables[entity]
+	if !ok {
+		return "", fmt.Errorf("невідома сутність %q (очікується source|clip|variant|publication)", entity)
+	}
+	var status string
+	err := s.WithWriteTx(ctx, func(conn *sql.Conn) error {
+		q := fmt.Sprintf(`UPDATE %s SET next_retry_at = NULL, updated_at = ?
+WHERE id = ? AND next_retry_at IS NOT NULL RETURNING status`, string(table))
+		if err := conn.QueryRowContext(ctx, q, FormatTime(now), id).Scan(&status); errors.Is(err, sql.ErrNoRows) {
+			return fmt.Errorf("%s/%s не чекає backoff — для FAILED/QUARANTINE використовуйте Retry", entity, id)
+		} else if err != nil {
+			return err
+		}
+		return nil
+	})
+	return status, err
+}
+
 // GetSource returns one donor by id.
 func (s *Store) GetSource(ctx context.Context, id string) (Source, error) {
 	row := s.reader.QueryRowContext(ctx, `
 SELECT id, url, origin_platform, external_id, title, duration_sec, width, height,
        source_type, triage_json, viral_score, audio_path, media_path, status,
-       retry_count, error_code, error_reason, created_at, updated_at
+       retry_count, error_code, error_reason, created_at, updated_at, next_retry_at
 FROM sources WHERE id = ?`, id)
 	src, err := scanSource(row)
 	if errors.Is(err, sql.ErrNoRows) {

@@ -28,6 +28,20 @@ func ExportDue(
 	now func() time.Time,
 	logger *slog.Logger,
 ) (DueResult, error) {
+	return ExportDueFor(ctx, store, rootDir, dryRun, now, logger, nil)
+}
+
+// ExportDueFor is ExportDue limited to the publications accepted by keep (nil = all); targeted
+// runs use it so a Topics «Generate» exports only its own packages.
+func ExportDueFor(
+	ctx context.Context,
+	store *db.Store,
+	rootDir string,
+	dryRun bool,
+	now func() time.Time,
+	logger *slog.Logger,
+	keep func(db.PublicationDetail) bool,
+) (DueResult, error) {
 	var res DueResult
 	if now == nil {
 		now = func() time.Time { return time.Now().UTC() }
@@ -37,6 +51,9 @@ func ExportDue(
 		return res, err
 	}
 	for _, pub := range due {
+		if keep != nil && !keep(pub) {
+			continue
+		}
 		if _, eErr := ExportPackage(rootDir, pub, dryRun); eErr != nil {
 			res.recordFailure(ctx, store, pub.ID, eErr, dryRun, now, logger)
 			continue

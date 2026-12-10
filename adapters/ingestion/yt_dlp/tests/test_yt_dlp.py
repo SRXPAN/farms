@@ -169,3 +169,35 @@ def test_cut_section_clamps_start_at_zero_and_rejects_empty_range(monkeypatch, t
     assert adapter.section_bounds_ms({"start_ms": 400, "end_ms": 20_000, "pad_ms": 1000}) == (0, 21_000)
     bad = adapter.process_request(_make_req(tmp_path, mode="cut_section", start_ms=5000, end_ms=5000))
     assert bad.ok is False and bad.error_code == "INVALID_MEDIA"
+
+
+def test_utf8_stdio_even_when_parent_forces_cp1251(tmp_path: Path) -> None:
+    """Bug: Ukrainian step_label arrived garbled in the Workbench live log on Windows."""
+    req = _make_req(tmp_path)
+    req.dry_run = True
+    env = {k: v for k, v in os.environ.items() if k.upper() not in {"PYTHONUTF8", "PYTHONIOENCODING"}}
+    env["PYTHONIOENCODING"] = "cp1251"
+    proc = subprocess.run(
+        [sys.executable, str(Path(__file__).resolve().parents[1] / "main.py")],
+        input=req.model_dump_json().encode("utf-8"),
+        capture_output=True,
+        env=env,
+        check=False,
+    )
+    assert proc.returncode == 0, proc.stderr
+    out = proc.stdout.decode("utf-8")  # must be valid UTF-8 whatever the inherited code page
+    assert "dry-run завершено" in out
+
+
+def test_has_audio_stream_youtube_dash_shapes() -> None:
+    """Regression B6 (adapter side): DASH keeps audio in a separate format entry."""
+    dash = {
+        "acodec": None,
+        "requested_formats": [{"vcodec": "avc1.640028", "acodec": "none"}, {"vcodec": "none", "acodec": "opus"}],
+        "formats": [{"vcodec": "avc1", "acodec": "none"}],
+    }
+    assert adapter.has_audio_stream(dash) is True
+    only_formats = {"formats": [{"vcodec": "vp9", "acodec": "none"}, {"vcodec": "none", "acodec": "mp4a.40.2"}]}
+    assert adapter.has_audio_stream(only_formats) is True
+    silent = {"acodec": "none", "requested_formats": [{"acodec": "none"}], "formats": [{"acodec": "none"}]}
+    assert adapter.has_audio_stream(silent) is False

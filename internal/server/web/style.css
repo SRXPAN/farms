@@ -186,3 +186,12 @@ video { width: 100%; aspect-ratio: 9 / 16; background: #000; border-radius: 8px;
   border-radius: 8px; padding: 10px 14px; box-shadow: 0 4px 16px rgba(0, 0, 0, 0.15); max-width: 420px;
 }
 .toast.error { border-left-color: var(--bad); } .toast.ok { border-left-color: var(--ok); }
+
+.count-input { width: 64px; }
+.shot-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(170px, 1fr)); gap: 10px; margin-bottom: 16px; }
+.shot-card { border: 1px solid var(--border); border-radius: 8px; padding: 6px; display: grid; gap: 4px; }
+.shot-card img { width: 100%; aspect-ratio: 16 / 9; object-fit: cover; border-radius: 6px; cursor: pointer; background: #000; }
+.shot-card.bad { opacity: 0.55; }
+.shot-card.clean { border-color: var(--ok); }
+.shot-card .tags { color: var(--muted); min-height: 1.2em; }
+.shot-player { width: 100%; max-width: 640px; aspect-ratio: 16 / 9; margin-bottom: 12px; }

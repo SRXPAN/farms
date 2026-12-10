@@ -54,7 +54,7 @@ func (c *Client) TestCompletion(ctx context.Context, target string) (TestResult,
 	}
 	res := TestResult{Role: ep.Role, Provider: ep.Provider, Model: ep.Model, BaseURL: ep.BaseURL, Local: ep.IsLocal()}
 	start := time.Now()
-	raw, err := c.callEndpoint(ctx, ep, TaskStrict, `Reply with ONLY this JSON object and nothing else: {"ok": true}`)
+	raw, err := c.callEndpoint(ctx, ep, TaskStrict, `Reply with ONLY this JSON object and nothing else: {"ok": true}`, nil)
 	res.LatencyMs = time.Since(start).Milliseconds()
 	if err != nil {
 		return res, err

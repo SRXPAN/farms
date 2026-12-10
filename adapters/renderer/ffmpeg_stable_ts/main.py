@@ -7,10 +7,12 @@ import subprocess
 import sys
 from datetime import UTC, datetime
 from pathlib import Path
+from types import SimpleNamespace
 from typing import Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
+import multi_scene
 from ass_builder import build_ass
 from timeline import compute_render_window
 
@@ -199,6 +201,12 @@ def process_request(req: AdapterRequest) -> AdapterResult:
         emit_step(req, "DONE", 100, "dry-run рендер завершено", artifact_path=str(workdir / "video.mp4"))
         return AdapterResult(ok=True, data={"dry_run": True, "video_path": str(workdir / "video.mp4")})
 
+    if req.payload.get("mode") == "multi_scene":  # Topic Autopilot montage
+        root = Path(str(req.payload.get("project_root") or Path(__file__).resolve().parents[3])).resolve()
+        helpers = SimpleNamespace(AdapterResult=AdapterResult, emit_step=emit_step,
+                                  atomic_finalize=atomic_finalize, probe_input=probe_input)
+        return multi_scene.render(req, workdir, root, resolve_encoders(req.payload), helpers)
+
     input_video = str(req.payload.get("input_video") or "").strip()
     if not input_video or not Path(input_video).is_file():
         return AdapterResult(ok=False, error_code="INVALID_MEDIA", error_reason=f"вхідне відео не знайдено: {input_video}")
@@ -281,7 +289,15 @@ def process_request(req: AdapterRequest) -> AdapterResult:
     )
 
 
+def force_utf8_stdio() -> None:
+    """Windows pipes default to the ANSI code page; the Go core speaks UTF-8 JSON."""
+    for stream in (sys.stdin, sys.stdout, sys.stderr):
+        if hasattr(stream, "reconfigure"):
+            stream.reconfigure(encoding="utf-8")
+
+
 def main() -> int:
+    force_utf8_stdio()
     try:
         req = AdapterRequest.model_validate_json(sys.stdin.read())
         res = process_request(req)

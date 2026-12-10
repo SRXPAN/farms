@@ -81,7 +81,7 @@
 
     const info = el('div', {},
       el('div', { class: 'row wrap' }, FW.badge(v.status), el('strong', { text: v.brand_name }),
-        el('span', { class: 'muted small', text: 'кліп ' + FW.fmtMs(v.clip_start_ms) + ' → ' + FW.fmtMs(v.clip_end_ms) + ' · файл ' + FW.fmtSec(v.duration_sec) })),
+        el('span', { class: 'muted small', text: (v.recipe_id === 'topic_autopilot' ? 'Topic Autopilot' : 'кліп ' + FW.fmtMs(v.clip_start_ms) + ' → ' + FW.fmtMs(v.clip_end_ms)) + ' · файл ' + FW.fmtSec(v.duration_sec) })),
       el('h2', { text: 'Хук' }), el('div', { class: 'text-block', text: sc.hook_text || '—' }),
       el('h2', { text: 'Підпис' }), el('div', { class: 'text-block', text: [sc.caption_text, (sc.hashtags || []).join(' ')].filter(Boolean).join('\n\n') || '—' }),
       el('h2', { text: 'Субтитри (.ass) — клік переходить до репліки' }),

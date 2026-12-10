@@ -33,32 +33,44 @@ type PassOptions struct {
 // RunPass takes the single-instance daemon lock, recovers stuck jobs, runs one pass and prunes
 // old pipeline events. The lock is released when the pass ends, so CLI and UI never overlap.
 func RunPass(ctx context.Context, o PassOptions) (RunSummary, error) {
+	sum := RunSummary{DryRun: o.DryRun}
+	err := withLockedEngine(ctx, o, func(eng *Engine, bootID string) error {
+		var rErr error
+		sum, rErr = eng.RunOnce(ctx, bootID, o.DryRun)
+		return rErr
+	})
+	return sum, err
+}
+
+// withLockedEngine runs fn under data/factory.lock with crash recovery done first, then
+// checkpoints the WAL and prunes old events. Pipeline passes and topic jobs (Scout, Generate)
+// share it, so they can never process jobs concurrently with each other or with `factory run`.
+func withLockedEngine(ctx context.Context, o PassOptions, fn func(eng *Engine, bootID string) error) error {
 	o.Root = absRoot(o.Root)
 	lock, err := db.AcquireDaemonLock(o.LockPath)
 	if err != nil {
-		return RunSummary{DryRun: o.DryRun}, fmt.Errorf("factory.lock зайнятий (інший run/ui вже працює): %w", err)
+		return fmt.Errorf("factory.lock зайнятий (інший run/ui вже працює): %w", err)
 	}
 	defer func() { _ = lock.Release() }()
 
 	bootID := fmt.Sprintf("run-%d-%d", os.Getpid(), time.Now().UnixNano())
 	if _, rErr := o.Store.RecoverStuckJobs(ctx, bootID, time.Now(), 30*time.Minute,
 		filepath.Join(o.Root, "temp"), filepath.Join(o.Root, "data", "cache")); rErr != nil {
-		return RunSummary{DryRun: o.DryRun}, fmt.Errorf("RecoverStuckJobs: %w", rErr)
+		return fmt.Errorf("RecoverStuckJobs: %w", rErr)
 	}
-
 	eng, bus, err := BuildEngine(ctx, o.Root, o.Config, o.Store, o.Logger)
 	if err != nil {
-		return RunSummary{DryRun: o.DryRun}, err
+		return err
 	}
-	sum, err := eng.RunOnce(ctx, bootID, o.DryRun)
+	err = fn(eng, bootID)
 	_ = o.Store.CheckpointPassive(ctx)
 	if err != nil {
-		return sum, err
+		return err
 	}
 	if _, pErr := bus.PruneOldEvents(ctx, time.Now(), 0); pErr != nil && o.Logger != nil {
 		o.Logger.Warn("помилка очищення старих подій", "err", pErr)
 	}
-	return sum, nil
+	return nil
 }
 
 // absRoot makes the project root absolute. Adapters run with cwd = their own folder, so every

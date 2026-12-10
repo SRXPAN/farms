@@ -72,7 +72,7 @@
       { label: 'Сутність', render: (p) => p.entity },
       { label: 'ID', render: (p) => el('span', { class: 'mono', text: p.id }) },
       { label: 'Статус', render: (p) => FW.badge(p.status) },
-      { label: 'Причина', cls: 'err', render: (p) => [p.error_code, p.error_reason].filter(Boolean).join(': ') },
+      { label: 'Причина', cls: 'err', render: (p) => FW.errText(p.error_code, p.error_reason) },
       { label: '', render: (p) => FW.retryButton(p.entity, p.id) },
     ], problems, 'Проблемних задач немає'));
   }

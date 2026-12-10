@@ -83,3 +83,13 @@ func floatVal(m map[string]any, k string) float64 {
 func intVal(m map[string]any, k string) int {
 	return int(floatVal(m, k))
 }
+
+// errWithReason joins an adapter error with the adapter's reason without repeating identical text
+// (the runner reports "перевищено тайм-аут адаптера (watchdog)" both as error and as reason).
+func errWithReason(prefix string, err error, reason string) error {
+	reason = strings.TrimSpace(reason)
+	if reason == "" || strings.Contains(err.Error(), reason) {
+		return fmt.Errorf("%s: %w", prefix, err)
+	}
+	return fmt.Errorf("%s: %w (%s)", prefix, err, reason)
+}

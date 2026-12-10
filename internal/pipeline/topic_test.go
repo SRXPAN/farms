@@ -1,0 +1,245 @@
+package pipeline
+
+import (
+	"context"
+	"encoding/json"
+	"fmt"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"path/filepath"
+	"regexp"
+	"strings"
+	"sync/atomic"
+	"testing"
+	"time"
+
+	"farms/internal/config"
+	"farms/internal/db"
+	"farms/internal/llm"
+	"farms/internal/models"
+	"farms/internal/orchestrator"
+	"farms/internal/recipes"
+	"farms/internal/runner"
+	"farms/internal/sanity"
+	"farms/internal/toolchain"
+)
+
+func writeResult(data map[string]any) {
+	b, _ := json.Marshal(models.AdapterResult{Type: "result", OK: true, Data: data})
+	_, _ = os.Stdout.Write(append(b, '\n'))
+	os.Exit(0)
+}
+
+// helperTopicScout mocks adapters/ingestion/footage_scout: 8 silent 3 s shots + one contact sheet.
+func helperTopicScout(req models.AdapterRequest) {
+	dir, _ := req.Payload["shots_dir"].(string)
+	start := int(req.Payload["start_n"].(float64))
+	_ = os.MkdirAll(filepath.Join(dir, "thumbs"), 0o755)
+	var shots []map[string]any
+	for i := 0; i < 8; i++ {
+		mp4 := filepath.Join(dir, fmt.Sprintf("trailer_%03d.mp4", i))
+		thumb := filepath.Join(dir, "thumbs", fmt.Sprintf("trailer_%03d.jpg", i))
+		_ = os.WriteFile(mp4, []byte("silent-shot"), 0o644)
+		_ = os.WriteFile(thumb, []byte("jpg"), 0o644)
+		shots = append(shots, map[string]any{"n": start + i, "file_path": mp4, "thumb_path": thumb, "duration_ms": 3000,
+			"source_url": "https://youtu.be/gta6", "source_title": "GTA 6 Trailer 2"})
+	}
+	sheet := filepath.Join(filepath.Dir(dir), "sheets", "sheet_0001.jpg")
+	_ = os.MkdirAll(filepath.Dir(sheet), 0o755)
+	_ = os.WriteFile(sheet, []byte("\xff\xd8sheet"), 0o644)
+	writeResult(map[string]any{"videos": []any{map[string]any{"id": "gta6"}}, "shots": shots,
+		"sheets": []any{map[string]any{"path": sheet, "first_n": start, "count": 8}}})
+}
+
+// helperTTS mocks adapters/mutator/tts: 300 ms per word.
+func helperTTS(req models.AdapterRequest) {
+	text, _ := req.Payload["text"].(string)
+	var words []map[string]any
+	for i, w := range strings.Fields(text) {
+		words = append(words, map[string]any{"start_ms": i * 300, "end_ms": i*300 + 250, "word": w})
+	}
+	audio, wordsPath := filepath.Join(req.Workdir, "narration.mp3"), filepath.Join(req.Workdir, "words.json")
+	_ = os.WriteFile(audio, []byte("mp3"), 0o644)
+	raw, _ := json.Marshal(words)
+	_ = os.WriteFile(wordsPath, raw, 0o644)
+	writeResult(map[string]any{"audio_path": audio, "words_path": wordsPath, "duration_ms": len(words)*300 + 200})
+}
+
+const storyScene16 = "the new city is alive and you can feel it in every street of the map"
+
+func storyboardJSON(angle string) string {
+	scenes := make([]map[string]any, 6)
+	for i := range scenes {
+		scenes[i] = map[string]any{"narration": storyScene16, "shot": i + 1, "mood": "epic"}
+	}
+	b, _ := json.Marshal(map[string]any{"angle_title": angle, "hook_summary": "why " + angle,
+		"hook_text":    "This is why the new city will change everything",
+		"caption_text": "Here is what you need to know about the new map. Follow for more!",
+		"hashtags":     []string{"#gta6"}, "scenes": scenes})
+	return string(b)
+}
+
+var rangeRe = regexp.MustCompile(`run from (\d+) to (\d+)`)
+
+func topicLLMServer(t *testing.T, prompts *[]string, sawImage *atomic.Bool) *httptest.Server {
+	var calls atomic.Int32
+	return httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var req struct {
+			Messages []struct {
+				Content json.RawMessage `json:"content"`
+			} `json:"messages"`
+		}
+		_ = json.NewDecoder(r.Body).Decode(&req)
+		var text string
+		content := req.Messages[0].Content
+		if len(content) > 0 && content[0] == '[' { // multimodal parts
+			var parts []map[string]any
+			_ = json.Unmarshal(content, &parts)
+			text, _ = parts[0]["text"].(string)
+			sawImage.Store(len(parts) == 2 && strings.HasPrefix(parts[1]["image_url"].(map[string]any)["url"].(string), "data:image/jpeg;base64,"))
+		} else {
+			_ = json.Unmarshal(content, &text)
+		}
+		*prompts = append(*prompts, text)
+		reply := ""
+		if m := rangeRe.FindStringSubmatch(text); m != nil {
+			var first, last int
+			_, _ = fmt.Sscan(m[1], &first)
+			_, _ = fmt.Sscan(m[2], &last)
+			var shots []map[string]any
+			for n := first; n <= last; n++ {
+				shots = append(shots, map[string]any{"n": n, "tags": []string{"city", "night"}, "is_clean": true})
+			}
+			b, _ := json.Marshal(map[string]any{"shots": shots})
+			reply = string(b)
+		} else {
+			reply = storyboardJSON(fmt.Sprintf("Angle %d", calls.Add(1)))
+		}
+		b, _ := json.Marshal(map[string]any{"choices": []any{map[string]any{"message": map[string]string{"content": reply}}}})
+		_, _ = w.Write(b)
+	}))
+}
+
+// Topic-First Autopilot end to end on mocked adapters: scout -> Vision tags -> 2 storyboards with
+// angle memory -> TTS -> multi_scene montage -> validation -> auto-approve -> outbox export.
+func TestTopicAutopilotEndToEnd(t *testing.T) {
+	t.Setenv("GO_WANT_PIPE_HELPER", "1")
+	root := setupTestPipelineRoot(t)
+	store := openRegressStore(t, root)
+	ctx := context.Background()
+	seedBrand(t, store, "brand_en", "en-US")
+	topic, err := store.CreateTopic(ctx, "brand_en", "GTA 6", nil, regressNow)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var prompts []string
+	var sawImage atomic.Bool
+	srv := topicLLMServer(t, &prompts, &sawImage)
+	defer srv.Close()
+	cfg := config.Config{LLMProvider: "openai", LLMBaseURL: srv.URL + "/v1", LLMAPIKey: "k", LLMModel: "m",
+		IngestMaxHeight: 1080, FFMPEGEncoder: "auto", JitterMinMinutes: -15, JitterMaxMinutes: 25}
+	gate, _ := sanity.LoadDir(filepath.Join(root, "config"))
+	cat, err := recipes.LoadDir(filepath.Join(root, "config", "recipes"))
+	if err != nil {
+		t.Fatalf("recipes incl. topic_autopilot.json must load: %v", err)
+	}
+	cache := llm.NewCache(filepath.Join(root, "data", "cache"))
+	eng := &Engine{Root: root, Config: cfg, Store: store, Runner: runner.New(orchestrator.NewPools(1, 2, 2), nil, nil, nil),
+		LLM: llm.NewClient(cfg, cache, nil), Cache: cache, Sanity: gate, Recipes: cat, Layout: toolchain.Resolve(root),
+		Hardware: toolchain.HardwareProfile{EffectiveDevice: "cpu", VideoEncoder: "libx264"}, Now: func() time.Time { return regressNow },
+		RunCmd: func(_ context.Context, name string, _ ...string) (string, error) {
+			if name == "ffprobe" {
+				return `{"streams":[{"codec_type":"video","width":1080,"height":1920},{"codec_type":"audio"}],"format":{"duration":"29.0"}}`, nil
+			}
+			return "[Parsed_volumedetect_0] max_volume: -14.0 dB\n", nil
+		}}
+
+	sc, err := eng.scoutTopic(ctx, topic.ID)
+	if err != nil || sc.ShotsAdded != 8 || sc.Clean != 8 || !sawImage.Load() {
+		t.Fatalf("scout+Vision: %+v err=%v image=%v", sc, err, sawImage.Load())
+	}
+	gen, err := eng.generateTopicVideos(ctx, topic.ID, 2)
+	if err != nil || len(gen.Created) != 2 {
+		t.Fatalf("generate: %+v err=%v", gen, err)
+	}
+	if !strings.Contains(prompts[len(prompts)-1], "Angle 1") {
+		t.Error("the second storyboard prompt must list the already used angle (topic memory)")
+	}
+	sum, err := eng.RunOnce(ctx, "boot-topic", false)
+	if err != nil || sum.VariantsRendered != 2 || sum.PublicationsExported != 2 {
+		t.Fatalf("render+export: %+v err=%v", sum, err)
+	}
+	for _, w := range sum.Warnings {
+		if strings.Contains(w, "re-fanout") {
+			t.Errorf("topic sources must never be re-fanned out: %s", w)
+		}
+	}
+	req := readRequest(t, filepath.Join(root, "temp", db.TopicSourceID(topic.ID), gen.Created[0], "request.json"))
+	if req["mode"] != "multi_scene" {
+		t.Fatalf("renderer must get multi_scene, got %v", req["mode"])
+	}
+	var total float64
+	for _, s := range req["scenes"].([]any) {
+		total += s.(map[string]any)["duration_ms"].(float64)
+	}
+	if total != 96*300+200 {
+		t.Errorf("scene durations must cover exactly the narration (%d ms), got %.0f", 96*300+200, total)
+	}
+	shots, _ := store.ListTopicShots(ctx, topic.ID)
+	used := 0
+	for _, sh := range shots {
+		used += sh.UsageCount
+	}
+	angles, _ := store.ListTopicAngles(ctx, topic.ID)
+	if used < 12 || len(angles) != 2 {
+		t.Errorf("shot usage and angle memory must be recorded: used=%d angles=%d", used, len(angles))
+	}
+}
+
+func TestSceneSpansFollowWordBoundaries(t *testing.T) {
+	words := make([]ttsWord, 9)
+	for i := range words {
+		words[i] = ttsWord{StartMs: int64(i) * 500, EndMs: int64(i)*500 + 400}
+	}
+	got := sceneSpans([]int{3, 2, 4}, words, 5000)
+	want := []span{{0, 1500}, {1500, 2500}, {2500, 5000}}
+	for i := range want {
+		if got[i] != want[i] {
+			t.Fatalf("spans=%v want %v", got, want)
+		}
+	}
+	even := sceneSpans([]int{1, 1}, nil, 4000) // no timestamps: even split, still monotonic
+	if even[0].EndMs != 2000 || even[1].EndMs != 4000 {
+		t.Errorf("fallback spans %v", even)
+	}
+	if len(spokenWords("Wow — 2026 , is it real ?")) != 5 { // Wow, 2026, is, it, real
+		t.Error("punctuation-only tokens are not spoken words")
+	}
+}
+
+func TestValidateStoryboardRules(t *testing.T) {
+	e := &Engine{}
+	ok := topicStoryboard{AngleTitle: "Map size", Scenes: make([]storyScene, 6)}
+	for i := range ok.Scenes {
+		ok.Scenes[i] = storyScene{Narration: storyScene16, Shot: i + 1}
+	}
+	if _, err := e.validateStoryboard(ok, 8, "en-US", 86, 106, nil); err != nil {
+		t.Fatalf("valid storyboard rejected: %v", err)
+	}
+	dup := ok
+	dup.Scenes = append([]storyScene(nil), ok.Scenes...)
+	dup.Scenes[1].Shot = 1
+	if _, err := e.validateStoryboard(dup, 8, "en-US", 86, 106, nil); err == nil {
+		t.Error("a repeated shot must be rejected")
+	}
+	if _, err := e.validateStoryboard(ok, 5, "en-US", 86, 106, nil); err == nil {
+		t.Error("shot numbers beyond the offered pool must be rejected")
+	}
+	if _, err := e.validateStoryboard(ok, 8, "en-US", 200, 250, nil); err == nil {
+		t.Error("narration outside the word budget must be rejected")
+	}
+	if _, err := e.validateStoryboard(ok, 8, "en-US", 86, 106, []db.TopicAngle{{AngleTitle: "map size"}}); err == nil {
+		t.Error("an already used angle must be rejected")
+	}
+}

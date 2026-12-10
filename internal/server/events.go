@@ -31,7 +31,7 @@ func (f *feed) add(level, msg string) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	f.seq++
-	f.items = append(f.items, feedItem{Seq: f.seq, Level: level, Message: msg, At: time.Now().Format("15:04:05")})
+	f.items = append(f.items, feedItem{Seq: f.seq, Level: level, Message: msg, At: time.Now().UTC().Format(time.RFC3339)})
 	if len(f.items) > f.max {
 		f.items = f.items[len(f.items)-f.max:]
 	}

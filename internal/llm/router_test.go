@@ -214,3 +214,32 @@ func TestLocalRetriesSilentlyWithoutRejectedReasoningEffort(t *testing.T) {
 		t.Errorf("second request must drop reasoning_effort (calls=%d body=%v)", calls.Load(), second)
 	}
 }
+
+// Vision prompts (images) go to the cloud endpoint only — even in hybrid mode — as OpenAI-style
+// image_url parts, and never fall back to the text-only local model.
+func TestVisionIsCloudOnlyWithImagePartsAndNoFallback(t *testing.T) {
+	var cloudRec, localRec recorded
+	cloud := llmServer(t, &cloudRec, http.StatusInternalServerError, "")
+	defer cloud.Close()
+	local := llmServer(t, &localRec, 200, `{"hook_text":"local"}`)
+	defer local.Close()
+	c := NewClient(hybridConfig(cloud.URL, local.URL+"/v1"), nil, nil)
+	c.sleep = func(context.Context, time.Duration) error { return nil }
+	img := Image{MIME: "image/jpeg", Data: []byte("\xff\xd8sheet")}
+	_, _, err := CompleteJSON[hookOut](context.Background(), c,
+		GenerateRequest{Prompt: promptsFor(t, "topic_vision_tag")["topic_vision_tag"], Images: []Image{img}}, nil)
+	if err == nil || len(localRec.reqs) != 0 {
+		t.Fatalf("Vision must not fall back to the local text model: err=%v local_calls=%d", err, len(localRec.reqs))
+	}
+	parts, ok := cloudRec.reqs[0]["messages"].([]any)[0].(map[string]any)["content"].([]any)
+	if !ok || len(parts) != 2 {
+		t.Fatalf("Vision content must be [text, image_url] parts: %v", cloudRec.reqs[0]["messages"])
+	}
+	url := parts[1].(map[string]any)["image_url"].(map[string]any)["url"].(string)
+	if !strings.HasPrefix(url, "data:image/jpeg;base64,") {
+		t.Errorf("image must be inlined as a data URL, got %.40s", url)
+	}
+	if imagesDigest([]Image{img}) == imagesDigest([]Image{{MIME: "image/jpeg", Data: []byte("other")}}) {
+		t.Error("different sheets must produce different cache keys")
+	}
+}

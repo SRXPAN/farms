@@ -160,25 +160,7 @@ func (s *Server) handleMedia(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "unknown media kind", http.StatusBadRequest)
 		return
 	}
-	full, err := s.safeProjectPath(p)
-	if err != nil {
-		http.Error(w, "forbidden path", http.StatusForbidden)
-		return
-	}
-	f, err := os.Open(full)
-	if err != nil {
-		http.Error(w, "file not found", http.StatusNotFound)
-		return
-	}
-	defer f.Close()
-	st, err := f.Stat()
-	if err != nil || st.IsDir() {
-		http.Error(w, "file not found", http.StatusNotFound)
-		return
-	}
-	w.Header().Set("Content-Type", ctype)
-	w.Header().Set("Cache-Control", "no-store")
-	http.ServeContent(w, r, filepath.Base(full), st.ModTime(), f) // supports Range for seeking
+	s.serveProjectFile(w, r, p, ctype)
 }
 
 // safeProjectPath resolves p (absolute, or relative to the project root) after symlinks and

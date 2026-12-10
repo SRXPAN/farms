@@ -19,7 +19,7 @@ import (
 )
 
 // Version identifies the current build of the factory CLI.
-const Version = "0.2.5-phase2.5"
+const Version = "0.2.7-phase2.7"
 
 func main() {
 	_ = toolchain.Resolve(".").ActivateProcess()

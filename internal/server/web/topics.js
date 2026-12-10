@@ -1,0 +1,119 @@
+'use strict';
+(function () {
+  const { el, api } = FW;
+  let selected = null;
+  let brands = [];
+  let defaults = [];
+
+  function buildForm() {
+    const form = document.getElementById('topic-form');
+    const brandSel = el('select', { name: 'brand_id', required: true },
+      brands.length ? brands.map((b) => el('option', { value: b.id, text: b.name + ' (' + b.language + ')' }))
+        : el('option', { value: '', text: 'Спершу створіть бренд' }));
+    form.replaceChildren(
+      el('label', { class: 'full' }, 'Тема', el('input', { name: 'query', required: true, maxlength: 120, placeholder: 'GTA 6' })),
+      el('label', { class: 'full' }, 'Бренд (мова озвучки = мова бренду)', brandSel),
+      el('label', { class: 'full' }, 'Модифікатори пошуку чистого футажу (по одному в рядку)',
+        el('textarea', { name: 'modifiers', rows: 3, text: defaults.join('\n') })),
+      el('div', { class: 'full' }, el('button', { class: 'btn primary', type: 'submit', text: 'Додати тему' })),
+    );
+  }
+
+  const shotCounts = (t) => el('span', {},
+    el('span', { class: 'badge ok', text: '✓ ' + t.shots_clean }), ' ',
+    el('span', { class: 'badge bad', text: '✗ ' + t.shots_rejected }), ' ',
+    el('span', { class: 'badge', text: '? ' + t.shots_untagged }));
+
+  function actions(t) {
+    const count = el('input', { type: 'number', min: 1, max: 5, value: 1, class: 'count-input', title: 'Скільки роликів' });
+    return el('div', { class: 'row wrap' },
+      el('button', { class: 'btn small', text: 'Scout Footage', onclick: (e) => FW.busy(e.target, async () => {
+        await api('POST', '/api/topics/' + t.id + '/scout');
+        FW.toast('Scout запущено — прогрес у «Живих подіях» (Sources & Pipeline)', 'ok');
+      }) }),
+      count,
+      el('button', { class: 'btn small primary', text: 'Generate Video', onclick: (e) => FW.busy(e.target, async () => {
+        await api('POST', '/api/topics/' + t.id + '/generate', { count: Number(count.value) || 1 });
+        FW.toast('Генерація запущена: сценарій → озвучка → монтаж. Готові ролики — в Outbox & Preview', 'ok');
+      }) }),
+      el('button', { class: 'btn small ghost', text: 'Галерея', onclick: () => { selected = t.id; loadGallery(); } }));
+  }
+
+  async function loadGallery() {
+    const panel = document.getElementById('topic-gallery');
+    if (!selected) { panel.hidden = true; return; }
+    const [shots, angles] = await Promise.all([
+      api('GET', '/api/topics/' + selected + '/shots'), api('GET', '/api/topics/' + selected + '/angles')]);
+    const player = el('video', { class: 'shot-player', muted: true, loop: true, controls: true, hidden: true });
+    const grid = el('div', { class: 'shot-grid' }, shots.map((sh) => shotCard(sh, player)));
+    panel.replaceChildren(
+      el('div', { class: 'card-head' }, el('h2', { text: 'Галерея планів (' + shots.length + ')' }),
+        el('button', { class: 'btn small ghost', text: 'Закрити', onclick: () => { selected = null; panel.hidden = true; } })),
+      el('p', { class: 'muted small', text: 'Клік по кадру — програти план (без звуку). «Поганий» прибирає шот зі сценаріїв назавжди (Vision не перезапише), «Видалити» стирає файл.' }),
+      player, shots.length ? grid : el('p', { class: 'empty', text: 'Планів ще немає — натисніть Scout Footage.' }),
+      el('h2', { text: 'Використані кути (' + angles.length + ')' }),
+      angles.length ? el('ul', {}, angles.map((a) => el('li', {}, el('strong', { text: a.angle_title }), ' — ', a.hook_summary)))
+        : el('p', { class: 'empty', text: 'Ще не згенеровано жодного ролика.' }));
+    panel.hidden = false;
+  }
+
+  function shotCard(sh, player) {
+    const state = sh.is_clean === null ? 'untagged' : sh.is_clean ? 'clean' : 'bad';
+    const label = { clean: 'чистий', bad: 'поганий', untagged: 'без тегів' }[state] + (sh.manual ? ' (вручну)' : '');
+    const mark = (clean) => FW.busy(null, async () => {
+      await api('POST', '/api/shots/' + sh.id + '/mark', { clean }); loadGallery(); show();
+    });
+    return el('div', { class: 'shot-card ' + state },
+      el('img', { src: '/media/shot/' + sh.id + '/thumb', alt: sh.visual_tags.join(', '), loading: 'lazy',
+        onclick: () => { player.hidden = false; player.src = '/media/shot/' + sh.id + '/video'; player.play(); } }),
+      el('div', { class: 'row' }, el('span', { class: 'badge ' + ({ clean: 'ok', bad: 'bad' }[state] || ''), text: label }),
+        el('span', { class: 'muted small', text: (sh.duration_ms / 1000).toFixed(1) + ' с · ×' + sh.usage_count })),
+      el('div', { class: 'tags small', text: sh.visual_tags.join(', ') || '—' }),
+      el('div', { class: 'row wrap' },
+        state === 'clean' ? el('button', { class: 'btn small danger', text: 'Поганий', onclick: () => mark(false) })
+          : el('button', { class: 'btn small', text: 'Добрий', onclick: () => mark(true) }),
+        el('button', { class: 'btn small ghost', text: 'Видалити', onclick: () => FW.busy(null, async () => {
+          if (!confirm('Видалити план назавжди?')) return;
+          await api('DELETE', '/api/shots/' + sh.id); loadGallery(); show();
+        }) })));
+  }
+
+  async function show() {
+    try {
+      const [tp, b] = await Promise.all([api('GET', '/api/topics'), api('GET', '/api/brands')]);
+      brands = b;
+      defaults = tp.default_modifiers || [];
+      if (!document.querySelector('#topic-form [name=query]')) buildForm();
+      const brandName = Object.fromEntries(b.map((x) => [x.id, x.name]));
+      FW.mount('topics-table', FW.table([
+        { label: 'Тема', render: (t) => el('strong', { text: t.query }) },
+        { label: 'Бренд', render: (t) => (brandName[t.brand_id] || t.brand_id) + ' · ' + t.language },
+        { label: 'Статус', render: (t) => FW.badge(t.status) },
+        { label: 'Плани', render: shotCounts },
+        { label: 'Кути', render: (t) => String(t.angles_used) },
+        { label: 'Помилка', cls: 'err', render: (t) => t.error_reason },
+        { label: '', render: actions },
+      ], tp.topics, 'Тем ще немає. Додайте першу, наприклад «GTA 6».'));
+      if (selected) loadGallery();
+    } catch (e) { FW.toast(e.message, 'error'); }
+  }
+
+  document.addEventListener('DOMContentLoaded', () => {
+    const form = document.getElementById('topic-form');
+    form.addEventListener('submit', (e) => {
+      e.preventDefault();
+      FW.busy(form.querySelector('button[type=submit]'), async () => {
+        const body = {
+          brand_id: form.elements.brand_id.value,
+          query: form.elements.query.value.trim(),
+          modifiers: form.elements.modifiers.value.split('\n').map((s) => s.trim()).filter(Boolean),
+        };
+        const t = await api('POST', '/api/topics', body);
+        FW.toast('Тему «' + t.query + '» додано — натисніть Scout Footage', 'ok');
+        form.elements.query.value = '';
+        show();
+      });
+    });
+  });
+  FW.registerTab('topics', show);
+})();

@@ -73,10 +73,10 @@ func (o *reqOptions) dropRejected(body []byte) bool {
 	return true
 }
 
-func chatPayload(ep config.LLMEndpoint, task TaskClass, promptText string, o reqOptions) ([]byte, error) {
+func chatPayload(ep config.LLMEndpoint, task TaskClass, promptText string, images []Image, o reqOptions) ([]byte, error) {
 	body := map[string]any{
 		"model":       ep.Model,
-		"messages":    []map[string]string{{"role": "user", "content": promptText}},
+		"messages":    []map[string]any{{"role": "user", "content": messageContent(promptText, images)}},
 		"temperature": task.Temperature(),
 	}
 	if o.presencePenalty {
@@ -94,7 +94,7 @@ func chatPayload(ep config.LLMEndpoint, task TaskClass, promptText string, o req
 // callEndpoint performs one chat completion against ep (no cross-endpoint fallback). keep_alive is
 // never sent here: it is an Ollama-only field handled by UnloadOllama. Local endpoints take
 // GPU_LOCK and fail fast on transport errors (a refused localhost will not recover in seconds).
-func (c *Client) callEndpoint(ctx context.Context, ep config.LLMEndpoint, task TaskClass, promptText string) (string, error) {
+func (c *Client) callEndpoint(ctx context.Context, ep config.LLMEndpoint, task TaskClass, promptText string, images []Image) (string, error) {
 	release, err := c.acquireGPUIfLocal(ctx, ep)
 	if err != nil {
 		return "", err
@@ -108,7 +108,7 @@ func (c *Client) callEndpoint(ctx context.Context, ep config.LLMEndpoint, task T
 		if err := c.waitRateLimit(ctx, ep.Role); err != nil {
 			return "", err
 		}
-		payload, err := chatPayload(ep, task, promptText, opts)
+		payload, err := chatPayload(ep, task, promptText, images, opts)
 		if err != nil {
 			return "", err
 		}

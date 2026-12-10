@@ -34,10 +34,17 @@ func (e *Engine) scheduleAndExportReady(ctx context.Context, sum *RunSummary) er
 	}
 	ranks := make(map[string][]db.Variant) // source_id -> variants of that donor (created_at order)
 	for _, v := range vars {
+		if !e.inScope(v.ID) {
+			continue
+		}
 		e.scheduleVariant(ctx, v, ranks, sum)
 	}
 
-	res, err := outbox.ExportDue(ctx, e.Store, e.Root, false, e.now, e.Logger)
+	var keep func(db.PublicationDetail) bool
+	if e.scope != nil { // targeted run: export only the packages of its own variants
+		keep = func(p db.PublicationDetail) bool { return e.scope[p.VariantID] }
+	}
+	res, err := outbox.ExportDueFor(ctx, e.Store, e.Root, false, e.now, e.Logger, keep)
 	if err != nil {
 		return err
 	}

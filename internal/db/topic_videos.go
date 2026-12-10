@@ -1,0 +1,57 @@
+package db
+
+import (
+	"context"
+	"database/sql"
+	"fmt"
+	"time"
+)
+
+// TopicRecipeID is the recipe of Topic-First Autopilot videos.
+const TopicRecipeID = "topic_autopilot"
+
+// TopicOrigin marks synthetic topic sources (never ingested by yt-dlp, never re-fanned out).
+const TopicOrigin = "topic"
+
+// TopicSourceID is the synthetic donor that anchors every video of a topic in the
+// sources -> source_clips -> variants chain, so rendering, validation, approval, outbox export,
+// Drip-Feed and the MVP gate reuse the donor pipeline unchanged.
+func TopicSourceID(topicID string) string { return "src_" + topicID }
+
+// CreateTopicVideo creates the synthetic source (once per topic), a READY clip slot and a MUTATED
+// variant carrying the storyboard JSON. The next pipeline pass renders it (TTS + multi_scene).
+func (s *Store) CreateTopicVideo(ctx context.Context, t Topic, voiceID, storyboardJSON string, now time.Time) (Variant, error) {
+	ts := FormatTime(now)
+	srcID := TopicSourceID(t.ID)
+	var v Variant
+	err := s.WithWriteTx(ctx, func(conn *sql.Conn) error {
+		if _, err := conn.ExecContext(ctx, `
+INSERT INTO sources(id, url, origin_platform, external_id, title, source_type, triage_json, status, created_at, updated_at)
+VALUES(?, ?, ?, ?, ?, 'topic', '{}', 'CLIPPED', ?, ?)
+ON CONFLICT DO NOTHING`, srcID, "topic://"+t.ID, TopicOrigin, t.ID, "Тема: "+t.Query, ts, ts); err != nil {
+			return err
+		}
+		var seq int64
+		if err := conn.QueryRowContext(ctx, "SELECT COUNT(*) + 1 FROM source_clips WHERE source_id = ?", srcID).Scan(&seq); err != nil {
+			return err
+		}
+		// Clip window is a per-topic sequence slot (topic videos have no donor timeline).
+		clipID := "clip_" + shortHashHex(fmt.Sprintf("%s:%d:%s", srcID, seq, ts), 12)
+		if _, err := conn.ExecContext(ctx, `
+INSERT INTO source_clips(id, source_id, start_ms, end_ms, recipe_id, status, created_at, updated_at)
+VALUES(?, ?, ?, ?, ?, 'READY', ?, ?)`, clipID, srcID, seq*1000, seq*1000+999, TopicRecipeID, ts, ts); err != nil {
+			return err
+		}
+		v = Variant{
+			ID: "var_" + shortHashHex(clipID+":"+t.BrandID, 10), ClipID: clipID, BrandID: t.BrandID,
+			RecipeID: TopicRecipeID, Language: t.Language, HookType: "topic_storyboard", VoiceID: voiceID,
+			TemplateID: "default", ScriptJSON: storyboardJSON, Status: "MUTATED", CreatedAt: ts, UpdatedAt: ts,
+		}
+		_, err := conn.ExecContext(ctx, `
+INSERT INTO variants(id, clip_id, brand_id, recipe_id, language, hook_type, voice_id, template_id, script_json, status, created_at, updated_at)
+VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, 'MUTATED', ?, ?)`,
+			v.ID, v.ClipID, v.BrandID, v.RecipeID, v.Language, v.HookType, v.VoiceID, v.TemplateID, v.ScriptJSON, ts, ts)
+		return err
+	})
+	return v, err
+}

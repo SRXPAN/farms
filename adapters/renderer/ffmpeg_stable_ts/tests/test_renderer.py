@@ -259,3 +259,56 @@ def test_real_ffmpeg_padded_cut_section_has_exact_duration(monkeypatch, tmp_path
     assert abs(float(res.data["duration_sec"]) - 20.0) < 0.15  # not 22 s (padded) and <= validator 60 s cap
     subs = Path(res.data["subs_path"]).read_text(encoding="utf-8")
     assert "Dialogue: 0,0:00:00.50," in subs
+
+
+def test_multi_scene_command_maps_only_narration_audio() -> None:
+    import multi_scene
+
+    scenes = [{"shot_path": "a.mp4", "duration_ms": 3000}, {"shot_path": "b.mp4", "duration_ms": 2500}]
+    cmd = multi_scene.build_command(scenes, "narration.mp3", None, "temp/x/subs.ass", "libx264", Path("out.mp4"))
+    graph = cmd[cmd.index("-filter_complex") + 1]
+    assert cmd.count("-stream_loop") == 2 and "concat=n=2:v=1:a=0[vcat]" in graph
+    assert "[2:a]loudnorm" in graph and "sidechaincompress" not in graph
+    maps = [cmd[i + 1] for i, x in enumerate(cmd) if x == "-map"]
+    assert maps == ["[vout]", "[aout]"], "footage audio must never be mapped"
+    assert "trim=duration=3.000" in graph and "max(0,1-t/2.500)" in graph  # pan direction alternates
+    with_music = multi_scene.build_command(scenes, "n.mp3", "bg.mp3", "s.ass", "h264_amf", Path("o.mp4"))
+    g2 = with_music[with_music.index("-filter_complex") + 1]
+    assert "sidechaincompress" in g2 and "[3:a]volume=0.22[bg]" in g2 and "-b:v" in with_music
+
+
+def test_real_ffmpeg_multi_scene_montage(monkeypatch, tmp_path: Path) -> None:
+    project_root = Path(__file__).resolve().parents[4]
+    bundled_ffmpeg = project_root / "tools" / "ffmpeg" / "ffmpeg.exe"
+    if bundled_ffmpeg.is_file():
+        monkeypatch.setenv("PATH", str(bundled_ffmpeg.parent) + os.pathsep + os.environ.get("PATH", ""))
+    if not shutil.which("ffmpeg") or not shutil.which("ffprobe"):
+        return
+    shots = []
+    for i, color in enumerate(["red", "blue", "green"]):
+        shot = tmp_path / f"shot{i}.mp4"
+        subprocess.run(["ffmpeg", "-y", "-hide_banner", "-loglevel", "error", "-f", "lavfi", "-i",
+                        f"color=c={color}:s=1920x1080:r=30:d=2", "-c:v", "libx264", "-preset", "ultrafast",
+                        "-pix_fmt", "yuv420p", str(shot)], check=True)
+        shots.append(shot)
+    narration = tmp_path / "narration.mp3"
+    subprocess.run(["ffmpeg", "-y", "-hide_banner", "-loglevel", "error", "-f", "lavfi", "-i",
+                    "sine=frequency=300:duration=6.5", "-c:a", "libmp3lame", str(narration)], check=True)
+    words = [{"start_ms": 200 + i * 700, "end_ms": 800 + i * 700, "word": f"слово{i}"} for i in range(8)]
+    words_path = tmp_path / "words.json"
+    words_path.write_text(json.dumps(words, ensure_ascii=False), encoding="utf-8")
+    scenes = [{"shot_path": str(shots[0]), "duration_ms": 2500}, {"shot_path": str(shots[1]), "duration_ms": 1500},
+              {"shot_path": str(shots[2]), "duration_ms": 2500}]  # 2.5 s > 2 s shot -> must loop, not freeze
+    res = adapter.process_request(adapter.AdapterRequest(
+        job_id="top_x", stage="renderer", schema_version="1.1", workdir=str(tmp_path / "out"),
+        payload={"mode": "multi_scene", "scenes": scenes, "audio_path": str(narration), "words_path": str(words_path),
+                 "hook_text": "Хук теми", "project_root": str(project_root), "ffmpeg_encoder": "libx264"}))
+    assert res.ok is True, res.error_reason
+    assert abs(float(res.data["duration_sec"]) - 6.5) < 0.2
+    probe = subprocess.run(["ffprobe", "-v", "quiet", "-print_format", "json", "-show_streams", res.data["video_path"]],
+                           capture_output=True, text=True, check=True)
+    streams = json.loads(probe.stdout)["streams"]
+    v = next(s for s in streams if s["codec_type"] == "video")
+    assert v["width"] == 1080 and v["height"] == 1920
+    assert any(s["codec_type"] == "audio" for s in streams)
+    assert "Dialogue: 0,0:00:00.20" in Path(res.data["subs_path"]).read_text(encoding="utf-8")

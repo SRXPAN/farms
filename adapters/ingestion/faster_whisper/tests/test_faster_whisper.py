@@ -123,3 +123,41 @@ def test_real_offline_ctranslate2_tiny_wav(monkeypatch, tmp_path: Path) -> None:
     data = json.loads(out_path.read_text(encoding="utf-8"))
     assert data["device"] == "cpu"
     assert os.path.exists(out_path)
+
+
+def test_long_cpu_transcription_streams_progress_and_heartbeat(monkeypatch, tmp_path: Path, capsys) -> None:
+    """Regression B7: a 11.8 min podcast on CPU printed nothing after 5 % and the 120 s watchdog
+    killed it. Progress must move 10..95 % with audio position and a heartbeat must keep printing
+    while one slow chunk is being decoded."""
+    import time
+
+    wav = _make_wav(tmp_path / "pod.wav")
+    duration = 708.0  # 11.8 min
+
+    class SlowModel:
+        def __init__(self, *a, **k) -> None:
+            pass
+
+        def transcribe(self, audio_path: str, **kwargs):
+            def gen():
+                for i in range(1, 5):
+                    time.sleep(0.35)  # slow CPU chunk: longer than the heartbeat interval
+                    yield SimpleNamespace(start=(i - 1) * 177.0, end=i * 177.0, text=f"part {i}", words=[])
+
+            return gen(), SimpleNamespace(language="en", language_probability=0.9, duration=duration)
+
+    monkeypatch.setattr(adapter, "WhisperModel", SlowModel)
+    req = adapter.AdapterRequest(
+        job_id="src_long", stage="ingestion", schema_version="1.1", workdir=str(tmp_path),
+        payload={"model": "small", "device": "cpu", "progress_interval_sec": 0.1},
+        items=[adapter.AdapterRequestItem(item_id="src_long", payload={"audio_path": str(wav),
+                                                                         "output_path": str(tmp_path / "t.json")})],
+    )
+    res = adapter.process_request(req)
+    assert res.ok is True and res.items[0].ok is True
+    events = [json.loads(line) for line in capsys.readouterr().out.splitlines() if line.startswith("{")]
+    running = [e for e in events if e.get("status") == "RUNNING" and e.get("item_id") == "src_long"]
+    pcts = [e["progress_pct"] for e in running]
+    assert len(running) >= 6, f"expected streamed progress + heartbeats, got {pcts}"
+    assert pcts[0] == 10.0 and max(pcts) == 95.0 and pcts == sorted(pcts)
+    assert any("11:48" in e["step_label"] for e in running), "label shows position / total audio time"

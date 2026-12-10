@@ -65,14 +65,23 @@ func TestPipelineHelperAdapter(t *testing.T) {
 			_, _ = os.Stdout.Write(append(b, '\n'))
 			os.Exit(0)
 		}
+		if q, _ := req.Payload["query"].(string); q != "" {
+			helperTopicScout(req) // footage_scout mock (topic_test.go)
+		}
 		aud := filepath.Join(req.Workdir, "audio.webm")
 		_ = os.WriteFile(aud, []byte("audio-bytes"), 0o644)
-		b, _ := json.Marshal(models.AdapterResult{
-			Type: "result", OK: true,
-			Data: map[string]any{"title": "Mock Pod", "duration_sec": 300.0, "width": 1920, "height": 1080, "audio_path": aud},
-		})
+		data := map[string]any{"title": "Mock Pod", "duration_sec": 300.0, "width": 1920, "height": 1080, "audio_path": aud}
+		if v := os.Getenv("PIPE_HELPER_DUMP"); v != "" { // real yt-dlp audio-first shape: + video-only probe
+			probe := filepath.Join(req.Workdir, "probe.mp4")
+			_ = os.WriteFile(probe, []byte("video-only-360p"), 0o644)
+			_ = json.Unmarshal([]byte(v), &data)
+			data["audio_path"], data["probe_path"], data["audio_first"] = aud, probe, true
+		}
+		b, _ := json.Marshal(models.AdapterResult{Type: "result", OK: true, Data: data})
 		_, _ = os.Stdout.Write(append(b, '\n'))
 		os.Exit(0)
+	case models.StageMutator:
+		helperTTS(req) // edge-tts mock (topic_test.go)
 	case models.StageRenderer:
 		vid := filepath.Join(req.Workdir, "video.mp4")
 		cov := filepath.Join(req.Workdir, "cover.jpg")
@@ -123,6 +132,8 @@ func setupTestPipelineRoot(t *testing.T) string {
 	writeManifest("adapters/ingestion/yt_dlp", "yt-dlp", "ingestion", false)
 	writeManifest("adapters/ingestion/faster_whisper", "faster-whisper", "ingestion", true)
 	writeManifest("adapters/renderer/ffmpeg_stable_ts", "ffmpeg-stable-ts", "renderer", false)
+	writeManifest("adapters/ingestion/footage_scout", "footage-scout", "ingestion", false)
+	writeManifest("adapters/mutator/tts", "edge-tts", "mutator", false)
 	return root
 }
 

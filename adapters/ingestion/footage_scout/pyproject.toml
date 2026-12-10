@@ -1,0 +1,19 @@
+[project]
+name = "farms-adapter-footage-scout"
+version = "0.1.0"
+description = "Topic footage scout: yt-dlp search, video-only download, PySceneDetect 2-5 s silent shots, contact sheets"
+requires-python = ">=3.11,<3.12"
+dependencies = [
+  "pydantic>=2.7",
+  "scenedetect[opencv-headless]>=0.6.4",
+]
+
+[dependency-groups]
+dev = [
+  "pytest>=8.0",
+  "ruff>=0.8",
+]
+
+[tool.ruff]
+line-length = 120
+target-version = "py311"

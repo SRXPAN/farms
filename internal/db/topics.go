@@ -1,0 +1,169 @@
+package db
+
+import (
+	"context"
+	"database/sql"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"strings"
+	"time"
+)
+
+// Topic is one Topic-First Autopilot theme ("GTA 6") owned by a brand.
+type Topic struct {
+	ID              string   `json:"id"`
+	BrandID         string   `json:"brand_id"`
+	Query           string   `json:"query"`
+	SearchModifiers []string `json:"search_modifiers"`
+	Language        string   `json:"language"`
+	Status          string   `json:"status"`
+	ErrorReason     string   `json:"error_reason"`
+	CreatedAt       string   `json:"created_at"`
+	UpdatedAt       string   `json:"updated_at"`
+	// Aggregates filled by ListTopics.
+	ShotsClean    int `json:"shots_clean"`
+	ShotsRejected int `json:"shots_rejected"`
+	ShotsUntagged int `json:"shots_untagged"`
+	AnglesUsed    int `json:"angles_used"`
+}
+
+// TopicAngle remembers an angle already turned into a video so storyboards never repeat it.
+type TopicAngle struct {
+	ID          string `json:"id"`
+	TopicID     string `json:"topic_id"`
+	AngleTitle  string `json:"angle_title"`
+	HookSummary string `json:"hook_summary"`
+	VariantID   string `json:"variant_id"`
+	UsedAt      string `json:"used_at"`
+}
+
+// Topic statuses.
+const (
+	TopicNew      = "NEW"
+	TopicScouting = "SCOUTING"
+	TopicReady    = "READY"
+	TopicFailed   = "FAILED"
+)
+
+// CreateTopic stores a new topic; the language is inherited from the brand.
+func (s *Store) CreateTopic(ctx context.Context, brandID, query string, modifiers []string, now time.Time) (Topic, error) {
+	query = strings.TrimSpace(query)
+	if query == "" || len(query) > 120 {
+		return Topic{}, errors.New("тема має бути від 1 до 120 символів")
+	}
+	brand, err := s.GetBrandByID(ctx, brandID)
+	if err != nil {
+		return Topic{}, fmt.Errorf("бренд %q не знайдено", brandID)
+	}
+	clean := make([]string, 0, len(modifiers))
+	for _, m := range modifiers {
+		if m = strings.TrimSpace(m); m != "" {
+			clean = append(clean, m)
+		}
+	}
+	modsJSON, _ := json.Marshal(clean)
+	ts := FormatTime(now)
+	t := Topic{ID: "top_" + shortHashHex(brandID+":"+strings.ToLower(query), 12), BrandID: brandID, Query: query,
+		SearchModifiers: clean, Language: brand.Language, Status: TopicNew, CreatedAt: ts, UpdatedAt: ts}
+	err = s.WithWriteTx(ctx, func(conn *sql.Conn) error {
+		_, iErr := conn.ExecContext(ctx, `
+INSERT INTO topics(id, brand_id, query, search_modifiers, language, status, created_at, updated_at)
+VALUES(?, ?, ?, ?, ?, 'NEW', ?, ?)`, t.ID, brandID, query, string(modsJSON), t.Language, ts, ts)
+		if iErr != nil && strings.Contains(strings.ToLower(iErr.Error()), "unique") {
+			return fmt.Errorf("тема %q для цього бренду вже існує", query)
+		}
+		return iErr
+	})
+	return t, err
+}
+
+const topicSelect = `
+SELECT t.id, t.brand_id, t.query, t.search_modifiers, t.language, t.status, COALESCE(t.error_reason, ''),
+       t.created_at, t.updated_at,
+       (SELECT COUNT(*) FROM topic_shots s WHERE s.topic_id = t.id AND s.is_clean = 1),
+       (SELECT COUNT(*) FROM topic_shots s WHERE s.topic_id = t.id AND s.is_clean = 0),
+       (SELECT COUNT(*) FROM topic_shots s WHERE s.topic_id = t.id AND s.is_clean IS NULL),
+       (SELECT COUNT(*) FROM topic_angles a WHERE a.topic_id = t.id)
+FROM topics t`
+
+func scanTopic(r rowScanner) (Topic, error) {
+	var t Topic
+	var mods string
+	err := r.Scan(&t.ID, &t.BrandID, &t.Query, &mods, &t.Language, &t.Status, &t.ErrorReason, &t.CreatedAt, &t.UpdatedAt,
+		&t.ShotsClean, &t.ShotsRejected, &t.ShotsUntagged, &t.AnglesUsed)
+	if err == nil {
+		_ = json.Unmarshal([]byte(mods), &t.SearchModifiers)
+	}
+	return t, err
+}
+
+// ListTopics returns all topics, newest first, with shot/angle counters.
+func (s *Store) ListTopics(ctx context.Context) ([]Topic, error) {
+	rows, err := s.reader.QueryContext(ctx, topicSelect+" ORDER BY t.created_at DESC, t.id ASC")
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []Topic
+	for rows.Next() {
+		t, sErr := scanTopic(rows)
+		if sErr != nil {
+			return nil, sErr
+		}
+		out = append(out, t)
+	}
+	return out, rows.Err()
+}
+
+// GetTopic returns one topic with counters.
+func (s *Store) GetTopic(ctx context.Context, id string) (Topic, error) {
+	t, err := scanTopic(s.reader.QueryRowContext(ctx, topicSelect+" WHERE t.id = ?", id))
+	if errors.Is(err, sql.ErrNoRows) {
+		return Topic{}, fmt.Errorf("тему %s не знайдено", id)
+	}
+	return t, err
+}
+
+// SetTopicStatus updates the topic status and its last error (empty clears it).
+func (s *Store) SetTopicStatus(ctx context.Context, id, status, reason string, now time.Time) error {
+	return s.WithWriteTx(ctx, func(conn *sql.Conn) error {
+		_, err := conn.ExecContext(ctx, "UPDATE topics SET status = ?, error_reason = NULLIF(?, ''), updated_at = ? WHERE id = ?",
+			status, reason, FormatTime(now), id)
+		return err
+	})
+}
+
+// AddTopicAngle records an angle used by a generated video.
+func (s *Store) AddTopicAngle(ctx context.Context, a TopicAngle, now time.Time) error {
+	ts := FormatTime(now)
+	if a.ID == "" {
+		a.ID = "ang_" + shortHashHex(a.TopicID+":"+a.AngleTitle+":"+ts, 12)
+	}
+	return s.WithWriteTx(ctx, func(conn *sql.Conn) error {
+		_, err := conn.ExecContext(ctx, `
+INSERT INTO topic_angles(id, topic_id, angle_title, hook_summary, variant_id, used_at) VALUES(?, ?, ?, ?, NULLIF(?, ''), ?)`,
+			a.ID, a.TopicID, a.AngleTitle, a.HookSummary, a.VariantID, ts)
+		return err
+	})
+}
+
+// ListTopicAngles returns used angles for a topic, oldest first.
+func (s *Store) ListTopicAngles(ctx context.Context, topicID string) ([]TopicAngle, error) {
+	rows, err := s.reader.QueryContext(ctx, `
+SELECT id, topic_id, angle_title, hook_summary, COALESCE(variant_id, ''), used_at
+FROM topic_angles WHERE topic_id = ? ORDER BY used_at ASC, id ASC`, topicID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []TopicAngle
+	for rows.Next() {
+		var a TopicAngle
+		if err := rows.Scan(&a.ID, &a.TopicID, &a.AngleTitle, &a.HookSummary, &a.VariantID, &a.UsedAt); err != nil {
+			return nil, err
+		}
+		out = append(out, a)
+	}
+	return out, rows.Err()
+}

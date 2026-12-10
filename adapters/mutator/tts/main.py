@@ -1,0 +1,121 @@
+"""TTS adapter: narration text -> audio + word-level timestamps (words.json). No GPU.
+
+provider (payload, from TTS_PROVIDER in .env):
+  edge  — edge-tts (Microsoft service) with a per-language voice pool;
+  local — 100 % offline Piper on CPU (onnxruntime, voices in tools/models/piper);
+  auto  — edge-tts first, Piper when every edge voice fails (e.g. the service blocks the IP).
+stdin: AdapterRequest JSON {text, voice?, language?, rate?, provider?, local_models_dir?, local_voice?}.
+"""
+
+from __future__ import annotations
+
+import json
+import subprocess
+import sys
+from pathlib import Path
+from typing import Any
+
+from pydantic import ValidationError
+
+import edge
+import local_tts
+from protocol import AdapterRequest, AdapterResult, atomic_finalize, emit, emit_step, force_utf8_stdio
+from text_clean import clean_text
+
+PROVIDERS = {"auto", "edge", "local"}
+
+
+def pick_voice(payload: dict[str, Any]) -> str:
+    """First edge-tts voice to try (brand voice_id, else the language's default)."""
+    return edge.voice_candidates(str(payload.get("voice") or "").strip(), str(payload.get("language") or "en"))[0]
+
+
+def probe_ms(path: Path) -> int:
+    proc = subprocess.run(["ffprobe", "-v", "error", "-show_entries", "format=duration", "-of", "csv=p=0", str(path)],
+                          capture_output=True, text=True, check=False)
+    try:
+        return round(float(proc.stdout.strip()) * 1000)
+    except ValueError:
+        return 0
+
+
+def _finish(req: AdapterRequest, audio_part: Path, final_name: str, words: list[dict[str, Any]], duration_ms: int,
+            engine: str, voice: str, failures: list[str]) -> AdapterResult:
+    workdir = Path(req.workdir)
+    audio = atomic_finalize(audio_part, workdir / final_name)
+    words_part = workdir / "words.part.json"
+    words_part.write_text(json.dumps(words, ensure_ascii=False), encoding="utf-8")
+    words_path = atomic_finalize(words_part, workdir / "words.json")
+    duration_ms = duration_ms or probe_ms(audio) or words[-1]["end_ms"] + 300
+    emit_step(req, "DONE", 100, f"озвучено {engine}/{voice}: {len(words)} слів, {duration_ms / 1000:.1f} с",
+              artifact=str(audio))
+    return AdapterResult(ok=True, data={"audio_path": str(audio), "words_path": str(words_path),
+                                        "duration_ms": duration_ms, "voice": voice, "engine": engine,
+                                        "word_count": len(words), "fallbacks": failures})
+
+
+def run_local(req: AdapterRequest, text: str, failures: list[str]) -> AdapterResult:
+    p = req.payload
+    models_dir = Path(str(p.get("local_models_dir") or Path(__file__).resolve().parents[3] / "tools/models/piper"))
+    try:
+        model = local_tts.model_path(models_dir, str(p.get("language") or "en"), str(p.get("local_voice") or ""))
+    except FileNotFoundError as exc:
+        return AdapterResult(ok=False, error_code="TRANSIENT_ERROR", error_reason="; ".join([*failures, str(exc)])[:400])
+    emit_step(req, "RUNNING", 50, f"локальна озвучка Piper на CPU ({model.stem})")
+    part = Path(req.workdir) / "narration.part.wav"
+    try:
+        words, dur = local_tts.synthesize_local(
+            text, model, part, on_sentence=lambda i, n: emit_step(req, "RUNNING", 50 + 45 * i / n, f"Piper: речення {i}/{n}"))
+    except Exception as exc:  # noqa: BLE001 — surface any engine failure as a transient adapter error
+        part.unlink(missing_ok=True)
+        return AdapterResult(ok=False, error_code="TRANSIENT_ERROR",
+                             error_reason="; ".join([*failures, f"Piper: {exc}"])[:400])
+    return _finish(req, part, "narration.wav", words, dur, "piper", model.stem, failures)
+
+
+def process_request(req: AdapterRequest) -> AdapterResult:
+    p = req.payload
+    text = clean_text(str(p.get("text") or ""))
+    if not text:
+        return AdapterResult(ok=False, error_code="INVALID_MEDIA", error_reason="порожній текст для озвучки")
+    provider = str(p.get("provider") or "auto").lower()
+    if provider not in PROVIDERS:
+        return AdapterResult(ok=False, error_code="INVALID_MEDIA", error_reason=f"невідомий TTS provider {provider!r}")
+    Path(req.workdir).mkdir(parents=True, exist_ok=True)
+    voices = edge.voice_candidates(str(p.get("voice") or "").strip(), str(p.get("language") or "en"))
+    if req.dry_run:
+        emit_step(req, "DONE", 100, f"dry-run TTS ({provider}, {voices[0]})")
+        return AdapterResult(ok=True, data={"dry_run": True, "voice": voices[0], "provider": provider})
+    if provider == "local":
+        return run_local(req, text, [])
+
+    emit_step(req, "RUNNING", 10, f"озвучка edge-tts ({voices[0]})")
+    part = Path(req.workdir) / "narration.part.mp3"
+
+    def on_skip(voice: str, exc: Exception) -> None:
+        emit_step(req, "RUNNING", 20, f"edge-tts: голос {voice} не відповів ({type(exc).__name__}) — пробую наступний")
+
+    try:
+        words, voice, failures = edge.synthesize_with_pool(text, voices, str(p.get("rate") or "+0%"), part, on_skip)
+    except RuntimeError as exc:
+        if provider == "edge":
+            return AdapterResult(ok=False, error_code="TRANSIENT_ERROR", error_reason=str(exc)[:400])
+        emit_step(req, "RUNNING", 45, "edge-tts недоступний — перемикаюсь на локальний Piper (офлайн)")
+        return run_local(req, text, [str(exc)[:300]])
+    return _finish(req, part, "narration.mp3", words, 0, "edge-tts", voice, failures)
+
+
+def main() -> int:
+    force_utf8_stdio()
+    try:
+        req = AdapterRequest.model_validate_json(sys.stdin.read())
+        res = process_request(req)
+        emit(res)
+        return 0 if res.ok else 1
+    except (ValidationError, OSError, ValueError, RuntimeError) as exc:
+        emit(AdapterResult(ok=False, error_code="TRANSIENT_ERROR", error_reason=str(exc)))
+        return 1
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

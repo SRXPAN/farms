@@ -1,0 +1,66 @@
+{
+  "language": "en",
+  "language_probability": 0.9590407013893127,
+  "duration_sec": 571.6636875,
+  "device": "cpu",
+  "segments": [
+    {
+      "start_ms": 214930,
+      "end_ms": 215470,
+      "text": "Like a dog.",
+      "no_speech_prob": 0.03269030898809433,
+      "words": [
+        {
+          "start_ms": 214930,
+          "end_ms": 215190,
+          "word": " Like",
+          "prob": 0.5000748634338379
+        },
+        {
+          "start_ms": 215190,
+          "end_ms": 215270,
+          "word": " a",
+          "prob": 0.9714899659156799
+        },
+        {
+          "start_ms": 215270,
+          "end_ms": 215470,
+          "word": " dog.",
+          "prob": 0.9797719120979309
+        }
+      ]
+    },
+    {
+      "start_ms": 217860,
+      "end_ms": 218700,
+      "text": "We are good boys.",
+      "no_speech_prob": 0.03269030898809433,
+      "words": [
+        {
+          "start_ms": 217860,
+          "end_ms": 218040,
+          "word": " We",
+          "prob": 0.7642173171043396
+        },
+        {
+          "start_ms": 218040,
+          "end_ms": 218140,
+          "word": " are",
+          "prob": 0.6883076429367065
+        },
+        {
+          "start_ms": 218140,
+          "end_ms": 218380,
+          "word": " good",
+          "prob": 0.9792472720146179
+        },
+        {
+          "start_ms": 218380,
+          "end_ms": 218700,
+          "word": " boys.",
+          "prob": 0.968538761138916
+        }
+      ]
+    }
+  ]
+}

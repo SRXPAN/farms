@@ -4,7 +4,6 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"fmt"
 	"os"
 	"path/filepath"
 
@@ -60,40 +59,25 @@ func (e *Engine) processPendingSources(ctx context.Context, bootID string, sum *
 		title := strVal(data, "title")
 		audioPath := strVal(data, "audio_path")
 		mediaPath := strVal(data, "media_path")
-		probePath := strVal(data, "probe_path")
 
-		var mediaInfo triage.MediaInfo
-		probeTarget := mediaPath
-		if probeTarget == "" {
-			probeTarget = probePath
-		}
-		if probeTarget != "" {
-			if probed, pErr := triage.ProbeVideoFile(ctx, e.runCmd, probeTarget); pErr == nil {
-				mediaInfo = probed
-			}
-			if cw, ch, cErr := triage.DetectActiveCrop(ctx, e.runCmd, probeTarget, floatVal(data, "duration_sec")); cErr == nil {
-				mediaInfo.CropWidth, mediaInfo.CropHeight = cw, ch
-			}
-		}
-		if mediaInfo.Width == 0 {
-			mediaInfo.Width = intVal(data, "width")
-			mediaInfo.Height = intVal(data, "height")
-			mediaInfo.DurationSec = floatVal(data, "duration_sec")
-			mediaInfo.HasAudio = true
-		}
-
+		mediaInfo := e.inspectDownloadedMedia(ctx, data)
 		passport, code, tErr := triage.ClassifyMedia(mediaInfo, e.Config.IngestMaxSourceMinutes)
-		if tErr == nil {
-			if _, mErr := e.Recipes.MatchSourceType(passport.SourceType); mErr != nil {
-				code = models.CoreErrUnsupportedSource
-				tErr = mErr
-			}
-		}
+		reason := ""
 		if tErr != nil {
-			_, _ = e.Store.RecordFailure(ctx, db.TableSources, src.ID, "DOWNLOADING", code, tErr.Error(), e.now())
-			continue
+			reason = tErr.Error()
+		} else if _, mErr := e.Recipes.MatchSourceType(passport.SourceType); mErr != nil {
+			code, reason = models.CoreErrUnsupportedSource, unsupportedReason(passport)
 		}
 		triageBytes, _ := json.Marshal(passport)
+		if reason != "" {
+			// Keep title/duration/size/type visible in the UI even for rejected donors.
+			if mErr := e.Store.UpdateSourceMeta(ctx, src.ID, title, passport.DurationSec, passport.EffectiveWidth,
+				passport.EffectiveHeight, passport.SourceType, string(triageBytes), e.now()); mErr != nil {
+				return mErr
+			}
+			_, _ = e.Store.RecordFailure(ctx, db.TableSources, src.ID, "DOWNLOADING", code, reason, e.now())
+			continue
+		}
 		if uErr := e.Store.UpdateSourceTriage(
 			ctx, src.ID, title, passport.DurationSec, passport.EffectiveWidth, passport.EffectiveHeight,
 			passport.SourceType, string(triageBytes), audioPath, mediaPath, e.now(),
@@ -197,7 +181,7 @@ func (e *Engine) ensureTranscript(ctx context.Context, manifest models.AdapterMa
 		},
 	}, e.Hardware.EffectiveDevice == "cuda")
 	if execErr != nil {
-		return tx, "", fmt.Errorf("faster-whisper: %w (%s)", execErr, out.ErrorReason)
+		return tx, "", errWithReason("faster-whisper", execErr, out.ErrorReason)
 	}
 	raw, err := os.ReadFile(txPath)
 	if err != nil {

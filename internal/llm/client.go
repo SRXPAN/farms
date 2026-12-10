@@ -27,6 +27,8 @@ type GenerateRequest struct {
 	Prompt             LoadedPrompt
 	Vars               map[string]string
 	MaxSelfCorrections int
+	// Images turn the request into a Vision task: cloud endpoint only, never a text-only fallback.
+	Images []Image
 }
 
 // Client handles rate-limit-aware JSON requests to Gemini / LM Studio / OpenAI / Ollama
@@ -125,7 +127,7 @@ func CompleteJSON[T any](
 		return zero, false, err
 	}
 
-	cacheKey := CacheKey(req.Prompt, baseRendered)
+	cacheKey := CacheKey(req.Prompt, baseRendered+imagesDigest(req.Images))
 	if req.SourceID != "" && c.cache != nil {
 		if raw, ok := c.cache.LoadLLM(req.SourceID, cacheKey); ok {
 			var cached T
@@ -152,7 +154,7 @@ func CompleteJSON[T any](
 		if rErr != nil {
 			return zero, false, rErr
 		}
-		rawContent, httpErr := c.complete(ctx, req.Prompt.ID, rendered)
+		rawContent, httpErr := c.complete(ctx, req.Prompt.ID, rendered, req.Images)
 		if httpErr != nil {
 			return zero, false, httpErr
 		}

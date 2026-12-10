@@ -149,7 +149,7 @@ func (r *Runner) Execute(ctx context.Context, call Call) (Outcome, error) {
 		procDir = call.AdapterDir
 	}
 
-	proc, err := spawnManaged(entryCmd, procDir, r.layout.Env(call.Env))
+	proc, err := spawnManaged(entryCmd, procDir, withUTF8(r.layout.Env(call.Env)))
 	if err != nil {
 		out.CoreErr = models.CoreErrTransient
 		out.ErrorReason = r.redactor.Redact(err.Error())

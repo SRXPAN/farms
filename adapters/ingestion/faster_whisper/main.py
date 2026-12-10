@@ -3,12 +3,15 @@ from __future__ import annotations
 import json
 import os
 import sys
+import threading
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any, Literal
 
 from faster_whisper import WhisperModel
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
+
+from progress import Heartbeat, collect_segments
 
 AdapterErrorCode = Literal[
     "INVALID_MEDIA",
@@ -73,8 +76,14 @@ class AdapterResult(BaseModel):
     error_reason: str | None = None
 
 
+_EMIT_LOCK = threading.Lock()
+
+
 def emit(model: BaseModel) -> None:
-    print(model.model_dump_json(exclude_none=True), flush=True)
+    """Thread-safe JSONL line (the heartbeat thread and the main loop both write to stdout)."""
+    line = model.model_dump_json(exclude_none=True)
+    with _EMIT_LOCK:
+        print(line, flush=True)
 
 
 def atomic_write_json(dest_path: Path, data: dict[str, Any]) -> Path:
@@ -135,6 +144,7 @@ def process_request(req: AdapterRequest) -> AdapterResult:
     device, compute_type = resolve_device_and_compute(req.payload)
     beam_size = int(req.payload.get("beam_size", 5))
     vad_filter = bool(req.payload.get("vad_filter", True))
+    progress_interval = float(req.payload.get("progress_interval_sec", 8.0))
 
     emit(PipelineEvent(
         job_id=req.job_id,
@@ -170,32 +180,22 @@ def process_request(req: AdapterRequest) -> AdapterResult:
             continue
 
         lang_hint = it.payload.get("language") or req.payload.get("language")
+
+        def send(pct: float, label: str, _item: str = it.item_id, _entity: str = entity_id) -> None:
+            emit(PipelineEvent(job_id=req.job_id, item_id=_item, entity_type="source", entity_id=_entity,
+                               brand_id=req.brand_id, status="RUNNING", progress_pct=pct,
+                               step_label=f"{label} ({effective_device})"))
+
         try:
-            segs_iter, info = model.transcribe(
-                audio_path,
-                language=lang_hint,
-                beam_size=beam_size,
-                word_timestamps=True,
-                vad_filter=vad_filter,
-            )
-            segments = [
-                {
-                    "start_ms": round(seg.start * 1000),
-                    "end_ms": round(seg.end * 1000),
-                    "text": seg.text.strip(),
-                    "no_speech_prob": float(getattr(seg, "no_speech_prob", 0.0)),
-                    "words": [
-                        {
-                            "start_ms": round(w.start * 1000),
-                            "end_ms": round(w.end * 1000),
-                            "word": w.word,
-                            "prob": float(getattr(w, "probability", 0.0)),
-                        }
-                        for w in (getattr(seg, "words", None) or [])
-                    ],
-                }
-                for seg in segs_iter
-            ]
+            with Heartbeat(send, interval=progress_interval) as hb:
+                segs_iter, info = model.transcribe(
+                    audio_path,
+                    language=lang_hint,
+                    beam_size=beam_size,
+                    word_timestamps=True,
+                    vad_filter=vad_filter,
+                )
+                segments = collect_segments(segs_iter, float(getattr(info, "duration", 0.0) or 0.0), hb)
         except (OSError, ValueError, RuntimeError) as exc:
             reason = f"помилка транскрипції: {exc}"
             results.append(AdapterItemResult(item_id=it.item_id, ok=False, error_code="INVALID_MEDIA", error_reason=reason))
@@ -236,7 +236,15 @@ def process_request(req: AdapterRequest) -> AdapterResult:
     return AdapterResult(ok=True, items=results)
 
 
+def force_utf8_stdio() -> None:
+    """Windows pipes default to the ANSI code page; the Go core speaks UTF-8 JSON."""
+    for stream in (sys.stdin, sys.stdout, sys.stderr):
+        if hasattr(stream, "reconfigure"):
+            stream.reconfigure(encoding="utf-8")
+
+
 def main() -> int:
+    force_utf8_stdio()
     try:
         req = AdapterRequest.model_validate_json(sys.stdin.read())
         res = process_request(req)

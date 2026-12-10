@@ -116,6 +116,13 @@ func (e *Engine) processMutatedVariants(ctx context.Context, bootID string, sum 
 	sourcesMap := e.loadSourceMap(ctx)
 
 	for _, v := range vars {
+		if !e.inScope(v.ID) {
+			continue
+		}
+		if v.RecipeID == db.TopicRecipeID { // Topic Autopilot: TTS + multi_scene montage
+			e.renderTopicVariant(ctx, bootID, v, sum)
+			continue
+		}
 		clip, cErr := e.Store.GetClip(ctx, v.ClipID)
 		if cErr != nil || clip.ClipPath == nil || *clip.ClipPath == "" {
 			continue
@@ -184,6 +191,9 @@ func (e *Engine) processRenderedVariants(ctx context.Context, bootID string) err
 		return err
 	}
 	for _, v := range vars {
+		if !e.inScope(v.ID) {
+			continue
+		}
 		claimed, clErr := e.Store.ClaimJob(ctx, db.TableVariants, v.ID, "RENDERED", "VALIDATING", bootID, e.now())
 		if clErr != nil || !claimed {
 			continue

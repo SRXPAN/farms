@@ -1,0 +1,148 @@
+"""footage_scout adapter: topic query -> clean silent 2–5 s shots + numbered contact sheets.
+
+stdin: AdapterRequest JSON. stdout: JSONL PipelineEvents + final AdapterResult.
+"""
+
+from __future__ import annotations
+
+import sys
+from pathlib import Path
+from typing import Any
+
+from pydantic import ValidationError
+
+import scout
+import shots
+from protocol import AdapterRequest, AdapterResult, emit, emit_step, force_utf8_stdio
+
+DEFAULT_MODIFIERS = ["official trailer", "gameplay no commentary", "cinematic 4k"]
+
+
+def _cfg(p: dict[str, Any], key: str, default: float) -> float:
+    try:
+        return float(p.get(key, default))
+    except (TypeError, ValueError):
+        return default
+
+
+def cut_video(
+    req: AdapterRequest, video: dict[str, Any], raw: Path, shots_dir: Path, thumbs_dir: Path, next_n: int
+) -> list[dict[str, Any]]:
+    """Detect scenes in one downloaded video and cut its shots; returns shot records numbered from next_n."""
+    p = req.payload
+    duration = shots.probe_duration(raw) or float(video["duration"])
+    try:
+        scenes = shots.detect_scenes(raw)
+    except Exception as exc:  # noqa: BLE001 — a bad decode must not kill the whole scout
+        emit_step(req, "RUNNING", 50, f"PySceneDetect не зміг розібрати відео ({exc}); ріжу рівними шматками")
+        scenes = []
+    plan = shots.plan_shots(
+        scenes,
+        duration,
+        _cfg(p, "head_skip_sec", 12),
+        _cfg(p, "tail_skip_sec", 12),
+        _cfg(p, "shot_min_sec", 2),
+        _cfg(p, "shot_max_sec", 5),
+        int(_cfg(p, "max_shots_per_video", 24)),
+    )
+    slug = scout.safe_slug(video["id"])
+    out: list[dict[str, Any]] = []
+    for k, (start, length) in enumerate(plan):
+        mp4 = shots_dir / f"{slug}_{k:03d}.mp4"
+        thumb = thumbs_dir / f"{slug}_{k:03d}.jpg"
+        if shots.cut_shot(raw, start, length, mp4, thumb):
+            out.append(
+                {
+                    "n": next_n + len(out),
+                    "file_path": str(mp4),
+                    "thumb_path": str(thumb),
+                    "duration_ms": round(length * 1000),
+                    "source_url": video["url"],
+                    "source_title": video["title"],
+                }
+            )
+    return out
+
+
+def process_request(req: AdapterRequest) -> AdapterResult:
+    p = req.payload
+    query = str(p.get("query") or "").strip()
+    if not query:
+        return AdapterResult(ok=False, error_code="INVALID_MEDIA", error_reason="відсутня тема (payload.query)")
+    shots_dir = Path(str(p.get("shots_dir") or Path(req.workdir) / "shots"))
+    project_root = Path(str(p.get("project_root") or Path(__file__).resolve().parents[3]))
+    thumbs_dir, sheets_dir, raw_dir = shots_dir / "thumbs", shots_dir.parent / "sheets", Path(req.workdir) / "raw"
+    for d in (shots_dir, thumbs_dir, sheets_dir, raw_dir):
+        d.mkdir(parents=True, exist_ok=True)
+
+    if req.dry_run:
+        emit_step(req, "DONE", 100, f"dry-run footage scout: {query}")
+        return AdapterResult(ok=True, data={"dry_run": True, "shots": [], "sheets": [], "videos": []})
+
+    modifiers = [str(m) for m in (p.get("modifiers") or DEFAULT_MODIFIERS) if str(m).strip()]
+    emit_step(req, "RUNNING", 3, f"пошук чистого футажу: {query}")
+    candidates, search_err = scout.search_candidates(
+        query,
+        modifiers,
+        int(_cfg(p, "per_query", 2)),
+        _cfg(p, "min_video_sec", 20),
+        _cfg(p, "max_video_sec", 900),
+        set(p.get("exclude_urls") or []),
+    )
+    if not candidates:
+        code = scout.classify_error(search_err) if search_err else "INVALID_MEDIA"
+        return AdapterResult(
+            ok=False, error_code=code, error_reason=search_err or "пошук не знайшов відео потрібної тривалості"
+        )
+    candidates = candidates[: int(_cfg(p, "max_videos", 3))]
+
+    all_shots: list[dict[str, Any]] = []
+    videos: list[dict[str, Any]] = []
+    next_n = int(_cfg(p, "start_n", 1))
+    for i, video in enumerate(candidates):
+        pct = 5 + 80 * i / len(candidates)
+        emit_step(req, "RUNNING", pct, f"завантаження відео без звуку {i + 1}/{len(candidates)}")
+        raw = raw_dir / f"{scout.safe_slug(video['id'])}.mp4"
+        proc = scout.download_video_only(video["url"], raw, int(_cfg(p, "max_height", 1080)))
+        if proc.returncode != 0 or not raw.exists():
+            emit_step(req, "RUNNING", pct, f"пропущено відео {i + 1}: {(proc.stderr or '').strip()[:160]}")
+            continue
+        emit_step(req, "RUNNING", pct + 40 / len(candidates), f"нарізка планів 2–5 с, відео {i + 1}")
+        cut = cut_video(req, video, raw, shots_dir, thumbs_dir, next_n)
+        raw.unlink(missing_ok=True)  # the long download is not kept, only the short silent shots
+        next_n += len(cut)
+        all_shots.extend(cut)
+        videos.append({**video, "shots": len(cut)})
+
+    if not all_shots:
+        return AdapterResult(ok=False, error_code="INVALID_MEDIA", error_reason="не вдалося нарізати жодного плану")
+
+    emit_step(req, "RUNNING", 90, "контактні сітки для Vision-тегування")
+    size = max(4, min(16, int(_cfg(p, "sheet_size", 16))))
+    font = shots.first_font(project_root)
+    sheets: list[dict[str, Any]] = []
+    for start in range(0, len(all_shots), size):
+        group = all_shots[start : start + size]
+        first = group[0]["n"]
+        out = sheets_dir / f"sheet_{first:04d}.jpg"
+        if shots.build_sheet([Path(s["thumb_path"]) for s in group], first, out, project_root, font):
+            sheets.append({"path": str(out), "first_n": first, "count": len(group)})
+
+    emit_step(req, "DONE", 100, f"готово: {len(all_shots)} планів із {len(videos)} відео")
+    return AdapterResult(ok=True, data={"videos": videos, "shots": all_shots, "sheets": sheets})
+
+
+def main() -> int:
+    force_utf8_stdio()
+    try:
+        req = AdapterRequest.model_validate_json(sys.stdin.read())
+        res = process_request(req)
+        emit(res)
+        return 0 if res.ok else 1
+    except (ValidationError, OSError, ValueError, RuntimeError) as exc:
+        emit(AdapterResult(ok=False, error_code="TRANSIENT_ERROR", error_reason=str(exc)))
+        return 1
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

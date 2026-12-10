@@ -374,3 +374,14 @@ func TestLoadManifestValidation(t *testing.T) {
 	}
 	_ = bufio.MaxScanTokenSize
 }
+
+func TestWithUTF8ForcesPythonStdioEncoding(t *testing.T) {
+	env := withUTF8([]string{"PATH=C:\bin", "PYTHONIOENCODING=cp1251", "pythonutf8=0"})
+	joined := strings.Join(env, "\n")
+	if !strings.Contains(joined, "PYTHONUTF8=1") || !strings.Contains(joined, "PYTHONIOENCODING=utf-8") {
+		t.Fatalf("UTF-8 vars missing: %v", env)
+	}
+	if strings.Contains(joined, "cp1251") || strings.Contains(joined, "pythonutf8=0") || !strings.Contains(joined, "PATH=C:\bin") {
+		t.Fatalf("inherited encodings must be overridden, other vars kept: %v", env)
+	}
+}

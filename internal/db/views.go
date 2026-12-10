@@ -12,6 +12,7 @@ type ClipView struct {
 	SourceClip
 	ErrorCode   string `json:"error_code"`
 	ErrorReason string `json:"error_reason"`
+	NextRetryAt string `json:"next_retry_at"`
 }
 
 // VariantView joins a variant with its brand, clip window and latest active publication.
@@ -27,6 +28,7 @@ type VariantView struct {
 	PubStatus      string `json:"publication_status"`
 	PubURL         string `json:"post_url"`
 	PubScheduledAt string `json:"scheduled_at"`
+	NextRetryAt    string `json:"next_retry_at"`
 }
 
 // EventRow is one persisted pipeline event for the live log stream.
@@ -47,7 +49,8 @@ type EventRow struct {
 func (s *Store) ListClipViews(ctx context.Context, limit int) ([]ClipView, error) {
 	rows, err := s.reader.QueryContext(ctx, `
 SELECT id, source_id, start_ms, end_ms, recipe_id, clip_path, transcript_path, hook_score,
-       status, retry_count, created_at, updated_at, COALESCE(error_code, ''), COALESCE(error_reason, '')
+       status, retry_count, created_at, updated_at, COALESCE(error_code, ''), COALESCE(error_reason, ''),
+       COALESCE(next_retry_at, '')
 FROM source_clips ORDER BY created_at DESC, id ASC LIMIT ?`, clampLimit(limit))
 	if err != nil {
 		return nil, err
@@ -57,7 +60,7 @@ FROM source_clips ORDER BY created_at DESC, id ASC LIMIT ?`, clampLimit(limit))
 	for rows.Next() {
 		var c ClipView
 		if err := rows.Scan(&c.ID, &c.SourceID, &c.StartMs, &c.EndMs, &c.RecipeID, &c.ClipPath, &c.TranscriptPath,
-			&c.HookScore, &c.Status, &c.RetryCount, &c.CreatedAt, &c.UpdatedAt, &c.ErrorCode, &c.ErrorReason); err != nil {
+			&c.HookScore, &c.Status, &c.RetryCount, &c.CreatedAt, &c.UpdatedAt, &c.ErrorCode, &c.ErrorReason, &c.NextRetryAt); err != nil {
 			return nil, err
 		}
 		out = append(out, c)
@@ -70,7 +73,8 @@ SELECT v.id, v.clip_id, v.brand_id, v.recipe_id, v.language, v.hook_type, v.voic
        v.script_json, v.tts_duration_sec, v.video_path, v.cover_path, v.duration_sec, v.status,
        v.retry_count, v.created_at, v.updated_at, COALESCE(v.error_code, ''), COALESCE(v.error_reason, ''),
        b.name, c.source_id, c.start_ms, c.end_ms,
-       COALESCE(p.id, ''), COALESCE(p.status, ''), COALESCE(p.post_url, ''), COALESCE(p.scheduled_at, '')
+       COALESCE(p.id, ''), COALESCE(p.status, ''), COALESCE(p.post_url, ''), COALESCE(p.scheduled_at, ''),
+       COALESCE(v.next_retry_at, '')
 FROM variants v
 JOIN brands b ON b.id = v.brand_id
 JOIN source_clips c ON c.id = v.clip_id
@@ -111,7 +115,7 @@ func scanVariantView(r rowScanner) (VariantView, error) {
 		&v.ScriptJSON, &v.TTSDurationSec, &v.VideoPath, &v.CoverPath, &v.DurationSec, &v.Status,
 		&v.RetryCount, &v.CreatedAt, &v.UpdatedAt, &v.ErrorCode, &v.ErrorReason,
 		&v.BrandName, &v.SourceID, &v.ClipStartMs, &v.ClipEndMs,
-		&v.PubID, &v.PubStatus, &v.PubURL, &v.PubScheduledAt)
+		&v.PubID, &v.PubStatus, &v.PubURL, &v.PubScheduledAt, &v.NextRetryAt)
 	return v, err
 }
 

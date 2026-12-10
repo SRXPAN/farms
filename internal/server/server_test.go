@@ -223,3 +223,45 @@ func TestLLMTestTargetAndHybridInfo(t *testing.T) {
 		t.Error("API key must never be exposed by /api/info")
 	}
 }
+
+func TestTopicsAPIAndShotMedia(t *testing.T) {
+	srv, store, root := newTestServer(t)
+	h := srv.Handler()
+	rec := do(t, h, "POST", "/api/brands", map[string]any{"slug": "games", "name": "Games", "niche": "gaming",
+		"language": "en-US", "market_country": "US", "target_timezone": "UTC"}, nil)
+	var brand db.Brand
+	_ = json.Unmarshal(rec.Body.Bytes(), &brand)
+	rec = do(t, h, "POST", "/api/topics", map[string]any{"brand_id": brand.ID, "query": "GTA 6", "modifiers": []string{"official trailer"}}, nil)
+	if rec.Code != 201 {
+		t.Fatalf("create topic: %d %s", rec.Code, rec.Body)
+	}
+	var topic db.Topic
+	_ = json.Unmarshal(rec.Body.Bytes(), &topic)
+	shotPath := filepath.Join(root, "data", "assets", "topics", topic.ID, "shots", "a.mp4")
+	_ = os.MkdirAll(filepath.Dir(shotPath), 0o755)
+	_ = os.WriteFile(shotPath, []byte("0123456789"), 0o644)
+	ins, _ := store.InsertTopicShots(context.Background(), topic.ID, []db.TopicShot{{FilePath: shotPath, ThumbPath: shotPath, DurationMs: 3000}}, time.Now())
+	id := ins[0].ID
+
+	if rec := do(t, h, "GET", "/api/topics", nil, nil); rec.Code != 200 || !strings.Contains(rec.Body.String(), "official trailer") {
+		t.Errorf("list topics: %d %s", rec.Code, rec.Body)
+	}
+	if rec := do(t, h, "GET", "/media/shot/"+id+"/video", nil, func(r *http.Request) { r.Header.Set("Range", "bytes=0-3") }); rec.Code != 206 || rec.Body.String() != "0123" {
+		t.Errorf("shot media must stream by ID with Range: %d %q", rec.Code, rec.Body)
+	}
+	if rec := do(t, h, "POST", "/api/shots/"+id+"/mark", map[string]bool{"clean": false}, nil); rec.Code != 200 {
+		t.Errorf("mark bad: %d %s", rec.Code, rec.Body)
+	}
+	if sh, _ := store.GetTopicShot(context.Background(), id); !sh.Manual || sh.IsClean == nil || *sh.IsClean {
+		t.Errorf("manual bad verdict not stored: %+v", sh)
+	}
+	if rec := do(t, h, "DELETE", "/api/shots/"+id, nil, nil); rec.Code != 200 {
+		t.Errorf("delete shot: %d", rec.Code)
+	}
+	if _, err := os.Stat(shotPath); !os.IsNotExist(err) {
+		t.Error("deleting a shot must remove its file")
+	}
+	if rec := do(t, h, "POST", "/api/topics/"+topic.ID+"/generate", map[string]int{"count": 1}, nil); rec.Code != 400 {
+		t.Errorf("generate must validate .env before starting a background job (test .env lacks DISK_MIN_FREE_GB etc.): %d %s", rec.Code, rec.Body)
+	}
+}

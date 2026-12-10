@@ -19,6 +19,9 @@ const (
 	// TaskRoutine: short routine copy (caption; later rewrites, comment replies). Local LM Studio
 	// in hybrid mode, temperature 0.5.
 	TaskRoutine TaskClass = "routine"
+	// TaskVision: any prompt with images (contact-sheet tagging). Cloud endpoint only — a text-only
+	// local model can't see images, so Vision never falls back. Temperature 0.3.
+	TaskVision TaskClass = "vision"
 )
 
 // Temperature is sent explicitly so LM Studio UI defaults can never change JSON behaviour.
@@ -52,7 +55,7 @@ func (c *Client) WithLogger(l *slog.Logger) *Client {
 // route returns the endpoint to try first and the fallback (nil in single mode).
 // Hybrid: routine -> local first, cloud fallback; strict -> cloud first, local fallback.
 func (c *Client) route(task TaskClass) (config.LLMEndpoint, *config.LLMEndpoint) {
-	if c.local == nil {
+	if c.local == nil || task == TaskVision {
 		return c.primary, nil
 	}
 	primary, local := c.primary, *c.local
@@ -76,11 +79,15 @@ func shouldFallback(from config.LLMEndpoint, err error) bool {
 	return true
 }
 
-// complete sends a rendered prompt through the routed endpoint, falling back once in hybrid mode.
-func (c *Client) complete(ctx context.Context, promptID, prompt string) (string, error) {
+// complete sends a rendered prompt through the routed endpoint, falling back once in hybrid mode
+// (never for Vision prompts, which carry images).
+func (c *Client) complete(ctx context.Context, promptID, prompt string, images []Image) (string, error) {
 	task := TaskClassOf(promptID)
+	if len(images) > 0 {
+		task = TaskVision
+	}
 	first, second := c.route(task)
-	out, err := c.callEndpoint(ctx, first, task, prompt)
+	out, err := c.callEndpoint(ctx, first, task, prompt, images)
 	if err == nil || second == nil || !shouldFallback(first, err) {
 		return out, err
 	}
@@ -89,7 +96,7 @@ func (c *Client) complete(ctx context.Context, promptID, prompt string) (string,
 			"prompt_id", promptID, "from", first.Role, "from_provider", first.Provider,
 			"to", second.Role, "to_provider", second.Provider, "err", err.Error())
 	}
-	out, err2 := c.callEndpoint(ctx, *second, task, prompt)
+	out, err2 := c.callEndpoint(ctx, *second, task, prompt, images)
 	if err2 != nil {
 		return "", fmt.Errorf("%v; fallback %s: %w", err, second.Role, err2)
 	}

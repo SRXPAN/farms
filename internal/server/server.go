@@ -88,6 +88,7 @@ func (s *Server) routes() error {
 	s.mux.HandleFunc("GET /api/run", s.handleRunState)
 	s.mux.HandleFunc("POST /api/run", s.handleRunStart)
 	s.mux.HandleFunc("POST /api/retry", s.handleRetry)
+	s.mux.HandleFunc("POST /api/retry-now", s.handleRetryNow)
 	s.mux.HandleFunc("GET /api/events/stream", s.handleEventStream)
 
 	s.mux.HandleFunc("GET /api/publications", s.handlePublications)
@@ -96,6 +97,7 @@ func (s *Server) routes() error {
 	s.mux.HandleFunc("POST /api/publications/{id}/confirm", s.handleConfirm)
 	s.mux.HandleFunc("POST /api/publications/{id}/open-folder", s.handleOpenFolder)
 	s.mux.HandleFunc("GET /media/variant/{id}/{kind}", s.handleMedia)
+	s.topicRoutes()
 	return nil
 }
 

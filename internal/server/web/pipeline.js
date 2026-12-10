@@ -18,25 +18,24 @@
   }
 
   FW.on('pipeline', (ev) => {
-    const t = (ev.created_at || '').slice(11, 19);
+    const t = FW.fmtClock(ev.created_at);
     const who = ev.entity_type ? ev.entity_type + '/' + ev.entity_id : ev.job_id;
     const lvl = ev.status === 'FAILED' || ev.status === 'NEEDS_HUMAN' ? 'error' : '';
     appendLog('[' + ev.stage + '] ' + who + ' ' + ev.status + ' ' + Math.round(ev.progress_pct) + '% ' + ev.step_label, lvl, t);
   });
-  FW.on('log', (it) => appendLog(it.message, it.level === 'info' ? '' : it.level, it.at));
+  FW.on('log', (it) => appendLog(it.message, it.level === 'info' ? '' : it.level, FW.fmtClock(it.at)));
 
   FW.on('run', (run) => {
     const out = document.getElementById('run-summary');
     const btns = ['run-btn', 'dry-run-btn'].map((id) => document.getElementById(id));
     btns.forEach((b) => { if (b) b.disabled = run.running; });
     if (!out) return;
-    if (run.running) { out.textContent = (run.dry_run ? 'Dry-Run' : 'Run') + ' виконується з ' + FW.fmtTime(run.started_at) + '…'; return; }
+    const kind = run.kind || (run.dry_run ? 'Dry-Run' : 'Run');
+    if (run.running) { out.textContent = kind + ' виконується з ' + FW.fmtTime(run.started_at) + '…'; return; }
     if (!run.finished_at) { out.textContent = 'Конвеєр ще не запускався в цій сесії UI.'; return; }
-    const s = run.summary || {};
-    out.textContent = (run.error ? '✗ ' + run.error + ' · ' : '✓ ') + 'останній ' + (run.dry_run ? 'Dry-Run' : 'Run') +
-      ' (' + FW.fmtTime(run.finished_at) + '): sources=' + (s.sources_processed || 0) + ', clips=' + (s.clips_ready || 0) +
-      ', rendered=' + (s.variants_rendered || 0) + ', exported=' + (s.publications_exported || 0) +
-      ', failed_exports=' + (s.publications_failed || 0) + ((s.warnings || []).length ? ', попереджень: ' + s.warnings.length : '');
+    const warns = ((run.summary || {}).warnings || []).length;
+    out.textContent = (run.error ? '✗ ' + run.error + ' · ' : '✓ ') + 'остання задача ' + kind + ' (' +
+      FW.fmtTime(run.finished_at) + '): ' + (run.message || '') + (warns ? ', попереджень: ' + warns : '');
     if (run.running !== FW.wasRunningPipeline) schedulePoll(run.running);
     FW.wasRunningPipeline = run.running;
   });
@@ -66,8 +65,8 @@
         { label: 'Тип', render: (s) => s.source_type },
         { label: 'Тривалість', render: (s) => (s.duration_sec ? Math.round(s.duration_sec / 60 * 10) / 10 + ' хв' : '') },
         { label: 'Мова / слів·хв', render: (s) => { const p = passport(s); return p.language ? p.language + ' / ' + Math.round(p.words_per_min || 0) : ''; } },
-        { label: 'Помилка', cls: 'err', render: (s) => [s.error_code, s.error_reason].filter(Boolean).join(': ') },
-        { label: '', render: (s) => (/FAILED|QUARANTINE|NEEDS_HUMAN/.test(s.status) ? FW.retryButton('source', s.id) : '') },
+        { label: 'Помилка', cls: 'err', render: (s) => FW.errText(s.error_code, s.error_reason) },
+        { label: '', render: (s) => FW.retryCell('source', s) },
       ], sources, 'Додайте URL донора вище (подкаст/інтерв\'ю > 2 хв мовою ваших брендів).'));
       FW.mount('clips-table', FW.table([
         { label: 'ID', render: (c) => el('span', { class: 'mono', text: c.id }) },
@@ -75,8 +74,8 @@
         { label: 'Вікно', render: (c) => FW.fmtMs(c.start_ms) + ' → ' + FW.fmtMs(c.end_ms) + ' (' + ((c.end_ms - c.start_ms) / 1000).toFixed(1) + ' с)' },
         { label: 'Hook score', render: (c) => (c.hook_score == null ? '' : c.hook_score.toFixed(2)) },
         { label: 'Статус', render: (c) => FW.badge(c.status) },
-        { label: 'Помилка', cls: 'err', render: (c) => [c.error_code, c.error_reason].filter(Boolean).join(': ') },
-        { label: '', render: (c) => (/FAILED|QUARANTINE/.test(c.status) ? FW.retryButton('clip', c.id) : '') },
+        { label: 'Помилка', cls: 'err', render: (c) => FW.errText(c.error_code, c.error_reason) },
+        { label: '', render: (c) => FW.retryCell('clip', c) },
       ], clips, 'Кліпів ще немає.'));
       FW.mount('variants-table', FW.table([
         { label: 'ID', render: (v) => el('span', { class: 'mono', text: v.id }) },
@@ -84,8 +83,8 @@
         { label: 'Статус', render: (v) => FW.badge(v.status) },
         { label: 'Тривалість', render: (v) => FW.fmtSec(v.duration_sec) },
         { label: 'Публікація', render: (v) => (v.publication_status ? FW.badge(v.publication_status) : '') },
-        { label: 'Помилка', cls: 'err', render: (v) => [v.error_code, v.error_reason].filter(Boolean).join(': ') },
-        { label: '', render: (v) => (/FAILED|QUARANTINE/.test(v.status) ? FW.retryButton('variant', v.id) : '') },
+        { label: 'Помилка', cls: 'err', render: (v) => FW.errText(v.error_code, v.error_reason) },
+        { label: '', render: (v) => FW.retryCell('variant', v) },
       ], variants, 'Варіантів ще немає.'));
     } catch (e) { FW.toast(e.message, 'error'); }
   }

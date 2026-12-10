@@ -33,7 +33,7 @@ func (s *Store) ListReadySourcesByStatus(ctx context.Context, status string, now
 	const q = `
 SELECT id, url, origin_platform, external_id, title, duration_sec, width, height,
        source_type, triage_json, viral_score, audio_path, media_path, status,
-       retry_count, error_code, error_reason, created_at, updated_at
+       retry_count, error_code, error_reason, created_at, updated_at, next_retry_at
 FROM sources
 WHERE status = ? AND (next_retry_at IS NULL OR next_retry_at <= ?)
 ORDER BY created_at ASC, id ASC`
