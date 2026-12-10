@@ -1,0 +1,126 @@
+package pipeline
+
+import (
+	"context"
+	"encoding/json"
+	"log/slog"
+
+	"farms/internal/config"
+	"farms/internal/db"
+	"farms/internal/models"
+	"farms/internal/orchestrator"
+	"farms/internal/outbox"
+)
+
+// maxBrandsPerSourcePerDay caps how many variants of one donor may be scheduled per day
+// (Staggered Drip-Feed: a donor's variants are spread over several days).
+const maxBrandsPerSourcePerDay = 2
+
+// ScheduleAndExport schedules READY variants (e.g. just approved in the Workbench) and exports
+// due manual_outbox packages without running the heavy pipeline stages.
+func ScheduleAndExport(ctx context.Context, root string, cfg config.Config, store *db.Store, logger *slog.Logger) (RunSummary, error) {
+	eng := &Engine{Root: root, Config: cfg, Store: store, Logger: logger}
+	var sum RunSummary
+	err := eng.scheduleAndExportReady(ctx, &sum)
+	return sum, err
+}
+
+// scheduleAndExportReady creates manual_outbox publications for READY variants that are not
+// queued yet, then exports due packages. Scheduling and export errors are isolated per item.
+func (e *Engine) scheduleAndExportReady(ctx context.Context, sum *RunSummary) error {
+	vars, err := e.Store.ListVariantsByStatus(ctx, string(models.VariantReady), e.now())
+	if err != nil {
+		return err
+	}
+	ranks := make(map[string][]db.Variant) // source_id -> variants of that donor (created_at order)
+	for _, v := range vars {
+		e.scheduleVariant(ctx, v, ranks, sum)
+	}
+
+	res, err := outbox.ExportDue(ctx, e.Store, e.Root, false, e.now, e.Logger)
+	if err != nil {
+		return err
+	}
+	sum.PublicationsExported += res.Exported
+	sum.PublicationsFailed += res.Failed
+	sum.Warnings = append(sum.Warnings, res.Errors...)
+	return nil
+}
+
+func (e *Engine) scheduleVariant(ctx context.Context, v db.Variant, cache map[string][]db.Variant, sum *RunSummary) {
+	accounts, err := e.Store.ListAccounts(ctx, v.BrandID)
+	if err != nil {
+		e.warn(sum, "не вдалося прочитати акаунти бренду", "variant_id", v.ID, "err", err)
+		return
+	}
+	brand, err := e.Store.GetBrandByID(ctx, v.BrandID)
+	if err != nil {
+		e.warn(sum, "бренд варіанта не знайдено", "variant_id", v.ID, "err", err)
+		return
+	}
+	var capOut captionLLMOutput
+	_ = json.Unmarshal([]byte(v.ScriptJSON), &capOut)
+
+	rank := -1
+	platIdx := 0
+	for _, acc := range accounts {
+		if acc.ExecutionMode != "manual_outbox" || acc.AccountStatus != string(models.AccountActive) {
+			continue
+		}
+		queued, qErr := e.Store.HasActivePublication(ctx, v.ID, acc.Platform)
+		if qErr != nil {
+			e.warn(sum, "помилка перевірки черги публікацій", "variant_id", v.ID, "err", qErr)
+			continue
+		}
+		if queued {
+			platIdx++
+			continue
+		}
+		if rank < 0 {
+			if rank, err = e.rankInSource(ctx, v, cache); err != nil {
+				e.warn(sum, "не вдалося визначити порядок варіанта в донорі", "variant_id", v.ID, "err", err)
+				return
+			}
+		}
+		dayCounts, _ := e.Store.AccountScheduledCountsByLocalDate(ctx, acc.ID, brand.TargetTimezone)
+		sched, sErr := orchestrator.ComputeScheduleSlot(orchestrator.ScheduleInput{
+			Now: e.now(), TargetTimezone: brand.TargetTimezone,
+			WindowStart: acc.PostingWindowStart, WindowEnd: acc.PostingWindowEnd,
+			MaxPostsPerDay: acc.MaxPostsPerDay, BrandOrderIndex: rank, PlatformOrderIndex: platIdx,
+			MaxBrandsPerDay: maxBrandsPerSourcePerDay, JitterMin: e.Config.JitterMinMinutes, JitterMax: e.Config.JitterMaxMinutes,
+			ExistingDayCounts: dayCounts,
+		}, nil)
+		if sErr != nil {
+			e.warn(sum, "слот розкладу не знайдено, варіант лишається READY", "variant_id", v.ID, "account_id", acc.ID, "err", sErr)
+			continue
+		}
+		if _, _, cErr := e.Store.CreateOrGetPublication(ctx, db.Publication{
+			VariantID: v.ID, AccountID: acc.ID, Platform: acc.Platform,
+			CaptionText: capOut.CaptionText, ScheduledAt: db.FormatTime(sched),
+		}, e.now()); cErr != nil {
+			e.warn(sum, "не вдалося створити публікацію", "variant_id", v.ID, "account_id", acc.ID, "err", cErr)
+			continue
+		}
+		platIdx++
+	}
+}
+
+// rankInSource returns the order of v among the variants of its own donor (not among all READY
+// variants in the database), so the Drip-Feed offset never grows with the total farm size.
+func (e *Engine) rankInSource(ctx context.Context, v db.Variant, cache map[string][]db.Variant) (int, error) {
+	clip, err := e.Store.GetClip(ctx, v.ClipID)
+	if err != nil {
+		return 0, err
+	}
+	list, ok := cache[clip.SourceID]
+	if !ok {
+		if list, err = e.Store.ListVariantsBySource(ctx, clip.SourceID); err != nil {
+			return 0, err
+		}
+		cache[clip.SourceID] = list
+	}
+	if r := variantRankInSource(list, v.ID); r >= 0 {
+		return r, nil
+	}
+	return 0, nil
+}

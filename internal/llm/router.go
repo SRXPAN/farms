@@ -1,0 +1,97 @@
+package llm
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"log/slog"
+
+	"farms/internal/config"
+)
+
+// TaskClass selects sampling parameters and, in hybrid mode, the endpoint.
+type TaskClass string
+
+const (
+	// TaskStrict: structured extraction that must be precise (extract_clips; later storyboard,
+	// Vision). Cloud model in hybrid mode, temperature 0.3.
+	TaskStrict TaskClass = "strict"
+	// TaskRoutine: short routine copy (caption; later rewrites, comment replies). Local LM Studio
+	// in hybrid mode, temperature 0.5.
+	TaskRoutine TaskClass = "routine"
+)
+
+// Temperature is sent explicitly so LM Studio UI defaults can never change JSON behaviour.
+func (t TaskClass) Temperature() float64 {
+	if t == TaskRoutine {
+		return 0.5
+	}
+	return 0.3
+}
+
+// routinePrompts lists prompt IDs handled as routine copy. Any prompt not listed is strict, so a
+// new prompt goes to the stronger (cloud) model until it is consciously classified here.
+var routinePrompts = map[string]bool{
+	"caption": true,
+}
+
+// TaskClassOf maps a config/prompts/<id>.md prompt ID to its task class.
+func TaskClassOf(promptID string) TaskClass {
+	if routinePrompts[promptID] {
+		return TaskRoutine
+	}
+	return TaskStrict
+}
+
+// WithLogger sets the logger used for hybrid fallback warnings.
+func (c *Client) WithLogger(l *slog.Logger) *Client {
+	c.logger = l
+	return c
+}
+
+// route returns the endpoint to try first and the fallback (nil in single mode).
+// Hybrid: routine -> local first, cloud fallback; strict -> cloud first, local fallback.
+func (c *Client) route(task TaskClass) (config.LLMEndpoint, *config.LLMEndpoint) {
+	if c.local == nil {
+		return c.primary, nil
+	}
+	primary, local := c.primary, *c.local
+	if task == TaskRoutine {
+		return local, &primary
+	}
+	return primary, &local
+}
+
+// shouldFallback: local -> cloud only when the local server is unreachable (connection refused,
+// timeout, 404 model/endpoint, 5xx); cloud -> local on any cloud failure (429 after retries, 5xx,
+// auth, network). Context cancellation never falls back.
+func shouldFallback(from config.LLMEndpoint, err error) bool {
+	var ce *CallError
+	if !errors.As(err, &ce) {
+		return false
+	}
+	if from.IsLocal() {
+		return ce.Unavailable
+	}
+	return true
+}
+
+// complete sends a rendered prompt through the routed endpoint, falling back once in hybrid mode.
+func (c *Client) complete(ctx context.Context, promptID, prompt string) (string, error) {
+	task := TaskClassOf(promptID)
+	first, second := c.route(task)
+	out, err := c.callEndpoint(ctx, first, task, prompt)
+	if err == nil || second == nil || !shouldFallback(first, err) {
+		return out, err
+	}
+	if c.logger != nil {
+		c.logger.Warn("LLM fallback: основний endpoint недоступний, задачу передано іншому",
+			"prompt_id", promptID, "from", first.Role, "from_provider", first.Provider,
+			"to", second.Role, "to_provider", second.Provider, "err", err.Error())
+	}
+	out, err2 := c.callEndpoint(ctx, *second, task, prompt)
+	if err2 != nil {
+		return "", fmt.Errorf("%v; fallback %s: %w", err, second.Role, err2)
+	}
+	return out, nil
+}

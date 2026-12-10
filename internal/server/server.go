@@ -1,0 +1,244 @@
+// Package server hosts the Phase 2.5 Visual Workbench: an embedded, loopback-only web UI over the
+// Go core (doctor, brands/accounts, pipeline runs, outbox preview) with Server-Sent Events logs.
+package server
+
+import (
+	"context"
+	"embed"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"io/fs"
+	"log/slog"
+	"net"
+	"net/http"
+	"path"
+	"path/filepath"
+	"strings"
+	"time"
+
+	"farms/internal/config"
+	"farms/internal/db"
+)
+
+//go:embed web
+var webFS embed.FS
+
+// Options configures the Workbench server.
+type Options struct {
+	Root     string // project root (made absolute by New)
+	EnvPath  string
+	Store    *db.Store
+	LockPath string
+	Logger   *slog.Logger
+	Version  string
+}
+
+// Server is the Workbench HTTP handler with in-process pipeline run state.
+type Server struct {
+	opts Options
+	mux  *http.ServeMux
+	feed *feed
+	run  *runState
+}
+
+// New builds the Workbench handler. The pipeline itself still runs through pipeline.RunPass under
+// data/factory.lock, so CLI `factory run` and the UI can never process jobs at the same time.
+func New(opts Options) (*Server, error) {
+	if opts.Store == nil {
+		return nil, errors.New("server: Store обов'язковий")
+	}
+	if abs, err := filepath.Abs(opts.Root); err == nil {
+		opts.Root = abs
+	}
+	if opts.Logger == nil {
+		opts.Logger = slog.New(slog.NewTextHandler(io.Discard, nil))
+	}
+	s := &Server{opts: opts, mux: http.NewServeMux(), feed: newFeed(300), run: &runState{}}
+	if err := s.routes(); err != nil {
+		return nil, err
+	}
+	return s, nil
+}
+
+func (s *Server) routes() error {
+	static, err := fs.Sub(webFS, "web")
+	if err != nil {
+		return err
+	}
+	s.mux.Handle("GET /", staticHandler(static))
+
+	s.mux.HandleFunc("GET /api/info", s.handleInfo)
+	s.mux.HandleFunc("GET /api/status", s.handleStatus)
+	s.mux.HandleFunc("GET /api/doctor", s.handleDoctor)
+	s.mux.HandleFunc("POST /api/llm/test", s.handleLLMTest)
+
+	s.mux.HandleFunc("GET /api/brands", s.handleBrands)
+	s.mux.HandleFunc("POST /api/brands", s.handleBrandCreate)
+	s.mux.HandleFunc("POST /api/brands/{id}/status", s.handleBrandStatus)
+	s.mux.HandleFunc("GET /api/accounts", s.handleAccounts)
+	s.mux.HandleFunc("POST /api/accounts", s.handleAccountCreate)
+	s.mux.HandleFunc("POST /api/accounts/{id}/action", s.handleAccountAction)
+
+	s.mux.HandleFunc("GET /api/sources", s.handleSources)
+	s.mux.HandleFunc("POST /api/sources", s.handleSourceAdd)
+	s.mux.HandleFunc("GET /api/clips", s.handleClips)
+	s.mux.HandleFunc("GET /api/variants", s.handleVariants)
+	s.mux.HandleFunc("GET /api/run", s.handleRunState)
+	s.mux.HandleFunc("POST /api/run", s.handleRunStart)
+	s.mux.HandleFunc("POST /api/retry", s.handleRetry)
+	s.mux.HandleFunc("GET /api/events/stream", s.handleEventStream)
+
+	s.mux.HandleFunc("GET /api/publications", s.handlePublications)
+	s.mux.HandleFunc("POST /api/variants/{id}/approve", s.handleApprove)
+	s.mux.HandleFunc("POST /api/outbox/export", s.handleExport)
+	s.mux.HandleFunc("POST /api/publications/{id}/confirm", s.handleConfirm)
+	s.mux.HandleFunc("POST /api/publications/{id}/open-folder", s.handleOpenFolder)
+	s.mux.HandleFunc("GET /media/variant/{id}/{kind}", s.handleMedia)
+	return nil
+}
+
+// staticTypes pins MIME types: the Windows registry may map .js to text/plain, which browsers
+// refuse to execute under X-Content-Type-Options: nosniff.
+var staticTypes = map[string]string{
+	".html": "text/html; charset=utf-8",
+	".js":   "text/javascript; charset=utf-8",
+	".css":  "text/css; charset=utf-8",
+	".svg":  "image/svg+xml",
+}
+
+func staticHandler(fsys fs.FS) http.Handler {
+	files := http.FileServerFS(fsys)
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		ext := strings.ToLower(path.Ext(r.URL.Path))
+		if strings.HasSuffix(r.URL.Path, "/") {
+			ext = ".html"
+		}
+		if ct, ok := staticTypes[ext]; ok {
+			w.Header().Set("Content-Type", ct)
+		}
+		w.Header().Set("Cache-Control", "no-cache")
+		w.Header().Set("Content-Security-Policy",
+			"default-src 'self'; img-src 'self' data:; media-src 'self'; style-src 'self'; script-src 'self'; connect-src 'self'; frame-ancestors 'none'")
+		files.ServeHTTP(w, r)
+	})
+}
+
+// Handler returns the guarded HTTP handler.
+func (s *Server) Handler() http.Handler {
+	return s.guard(s.mux)
+}
+
+// ListenAndServe serves the Workbench on a loopback addr until ctx is cancelled. onReady is called
+// with the UI URL once the port is bound (used to open the browser).
+func (s *Server) ListenAndServe(ctx context.Context, addr string, onReady func(url string)) error {
+	if err := ValidateLoopbackAddr(addr); err != nil {
+		return err
+	}
+	ln, err := net.Listen("tcp", addr)
+	if err != nil {
+		return fmt.Errorf("не вдалося відкрити %s (порт зайнятий?): %w", addr, err)
+	}
+	srv := &http.Server{
+		Handler:           s.Handler(),
+		ReadHeaderTimeout: 10 * time.Second,
+		BaseContext:       func(net.Listener) context.Context { return ctx },
+	}
+	url := "http://" + ln.Addr().String() + "/"
+	s.feed.add("info", "Workbench запущено: "+url)
+	if onReady != nil {
+		onReady(url)
+	}
+	errCh := make(chan error, 1)
+	go func() { errCh <- srv.Serve(ln) }()
+	select {
+	case <-ctx.Done():
+		shutdownCtx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		defer cancel()
+		_ = srv.Shutdown(shutdownCtx)
+		s.run.wait()
+		return nil
+	case err := <-errCh:
+		if errors.Is(err, http.ErrServerClosed) {
+			return nil
+		}
+		return err
+	}
+}
+
+// ValidateLoopbackAddr refuses to expose the Workbench beyond this machine: it has no auth and can
+// start pipeline runs, so HTTP_ADDR must bind 127.0.0.1, ::1 or localhost.
+func ValidateLoopbackAddr(addr string) error {
+	host, _, err := net.SplitHostPort(addr)
+	if err != nil {
+		return fmt.Errorf("некоректний HTTP_ADDR %q: %w", addr, err)
+	}
+	if !isLoopbackHost(host) {
+		return fmt.Errorf("HTTP_ADDR %q має слухати лише loopback (127.0.0.1/localhost): UI не має авторизації", addr)
+	}
+	return nil
+}
+
+func isLoopbackHost(host string) bool {
+	host = strings.Trim(strings.ToLower(host), "[]")
+	if host == "localhost" {
+		return true
+	}
+	ip := net.ParseIP(host)
+	return ip != nil && ip.IsLoopback()
+}
+
+// guard blocks DNS-rebinding (non-loopback Host header) and cross-site requests: every mutating
+// request must carry X-Factory-UI (a simple HTML form or foreign page cannot set it without a
+// CORS preflight, which this server never approves) and a same-origin Origin when present.
+func (s *Server) guard(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		host := r.Host
+		if h, _, err := net.SplitHostPort(r.Host); err == nil {
+			host = h
+		}
+		if !isLoopbackHost(host) {
+			http.Error(w, "forbidden host", http.StatusForbidden)
+			return
+		}
+		if r.Method != http.MethodGet && r.Method != http.MethodHead {
+			if r.Header.Get("X-Factory-UI") != "1" {
+				http.Error(w, "missing X-Factory-UI header", http.StatusForbidden)
+				return
+			}
+			if origin := r.Header.Get("Origin"); origin != "" && origin != "http://"+r.Host {
+				http.Error(w, "cross-origin request rejected", http.StatusForbidden)
+				return
+			}
+		}
+		w.Header().Set("X-Content-Type-Options", "nosniff")
+		w.Header().Set("X-Frame-Options", "DENY")
+		w.Header().Set("Referrer-Policy", "no-referrer")
+		next.ServeHTTP(w, r)
+	})
+}
+
+func (s *Server) loadConfig() (config.Config, error) {
+	return config.Load(s.opts.EnvPath)
+}
+
+func writeJSON(w http.ResponseWriter, status int, v any) {
+	w.Header().Set("Content-Type", "application/json; charset=utf-8")
+	w.Header().Set("Cache-Control", "no-store")
+	w.WriteHeader(status)
+	_ = json.NewEncoder(w).Encode(v)
+}
+
+func writeErr(w http.ResponseWriter, status int, err error) {
+	writeJSON(w, status, map[string]string{"error": err.Error()})
+}
+
+func decodeJSON(r *http.Request, v any) error {
+	dec := json.NewDecoder(io.LimitReader(r.Body, 1<<20))
+	dec.DisallowUnknownFields()
+	if err := dec.Decode(v); err != nil {
+		return fmt.Errorf("некоректний JSON: %w", err)
+	}
+	return nil
+}

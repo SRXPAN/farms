@@ -12,6 +12,7 @@ from typing import Any, Literal
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
 from ass_builder import build_ass
+from timeline import compute_render_window
 
 AdapterErrorCode = Literal[
     "INVALID_MEDIA",
@@ -157,17 +158,11 @@ def render_with_fallback(
     rel_ass: str,
     payload: dict[str, Any],
     encoders: list[str],
+    trim_args: list[str],
 ) -> tuple[Path | None, str, str]:
     layout_mode = str(payload.get("layout_mode") or "blur_fill")
     vfilter = build_filter_complex(layout_mode, rel_ass)
     video_part = workdir / "video.part.mp4"
-
-    trim_args: list[str] = []
-    if "start_ms" in payload and "end_ms" in payload:
-        s_sec = max(0.0, float(payload["start_ms"]) / 1000.0)
-        dur_sec = float(payload["end_ms"]) / 1000.0 - s_sec
-        if dur_sec > 0:
-            trim_args = ["-ss", f"{s_sec:.3f}", "-t", f"{dur_sec:.3f}"]
 
     last_err = ""
     for enc in encoders:
@@ -218,14 +213,11 @@ def process_request(req: AdapterRequest) -> AdapterResult:
     if not transcript and req.payload.get("transcript_path"):
         transcript = json.loads(Path(str(req.payload["transcript_path"])).read_text(encoding="utf-8"))
 
-    clip_offset_ms = int(req.payload.get("clip_offset_ms") or req.payload.get("start_ms") or 0)
-    clip_dur = float(req.payload.get("duration_sec") or probed_dur or 30.0)
-    if "start_ms" in req.payload and "end_ms" in req.payload:
-        clip_dur = max(1.0, (int(req.payload["end_ms"]) - int(req.payload["start_ms"])) / 1000.0)
+    trim_args, sub_offset_ms, clip_dur = compute_render_window(req.payload, probed_dur)
 
     ass_content = build_ass(
         transcript,
-        clip_offset_ms,
+        sub_offset_ms,
         clip_dur,
         hook_text=str(req.payload.get("hook_text") or ""),
         font_family=str(req.payload.get("font_family") or "Montserrat"),
@@ -246,7 +238,9 @@ def process_request(req: AdapterRequest) -> AdapterResult:
     emit_step(req, "RUNNING", 35, "рендер 9:16 + субтитри .ass + loudnorm")
     try:
         encoders = resolve_encoders(req.payload)
-        part_mp4, used_enc, render_err = render_with_fallback(input_video, workdir, project_root, rel_ass, req.payload, encoders)
+        part_mp4, used_enc, render_err = render_with_fallback(
+            input_video, workdir, project_root, rel_ass, req.payload, encoders, trim_args
+        )
     finally:
         if staged_ass and staged_ass.exists():
             staged_ass.unlink(missing_ok=True)
@@ -272,6 +266,8 @@ def process_request(req: AdapterRequest) -> AdapterResult:
     if cov_proc.returncode == 0 and cover_part.exists() and cover_part.stat().st_size > 0:
         cover_jpg = str(atomic_finalize(cover_part, workdir / "cover.jpg"))
 
+    # Report the real length of the rendered file (meta.json/validator), not the requested bounds.
+    out_dur, out_err = probe_input(str(video_mp4))
     emit_step(req, "DONE", 100, f"рендер завершено ({used_enc})", artifact_path=str(video_mp4))
     return AdapterResult(
         ok=True,
@@ -280,6 +276,7 @@ def process_request(req: AdapterRequest) -> AdapterResult:
             "cover_path": cover_jpg,
             "subs_path": str(subs_path),
             "encoder_used": used_enc,
+            "duration_sec": round(out_dur, 3) if not out_err and out_dur > 0 else round(clip_dur, 3),
         },
     )
 

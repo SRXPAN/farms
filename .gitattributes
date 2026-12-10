@@ -1,0 +1,4 @@
+# Go-код завжди з LF: gofmt -l на Windows не повинен спрацьовувати на CRLF із core.autocrlf=true.
+*.go text eol=lf
+# Batch-скрипти Windows потребують CRLF.
+*.bat text eol=crlf

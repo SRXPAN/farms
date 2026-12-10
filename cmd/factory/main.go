@@ -19,7 +19,7 @@ import (
 )
 
 // Version identifies the current build of the factory CLI.
-const Version = "0.1.0-phase1"
+const Version = "0.2.5-phase2.5"
 
 func main() {
 	_ = toolchain.Resolve(".").ActivateProcess()
@@ -56,6 +56,8 @@ func run(args []string, stdout, stderr io.Writer, logger *slog.Logger) int {
 		return runStatus(args[1:], stdout, stderr, logger)
 	case "retry":
 		return runRetry(args[1:], stdout, stderr, logger)
+	case "ui":
+		return runUI(args[1:], stdout, stderr, logger)
 	case "version", "--version", "-v":
 		_, _ = fmt.Fprintf(stdout, "%s\n", Version)
 		return 0
@@ -202,10 +204,12 @@ func printUsage(w io.Writer) {
   run       Запустити одноразовий конвеєр обробки (--dry-run)
   status    Показати стан демона, лічильники статусів та проблемні задачі (--json)
   retry     Повторити збійну задачу: retry [--force-reupload] <source|clip|variant|publication> <id>
+  ui        Visual Workbench у браузері (HTTP_ADDR, дефолт 127.0.0.1:8080)
+            Прапорці: --root . --env .env --addr <host:port> --no-browser
   version   Показати версію програми
   help      Показати цю довідку
 
 Заплановані команди:
-  serve     Запустити оркестратор, Web UI та Telegram-бота (Фаза 3+)
+  serve     Оркестратор-демон і Telegram-бот (Фаза 3+)
 `, Version)
 }

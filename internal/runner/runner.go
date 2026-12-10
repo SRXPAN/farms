@@ -9,6 +9,7 @@ import (
 	"io"
 	"log/slog"
 	"os"
+	"path/filepath"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -115,6 +116,13 @@ func (r *Runner) Execute(ctx context.Context, call Call) (Outcome, error) {
 		defer release()
 	}
 
+	// Adapters run with cwd = AdapterDir, so a relative workdir would resolve inside the adapter
+	// folder. Always hand them an absolute workdir (resolved against the core's cwd).
+	if wd := strings.TrimSpace(call.Request.Workdir); wd != "" && !filepath.IsAbs(wd) {
+		if abs, aErr := filepath.Abs(wd); aErr == nil {
+			call.Request.Workdir = abs
+		}
+	}
 	reqBytes, err := json.Marshal(call.Request)
 	if err != nil {
 		out.CoreErr = models.CoreErrTransient

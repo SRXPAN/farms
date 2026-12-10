@@ -105,7 +105,7 @@ func (e *Engine) processPendingSources(ctx context.Context, bootID string, sum *
 	return nil
 }
 
-func (e *Engine) processTriagedSources(ctx context.Context, bootID string) error {
+func (e *Engine) processTriagedSources(ctx context.Context, bootID string, sum *RunSummary) error {
 	sources, err := e.Store.ListReadySourcesByStatus(ctx, string(models.SourceTriaged), e.now())
 	if err != nil {
 		return err
@@ -140,12 +140,19 @@ func (e *Engine) processTriagedSources(ctx context.Context, bootID string) error
 			segs[i] = triage.TranscriptSegment{StartMs: s.StartMs, EndMs: s.EndMs, Text: s.Text, NoSpeechProb: s.NoSpeechProb}
 		}
 		updatedPassport, code, sErr := triage.EvaluateSpeech(passport, txData.Language, segs, recipe.MinWordsPerClip)
+		// Persist the enriched passport (language, clean words, words/min) even on rejection, so
+		// triage_json explains why a donor was accepted or refused.
+		if pb, mErr := json.Marshal(updatedPassport); mErr == nil {
+			if uErr := e.Store.UpdateSourcePassport(ctx, src.ID, string(pb), e.now()); uErr != nil {
+				return uErr
+			}
+		}
 		if sErr != nil {
 			_, _ = e.Store.RecordFailure(ctx, db.TableSources, src.ID, "TRANSCRIBING", code, sErr.Error(), e.now())
 			continue
 		}
 
-		if fErr := e.fanoutSourceClips(ctx, src, recipe, updatedPassport, txData, txPath); fErr != nil {
+		if fErr := e.fanoutSourceClips(ctx, src, recipe, updatedPassport, txData, txPath, sum); fErr != nil {
 			_, _ = e.Store.RecordFailure(ctx, db.TableSources, src.ID, "TRANSCRIBING", models.CoreErrTransient, fErr.Error(), e.now())
 			continue
 		}

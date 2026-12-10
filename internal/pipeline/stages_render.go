@@ -5,13 +5,11 @@ import (
 	"encoding/json"
 	"errors"
 	"path/filepath"
-	"strings"
 
 	"farms/internal/db"
 	"farms/internal/llm"
 	"farms/internal/models"
 	"farms/internal/orchestrator"
-	"farms/internal/outbox"
 	"farms/internal/runner"
 	"farms/internal/sanity"
 	"farms/internal/validator"
@@ -115,6 +113,7 @@ func (e *Engine) processMutatedVariants(ctx context.Context, bootID string, sum 
 	if err != nil {
 		return err
 	}
+	sourcesMap := e.loadSourceMap(ctx)
 
 	for _, v := range vars {
 		clip, cErr := e.Store.GetClip(ctx, v.ClipID)
@@ -132,19 +131,19 @@ func (e *Engine) processMutatedVariants(ctx context.Context, bootID string, sum 
 		if clip.TranscriptPath != nil {
 			txPath = *clip.TranscriptPath
 		}
+		win := clipRenderWindow(clip, sourcesMap[clip.SourceID])
 		payload := map[string]any{
 			"input_video":      *clip.ClipPath,
 			"transcript_path":  txPath,
 			"hook_text":        capOut.HookText,
-			"clip_offset_ms":   clip.StartMs,
-			"duration_sec":     float64(clip.EndMs-clip.StartMs) / 1000.0,
+			"start_ms":         win.StartMs,
+			"end_ms":           win.EndMs,
+			"input_offset_ms":  win.InputOffsetMs,
+			"clip_offset_ms":   win.StartMs,
+			"duration_sec":     win.DurationSec(),
 			"ffmpeg_encoder":   e.Config.FFMPEGEncoder,
 			"detected_encoder": e.Hardware.VideoEncoder,
 			"project_root":     e.Root,
-		}
-		if strings.HasSuffix(strings.ToLower(*clip.ClipPath), "source.mp4") {
-			payload["start_ms"] = clip.StartMs
-			payload["end_ms"] = clip.EndMs
 		}
 		bID := v.BrandID
 		out, execErr := e.Runner.Execute(ctx, runner.Call{
@@ -164,9 +163,13 @@ func (e *Engine) processMutatedVariants(ctx context.Context, bootID string, sum 
 			_, _ = e.Store.RecordFailure(ctx, db.TableVariants, v.ID, "RENDERING", code, out.ErrorReason, e.now())
 			continue
 		}
+		renderedDur := floatVal(out.Result.Data, "duration_sec")
+		if renderedDur <= 0 {
+			renderedDur = win.DurationSec()
+		}
 		if sErr := e.Store.SaveVariantRender(
 			ctx, v.ID, strVal(out.Result.Data, "video_path"), strVal(out.Result.Data, "cover_path"),
-			float64(clip.EndMs-clip.StartMs)/1000.0, e.now(),
+			renderedDur, e.now(),
 		); sErr != nil {
 			return sErr
 		}
@@ -189,65 +192,19 @@ func (e *Engine) processRenderedVariants(ctx context.Context, bootID string) err
 		if v.VideoPath != nil {
 			vidPath = *v.VideoPath
 		}
-		if _, vErr := validator.ValidateVideo(ctx, e.runCmd, vidPath, e.ValidatorOpts); vErr != nil {
+		rep, vErr := validator.ValidateVideo(ctx, e.runCmd, vidPath, e.ValidatorOpts)
+		if vErr != nil {
 			_, _ = e.Store.RecordFailure(ctx, db.TableVariants, v.ID, "VALIDATING", models.CoreErrInvalidMedia, vErr.Error(), e.now())
 			continue
+		}
+		// meta.json must report the real file length measured by ffprobe, not the clip bounds.
+		if dErr := e.Store.RecordVariantDuration(ctx, v.ID, rep.DurationSec, e.now()); dErr != nil {
+			return dErr
 		}
 		brand, _ := e.Store.GetBrandByID(ctx, v.BrandID)
 		if _, cErr := e.Store.CompleteVariantValidation(ctx, v.ID, brand.AutoApprove, e.now()); cErr != nil {
 			return cErr
 		}
-	}
-	return nil
-}
-
-func (e *Engine) scheduleAndExportReady(ctx context.Context, sum *RunSummary) error {
-	vars, err := e.Store.ListVariantsByStatus(ctx, string(models.VariantReady), e.now())
-	if err != nil {
-		return err
-	}
-	for brandIdx, v := range vars {
-		accounts, _ := e.Store.ListAccounts(ctx, v.BrandID)
-		brand, _ := e.Store.GetBrandByID(ctx, v.BrandID)
-		var capOut captionLLMOutput
-		_ = json.Unmarshal([]byte(v.ScriptJSON), &capOut)
-
-		platIdx := 0
-		for _, acc := range accounts {
-			if acc.ExecutionMode != "manual_outbox" || acc.AccountStatus != string(models.AccountActive) {
-				continue
-			}
-			dayCounts, _ := e.Store.AccountScheduledCountsByLocalDate(ctx, acc.ID, brand.TargetTimezone)
-			sched, sErr := orchestrator.ComputeScheduleSlot(orchestrator.ScheduleInput{
-				Now: e.now(), TargetTimezone: brand.TargetTimezone,
-				WindowStart: acc.PostingWindowStart, WindowEnd: acc.PostingWindowEnd,
-				MaxPostsPerDay: acc.MaxPostsPerDay, BrandOrderIndex: brandIdx, PlatformOrderIndex: platIdx,
-				MaxBrandsPerDay: 2, JitterMin: e.Config.JitterMinMinutes, JitterMax: e.Config.JitterMaxMinutes,
-				ExistingDayCounts: dayCounts,
-			}, nil)
-			if sErr != nil {
-				return sErr
-			}
-			_, _, _ = e.Store.CreateOrGetPublication(ctx, db.Publication{
-				VariantID: v.ID, AccountID: acc.ID, Platform: acc.Platform,
-				CaptionText: capOut.CaptionText, ScheduledAt: db.FormatTime(sched),
-			}, e.now())
-			platIdx++
-		}
-	}
-
-	duePubs, err := e.Store.ListOutboxPublications(ctx, string(models.PubScheduled))
-	if err != nil {
-		return err
-	}
-	for _, pub := range duePubs {
-		if _, err := outbox.ExportPackage(e.Root, pub, false); err != nil {
-			return err
-		}
-		if err := e.Store.MarkPublicationExported(ctx, pub.ID, e.now()); err != nil {
-			return err
-		}
-		sum.PublicationsExported++
 	}
 	return nil
 }

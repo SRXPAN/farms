@@ -31,6 +31,9 @@ var envKeys = []string{
 	"INGEST_MAX_HEIGHT",
 	"INGEST_MAX_SOURCE_MINUTES",
 	"FFMPEG_ENCODER",
+	"LLM_ROUTING_MODE",
+	"LOCAL_LLM_BASE_URL",
+	"LOCAL_LLM_MODEL",
 }
 
 var validFFMPEGEncoders = []string{
@@ -44,6 +47,9 @@ type Config struct {
 	LLMBaseURL             string
 	LLMAPIKey              string
 	LLMModel               string
+	LLMRoutingMode         string // single | hybrid
+	LocalLLMBaseURL        string // LM Studio endpoint for routine tasks (hybrid)
+	LocalLLMModel          string
 	TelegramBotToken       string
 	TelegramAdminChatID    string
 	DiskMinFreeGB          int
@@ -106,6 +112,10 @@ func Load(envPath string) (Config, error) {
 	if cfg.FFMPEGEncoder == "" {
 		cfg.FFMPEGEncoder = "auto"
 	}
+	cfg.loadLLMRouting(values)
+	if cfg.LLMBaseURL == "" {
+		cfg.LLMBaseURL = DefaultLLMBaseURL(cfg.LLMProvider)
+	}
 
 	cfg.DiskMinFreeGB = parseIntField("DISK_MIN_FREE_GB", values["DISK_MIN_FREE_GB"], &cfg.parseErrs)
 	cfg.JitterMinMinutes = parseIntField("JITTER_MIN_MINUTES", values["JITTER_MIN_MINUTES"], &cfg.parseErrs)
@@ -157,23 +167,7 @@ func (c Config) Validate() []error {
 		errs = append(errs, fmt.Errorf("HARDWARE_DEVICE має бути одним із [auto, cuda, mps, cpu], отримано %q", c.HardwareDevice))
 	}
 
-	switch c.LLMProvider {
-	case "ollama", "openai":
-	default:
-		errs = append(errs, fmt.Errorf("LLM_PROVIDER має бути одним із [ollama, openai], отримано %q", c.LLMProvider))
-	}
-
-	if c.LLMProvider == "openai" && c.LLMAPIKey == "" {
-		errs = append(errs, errors.New("LLM_API_KEY обов'язковий, коли LLM_PROVIDER=openai"))
-	}
-
-	if err := validateHTTPURL(c.LLMBaseURL); err != nil {
-		errs = append(errs, fmt.Errorf("LLM_BASE_URL: %w", err))
-	}
-
-	if strings.TrimSpace(c.LLMModel) == "" {
-		errs = append(errs, errors.New("LLM_MODEL не може бути порожнім"))
-	}
+	errs = append(errs, c.validateLLM()...)
 
 	if c.DiskMinFreeGB <= 0 {
 		errs = append(errs, fmt.Errorf("DISK_MIN_FREE_GB має бути > 0, отримано %d", c.DiskMinFreeGB))
@@ -290,21 +284,22 @@ func isSensitiveEnvKey(k string) bool {
 // Redacted returns a map of config keys safe for logging with secrets masked.
 func (c Config) Redacted() map[string]string {
 	m := map[string]string{
-		"HARDWARE_DEVICE":        c.HardwareDevice,
-		"LLM_PROVIDER":           c.LLMProvider,
-		"LLM_BASE_URL":           c.LLMBaseURL,
-		"LLM_API_KEY":            maskSecret(c.LLMAPIKey),
-		"LLM_MODEL":              c.LLMModel,
-		"TELEGRAM_BOT_TOKEN":     maskSecret(c.TelegramBotToken),
-		"TELEGRAM_ADMIN_CHAT_ID": c.TelegramAdminChatID,
-		"DISK_MIN_FREE_GB":       strconv.Itoa(c.DiskMinFreeGB),
-		"JITTER_MIN_MINUTES":     strconv.Itoa(c.JitterMinMinutes),
+		"HARDWARE_DEVICE":           c.HardwareDevice,
+		"LLM_PROVIDER":              c.LLMProvider,
+		"LLM_BASE_URL":              c.LLMBaseURL,
+		"LLM_API_KEY":               maskSecret(c.LLMAPIKey),
+		"LLM_MODEL":                 c.LLMModel,
+		"TELEGRAM_BOT_TOKEN":        maskSecret(c.TelegramBotToken),
+		"TELEGRAM_ADMIN_CHAT_ID":    c.TelegramAdminChatID,
+		"DISK_MIN_FREE_GB":          strconv.Itoa(c.DiskMinFreeGB),
+		"JITTER_MIN_MINUTES":        strconv.Itoa(c.JitterMinMinutes),
 		"JITTER_MAX_MINUTES":        strconv.Itoa(c.JitterMaxMinutes),
 		"HTTP_ADDR":                 c.HTTPAddr,
 		"INGEST_MAX_HEIGHT":         strconv.Itoa(c.IngestMaxHeight),
 		"INGEST_MAX_SOURCE_MINUTES": strconv.Itoa(c.IngestMaxSourceMinutes),
 		"FFMPEG_ENCODER":            c.FFMPEGEncoder,
 	}
+	c.redactedLLM(m)
 	for k, v := range c.Extras {
 		m[k] = maskSecret(v)
 	}

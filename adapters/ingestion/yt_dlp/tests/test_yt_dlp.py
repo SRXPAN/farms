@@ -143,3 +143,29 @@ def test_short_video_downloads_capped_mp4(monkeypatch, tmp_path: Path) -> None:
     assert Path(res.data["media_path"]).name == "source.mp4"
     assert any("height<=1080" in arg for cmd in cmds for arg in cmd)
     assert os.path.exists(res.data["media_path"])
+
+
+def test_cut_section_uses_core_pad_and_reports_section_start(monkeypatch, tmp_path: Path) -> None:
+    """Regression (audit B2): the section start must equal the core's max(0, start - pad_ms)."""
+    cmds: list[list[str]] = []
+
+    def fake_run(cmd, **kw):
+        cmds.append(cmd)
+        Path(cmd[cmd.index("-o") + 1]).write_bytes(b"mp4-clip")
+        return subprocess.CompletedProcess(cmd, 0, stdout="", stderr="")
+
+    monkeypatch.setattr(adapter.subprocess, "run", fake_run)
+    req = _make_req(tmp_path, mode="cut_section", start_ms=30_250, end_ms=60_000, pad_ms=1000, clip_id="clip_a")
+    res = adapter.process_request(req)
+    assert res.ok is True and res.data is not None
+    assert res.data["section_start_ms"] == 29_250
+    assert res.data["section_end_ms"] == 61_000
+    section = cmds[0][cmds[0].index("--download-sections") + 1]
+    assert section == "*29.250-61.000"  # millisecond precision, no 10 ms rounding drift
+    assert Path(res.data["clip_path"]).name == "clip.mp4"
+
+
+def test_cut_section_clamps_start_at_zero_and_rejects_empty_range(monkeypatch, tmp_path: Path) -> None:
+    assert adapter.section_bounds_ms({"start_ms": 400, "end_ms": 20_000, "pad_ms": 1000}) == (0, 21_000)
+    bad = adapter.process_request(_make_req(tmp_path, mode="cut_section", start_ms=5000, end_ms=5000))
+    assert bad.ok is False and bad.error_code == "INVALID_MEDIA"

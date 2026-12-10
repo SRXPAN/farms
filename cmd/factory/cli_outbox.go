@@ -37,23 +37,20 @@ func runOutbox(args []string, stdout, stderr io.Writer, logger *slog.Logger) int
 	}
 	defer func() { _ = store.Close() }()
 
+	exitCode := 0
 	if *doExport && (*status == "" || *status == string(models.PubScheduled)) {
-		due, err := store.ListOutboxPublications(ctx, string(models.PubScheduled))
+		// Broken packages are isolated: logged, moved to FAILED and the rest is still exported.
+		res, err := outbox.ExportDue(ctx, store, *root, *dryRun, func() time.Time { return time.Now().UTC() }, logger)
 		if err != nil {
 			logger.Error("помилка читання черги outbox", "err", err)
 			return 1
 		}
-		for _, pub := range due {
-			if _, eErr := outbox.ExportPackage(*root, pub, *dryRun); eErr != nil {
-				logger.Error("помилка експорту пакета", "pub_id", pub.ID, "err", eErr)
-				return 1
+		if res.Failed > 0 {
+			_, _ = fmt.Fprintf(stderr, "Експортовано: %d, пропущено з помилкою (FAILED): %d\n", res.Exported, res.Failed)
+			for _, e := range res.Errors {
+				_, _ = fmt.Fprintf(stderr, "  - %s\n", e)
 			}
-			if !*dryRun {
-				if mErr := store.MarkPublicationExported(ctx, pub.ID, time.Now()); mErr != nil {
-					logger.Error("помилка оновлення статусу EXPORTED", "pub_id", pub.ID, "err", mErr)
-					return 1
-				}
-			}
+			exitCode = 1
 		}
 	}
 
@@ -81,7 +78,7 @@ func runOutbox(args []string, stdout, stderr io.Writer, logger *slog.Logger) int
 		enc := json.NewEncoder(stdout)
 		enc.SetIndent("", "  ")
 		_ = enc.Encode(rows)
-		return 0
+		return exitCode
 	}
 
 	tw := tabwriter.NewWriter(stdout, 0, 4, 2, ' ', 0)
@@ -90,7 +87,7 @@ func runOutbox(args []string, stdout, stderr io.Writer, logger *slog.Logger) int
 		_, _ = fmt.Fprintf(tw, "%s\t%s\t%s\t%s\t%s\t%s\n", r.ID, r.Date, r.Account, r.Platform, r.Status, r.Dir)
 	}
 	_ = tw.Flush()
-	return 0
+	return exitCode
 }
 
 func runPublish(args []string, stdout, stderr io.Writer, logger *slog.Logger) int {

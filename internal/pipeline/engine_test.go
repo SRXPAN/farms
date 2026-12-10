@@ -33,6 +33,10 @@ func TestPipelineHelperAdapter(t *testing.T) {
 	var req models.AdapterRequest
 	_ = json.Unmarshal(raw, &req)
 	_ = os.MkdirAll(req.Workdir, 0o755)
+	// Record what the core sent, so regression tests can assert the adapter contract (B2).
+	if pb, err := json.Marshal(req.Payload); err == nil {
+		_ = os.WriteFile(filepath.Join(req.Workdir, "request.json"), pb, 0o644)
+	}
 
 	switch req.Stage {
 	case models.StageIngestion:

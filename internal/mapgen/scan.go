@@ -12,19 +12,37 @@ import (
 	"strings"
 )
 
-var ignoredDirs = map[string]bool{
+// rootOnlyDirs are runtime/artefact directories ignored only directly under the repository
+// root (mirrors the anchored /outbox/, /temp/ ... rules in .gitignore), so packages such as
+// internal/outbox are still mapped.
+var rootOnlyDirs = map[string]bool{
+	"bin":     true,
+	"data":    true,
+	"outbox":  true,
+	"temp":    true,
+	"logs":    true,
+	"backups": true,
+	"tools":   true,
+}
+
+// anyLevelDirs are junk directories ignored at any depth.
+var anyLevelDirs = map[string]bool{
 	".git":             true,
 	".cache":           true,
-	"bin":              true,
-	"data":             true,
-	"outbox":           true,
-	"temp":             true,
-	"logs":             true,
-	"backups":          true,
-	"tools":            true,
 	"node_modules":     true,
 	".venv":            true,
+	"__pycache__":      true,
+	".pytest_cache":    true,
+	".ruff_cache":      true,
 	"browser_profiles": true,
+}
+
+// skipDir reports whether the directory at path (named name) must be excluded from scans.
+func skipDir(root, path, name string) bool {
+	if anyLevelDirs[name] {
+		return true
+	}
+	return rootOnlyDirs[name] && filepath.Clean(filepath.Dir(path)) == filepath.Clean(root)
 }
 
 type rootFileInfo struct {
@@ -125,7 +143,7 @@ func scanGoPackages(root, moduleName string) ([]pkgInfo, error) {
 				return walkErr
 			}
 			if d.IsDir() {
-				if ignoredDirs[d.Name()] {
+				if skipDir(root, path, d.Name()) {
 					return filepath.SkipDir
 				}
 				return nil
@@ -321,7 +339,7 @@ func scanAdapters(root string) ([]adapterInfo, error) {
 			return walkErr
 		}
 		if d.IsDir() {
-			if ignoredDirs[d.Name()] {
+			if skipDir(root, path, d.Name()) {
 				return filepath.SkipDir
 			}
 			return nil

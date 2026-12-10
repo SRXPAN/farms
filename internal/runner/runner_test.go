@@ -89,8 +89,60 @@ func TestHelperProcess(t *testing.T) {
 		}
 		b, _ := json.Marshal(res)
 		fmt.Println(string(b))
+	case "echo_workdir":
+		raw, _ := io.ReadAll(os.Stdin)
+		var req models.AdapterRequest
+		_ = json.Unmarshal(raw, &req)
+		b, _ := json.Marshal(models.AdapterResult{Type: "result", OK: true, Data: map[string]any{"workdir": req.Workdir}})
+		fmt.Println(string(b))
 	}
 	os.Exit(0)
+}
+
+// Regression: adapters run with cwd = AdapterDir, so a relative workdir (CLI default --root ".")
+// used to resolve inside the adapter folder. The runner must always send an absolute workdir.
+func TestRunnerSendsAbsoluteWorkdir(t *testing.T) {
+	exe, err := os.Executable()
+	if err != nil {
+		t.Fatal(err)
+	}
+	projectRoot := t.TempDir()
+	adapterDir := filepath.Join(projectRoot, "adapters", "ingestion", "fixture")
+	_ = os.MkdirAll(adapterDir, 0o755)
+	prev, _ := os.Getwd()
+	if err := os.Chdir(projectRoot); err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = os.Chdir(prev) }()
+
+	r := New(orchestrator.NewPools(1, 2, 2), nil, events.NewRedactor(), nil)
+	out, execErr := r.Execute(context.Background(), Call{
+		Manifest: models.AdapterManifest{
+			Name: "fixture", Stage: models.StageIngestion, Runtime: models.RuntimeBinary,
+			EntryCommand:  []string{exe, "-test.run=^TestHelperProcess$"},
+			SchemaVersion: "1.1", MinToolVersion: "1.0.0", TimeoutSec: 10, IdleTimeoutSec: 5,
+		},
+		AdapterDir: adapterDir,
+		Request: models.AdapterRequest{
+			JobID: "src_rel", Stage: models.StageIngestion, SchemaVersion: "1.1",
+			Workdir: filepath.Join("temp", "src_rel"), Payload: map[string]any{},
+		},
+		Env: append(os.Environ(), "GO_WANT_HELPER_PROCESS=1", "HELPER_MODE=echo_workdir"),
+	})
+	if execErr != nil || out.Result == nil {
+		t.Fatalf("Execute: %v (%+v)", execErr, out)
+	}
+	got, _ := out.Result.Data["workdir"].(string)
+	want := filepath.Join(projectRoot, "temp", "src_rel")
+	if resolved, _ := filepath.EvalSymlinks(projectRoot); resolved != "" {
+		if g2, _ := filepath.EvalSymlinks(got); g2 != "" {
+			got = g2
+		}
+		want = filepath.Join(resolved, "temp", "src_rel")
+	}
+	if !filepath.IsAbs(got) || !strings.EqualFold(filepath.Clean(got), filepath.Clean(want)) {
+		t.Fatalf("adapter received workdir %q, want absolute %q", got, want)
+	}
 }
 
 func TestRunnerGrandchildTreeKillAndPipeClosure(t *testing.T) {

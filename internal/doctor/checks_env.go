@@ -6,8 +6,6 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
-	"strings"
-	"time"
 
 	"farms/internal/config"
 	"farms/internal/toolchain"
@@ -74,7 +72,7 @@ func checkEnvAndSystem(ctx context.Context, deps Deps, root, envPath string) []C
 	layout := toolchain.Resolve(root)
 	checks = append(checks, checkGPU(ctx, deps, cfg))
 	checks = append(checks, checkCTranslate2(ctx, deps, layout, cfg))
-	checks = append(checks, checkLLM(ctx, deps, cfg))
+	checks = append(checks, checkLLMs(ctx, deps, cfg)...)
 	checks = append(checks, checkDisk(deps, root, cfg))
 	checks = append(checks, checkRuntimeDirs(root)...)
 	return checks
@@ -136,66 +134,6 @@ func checkGPU(ctx context.Context, deps Deps, cfg config.Config) Check {
 		Status:   StatusOK,
 		Detail:   fmt.Sprintf("%s -> %s (ML=%s, encoder=%s)", cfg.HardwareDevice, gpuLabel, prof.EffectiveDevice, prof.VideoEncoder),
 		Required: false,
-	}
-}
-
-func checkLLM(ctx context.Context, deps Deps, cfg config.Config) Check {
-	switch cfg.LLMProvider {
-	case "ollama":
-		base := strings.TrimRight(cfg.LLMBaseURL, "/")
-		base = strings.TrimSuffix(base, "/v1")
-		if base == "" {
-			return Check{
-				Name:     "llm",
-				Status:   StatusWARN,
-				Detail:   "некоректний LLM_BASE_URL для перевірки Ollama",
-				Required: false,
-			}
-		}
-		reqCtx, cancel := context.WithTimeout(ctx, 3*time.Second)
-		defer cancel()
-		tagsURL := base + "/api/tags"
-		code, err := deps.HTTPGet(reqCtx, tagsURL)
-		if err != nil || code != 200 {
-			reason := fmt.Sprintf("HTTP %d", code)
-			if err != nil {
-				reason = err.Error()
-			}
-			return Check{
-				Name:     "llm",
-				Status:   StatusWARN,
-				Detail:   fmt.Sprintf("Ollama недоступна на %s (%s) — знадобиться з Фази 2", tagsURL, reason),
-				Required: false,
-			}
-		}
-		return Check{
-			Name:     "llm",
-			Status:   StatusOK,
-			Detail:   fmt.Sprintf("Ollama доступна (%s, модель=%s)", tagsURL, cfg.LLMModel),
-			Required: false,
-		}
-	case "openai":
-		if cfg.LLMAPIKey == "" {
-			return Check{
-				Name:     "llm",
-				Status:   StatusFAIL,
-				Detail:   "LLM_PROVIDER=openai потребує непорожнього LLM_API_KEY",
-				Required: true,
-			}
-		}
-		return Check{
-			Name:     "llm",
-			Status:   StatusOK,
-			Detail:   fmt.Sprintf("OpenAI API налаштовано (модель=%s)", cfg.LLMModel),
-			Required: false,
-		}
-	default:
-		return Check{
-			Name:     "llm",
-			Status:   StatusSKIP,
-			Detail:   "пропущено через невалідний LLM_PROVIDER",
-			Required: false,
-		}
 	}
 }
 

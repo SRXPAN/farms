@@ -3,19 +3,23 @@ package pipeline
 import (
 	"context"
 	"encoding/json"
-	"errors"
 	"fmt"
 	"path/filepath"
+	"strings"
 
 	"farms/internal/db"
 	"farms/internal/llm"
 	"farms/internal/models"
 	"farms/internal/recipes"
 	"farms/internal/runner"
+	"farms/internal/sanity"
 	"farms/internal/triage"
 )
 
-func (e *Engine) refanoutClippedSources(ctx context.Context) error {
+// refanoutClippedSources tops up variants for brands added after a donor was clipped. Per-source
+// failures are logged and reported in the summary (never silently dropped) without blocking the
+// rest of the run; only a failure to read the queue aborts.
+func (e *Engine) refanoutClippedSources(ctx context.Context, sum *RunSummary) error {
 	sources, err := e.Store.ListReadySourcesByStatus(ctx, string(models.SourceClipped), e.now())
 	if err != nil {
 		return err
@@ -26,19 +30,42 @@ func (e *Engine) refanoutClippedSources(ctx context.Context) error {
 		}
 		recipe, rErr := e.Recipes.MatchSourceType(*src.SourceType)
 		if rErr != nil {
+			e.warn(sum, "re-fanout: рецепт для донора не знайдено", "source_id", src.ID, "err", rErr)
 			continue
 		}
 		var tx transcriptFile
 		txPath := filepath.Join(e.Cache.RootDir, src.ID, "transcript.json")
-		ok, _ := e.Cache.LoadTranscript(src.ID, &tx, nil)
-		if !ok {
+		if ok, _ := e.Cache.LoadTranscript(src.ID, &tx, nil); !ok {
+			e.warn(sum, "re-fanout: закешований транскрипт відсутній", "source_id", src.ID)
 			continue
 		}
 		var passport triage.Passport
 		_ = json.Unmarshal([]byte(src.TriageJSON), &passport)
-		_ = e.fanoutSourceClips(ctx, src, recipe, passport, tx, txPath)
+		if passport.Language == "" {
+			passport.Language = tx.Language
+		}
+		if fErr := e.fanoutSourceClips(ctx, src, recipe, passport, tx, txPath, sum); fErr != nil {
+			e.warn(sum, "re-fanout не вдався", "source_id", src.ID, "err", fErr)
+		}
 	}
 	return nil
+}
+
+// matchingBrands returns ACTIVE brands whose language matches the donor language (Phase 2: clips
+// keep the donor's speech and subtitles, so only same-language brands may receive them).
+func matchingBrands(brands []db.Brand, donorLang string) (matched []db.Brand, skipped []string) {
+	want := sanity.NormalizeLang(donorLang)
+	for _, b := range brands {
+		if b.Status != "ACTIVE" {
+			continue
+		}
+		if want != "" && sanity.NormalizeLang(b.Language) != want {
+			skipped = append(skipped, b.ID)
+			continue
+		}
+		matched = append(matched, b)
+	}
+	return matched, skipped
 }
 
 func (e *Engine) fanoutSourceClips(
@@ -48,22 +75,25 @@ func (e *Engine) fanoutSourceClips(
 	passport triage.Passport,
 	tx transcriptFile,
 	txPath string,
+	sum *RunSummary,
 ) error {
 	brands, err := e.Store.ListBrands(ctx)
 	if err != nil {
 		return err
 	}
+	matched, skipped := matchingBrands(brands, passport.Language)
+	if len(skipped) > 0 {
+		e.warn(sum, "бренди пропущено: мова не збігається з мовою донора",
+			"source_id", src.ID, "donor_lang", passport.Language, "brands", strings.Join(skipped, ","))
+	}
+	if len(matched) == 0 {
+		return nil
+	}
 	var activeBrandIDs []string
 	var brandSummary string
-	for _, b := range brands {
-		if b.Status != "ACTIVE" {
-			continue
-		}
+	for _, b := range matched {
 		activeBrandIDs = append(activeBrandIDs, b.ID)
 		brandSummary += fmt.Sprintf("- %s (%s, %s): %s\n", b.ID, b.Name, b.Language, b.Niche)
-	}
-	if len(activeBrandIDs) == 0 {
-		return nil
 	}
 
 	clips, err := e.Store.ListClipsBySource(ctx, src.ID)
@@ -93,29 +123,22 @@ func (e *Engine) fanoutSourceClips(
 		if pErr != nil {
 			return pErr
 		}
+		bounds := e.clipBoundsFor(recipe)
 		clipCount := max(plan.AdditionalClipsNeeded, min(len(activeBrandIDs)+2, 5))
 		extracted, _, gErr := llm.CompleteJSON(ctx, e.LLM, llm.GenerateRequest{
 			SourceID: src.ID,
 			Prompt:   prompt,
 			Vars: map[string]string{
 				"clip_count":      fmt.Sprintf("%d", clipCount),
-				"clip_min_sec":    fmt.Sprintf("%d", max(15, recipe.ClipMinDurationSec)),
-				"clip_max_sec":    fmt.Sprintf("%d", max(60, recipe.ClipMaxDurationSec)),
+				"clip_min_sec":    fmt.Sprintf("%d", bounds.PromptMinSec),
+				"clip_max_sec":    fmt.Sprintf("%d", bounds.MaxSec),
 				"min_words":       fmt.Sprintf("%d", max(30, recipe.MinWordsPerClip)),
 				"brands_context":  brandSummary,
 				"excluded_ranges": formatExcludedRanges(clips),
 				"transcript":      formatTranscriptLines(tx),
 			},
 		}, func(res extractClipsResult) (extractClipsResult, error) {
-			if len(res.Clips) == 0 {
-				return res, errors.New("LLM не повернув жодного кліпу")
-			}
-			for _, c := range res.Clips {
-				if c.EndMs <= c.StartMs || (c.EndMs-c.StartMs) < 15000 || (c.EndMs-c.StartMs) > 65000 {
-					return res, fmt.Errorf("некоректна тривалість кліпу [%d..%d]", c.StartMs, c.EndMs)
-				}
-			}
-			return res, nil
+			return res, validateExtractedClips(res, bounds)
 		})
 		if gErr != nil {
 			return gErr
@@ -193,6 +216,7 @@ func (e *Engine) processPendingClips(ctx context.Context, bootID string, sum *Ru
 				Payload: map[string]any{
 					"mode": "cut_section", "url": src.URL, "clip_id": c.ID,
 					"start_ms": c.StartMs, "end_ms": c.EndMs, "max_height": e.Config.IngestMaxHeight,
+					"pad_ms": cutPadMs, // must match clipRenderWindow: the cut file starts at max(0, start-pad)
 				},
 			},
 		})

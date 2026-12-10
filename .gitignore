@@ -1,12 +1,13 @@
 .env
 data/factory.db*
+data/factory.lock
 data/browser_profiles/
 data/assets/*
 !data/assets/fonts/
-outbox/
-temp/
-logs/
-backups/
+/outbox/
+/temp/
+/logs/
+/backups/
 tools/*
 !tools/README.md
 adapters/*/.venv/
@@ -16,3 +17,8 @@ ui/dist/
 bin/
 .cache/
 *.exe
+__pycache__/
+*.pyc
+.pytest_cache/
+.ruff_cache/
+.vscode/

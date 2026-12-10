@@ -1,6 +1,8 @@
 # TASKS.md — Дорожня карта та прогрес задач
 
-**Активна фаза:** 2
+**Активна фаза:** 2.5
+
+> Хвилі оркестратора -> фази: **Хвиля 1** = стабілізація Фази 2 + Gemini/LM Studio + документи (закрито); **Хвиля 2** = Фаза 2.5 Workbench UI (закрито, чекає живого тесту користувача); **Хвиля 3** = Фаза 2.7 Topic-First Autopilot (стартує лише за командою користувача «Продовжуй Хвилю 3»).
 
 ## Фаза 0 — Фундамент і середовище (`Bootstrap`)
 - [x] Ініціалізувати git-репозиторій та `.gitignore`
@@ -33,13 +35,48 @@
 - [x] Додати інгест `yt-dlp` з лімітами (`INGEST_MAX_HEIGHT=1080`, `INGEST_MAX_SOURCE_MINUTES=45`, відхилення `is_live` та без аудіо), `factory source add <url>` і audio-first + мінімальний Triage (`internal/triage/`, `cropdetect`, щільність мовлення)
 - [x] Додати `config/prompts/` (`extract_clips.md`, `caption.md`) із суворим `{{placeholder}}` рендерером, `429`/`Retry-After` backoff та `"keep_alive": 0` у `internal/llm/`
 - [x] Підключити батчевий адаптер `faster-whisper`, кеш `data/cache/{source_id}/` (запис LLM лише після Sanity Gate), `cu128` pinning для `torch`-адаптерів та GPU smoke-тест у `doctor` (fallback на CPU для `CTranslate2`)
-- [x] Реалізувати нарізку, `9:16` blur-fill/center crop, `-fps_mode cfr -r 30 -pix_fmt yuv420p`, `.ass` субтитри зі шрифтами з `data/assets/fonts/` (виняток у `.gitignore`, `fontsdir=data/assets/fonts`), `loudnorm`, `FFMPEG_ENCODER=auto` (`h264_nvenc` -> `libx264` fallback)
+- [x] Реалізувати нарізку, `9:16` blur-fill/center crop, `-fps_mode cfr -r 30 -pix_fmt yuv420p`, `.ass` субтитри зі шрифтами з `data/assets/fonts/` (виняток у `.gitignore`, `fontsdir=data/assets/fonts`), `loudnorm`, `FFMPEG_ENCODER=auto` (`h264_amf`/`h264_nvenc` -> `libx264` fallback)
 - [x] Реалізувати `Content Sanity Gate` (`internal/sanity/`, до 2 спроб самокорекції) та Pre-Flight `ffprobe` валідатор (`internal/validator/`)
 - [x] Реалізувати `manual_outbox` (`outbox/{date}/{account_id}/{publication_id}/`, `factory outbox`, `factory publish confirm`), Drip-Feed/Jitter розклад та `--dry-run`
-- **Ворота MVP:** 1 платформа, 2 бренди, CLI без UI; перехід до Фази 3 після **20 реально опублікованих і підтверджених відео** без дублікатів і завислих процесів.
+- **Ворота MVP** (проводяться через Workbench Фази 2.5, див. нижче): 1 платформа, 2 бренди; перехід до Фази 3 після **20 реально опублікованих і підтверджених відео** без дублікатів і завислих процесів.
+
+### Аудит Фази 2 (Exit Gate Audit, 2026-12-10) — виправлення перед бойовим прогоном
+- [x] B1: `internal/outbox` додано в git; `.gitignore` ігнорує лише кореневі `/outbox/`, `/temp/`, `/logs/`, `/backups/`; `factory map` пропускає runtime-папки тільки в корені (`internal/outbox` є в `PROJECT_MAP.md`)
+- [x] B2: синхрон audio-first кліпів — ядро передає `pad_ms` у `cut_section` і `input_offset_ms = max(0, start - pad)` у рендерер; рендер обрізає рівно `start..end`, субтитри зсунуті на `start_ms`; фільтр LLM-кліпів <= стелі валідатора (60 с); `duration_sec` у `meta.json` — з `ffprobe` готового файлу
+- [x] B3: Drip-Feed рахує порядок варіанта в межах свого `source_id` (не по всіх READY); вже заплановані варіанти не перераховуються
+- [x] B4: битий пакет outbox або помилка слота розкладу не зупиняють прогін — пакет логується, публікація -> `FAILED (INVALID_MEDIA)`, решта експортується (`outbox.ExportDue` для `run`, `outbox`, UI)
+- [x] B5 (знайдено під час виправлень): з дефолтним `--root .` адаптери (cwd = своя папка) отримували відносні `workdir`/`audio_path`/`output_path` і писали файли в `adapters/<stage>/<name>/temp/...` — корінь тепер абсолютний (`pipeline.BuildEngine`), раннер абсолютизує `workdir`; регресійні тести
+- [x] Фільтр брендів за мовою донора; логування помилок re-fanout у `RunSummary.Warnings`; мова й щільність мовлення зберігаються в `sources.triage_json`
+- [x] `.gitattributes` (`*.go eol=lf`), `gofmt`, `__pycache__`/`*.pyc` прибрано з індексу, версія `0.2.5-phase2.5`, регресійні тести B1–B4 (Go + pytest, включно з реальним FFmpeg-рендером cut-секції)
+
+## Фаза 2.5 — Visual Workbench UI (`Workbench`, Хвиля 2)
+Мета: прогнати й перевірити реальні ролики очима (синхрон субтитрів) та провести ворота MVP через браузер замість довгих CLI-команд.
+- [x] LLM без обов'язкової Ollama: провайдери `gemini` (дефолт), `lmstudio`, `openai`, `ollama` з дефолтними `LLM_BASE_URL`; `keep_alive` лише для Ollama; `GPU_LOCK` лише для локальних моделей; `factory doctor` перевіряє саме обраний провайдер; JSON-mode з fallback (LM Studio — без `response_format`)
+- [x] Гібридний LLM (`LLM_ROUTING_MODE=hybrid`, `LOCAL_LLM_BASE_URL`, `LOCAL_LLM_MODEL`): `caption` -> локальний LM Studio (`qwen/qwen3.5-9b`, GPU_LOCK, temp 0.5), `extract_clips` та інші strict-задачі -> Gemini (без GPU_LOCK, temp 0.3); fallback в обидва боки; очищення `<think>`/```json``` перед парсингом; `reasoning_effort: none` + `presence_penalty: 0` для LM Studio з тихим retry; doctor `llm` + `llm:local`; кнопки «Тест Cloud LLM» / «Тест Local LLM»
+- [x] `internal/server/` із вбудованим UI (`go:embed`, чистий HTML/CSS/JS без Node-білда), прив'язка лише до loopback (`HTTP_ADDR`, дефолт `127.0.0.1:8080`)
+- [x] `factory ui` (автовідкриття браузера на Windows) + `start_factory.bat` у корені для запуску подвійним кліком
+- [x] Вкладка **Dashboard / Doctor**: індикатори `factory doctor`, GPU/кодер, активний LLM-провайдер, кнопка «Тест LLM», лічильники задач
+- [x] Вкладка **Brands & Accounts**: таблиці й форми додавання брендів/акаунтів, pause/resume
+- [x] Вкладка **Sources & Pipeline**: Add Source, Dry-Run, Run (той самий `pipeline.RunPass` під `factory.lock`), таблиці sources/clips/variants зі статусами та `error_reason`, Retry, живі події (SSE)
+- [x] Вкладка **Outbox & Preview**: HTML5-плеєр (роздача `.mp4`/`cover.jpg` лише за ID сутності і лише в межах проєкту), текст хука/підпису, субтитри `.ass`, Approve, Export to Outbox, Publish Confirm
+- [x] Вкладка **Topics**: точка входу в навігації зі статусом «активується у Хвилі 3» (статичний опис, без бекенду й мертвого коду)
+- [x] Тести Workbench (захист Host/CSRF/loopback, MIME статики, API-сценарій, медіа лише за ID у межах проєкту + Range, SSE) і headless-браузерний прогін усіх вкладок без помилок консолі
+- **Ворота Фази 2.5 / MVP (перехід до Фази 3):** через UI прогнати 1 пробний донор > 3 хв і підтвердити синхрон субтитрів у плеєрі; далі через UI підтвердити **20 реально опублікованих відео** (1 платформа, 2 бренди) без дублікатів, завислих задач і `QUARANTINE`.
+
+## Фаза 2.7 — Topic-First Autopilot (`Хвиля 3`, НЕ розпочато — лише за командою користувача)
+Мета: ввести тему (напр. `"GTA 6"`) у Workbench -> отримати змонтований ролик із чистих вихідників, новою озвучкою й кадрівкою. Архітектура — [`docs/future_phases.md`](docs/future_phases.md#фаза-27--topic-first-autopilot-хвиля-3). Підтягує з Фази 3 TTS, мульти-сценовий рендер і пул чистих планів.
+- [ ] Міграція `migrations/0002_topics.sql` (`topics`, `topic_angles`, `topic_shots`) + репозиторій `internal/db/topics.go`
+- [ ] Адаптер `adapters/ingestion/footage_scout/` (`yt-dlp ytsearch` + модифікатори чистого футажу, <= 1080p, `-an`, обрізка інтро/аутро 10–15 с, `PySceneDetect` -> плани 2–5 с у `data/assets/topics/{topic_slug}/shots/`, contact sheet 9–16 планів)
+- [ ] Gemini Vision у `internal/llm/` (multimodal image + JSON): тегування contact sheet (`shot_id -> visual_tags, is_clean`), відбраковка вебкамер, чужих субтитрів, логотипів
+- [ ] Промпт `config/prompts/topic_storyboard.md` (тема + фактура + використані `topic_angles` + чисті `topic_shots` -> сценарій + `scenes[{narration, shot_id, mood}]`) через Content Sanity Gate
+- [ ] Адаптер `adapters/mutator/tts/` (`edge-tts`, `.mp3/.wav` + word-level timestamps, без навантаження на GPU)
+- [ ] Режим `multi_scene` у `adapters/renderer/ffmpeg_stable_ts/` (плани під таймкоди голосу, `9:16` з легким рухом, `.ass` у Safe Zones, `loudnorm` + опційна музика з `sidechaincompress`, `h264_amf`/`libx264`, `ffprobe`)
+- [ ] Рецепт `config/recipes/topic_autopilot.json` + повна вкладка **Topics** (форма теми, `Scout Footage`, `Generate Video`, галерея планів із бракуванням, перегляд у Outbox & Preview)
+- **Ворота Хвилі 3:** `go test`, `pytest`, `ruff`, `factory map --check`, збірка `bin\factory.exe` -> живий тест користувачем на темі `"GTA 6"`.
 
 ## Майбутні фази (орієнтир — не реалізувати до відкриття фази)
-- **Фаза 3 (V1 Armor & Automation):** Telegram-бот, Disk Guard, Keep-Awake, бекапи (включно з `integrity_check` та ротаційним бекапом `cookies.sqlite` лише після успішної сесії), `LLM_MAX_RPM` лімітер, `assets` + `broll_library`, `script_remix_broll` (`rewrite_script.md`, батчевий TTS, `demucs`, `pedalboard`), повний Triage (OCR/обличчя), Visual Diversity Gate, спліт-скрін, `camoufox-browser` (`socks_remote_dns`, anti-WebRTC, перевірка egress IP), `proxies` + ротація, `warmer`, режими CTA.
-- **Фаза 4 (Analytics & Money):** `video_metrics` з `clicks`, read-only YouTube статистика, Shadowban Shield, `source_channels` + `viral_score`, клік-орієнтований `top_winners.json`, `clone_brand`, `comment_responder`, `official_api` (IG Graph / Threads), рецепти `short_clean_vertical`, `no_speech_visual`, смарт-кроп обличчя.
-- **Фаза 5 (Visual UI & Scale to 10 Brands):** React `@xyflow/react` Live Pipeline & Farm UI, `remotion`, `whisperX`/`F5-TTS`, `stock_api`, `kenburns`.
-- **Фаза 6 (Physical Android Farm):** `android-adb`, SIM/режим польоту або OpenWrt-роутер, керування живленням портів (`uhubctl`/smart plug/ACC), телеметрія, `scrcpy`.
+Детальні специфікації — у [`docs/future_phases.md`](docs/future_phases.md); читати лише при відкритті відповідної фази.
+- **Фаза 3 (V1 Armor & Automation):** Telegram-бот, Disk Guard, Keep-Awake, бекапи, `LLM_MAX_RPM`, `assets` + `broll_library`, `script_remix_broll`, повний Triage (OCR/обличчя), Visual Diversity Gate, спліт-скрін, `camoufox-browser`, `proxies` + ротація, `warmer`, режими CTA. (TTS, мульти-сценовий рендер і пул чистих планів підтягнуто в Хвилю 3.)
+- **Фаза 4 (Analytics & Money):** `video_metrics` з `clicks`, read-only YouTube статистика, Shadowban Shield, `source_channels` + `viral_score`, `top_winners.json`, `clone_brand`, `comment_responder`, `official_api`, рецепти `short_clean_vertical`, `no_speech_visual`, смарт-кроп.
+- **Фаза 5 (Visual UI & Scale to 10 Brands):** React `@xyflow/react` Live Pipeline & Farm UI (наступник Workbench), `remotion`, `whisperX`/`F5-TTS`, `stock_api`, `kenburns`.
+- **Фаза 6 (Physical Android Farm):** `android-adb`, SIM/режим польоту або OpenWrt-роутер, керування живленням портів, телеметрія, `scrcpy`.

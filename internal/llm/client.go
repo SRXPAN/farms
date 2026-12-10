@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"log/slog"
 	"maps"
 	"net/http"
 	"strconv"
@@ -20,6 +21,7 @@ import (
 )
 
 // GenerateRequest configures a strict prompt-driven JSON completion with optional disk cache.
+// Prompt.ID also selects the task class (see TaskClassOf) and therefore the hybrid route.
 type GenerateRequest struct {
 	SourceID           string
 	Prompt             LoadedPrompt
@@ -27,17 +29,23 @@ type GenerateRequest struct {
 	MaxSelfCorrections int
 }
 
-// Client handles rate-limit-aware OpenAI/Ollama JSON requests, VRAM unloading, and self-correction retries.
+// Client handles rate-limit-aware JSON requests to Gemini / LM Studio / OpenAI / Ollama
+// (OpenAI-compatible API), hybrid cloud+local routing with fallback, Ollama VRAM unloading,
+// and self-correction retries.
 type Client struct {
 	cfg        config.Config
+	primary    config.LLMEndpoint
+	local      *config.LLMEndpoint // set only in LLM_ROUTING_MODE=hybrid
 	httpClient *http.Client
 	cache      *Cache
 	redactor   *events.Redactor
+	logger     *slog.Logger
 	now        func() time.Time
 	sleep      func(ctx context.Context, d time.Duration) error
+	gpuAcquire GPUAcquirer
 
 	mu             sync.Mutex
-	rateLimitUntil time.Time
+	rateLimitUntil map[string]time.Time // per endpoint role: a cloud 429 never throttles the local model
 }
 
 // NewClient constructs an LLM client from validated Config.
@@ -45,19 +53,25 @@ func NewClient(cfg config.Config, cache *Cache, redactor *events.Redactor) *Clie
 	if redactor == nil {
 		redactor = events.NewRedactor(cfg.SecretValues()...)
 	}
-	return &Client{
-		cfg:        cfg,
-		httpClient: &http.Client{Timeout: 90 * time.Second},
-		cache:      cache,
-		redactor:   redactor,
-		now:        time.Now,
-		sleep:      sleepWithContext,
+	c := &Client{
+		cfg:            cfg,
+		primary:        cfg.PrimaryLLM(),
+		httpClient:     &http.Client{Timeout: 90 * time.Second},
+		cache:          cache,
+		redactor:       redactor,
+		now:            time.Now,
+		sleep:          sleepWithContext,
+		rateLimitUntil: make(map[string]time.Time),
 	}
+	if local, ok := cfg.LocalLLM(); ok {
+		c.local = &local
+	}
+	return c
 }
 
-// UnloadOllama sends keep_alive=0 to free 12GB VRAM before launching GPU ML/render adapters.
+// UnloadOllama sends keep_alive=0 to free VRAM before launching GPU ML/render adapters (Ollama only).
 func (c *Client) UnloadOllama(ctx context.Context) error {
-	if c.cfg.LLMProvider != "ollama" {
+	if c.cfg.LLMProvider != config.ProviderOllama {
 		return nil
 	}
 	base := strings.TrimRight(c.cfg.LLMBaseURL, "/")
@@ -89,8 +103,9 @@ func (c *Client) UnloadOllama(ctx context.Context) error {
 	return nil
 }
 
-// CompleteJSON renders the prompt, checks Sanity-validated disk cache, calls the LLM with 429/backoff,
-// runs up to MaxSelfCorrections retries on validation failure, and caches only after passing Sanity Gate.
+// CompleteJSON renders the prompt, checks Sanity-validated disk cache, calls the routed LLM with
+// 429/backoff and hybrid fallback, cleans <think> blocks and fences, runs up to MaxSelfCorrections
+// retries on validation failure, and caches only after passing Sanity Gate.
 func CompleteJSON[T any](
 	ctx context.Context,
 	c *Client,
@@ -137,13 +152,13 @@ func CompleteJSON[T any](
 		if rErr != nil {
 			return zero, false, rErr
 		}
-		rawContent, httpErr := c.postChatCompletion(ctx, rendered)
+		rawContent, httpErr := c.complete(ctx, req.Prompt.ID, rendered)
 		if httpErr != nil {
 			return zero, false, httpErr
 		}
 
 		var parsed T
-		if uErr := json.Unmarshal([]byte(stripJSONFence(rawContent)), &parsed); uErr != nil {
+		if uErr := json.Unmarshal([]byte(cleanModelJSON(rawContent)), &parsed); uErr != nil {
 			lastErr = fmt.Errorf("%w: некоректний JSON від LLM (%v)", sanity.ErrContentRejected, uErr)
 			vars["correction_feedback"] = fmt.Sprintf("Previous output rejected (%s). Fix all issues and return ONLY valid JSON.", lastErr.Error())
 			continue
@@ -174,84 +189,9 @@ func CompleteJSON[T any](
 	return zero, false, sanity.ErrContentRejected
 }
 
-func (c *Client) postChatCompletion(ctx context.Context, promptText string) (string, error) {
-	endpoint := strings.TrimRight(c.cfg.LLMBaseURL, "/") + "/chat/completions"
-	payloadBytes, err := json.Marshal(map[string]any{
-		"model": c.cfg.LLMModel,
-		"messages": []map[string]string{
-			{"role": "user", "content": promptText},
-		},
-		"response_format": map[string]string{"type": "json_object"},
-		"temperature":     0.3,
-	})
-	if err != nil {
-		return "", err
-	}
-
-	const maxAttempts = 4
-	for attempt := 0; attempt < maxAttempts; attempt++ {
-		if err := c.waitRateLimit(ctx); err != nil {
-			return "", err
-		}
-		req, rErr := http.NewRequestWithContext(ctx, http.MethodPost, endpoint, bytes.NewReader(payloadBytes))
-		if rErr != nil {
-			return "", rErr
-		}
-		req.Header.Set("Content-Type", "application/json")
-		if c.cfg.LLMAPIKey != "" {
-			req.Header.Set("Authorization", "Bearer "+c.cfg.LLMAPIKey)
-		}
-
-		resp, doErr := c.httpClient.Do(req)
-		if doErr != nil {
-			if attempt == maxAttempts-1 {
-				return "", fmt.Errorf("помилка запиту LLM: %s", c.redactor.Redact(doErr.Error()))
-			}
-			if sErr := c.sleep(ctx, time.Duration(1<<attempt)*time.Second); sErr != nil {
-				return "", sErr
-			}
-			continue
-		}
-
-		bodyBytes, readErr := io.ReadAll(io.LimitReader(resp.Body, 4*1024*1024))
-		_ = resp.Body.Close()
-		if readErr != nil {
-			return "", readErr
-		}
-
-		if resp.StatusCode == http.StatusTooManyRequests || resp.StatusCode == http.StatusServiceUnavailable || resp.StatusCode == http.StatusBadGateway {
-			delay := parseRetryAfter(resp.Header.Get("Retry-After"), c.now(), attempt)
-			c.extendRateLimit(delay)
-			if attempt == maxAttempts-1 {
-				return "", fmt.Errorf("LLM HTTP %d після %d спроб: %s", resp.StatusCode, maxAttempts, c.redactor.Redact(string(bodyBytes)))
-			}
-			continue
-		}
-		if resp.StatusCode >= 400 {
-			return "", fmt.Errorf("LLM HTTP %d: %s", resp.StatusCode, c.redactor.Redact(string(bodyBytes)))
-		}
-
-		var out struct {
-			Choices []struct {
-				Message struct {
-					Content string `json:"content"`
-				} `json:"message"`
-			} `json:"choices"`
-		}
-		if err := json.Unmarshal(bodyBytes, &out); err != nil {
-			return "", fmt.Errorf("некоректна відповідь LLM API: %w", err)
-		}
-		if len(out.Choices) == 0 {
-			return "", errors.New("порожній масив choices у відповіді LLM")
-		}
-		return out.Choices[0].Message.Content, nil
-	}
-	return "", errors.New("перевищено ліміт спроб запиту до LLM")
-}
-
-func (c *Client) waitRateLimit(ctx context.Context) error {
+func (c *Client) waitRateLimit(ctx context.Context, role string) error {
 	c.mu.Lock()
-	until := c.rateLimitUntil
+	until := c.rateLimitUntil[role]
 	c.mu.Unlock()
 	if wait := until.Sub(c.now()); wait > 0 {
 		return c.sleep(ctx, wait)
@@ -259,14 +199,14 @@ func (c *Client) waitRateLimit(ctx context.Context) error {
 	return nil
 }
 
-func (c *Client) extendRateLimit(delay time.Duration) {
+func (c *Client) extendRateLimit(role string, delay time.Duration) {
 	if delay <= 0 {
 		return
 	}
 	target := c.now().Add(delay)
 	c.mu.Lock()
-	if target.After(c.rateLimitUntil) {
-		c.rateLimitUntil = target
+	if target.After(c.rateLimitUntil[role]) {
+		c.rateLimitUntil[role] = target
 	}
 	c.mu.Unlock()
 }
@@ -281,17 +221,6 @@ func parseRetryAfter(header string, now time.Time, attempt int) time.Duration {
 		}
 	}
 	return min(time.Duration(2<<attempt)*time.Second, 60*time.Second)
-}
-
-func stripJSONFence(raw string) string {
-	s := strings.TrimSpace(raw)
-	if strings.HasPrefix(s, "```") {
-		if idx := strings.IndexByte(s, '\n'); idx >= 0 {
-			s = s[idx+1:]
-		}
-		s = strings.TrimSuffix(strings.TrimSpace(s), "```")
-	}
-	return strings.TrimSpace(s)
 }
 
 func sleepWithContext(ctx context.Context, d time.Duration) error {

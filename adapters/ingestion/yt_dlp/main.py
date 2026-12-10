@@ -206,30 +206,56 @@ def handle_ingest(req: AdapterRequest, workdir: Path) -> AdapterResult:
     )
 
 
+def section_bounds_ms(payload: dict[str, Any]) -> tuple[int, int]:
+    """Source-timeline [start, end] of the downloaded section: the clip widened by pad_ms.
+
+    The Go core sends pad_ms and computes the same start (max(0, start_ms - pad_ms)) to align the
+    renderer's trim and subtitle offset with the cut file, so the two sides can never drift.
+    """
+    pad_ms = max(0, int(payload.get("pad_ms", 1000)))
+    start_ms = int(payload.get("start_ms", 0))
+    end_ms = int(payload.get("end_ms", 0))
+    return max(0, start_ms - pad_ms), end_ms + pad_ms
+
+
 def handle_cut_section(req: AdapterRequest, workdir: Path) -> AdapterResult:
     url = str(req.payload.get("url", "")).strip()
     if not url:
         return AdapterResult(ok=False, error_code="INVALID_MEDIA", error_reason="відсутній payload.url")
 
     max_height = int(req.payload.get("max_height", 1080))
-    pad_sec = float(req.payload.get("pad_sec", 1.0))
-    start_sec = max(0.0, float(req.payload.get("start_ms", 0)) / 1000.0 - pad_sec)
-    end_sec = float(req.payload.get("end_ms", 0)) / 1000.0 + pad_sec
-    if end_sec <= start_sec:
-        return AdapterResult(ok=False, error_code="INVALID_MEDIA", error_reason="некоректний діапазон start_ms/end_ms")
+    if int(req.payload.get("end_ms", 0)) <= int(req.payload.get("start_ms", 0)):
+        return AdapterResult(
+            ok=False, error_code="INVALID_MEDIA", error_reason="некоректний діапазон start_ms/end_ms"
+        )
+    sec_start_ms, sec_end_ms = section_bounds_ms(req.payload)
 
     clip_part = workdir / "clip.part.mp4"
     fmt = f"bv*[height<={max_height}]+ba/b[height<={max_height}]"
-    proc = run_ytdlp([
-        "--download-sections", f"*{start_sec:.2f}-{end_sec:.2f}", "--force-keyframes-at-cuts",
-        "-f", fmt, "--merge-output-format", "mp4", "-o", str(clip_part), url,
-    ])
+    section = f"*{sec_start_ms / 1000:.3f}-{sec_end_ms / 1000:.3f}"
+    proc = run_ytdlp(
+        [
+            "--download-sections", section, "--force-keyframes-at-cuts",
+            "-f", fmt, "--merge-output-format", "mp4", "-o", str(clip_part), url,
+        ]
+    )  # fmt: skip
     if proc.returncode != 0:
         return fail_from_proc(proc, "помилка нарізки секції")
 
     clip_path = str(atomic_finalize(clip_part, workdir / "clip.mp4"))
-    emit_step(req, "DONE", 100, "вирізано сегмент через yt-dlp", entity_type="clip", entity_id=str(req.payload.get("clip_id") or req.job_id), artifact_path=clip_path)
-    return AdapterResult(ok=True, data={"clip_path": clip_path})
+    emit_step(
+        req,
+        "DONE",
+        100,
+        "вирізано сегмент через yt-dlp",
+        entity_type="clip",
+        entity_id=str(req.payload.get("clip_id") or req.job_id),
+        artifact_path=clip_path,
+    )
+    return AdapterResult(
+        ok=True,
+        data={"clip_path": clip_path, "section_start_ms": sec_start_ms, "section_end_ms": sec_end_ms},
+    )
 
 
 def process_request(req: AdapterRequest) -> AdapterResult:

@@ -1,0 +1,143 @@
+package server
+
+import (
+	"errors"
+	"net/http"
+	"strings"
+	"time"
+
+	"farms/internal/db"
+)
+
+func (s *Server) handleBrands(w http.ResponseWriter, r *http.Request) {
+	brands, err := s.opts.Store.ListBrands(r.Context())
+	if err != nil {
+		writeErr(w, http.StatusInternalServerError, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, nonNil(brands))
+}
+
+type brandForm struct {
+	Slug          string `json:"slug"`
+	Name          string `json:"name"`
+	Niche         string `json:"niche"`
+	Language      string `json:"language"`
+	MarketCountry string `json:"market_country"`
+	Timezone      string `json:"target_timezone"`
+	Persona       string `json:"persona_prompt"`
+	CTAText       string `json:"cta_text"`
+	OfferURL      string `json:"offer_url"`
+	AutoApprove   bool   `json:"auto_approve"`
+}
+
+// handleBrandCreate mirrors `factory brand add`.
+func (s *Server) handleBrandCreate(w http.ResponseWriter, r *http.Request) {
+	var f brandForm
+	if err := decodeJSON(r, &f); err != nil {
+		writeErr(w, http.StatusBadRequest, err)
+		return
+	}
+	tz := strings.TrimSpace(f.Timezone)
+	if tz == "" {
+		tz = "UTC"
+	}
+	b, err := s.opts.Store.CreateBrand(r.Context(), db.Brand{
+		Slug: f.Slug, Name: f.Name, Niche: f.Niche, Language: f.Language, MarketCountry: f.MarketCountry,
+		TargetTimezone: tz, PersonaPrompt: f.Persona, CTAText: f.CTAText, OfferURL: f.OfferURL,
+		TemplateID: "default", AutoApprove: f.AutoApprove,
+	}, time.Now())
+	if err != nil {
+		writeErr(w, http.StatusBadRequest, err)
+		return
+	}
+	s.feed.add("info", "Створено бренд "+b.ID+" ("+b.Language+")")
+	writeJSON(w, http.StatusCreated, b)
+}
+
+// handleBrandStatus pauses or resumes a brand ({"status":"PAUSED"|"ACTIVE"}).
+func (s *Server) handleBrandStatus(w http.ResponseWriter, r *http.Request) {
+	var body struct {
+		Status string `json:"status"`
+	}
+	if err := decodeJSON(r, &body); err != nil {
+		writeErr(w, http.StatusBadRequest, err)
+		return
+	}
+	if body.Status != "ACTIVE" && body.Status != "PAUSED" {
+		writeErr(w, http.StatusBadRequest, errors.New("status має бути ACTIVE або PAUSED"))
+		return
+	}
+	if err := s.opts.Store.SetBrandStatus(r.Context(), r.PathValue("id"), body.Status, time.Now()); err != nil {
+		writeErr(w, http.StatusBadRequest, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]string{"status": body.Status})
+}
+
+func (s *Server) handleAccounts(w http.ResponseWriter, r *http.Request) {
+	accs, err := s.opts.Store.ListAccounts(r.Context(), r.URL.Query().Get("brand_id"))
+	if err != nil {
+		writeErr(w, http.StatusInternalServerError, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, nonNil(accs))
+}
+
+type accountForm struct {
+	BrandID        string `json:"brand_id"`
+	Platform       string `json:"platform"`
+	Handle         string `json:"handle"`
+	MaxPostsPerDay int    `json:"max_posts_per_day"`
+	WindowStart    string `json:"posting_window_start"`
+	WindowEnd      string `json:"posting_window_end"`
+	CTAMode        string `json:"cta_mode"`
+}
+
+// handleAccountCreate mirrors `factory account add --mode manual_outbox` (the only Phase 2 driver).
+func (s *Server) handleAccountCreate(w http.ResponseWriter, r *http.Request) {
+	var f accountForm
+	if err := decodeJSON(r, &f); err != nil {
+		writeErr(w, http.StatusBadRequest, err)
+		return
+	}
+	cta := f.CTAMode
+	if cta == "" {
+		cta = "bio_link"
+	}
+	acc, err := s.opts.Store.CreateAccount(r.Context(), db.PlatformAccount{
+		BrandID: f.BrandID, Platform: f.Platform, Handle: f.Handle, ExecutionMode: "manual_outbox",
+		MaxPostsPerDay: f.MaxPostsPerDay, PostingWindowStart: f.WindowStart, PostingWindowEnd: f.WindowEnd, CTAMode: cta,
+	}, time.Now())
+	if err != nil {
+		writeErr(w, http.StatusBadRequest, err)
+		return
+	}
+	s.feed.add("info", "Створено акаунт "+acc.ID+" ("+acc.Platform+" "+acc.Handle+")")
+	writeJSON(w, http.StatusCreated, acc)
+}
+
+// handleAccountAction applies pause | resume | ban to an account.
+func (s *Server) handleAccountAction(w http.ResponseWriter, r *http.Request) {
+	var body struct {
+		Action string `json:"action"`
+	}
+	if err := decodeJSON(r, &body); err != nil {
+		writeErr(w, http.StatusBadRequest, err)
+		return
+	}
+	status, rebound, err := s.opts.Store.SetAccountAction(r.Context(), r.PathValue("id"), body.Action, time.Now())
+	if err != nil {
+		writeErr(w, http.StatusBadRequest, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"status": status, "rebound_publications": rebound})
+}
+
+// nonNil keeps JSON arrays as [] instead of null for the frontend.
+func nonNil[T any](list []T) []T {
+	if list == nil {
+		return []T{}
+	}
+	return list
+}

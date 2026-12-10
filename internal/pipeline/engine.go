@@ -3,8 +3,10 @@ package pipeline
 
 import (
 	"context"
+	"fmt"
 	"log/slog"
 	"os/exec"
+	"strings"
 	"time"
 
 	"farms/internal/config"
@@ -20,11 +22,13 @@ import (
 
 // RunSummary reports how many entities progressed during one pipeline pass.
 type RunSummary struct {
-	SourcesProcessed     int  `json:"sources_processed"`
-	ClipsReady           int  `json:"clips_ready"`
-	VariantsRendered     int  `json:"variants_rendered"`
-	PublicationsExported int  `json:"publications_exported"`
-	DryRun               bool `json:"dry_run"`
+	SourcesProcessed     int      `json:"sources_processed"`
+	ClipsReady           int      `json:"clips_ready"`
+	VariantsRendered     int      `json:"variants_rendered"`
+	PublicationsExported int      `json:"publications_exported"`
+	PublicationsFailed   int      `json:"publications_failed"`
+	DryRun               bool     `json:"dry_run"`
+	Warnings             []string `json:"warnings,omitempty"`
 }
 
 // Engine executes one deterministic pass over the Phase 2 content factory state machines.
@@ -76,6 +80,23 @@ func (e *Engine) now() time.Time {
 	return time.Now().UTC()
 }
 
+// warn logs a non-fatal per-item problem and records it in the run summary, so isolated
+// failures are visible in the CLI/UI instead of being silently dropped.
+func (e *Engine) warn(sum *RunSummary, msg string, args ...any) {
+	if e.Logger != nil {
+		e.Logger.Warn(msg, args...)
+	}
+	if sum == nil {
+		return
+	}
+	var b strings.Builder
+	b.WriteString(msg)
+	for i := 0; i+1 < len(args); i += 2 {
+		fmt.Fprintf(&b, " %v=%v", args[i], args[i+1])
+	}
+	sum.Warnings = append(sum.Warnings, b.String())
+}
+
 func (e *Engine) runCmd(ctx context.Context, name string, args ...string) (string, error) {
 	if e.RunCmd != nil {
 		return e.RunCmd(ctx, name, args...)
@@ -101,10 +122,10 @@ func (e *Engine) RunOnce(ctx context.Context, bootID string, dryRun bool) (RunSu
 	if err := e.processPendingSources(ctx, bootID, &sum); err != nil {
 		return sum, err
 	}
-	if err := e.processTriagedSources(ctx, bootID); err != nil {
+	if err := e.processTriagedSources(ctx, bootID, &sum); err != nil {
 		return sum, err
 	}
-	if err := e.refanoutClippedSources(ctx); err != nil {
+	if err := e.refanoutClippedSources(ctx, &sum); err != nil {
 		return sum, err
 	}
 	if err := e.processPendingClips(ctx, bootID, &sum); err != nil {

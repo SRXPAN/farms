@@ -1,0 +1,148 @@
+﻿<!doctype html>
+<html lang="uk">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Farm Workbench</title>
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%233b5bdb'/%3E%3Cpath d='M12 9l12 7-12 7z' fill='white'/%3E%3C/svg%3E">
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand-mark">
+      <span class="logo" aria-hidden="true">▶</span>
+      <div>
+        <h1>Farm Workbench</h1>
+        <p class="muted small" id="version">Фаза 2.5</p>
+      </div>
+    </div>
+    <div class="topbar-meta">
+      <span class="pill" id="llm-pill" title="Активний LLM-провайдер">LLM: …</span>
+      <span class="pill" id="run-pill">Конвеєр: idle</span>
+    </div>
+  </header>
+
+  <nav class="tabs" role="tablist">
+    <button role="tab" data-tab="dashboard">Dashboard</button>
+    <button role="tab" data-tab="registry">Brands &amp; Accounts</button>
+    <button role="tab" data-tab="pipeline">Sources &amp; Pipeline</button>
+    <button role="tab" data-tab="outbox">Outbox &amp; Preview</button>
+    <button role="tab" data-tab="topics">Topics</button>
+  </nav>
+
+  <main>
+    <section id="tab-dashboard" class="tab-panel" hidden>
+      <div class="grid two">
+        <article class="card" id="gate-card">
+          <h2>Ворота MVP</h2>
+          <p class="muted">20 опублікованих і підтверджених відео → перехід до Фази 3</p>
+          <div class="progress"><div class="progress-bar" id="gate-bar"></div></div>
+          <p class="big" id="gate-text">0 / 20</p>
+        </article>
+        <article class="card">
+          <h2>Конфігурація <span class="muted small">(.env)</span></h2>
+          <dl class="kv" id="config-kv"></dl>
+          <ul class="errors" id="config-errors"></ul>
+          <div class="row wrap">
+            <button class="btn" id="llm-test-btn" data-target="primary">Тест LLM</button>
+            <button class="btn" id="llm-test-local-btn" data-target="local" hidden>Тест Local LLM</button>
+          </div>
+          <p class="muted small" id="llm-test-out"></p>
+        </article>
+      </div>
+      <article class="card">
+        <div class="card-head">
+          <h2>Doctor</h2>
+          <button class="btn ghost" id="doctor-btn">Перевірити ще раз</button>
+        </div>
+        <ul class="checks" id="doctor-list"><li class="muted">Запуск перевірки…</li></ul>
+      </article>
+      <div class="grid two">
+        <article class="card"><h2>Лічильники задач</h2><div id="counts"></div></article>
+        <article class="card"><h2>Проблемні задачі</h2><div id="problems"></div></article>
+      </div>
+    </section>
+
+    <section id="tab-registry" class="tab-panel" hidden>
+      <div class="grid two">
+        <article class="card">
+          <h2>Новий бренд</h2>
+          <form id="brand-form" class="form" autocomplete="off"></form>
+        </article>
+        <article class="card">
+          <h2>Новий акаунт <span class="muted small">(manual_outbox)</span></h2>
+          <form id="account-form" class="form" autocomplete="off"></form>
+        </article>
+      </div>
+      <article class="card"><h2>Бренди</h2><div id="brands-table"></div></article>
+      <article class="card"><h2>Акаунти</h2><div id="accounts-table"></div></article>
+    </section>
+
+    <section id="tab-pipeline" class="tab-panel" hidden>
+      <article class="card">
+        <form id="source-form" class="row wrap">
+          <input id="source-url" type="url" placeholder="Вставити URL відео (YouTube, TikTok, Instagram, X)…" required>
+          <button class="btn" type="submit">Add Source</button>
+          <span class="spacer"></span>
+          <button class="btn ghost" type="button" id="dry-run-btn">Dry-Run</button>
+          <button class="btn primary" type="button" id="run-btn">Run</button>
+        </form>
+        <div id="run-summary" class="muted small"></div>
+      </article>
+      <div class="grid pipeline-grid">
+        <div>
+          <article class="card"><h2>Sources</h2><div id="sources-table"></div></article>
+          <article class="card"><h2>Clips</h2><div id="clips-table"></div></article>
+          <article class="card"><h2>Variants</h2><div id="variants-table"></div></article>
+        </div>
+        <article class="card log-card">
+          <div class="card-head"><h2>Живі події</h2><button class="btn ghost small" id="log-clear">Очистити</button></div>
+          <ol class="log" id="event-log"></ol>
+        </article>
+      </div>
+    </section>
+
+    <section id="tab-outbox" class="tab-panel" hidden>
+      <div class="grid outbox-grid">
+        <article class="card">
+          <div class="card-head">
+            <h2>Готові ролики</h2>
+            <button class="btn" id="export-btn">Export to Outbox</button>
+          </div>
+          <ul class="variant-list" id="variant-list"></ul>
+        </article>
+        <article class="card" id="preview">
+          <p class="muted">Оберіть ролик зліва, щоб переглянути відео, субтитри й текст.</p>
+        </article>
+      </div>
+      <article class="card"><h2>Публікації</h2><div id="publications-table"></div></article>
+    </section>
+
+    <section id="tab-topics" class="tab-panel" hidden>
+      <article class="card topics-card">
+        <div class="card-head">
+          <h2>Topic-First Autopilot</h2>
+          <span class="badge wait">активується у Хвилі 3</span>
+        </div>
+        <p>Режим «тема → готовий ролик»: ви вводите лише тему (наприклад, <strong>GTA 6</strong>), а ферма робить усе інше.</p>
+        <ol class="steps">
+          <li>Пошук чистих вихідників (трейлери, геймплей без коментарів) і нарізка на плани 2–5 с.</li>
+          <li>Тегування планів через Gemini Vision, відбраковка вебкамер, чужих субтитрів і логотипів.</li>
+          <li>Унікальний сценарій і кадрівка з пам'яттю вже знятих тем.</li>
+          <li>Озвучка (TTS) і монтаж планів під таймкоди голосу з караоке-субтитрами.</li>
+          <li>Готовий ролик з'являється у вкладці «Outbox &amp; Preview».</li>
+        </ol>
+        <p class="muted small">Зараз доступний донорський режим (вкладка «Sources &amp; Pipeline»). Topics стартує після живого тесту Workbench і команди «Продовжуй Хвилю 3».</p>
+      </article>
+    </section>
+  </main>
+
+  <div class="toasts" id="toasts" aria-live="polite"></div>
+
+  <script src="app.js"></script>
+  <script src="dashboard.js"></script>
+  <script src="registry.js"></script>
+  <script src="pipeline.js"></script>
+  <script src="outbox.js"></script>
+</body>
+</html>

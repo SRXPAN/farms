@@ -176,3 +176,86 @@ def test_real_ffmpeg_libass_9x16_render(monkeypatch, tmp_path: Path) -> None:
     a = next(s for s in streams if s["codec_type"] == "audio")
     assert v["width"] == 1080 and v["height"] == 1920
     assert a["codec_name"] == "aac"
+
+
+def test_render_window_for_padded_cut_section() -> None:
+    """Regression (audit B2): a yt-dlp cut file starts pad_ms before the clip on the source timeline."""
+    import timeline
+
+    payload = {"start_ms": 30_000, "end_ms": 60_000, "input_offset_ms": 29_000, "clip_offset_ms": 30_000}
+    trim, sub_offset, dur = timeline.compute_render_window(payload, probed_dur=32.0)
+    assert trim == ["-ss", "1.000", "-t", "30.000"]  # skip the 1 s pad, never render it
+    assert sub_offset == 30_000  # subtitles are relative to the clip start, not the padded file
+    assert dur == 30.0  # exact clip length -> a 60 s clip can no longer become 62 s
+
+    full = timeline.compute_render_window({"start_ms": 30_000, "end_ms": 45_000}, probed_dur=600.0)
+    assert full == (["-ss", "30.000", "-t", "15.000"], 30_000, 15.0)  # full donor: offset 0
+
+    clamped = timeline.compute_render_window(
+        {"start_ms": 400, "end_ms": 20_400, "input_offset_ms": 0}, probed_dur=21.4
+    )
+    assert clamped[0] == ["-ss", "0.400", "-t", "20.000"]
+
+
+def test_padded_cut_section_subtitles_align_with_speech() -> None:
+    """A word spoken at source 30.5 s must be shown at 0.5 s in the output, not 1.5 s or -0.5 s."""
+    transcript = {
+        "segments": [
+            {
+                "start_ms": 30_500,
+                "end_ms": 31_500,
+                "text": "Привіт",
+                "words": [{"start_ms": 30_500, "end_ms": 31_500, "word": "Привіт"}],
+            }
+        ]
+    }
+    ass = ass_builder.build_ass(transcript, clip_offset_ms=30_000, clip_duration_sec=30.0)
+    assert "Dialogue: 0,0:00:00.50,0:00:01.50,Default" in ass
+
+
+def test_real_ffmpeg_padded_cut_section_has_exact_duration(monkeypatch, tmp_path: Path) -> None:
+    project_root = Path(__file__).resolve().parents[4]
+    bundled_ffmpeg = project_root / "tools" / "ffmpeg" / "ffmpeg.exe"
+    if bundled_ffmpeg.is_file():
+        monkeypatch.setenv("PATH", str(bundled_ffmpeg.parent) + os.pathsep + os.environ.get("PATH", ""))
+    if not shutil.which("ffmpeg") or not shutil.which("ffprobe"):
+        return
+
+    # Simulates yt-dlp cut_section output for clip [30 s..50 s] with pad 1 s: source [29 s..51 s].
+    cut_vid = tmp_path / "clip.mp4"
+    synth = subprocess.run(
+        [
+            "ffmpeg", "-y", "-hide_banner", "-loglevel", "error",
+            "-f", "lavfi", "-i", "testsrc=size=1280x720:rate=30",
+            "-f", "lavfi", "-i", "sine=frequency=440:sample_rate=48000",
+            "-t", "22", "-c:v", "libx264", "-preset", "ultrafast", "-pix_fmt", "yuv420p",
+            "-c:a", "aac", str(cut_vid),
+        ],
+        capture_output=True,
+        text=True,
+        check=False,
+    )  # fmt: skip
+    assert synth.returncode == 0, synth.stderr
+
+    res = adapter.process_request(
+        adapter.AdapterRequest(
+            job_id="var_cut_section",
+            stage="renderer",
+            schema_version="1.1",
+            workdir=str(tmp_path / "render_out"),
+            payload={
+                "input_video": str(cut_vid),
+                "project_root": str(project_root),
+                "ffmpeg_encoder": "libx264",
+                "start_ms": 30_000,
+                "end_ms": 50_000,
+                "input_offset_ms": 29_000,
+                "clip_offset_ms": 30_000,
+                "transcript": {"segments": [{"start_ms": 30_500, "end_ms": 32_000, "text": "Привіт світ"}]},
+            },
+        )
+    )
+    assert res.ok is True, res.error_reason
+    assert abs(float(res.data["duration_sec"]) - 20.0) < 0.15  # not 22 s (padded) and <= validator 60 s cap
+    subs = Path(res.data["subs_path"]).read_text(encoding="utf-8")
+    assert "Dialogue: 0,0:00:00.50," in subs

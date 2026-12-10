@@ -108,3 +108,48 @@ func TestGenerateAndSyncPreservesManualNotes(t *testing.T) {
 		t.Fatalf("expected checkOnly=true to detect drift, got changed=%v err=%v", changed, err)
 	}
 }
+
+// Regression (audit B1): runtime dirs such as /outbox are ignored only at the repository root,
+// so a Go package named internal/outbox must still appear in the generated map.
+func TestGenerateMapsNestedPackagesNamedLikeRuntimeDirs(t *testing.T) {
+	root := t.TempDir()
+	writeTestFile(t, root, "go.mod", "module farms\n\ngo 1.23\n")
+	writeTestFile(t, root, "internal/outbox/outbox.go", "// Package outbox exports packages.\npackage outbox\n")
+	writeTestFile(t, root, "internal/temp/temp.go", "// Package temp is a nested temp package.\npackage temp\n")
+	writeTestFile(t, root, "internal/outbox/__pycache__/junk.go", "package junk\n")
+	writeTestFile(t, root, "outbox/2026-01-01/acc/pub/leak.go", "// Package leak must never be mapped.\npackage leak\n")
+
+	gen, err := Generate(root)
+	if err != nil {
+		t.Fatalf("Generate failed: %v", err)
+	}
+	for _, want := range []string{"farms/internal/outbox", "Package outbox exports packages.", "farms/internal/temp"} {
+		if !strings.Contains(gen, want) {
+			t.Errorf("generated map missing %q:\n%s", want, gen)
+		}
+	}
+	for _, forbid := range []string{"leak", "junk"} {
+		if strings.Contains(gen, forbid) {
+			t.Errorf("generated map must not contain %q:\n%s", forbid, gen)
+		}
+	}
+}
+
+func TestSkipDirOnlyAnchorsRuntimeDirsAtRoot(t *testing.T) {
+	root := filepath.Join("C:", "repo")
+	cases := []struct {
+		path string
+		want bool
+	}{
+		{filepath.Join(root, "outbox"), true},
+		{filepath.Join(root, "internal", "outbox"), false},
+		{filepath.Join(root, "adapters", "x", ".venv"), true},
+		{filepath.Join(root, "internal", "db", "__pycache__"), true},
+		{filepath.Join(root, "internal", "tools"), false},
+	}
+	for _, tc := range cases {
+		if got := skipDir(root, tc.path, filepath.Base(tc.path)); got != tc.want {
+			t.Errorf("skipDir(%q)=%v, want %v", tc.path, got, tc.want)
+		}
+	}
+}
