@@ -211,7 +211,7 @@ func TestValidateRules(t *testing.T) {
 func TestRedacted(t *testing.T) {
 	cfg := Config{
 		LLMAPIKey:        "sk-secret-123456",
-		TelegramBotToken: "123",
+		TelegramBotToken: "123:long-dummy-secret",
 		Extras: map[string]string{
 			"PROXY_MOBILE_1_URL": "socks5://user:pass@1.2.3.4:1080",
 		},

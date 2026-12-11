@@ -33,6 +33,7 @@ func checkEnvAndSystem(ctx context.Context, deps Deps, root, envPath string) []C
 			Check{Name: "gpu", Status: StatusSKIP, Detail: "пропущено: відсутній або невалідний .env", Required: false},
 			Check{Name: "ctranslate2", Status: StatusSKIP, Detail: "пропущено: відсутній або невалідний .env", Required: false},
 			Check{Name: "llm", Status: StatusSKIP, Detail: "пропущено: відсутній або невалідний .env", Required: false},
+			Check{Name: "telegram", Status: StatusSKIP, Detail: "відсутній .env"},
 			Check{Name: "disk", Status: StatusSKIP, Detail: "пропущено: відсутній або невалідний .env", Required: true},
 		)
 		checks = append(checks, checkRuntimeDirs(root)...)
@@ -74,7 +75,7 @@ func checkEnvAndSystem(ctx context.Context, deps Deps, root, envPath string) []C
 	checks = append(checks, checkCTranslate2(ctx, deps, layout, cfg))
 	checks = append(checks, checkTTS(ctx, deps, root, cfg.TTSProvider)...)
 	checks = append(checks, checkLLMs(ctx, deps, cfg)...)
-	checks = append(checks, checkDisk(deps, root, cfg))
+	checks = append(checks, checkDisk(deps, root, cfg), checkTelegram(ctx, cfg))
 	checks = append(checks, checkRuntimeDirs(root)...)
 	return checks
 }
@@ -158,8 +159,7 @@ func checkDisk(deps Deps, root string, cfg config.Config) Check {
 	}
 	const gib = uint64(1024 * 1024 * 1024)
 	freeGB := float64(free) / float64(gib)
-	minBytes := uint64(cfg.DiskMinFreeGB) * gib
-	if free < minBytes {
+	if freeGB < float64(cfg.DiskMinFreeGB) {
 		return Check{
 			Name:     "disk",
 			Status:   StatusFAIL,
@@ -188,8 +188,12 @@ func checkRuntimeDirs(root string) []Check {
 			})
 			continue
 		}
-		probe := filepath.Join(full, ".doctor_probe")
-		if err := os.WriteFile(probe, []byte("ok"), 0o600); err != nil {
+		probe, err := os.CreateTemp(full, ".doctor_probe-*")
+		if err == nil {
+			_, err = probe.WriteString("ok")
+			err = errors.Join(err, probe.Close(), os.Remove(probe.Name()))
+		}
+		if err != nil {
 			checks = append(checks, Check{
 				Name:     "dir:" + dir,
 				Status:   StatusFAIL,
@@ -198,7 +202,7 @@ func checkRuntimeDirs(root string) []Check {
 			})
 			continue
 		}
-		_ = os.Remove(probe)
+
 		checks = append(checks, Check{
 			Name:     "dir:" + dir,
 			Status:   StatusOK,
@@ -207,4 +211,13 @@ func checkRuntimeDirs(root string) []Check {
 		})
 	}
 	return checks
+}
+
+// LocalStatus is the low-latency subset used by Telegram.
+func LocalStatus(deps Deps, root, path string) []Check {
+	c, err := config.Load(path)
+	if err != nil || len(c.Validate()) > 0 {
+		return []Check{{Name: "config", Status: StatusFAIL}}
+	}
+	return append([]Check{checkDisk(deps, root, c)}, checkRuntimeDirs(root)...)
 }

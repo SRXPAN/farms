@@ -3,10 +3,16 @@ package main
 import (
 	"context"
 	"encoding/json"
+	"errors"
+	"farms/internal/config"
+	"farms/internal/db"
+	"farms/internal/diskguard"
+	"farms/internal/telegram"
 	"flag"
 	"fmt"
 	"io"
 	"log/slog"
+	"path/filepath"
 	"strings"
 	"text/tabwriter"
 	"time"
@@ -30,7 +36,7 @@ func runOutbox(args []string, stdout, stderr io.Writer, logger *slog.Logger) int
 		return 2
 	}
 	ctx := context.Background()
-	store, _, err := openMigratedStore(ctx, *root, *dbPath, wasFlagSet(fs, "db"))
+	store, lockPath, err := openMigratedStore(ctx, *root, *dbPath, wasFlagSet(fs, "db"))
 	if err != nil {
 		logger.Error("помилка відкриття БД", "err", err)
 		return 1
@@ -39,6 +45,26 @@ func runOutbox(args []string, stdout, stderr io.Writer, logger *slog.Logger) int
 
 	exitCode := 0
 	if *doExport && (*status == "" || *status == string(models.PubScheduled)) {
+		if !*dryRun {
+			cfg, err := config.Load(filepath.Join(*root, ".env"))
+			if err != nil && !errors.Is(err, config.ErrEnvMissing) {
+				fmt.Fprintln(stderr, err)
+				return 1
+			}
+			lock, err := db.AcquireDaemonLock(lockPath)
+			if err != nil {
+				fmt.Fprintln(stderr, err)
+				return 1
+			}
+			defer lock.Release()
+			bot := telegram.New(cfg.TelegramBotToken, cfg.TelegramChatID)
+			if err = diskguard.EnsureLocked(ctx, store, *root, cfg); err != nil {
+				bot.Notify(ctx, "disk", "Disk Guard: запуск заблоковано", "")
+				fmt.Fprintln(stderr, err)
+				return 1
+			}
+			defer bot.Changes(ctx, store, time.Now())
+		}
 		// Broken packages are isolated: logged, moved to FAILED and the rest is still exported.
 		res, err := outbox.ExportDue(ctx, store, *root, *dryRun, func() time.Time { return time.Now().UTC() }, logger)
 		if err != nil {

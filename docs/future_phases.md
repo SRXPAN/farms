@@ -61,14 +61,14 @@
 `bio_link | dm_keyword | search_phrase | pinned_comment | link_sticker | none`. Правила платформ змінюються — перевіряти перед кампанією. Типові дефолти: YouTube Shorts — `search_phrase` / лінк у профілі (URL в описах Shorts неклікабельні); TikTok — `dm_keyword` / `search_phrase`; Instagram — `bio_link` / `dm_keyword`; Threads / X — `pinned_comment` або лінк у пості; Facebook — `bio_link` / `pinned_comment`. `post_first_comment` — лише там, де коментарі конвертують.
 
 ### Telegram-бот (`internal/telegram/`)
-Алерти (`NEEDS_HUMAN` зі скріншотом, `Disk < 15 GB`, `PROXY_DOWN`, `COOLDOWN`) і команди `/status`, `/pause [brand_id|account_id]`, `/resume ...`, `/approve <variant_id>`. Env: `TELEGRAM_BOT_TOKEN`, `TELEGRAM_ADMIN_CHAT_ID` (уже в `.env.example`).
+Поточна реалізація 3A та команди описані в `CLAUDE.md` §5.1. Поза блоком залишаються пауза, відновлення та скріншоти браузерних сесій.
 
 ### `internal/sysguard/` і демон `factory serve`
 - **Keep-Awake:** `SetThreadExecutionState`.
 - **Graceful Shutdown:** на `SIGINT`/`SIGTERM` не брати нових задач, завершити браузерні сесії (збереження cookies), закрити Job Objects.
 - **Disk Guard:** при вільному місці `< DISK_MIN_FREE_GB` черга на паузу + алерт.
 - **TTL-гігієна:** `temp/{source_id}/` чиститься після `PUBLISHED` усіх публікацій або коли source/всі variants у `FAILED`/`QUARANTINE` (+ сироти > 7 днів); важкі `.mp4` в `outbox/` — через N днів після `PUBLISHED`; `logs/errors/*.png` — 14 днів; `data/cache/{source_id}/` неактивних донорів — 30 днів.
-- **Бекапи:** щоденний `VACUUM INTO` `factory.db` + `config/` у `backups/` (7 копій), **ніколи** `.env`/секрети.
+- **Бекапи 3A** — щоденний `VACUUM INTO` для SQLite, типово 14 копій. Секрети з `.env` не копіювати.
 
 ### Чому не постимо через офіційні API (контекст для Фаз 3–4)
 Неаудитовані Google Cloud проєкти завантажують через YouTube Data API v3 лише `PRIVATE`; квота `10 000` юнітів/добу (`videos.insert` ≈ `1 600`, ~6 відео/добу на проєкт); у режимі `OAuth Testing` `refresh_token` протухає кожні 7 днів; кілька каналів на одному `client_id` дають спільний слід при бані. Аналогічне `private-only` у неаудитованому TikTok Content Posting API. Тому `youtube-api` — лише read-only статистика у Фазі 4.

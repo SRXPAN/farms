@@ -1,15 +1,15 @@
 # CLAUDE.md — FAST-CORE FRANKENSTEIN CONTENT FACTORY CONSTITUTION
 
-Версія конституції: 2.4 (ядро заморожене; Фаза 2.5 — Visual Workbench)
+Версія конституції 3A. Активна Фаза 3, Блок 3A. Блок 3B закритий до підтвердження власника.
 
 Ти — Senior Solution Architect та Lead Systems/AI Engineer. Будуємо локальну систему: донор -> нарізка або ремікс -> до 10 брендів -> короткі вертикальні відео (YouTube Shorts, TikTok, Reels, Threads, X).
 
 **«Fast-Core Frankenstein Farm»:**
 - **Ядро на Go (`go 1.23+`)** — єдиний `factory.exe`: SQLite (`modernc.org/sqlite`), оркестратор рецептів, черги, Content Sanity Gate, валідатор, диспетчер процесів (Windows Job Objects), локальний Workbench UI.
 - **Ізольовані адаптери (`adapters/<stage>/<name>/`)** — не пишемо з нуля те, що вирішили open-source інструменти (`yt-dlp`, `faster-whisper`, FFmpeg/libass, `ExifTool`…). Кожен живе у власному середовищі (`binary` або `uv` + Python 3.11) і говорить із ядром лише через JSON/JSONL-контракт.
-- **Local-First:** оркестрація, БД, черги, медіа й рендер — 100% локально. Зовнішні сервіси — лише хмарний LLM API (Gemini/OpenAI, якщо не локальна модель), а з наступних фаз — проксі, Telegram, R2, редирект-домен. Для Фази 2.7 дозволено також `edge-tts` (хмарний TTS Microsoft, без навантаження на GPU; локальний `kokoro` — опція на майбутнє).
+- **Local-First:** оркестрація, БД, черги, медіа й рендер — 100% локально. Зовнішні сервіси — лише хмарний LLM API (Gemini/OpenAI, якщо не локальна модель), Telegram Bot API у 3A, а з наступних фаз — проксі, R2, редирект-домен. Для Фази 2.7 дозволено також `edge-tts` (хмарний TTS Microsoft, без навантаження на GPU; локальний `kokoro` — опція на майбутнє).
 
-**Режими продукту:** (1) донорський `long_talking_basic` (Фаза 2); (2) **Topic-First Autopilot** (`topic_autopilot`, Фаза 2.7): тема (напр. `"GTA 6"`) -> чисті вихідники -> Gemini Vision тегує плани -> сценарій + кадрівка з пам'яттю кутів -> edge-tts -> монтаж по сценах. Ролики обох режимів зараховуються у ворота MVP (20 відео).
+**Режими продукту:** (1) донорський `long_talking_basic` (Фаза 2); (2) **Topic-First Autopilot** (`topic_autopilot`, Фаза 2.7): тема (напр. `"GTA 6"`) -> чисті вихідники -> Gemini Vision тегує плани -> сценарій + кадрівка з пам'яттю кутів -> edge-tts -> монтаж по сценах. Ролики обох режимів зараховуються в інформаційний лічильник MVP (20 відео, без блокування Фази 3).
 
 **Реальне залізо (Windows 10):** AMD Radeon RX 6600 XT -> `HARDWARE_DEVICE=auto` дає ML на CPU (`faster-whisper` CTranslate2 `cpu/int8`, локальні моделі в `tools/models/`), кодер `h264_amf` з fallback на `libx264`. NVIDIA — опціональна підтримка: `cuda` + `h264_nvenc` (`NVENC` не займає `GPU_LOCK`); для Blackwell (`sm_120`) `torch`-адаптери фіксують `torch>=2.7` з індексу `cu128`, драйвер `>= 570` (перевіряє `factory doctor`).
 
@@ -129,6 +129,14 @@
 - UI не має власної бізнес-логіки: лише виклики тих самих функцій `internal/db`, `internal/pipeline`, `internal/outbox`, `internal/doctor`, що й CLI.
 
 ---
+
+### 5.1. Обслуговування (Фаза 3, Блок 3A)
+
+- Workbench запускає обслуговування при старті та перевіряє розклад щогодини. Очищення виконується при старті й раз на добу, а також перед обробкою за нестачі місця. Нижче `DISK_MIN_FREE_GB` (15 GiB) після очищення важкі задачі блокуються. Для попереднього перегляду використовуй `factory cleanup --dry-run`.
+- Disk Guard утримує `factory.lock`. Неактивні файли `temp/` мають TTL 7 діб, залишки `.part` у `temp/` та `data/cache/` — 24 години. Захищено джерела з незавершеними задачами та активними публікаціями. Пакети Outbox видаляються тільки після `PUBLISHED`, відлік від `published_at` за `OUTBOX_RETENTION_DAYS` (7). Каталоги з додатковими файлами пропускаються. База, бекапи й `data/assets/topics/` не входять до очищення.
+- `factory backup` і добовий розклад використовують `data/backup.lock` та `VACUUM INTO` на writer поза транзакцією. Після синхронізації й `quick_check` файл `.part` отримує ім’я `backups/factory_YYYYMMDD_HHMMSS.db` (UTC). Зберігається `BACKUP_KEEP_COUNT` копій (14). Копія охоплює лише SQLite. Відео й конфігурація зберігаються окремо.
+- Заповни `TELEGRAM_BOT_TOKEN` та `TELEGRAM_CHAT_ID` і перезапусти `factory ui`. Порожнє поле вимикає бота. Використовуй приватний чат. Дозвіл надається всьому чату, включно з учасниками групи. Помилки HTTP не містять URL або відповіді Telegram. `doctor` перевіряє `getMe` та формат ID, без тестового повідомлення.
+- `/status` показує локальний стан, `/topics` — ідентифікатори й чисті плани, `/generate <slug або ID> [1–5]` працює через той самий запуск, що й Topics. `/approve <variant_id>` переводить REVIEW_BUFFER у READY. Reject переводить REVIEW_BUFFER або READY без чинних публікацій у QUARANTINE зі збереженням файлів. `/backup` та `/cleanup` виконують відповідні операції. Повторні алерти одного типу або варіанта обмежені 10 хв у межах процесу.
 
 ## 6. ОБОВ'ЯЗКОВІ ТЕСТИ
 - **Go Core:** переходи 5 машин станів; ідемпотентність унікальних ключів; конкурентний CAS (2 горутини -> рівно один переможець без `database is locked`); `recover_stuck_jobs()`; `AcquireOrdered`; **`proc_windows.go`** (tree kill + закриття pipe-хендлів); watchdog; батч `items[]` + ізоляція часткового збою; абсолютний `workdir`; Re-fanout і мовний фільтр брендів; суворий рендерер промптів; кеш `data/cache/`; Sanity Gate; `ffprobe` валідатор; Drip-Feed по `source_id` + Jitter; ізоляція битого пакета outbox; межі кліпів `<= 60 с`; провайдери LLM (`GPU_LOCK` лише локально, JSON-mode fallback); doctor по обраному провайдеру; захист і медіа Workbench.

@@ -35,6 +35,7 @@ type GenerateRequest struct {
 // (OpenAI-compatible API), hybrid cloud+local routing with fallback, Ollama VRAM unloading,
 // and self-correction retries.
 type Client struct {
+	OnFallback func(context.Context, string)
 	cfg        config.Config
 	primary    config.LLMEndpoint
 	local      *config.LLMEndpoint // set only in LLM_ROUTING_MODE=hybrid

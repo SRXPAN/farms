@@ -35,6 +35,9 @@ func (e *Engine) processPendingVariants(ctx context.Context, bootID string) erro
 		if !e.inScope(v.ID) {
 			continue
 		}
+		if err := e.checkSpace(ctx); err != nil {
+			return err
+		}
 		clip, cErr := e.Store.GetClip(ctx, v.ClipID)
 		if cErr != nil || clip.Status != string(models.ClipReady) {
 			continue
@@ -122,6 +125,9 @@ func (e *Engine) processMutatedVariants(ctx context.Context, bootID string, sum 
 		if !e.inScope(v.ID) {
 			continue
 		}
+		if err := e.checkSpace(ctx); err != nil {
+			return err
+		}
 		if v.RecipeID == db.TopicRecipeID { // Topic Autopilot: TTS + multi_scene montage
 			e.renderTopicVariant(ctx, bootID, v, sum)
 			continue
@@ -196,6 +202,9 @@ func (e *Engine) processRenderedVariants(ctx context.Context, bootID string) err
 	for _, v := range vars {
 		if !e.inScope(v.ID) {
 			continue
+		}
+		if err := e.checkSpace(ctx); err != nil {
+			return err
 		}
 		claimed, clErr := e.Store.ClaimJob(ctx, db.TableVariants, v.ID, "RENDERED", "VALIDATING", bootID, e.now())
 		if clErr != nil || !claimed {

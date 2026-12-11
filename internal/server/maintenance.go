@@ -1,0 +1,126 @@
+package server
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"net/http"
+	"path/filepath"
+	"sync"
+	"time"
+
+	"farms/internal/backup"
+	"farms/internal/db"
+	"farms/internal/diskguard"
+	"farms/internal/telegram"
+)
+
+func (s *Server) maintenanceRoutes() {
+	if c, err := s.loadConfig(); err == nil {
+		s.bot = telegram.New(c.TelegramBotToken, c.TelegramChatID)
+	}
+	s.mux.HandleFunc("GET /api/maintenance", s.maintenanceInfo)
+	for _, cmd := range []string{"backup", "cleanup"} {
+		s.mux.HandleFunc("POST /api/"+cmd, func(w http.ResponseWriter, r *http.Request) {
+			msg, err := s.maintain(r.Context(), cmd)
+			if err != nil {
+				writeErr(w, http.StatusConflict, err)
+				return
+			}
+			writeJSON(w, http.StatusOK, map[string]string{"message": msg})
+		})
+	}
+}
+
+func (s *Server) maintenanceInfo(w http.ResponseWriter, r *http.Request) {
+	last, err := backup.Latest(s.opts.Root)
+	if err != nil {
+		writeErr(w, 500, err)
+		return
+	}
+	stamp := ""
+	if !last.IsZero() {
+		stamp = db.FormatTime(last)
+	}
+	free, err := diskguard.FreeBytes(s.opts.Root)
+	if err != nil {
+		writeErr(w, 500, err)
+		return
+	}
+	c, err := s.loadConfig()
+	if err != nil {
+		writeErr(w, 500, err)
+		return
+	}
+	gb := float64(free) / (1 << 30)
+	writeJSON(w, 200, map[string]any{"telegram": s.bot.Status(), "last_backup": stamp, "free_gb": gb, "blocked": gb < float64(c.DiskMinFreeGB)})
+}
+
+func (s *Server) maintain(ctx context.Context, cmd string) (string, error) {
+	c, err := s.loadConfig()
+	if err != nil {
+		return "", err
+	}
+	if cmd == "backup" {
+		path, err := backup.Create(ctx, s.opts.Store, s.opts.Root, c.BackupKeepCount)
+		if err != nil {
+			if !errors.Is(err, db.ErrDaemonAlreadyRunning) {
+				s.bot.Notify(ctx, "backup", "Збій резервного копіювання SQLite", "")
+			}
+			return "", err
+		}
+		return "Створено " + filepath.Base(path), nil
+	}
+	report, err := diskguard.Cleanup(ctx, s.opts.Store, s.opts.Root, s.opts.LockPath, c, false)
+	if err != nil {
+		return "", err
+	}
+	if report.Blocked {
+		msg := "Disk Guard: старт заблоковано. " + report.String()
+		s.bot.Notify(ctx, "disk", msg, "")
+		return "", errors.New(msg)
+	}
+	return report.String(), nil
+}
+
+// Start only after binding the HTTP listener. Join workers before closing SQLite.
+func (s *Server) startMaintenance(parent context.Context) func() {
+	ctx, cancel := context.WithCancel(parent)
+	var wg sync.WaitGroup
+	spawn := func(fn func()) { wg.Add(1); go func() { defer wg.Done(); fn() }() }
+	if s.bot != nil {
+		spawn(func() { s.bot.Poll(ctx, s.command) })
+	}
+	spawn(func() {
+		ticker := time.NewTicker(time.Hour)
+		defer ticker.Stop()
+		var cleaned time.Time
+		for ctx.Err() == nil {
+			if time.Since(cleaned) >= 24*time.Hour {
+				if _, err := s.maintain(ctx, "cleanup"); err == nil {
+					cleaned = time.Now()
+				} else if !errors.Is(err, db.ErrDaemonAlreadyRunning) {
+					s.feed.add("warn", err.Error())
+				}
+			}
+			last, err := backup.Latest(s.opts.Root)
+			if err == nil && time.Since(last) >= 24*time.Hour {
+				var msg string
+				msg, err = s.maintain(ctx, "backup")
+				if err == nil {
+					s.feed.add("info", msg)
+				}
+			}
+			if err != nil {
+				s.feed.add("error", fmt.Sprintf("Backup: %v", err))
+				s.bot.Notify(ctx, "backup", "Збій резервного копіювання SQLite", "")
+			}
+			select {
+			case <-ctx.Done():
+				return
+			case <-ticker.C:
+			}
+		}
+	})
+	return func() { cancel(); wg.Wait() }
+}

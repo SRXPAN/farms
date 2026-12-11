@@ -11,6 +11,8 @@ import (
 	"strings"
 	"time"
 
+	"farms/internal/db"
+	"farms/internal/diskguard"
 	"farms/internal/models"
 	"farms/internal/outbox"
 	"farms/internal/pipeline"
@@ -66,6 +68,18 @@ func (s *Server) handleExport(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusBadRequest, err)
 		return
 	}
+	lock, err := db.AcquireDaemonLock(s.opts.LockPath)
+	if err != nil {
+		writeErr(w, 409, err)
+		return
+	}
+	defer lock.Release()
+	if err = diskguard.EnsureLocked(r.Context(), s.opts.Store, s.opts.Root, cfg); err != nil {
+		s.bot.Notify(r.Context(), "disk", "Disk Guard: старт заблоковано", "")
+		writeErr(w, 409, err)
+		return
+	}
+	defer s.bot.Changes(r.Context(), s.opts.Store, time.Now())
 	sum, err := pipeline.ScheduleAndExport(r.Context(), s.opts.Root, cfg, s.opts.Store, s.opts.Logger)
 	if err != nil {
 		writeErr(w, http.StatusInternalServerError, err)

@@ -19,7 +19,7 @@ import (
 )
 
 // Version identifies the current build of the factory CLI.
-const Version = "0.2.7-phase2.7"
+const Version = "0.3.0-phase3a"
 
 func main() {
 	_ = toolchain.Resolve(".").ActivateProcess()
@@ -34,6 +34,8 @@ func run(args []string, stdout, stderr io.Writer, logger *slog.Logger) int {
 	}
 
 	switch args[0] {
+	case "backup", "cleanup":
+		return maintenance(args[0], args[1:], stdout, stderr)
 	case "doctor":
 		return runDoctor(args[1:], stdout, stderr, logger)
 	case "map":
@@ -191,6 +193,8 @@ func printUsage(w io.Writer) {
   factory <команда> [прапорці]
 
 Доступні команди:
+  backup    Онлайн-копія SQLite у backups/
+  cleanup   Очистити прострочені файли [--dry-run]
   doctor    Перевірити середовище, бінарники, .env, GPU/LLM та диск
             Прапорці: --root . --env .env --json
   map       Оновити або перевірити авто-секцію PROJECT_MAP.md

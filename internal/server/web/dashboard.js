@@ -77,7 +77,19 @@
     ], problems, 'Проблемних задач немає'));
   }
 
+  async function maintenance() {
+    const status = document.getElementById('maintenance-status');
+    try {
+      const m = await api('GET', '/api/maintenance');
+      const last = m.last_backup ? FW.fmtTime(m.last_backup) : 'немає';
+      status.textContent = 'Telegram · ' + m.telegram + '  |  Бекап · ' + last + '  |  ' +
+        m.free_gb.toFixed(1) + ' GiB вільно' + (m.blocked ? ' · Disk Guard блокує запуск' : '');
+      status.classList.toggle('err', m.blocked);
+    } catch (e) { status.textContent = e.message; }
+  }
+
   async function show() {
+    maintenance();
     if (FW.info) renderConfig(FW.info);
     if (!doctorLoaded) { doctorLoaded = true; runDoctor(document.getElementById('doctor-btn')); }
     try {
@@ -87,8 +99,18 @@
     } catch (e) { FW.toast(e.message, 'error'); }
   }
 
+  setInterval(() => { if (FW.current === 'dashboard' && !document.hidden) maintenance(); }, 30000);
   FW.on('info', (info) => renderConfig(info));
   document.addEventListener('DOMContentLoaded', () => {
+    for (const action of ['backup', 'cleanup']) {
+      document.getElementById(action + '-btn').addEventListener('click', (e) => FW.busy(e.target, async () => {
+        if (action === 'cleanup' && !confirm('Очистити прострочені файли temp і старі пакети PUBLISHED в Outbox?')) return;
+        try {
+          const result = await api('POST', '/api/' + action, {});
+          FW.toast(result.message, 'ok');
+        } finally { await maintenance(); }
+      }));
+    }
     document.getElementById('doctor-btn').addEventListener('click', (e) => runDoctor(e.target));
     document.getElementById('llm-test-btn').addEventListener('click', (e) => testLLM(e.target));
     document.getElementById('llm-test-local-btn').addEventListener('click', (e) => testLLM(e.target));

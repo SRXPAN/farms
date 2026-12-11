@@ -10,18 +10,21 @@ import (
 
 	"farms/internal/config"
 	"farms/internal/db"
+	"farms/internal/diskguard"
 	"farms/internal/events"
 	"farms/internal/llm"
 	"farms/internal/orchestrator"
 	"farms/internal/recipes"
 	"farms/internal/runner"
 	"farms/internal/sanity"
+	"farms/internal/telegram"
 	"farms/internal/toolchain"
 )
 
 // PassOptions configures one locked pipeline pass. It is shared by `factory run` and the
 // Visual Workbench UI so both execute exactly the same code path.
 type PassOptions struct {
+	Bot      *telegram.Bot
 	Root     string
 	Config   config.Config
 	Store    *db.Store
@@ -51,17 +54,30 @@ func withLockedEngine(ctx context.Context, o PassOptions, fn func(eng *Engine, b
 	if err != nil {
 		return fmt.Errorf("factory.lock зайнятий (інший run/ui вже працює): %w", err)
 	}
-	defer func() { _ = lock.Release() }()
+	if o.Bot == nil {
+		o.Bot = telegram.New(o.Config.TelegramBotToken, o.Config.TelegramChatID)
+	}
+	if !o.DryRun && o.Bot != nil {
+		defer o.Bot.Changes(ctx, o.Store, time.Now())
+	}
+	defer lock.Release()
+	if !o.DryRun {
+		if err := diskguard.EnsureLocked(ctx, o.Store, o.Root, o.Config); err != nil {
+			o.Bot.Notify(ctx, "disk", "Disk Guard: запуск заблоковано. Перевірте диск.", "")
+			return err
+		}
+	}
 
 	bootID := fmt.Sprintf("run-%d-%d", os.Getpid(), time.Now().UnixNano())
-	if _, rErr := o.Store.RecoverStuckJobs(ctx, bootID, time.Now(), 30*time.Minute,
-		filepath.Join(o.Root, "temp"), filepath.Join(o.Root, "data", "cache")); rErr != nil {
+	if _, rErr := o.Store.RecoverStuckJobs(ctx, bootID, time.Now(), 30*time.Minute); rErr != nil {
 		return fmt.Errorf("RecoverStuckJobs: %w", rErr)
 	}
 	eng, bus, err := BuildEngine(ctx, o.Root, o.Config, o.Store, o.Logger)
 	if err != nil {
 		return err
 	}
+	eng.alert = func(ctx context.Context, key, msg string) { o.Bot.Notify(ctx, key, msg, "") }
+	eng.LLM.OnFallback = func(ctx context.Context, prompt string) { eng.alert(ctx, "llm", "LLM fallback · "+prompt) }
 	err = fn(eng, bootID)
 	_ = o.Store.CheckpointPassive(ctx)
 	if err != nil {
@@ -122,4 +138,16 @@ func BuildEngine(ctx context.Context, root string, cfg config.Config, store *db.
 		Hardware: hw,
 		Logger:   logger,
 	}, bus, nil
+}
+
+// checkSpace rechecks the volume between jobs of a long locked pass, before CAS.
+func (e *Engine) checkSpace(ctx context.Context) error {
+	if e.Config.DiskMinFreeGB == 0 {
+		return nil
+	}
+	err := diskguard.EnsureLocked(ctx, e.Store, e.Root, e.Config)
+	if err != nil && e.alert != nil {
+		e.alert(ctx, "disk", "Disk Guard: чергу призупинено, перевірте диск.")
+	}
+	return err
 }

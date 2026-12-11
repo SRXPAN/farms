@@ -1,6 +1,7 @@
 .env
 data/factory.db*
 data/factory.lock
+data/backup.lock
 data/browser_profiles/
 data/assets/*
 !data/assets/fonts/

@@ -193,6 +193,9 @@ func (e *Engine) processPendingClips(ctx context.Context, bootID string, sum *Ru
 	sourcesMap := e.loadSourceMap(ctx)
 
 	for _, c := range clips {
+		if err := e.checkSpace(ctx); err != nil {
+			return err
+		}
 		claimed, cErr := e.Store.ClaimJob(ctx, db.TableSourceClips, c.ID, "PENDING", "CUTTING", bootID, e.now())
 		if cErr != nil || !claimed {
 			continue

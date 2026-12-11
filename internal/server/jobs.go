@@ -109,6 +109,6 @@ func (s *Server) passOptions(requireValid bool, dryRun bool) (pipeline.PassOptio
 	if errs := cfg.Validate(); len(errs) > 0 && requireValid {
 		return pipeline.PassOptions{}, fmt.Errorf("невалідний .env: %w", errs[0])
 	}
-	return pipeline.PassOptions{Root: s.opts.Root, Config: cfg, Store: s.opts.Store, LockPath: s.opts.LockPath,
+	return pipeline.PassOptions{Bot: s.bot, Root: s.opts.Root, Config: cfg, Store: s.opts.Store, LockPath: s.opts.LockPath,
 		DryRun: dryRun, Logger: s.opts.Logger}, nil
 }

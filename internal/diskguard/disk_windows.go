@@ -1,9 +1,10 @@
 //go:build windows
 
-package doctor
+package diskguard
 
 import (
 	"fmt"
+	"io/fs"
 	"path/filepath"
 	"syscall"
 	"unsafe"
@@ -14,7 +15,7 @@ var (
 	procGetDiskFreeExW = kernel32.NewProc("GetDiskFreeSpaceExW")
 )
 
-func diskFreeBytes(path string) (uint64, error) {
+func FreeBytes(path string) (uint64, error) {
 	abs, err := filepath.Abs(path)
 	if err != nil {
 		return 0, err
@@ -38,4 +39,9 @@ func diskFreeBytes(path string) (uint64, error) {
 		return 0, fmt.Errorf("GetDiskFreeSpaceExW(%s): %w", abs, callErr)
 	}
 	return freeAvailable, nil
+}
+
+func linked(info fs.FileInfo) bool {
+	a, ok := info.Sys().(*syscall.Win32FileAttributeData)
+	return !ok || a.FileAttributes&syscall.FILE_ATTRIBUTE_REPARSE_POINT != 0
 }

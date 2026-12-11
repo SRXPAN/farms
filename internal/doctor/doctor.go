@@ -12,6 +12,7 @@ import (
 	"strings"
 	"time"
 
+	"farms/internal/diskguard"
 	"farms/internal/toolchain"
 )
 
@@ -87,7 +88,7 @@ func DefaultDepsForRoot(root string) Deps {
 		HTTPPostJSON: func(ctx context.Context, url, bearer string, body []byte) (int, []byte, error) {
 			return httpPostJSON(ctx, &http.Client{Timeout: 20 * time.Second}, url, bearer, body)
 		},
-		FreeBytes: diskFreeBytes,
+		FreeBytes: diskguard.FreeBytes,
 		Now:       time.Now,
 	}
 }

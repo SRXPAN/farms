@@ -114,11 +114,7 @@ func (s *Server) handleTopicGenerate(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusBadRequest, err)
 		return
 	}
-	snap, err := s.startJob("Generate «"+t.Query+"»", false, func(ctx context.Context) (*pipeline.RunSummary, string, error) {
-		gen, sum, runErr := pipeline.GenerateAndRender(ctx, opts, t.ID, body.Count)
-		msg := fmt.Sprintf("сценаріїв %d, відрендерено %d — дивіться Outbox & Preview", len(gen.Created), sum.VariantsRendered)
-		return &sum, msg, runErr
-	})
+	snap, err := s.startGenerate(opts, t, body.Count)
 	if err != nil {
 		writeErr(w, http.StatusConflict, err)
 		return

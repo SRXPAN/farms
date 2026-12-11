@@ -75,6 +75,9 @@ func (e *Engine) renderTopicVariant(ctx context.Context, bootID string, v db.Var
 		return
 	}
 	if strVal(tts.Result.Data, "engine") == "piper" && e.Config.TTSProvider != "local" {
+		if e.alert != nil {
+			e.alert(ctx, "tts", "TTS fallback: Edge → Piper CPU")
+		}
 		e.warn(sum, "Edge TTS недоступний, озвучено локально через Piper", "variant_id", v.ID)
 	}
 	audioPath, wordsPath := strVal(tts.Result.Data, "audio_path"), strVal(tts.Result.Data, "words_path")

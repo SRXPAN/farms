@@ -1,14 +1,15 @@
 //go:build !windows
 
-package doctor
+package diskguard
 
 import (
 	"fmt"
+	"io/fs"
 	"path/filepath"
 	"syscall"
 )
 
-func diskFreeBytes(path string) (uint64, error) {
+func FreeBytes(path string) (uint64, error) {
 	abs, err := filepath.Abs(path)
 	if err != nil {
 		return 0, err
@@ -19,3 +20,5 @@ func diskFreeBytes(path string) (uint64, error) {
 	}
 	return st.Bavail * uint64(st.Bsize), nil
 }
+
+func linked(info fs.FileInfo) bool { return info.Mode()&fs.ModeSymlink != 0 }

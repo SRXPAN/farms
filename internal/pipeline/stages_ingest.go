@@ -25,6 +25,9 @@ func (e *Engine) processPendingSources(ctx context.Context, bootID string, sum *
 	}
 
 	for _, src := range sources {
+		if err := e.checkSpace(ctx); err != nil {
+			return err
+		}
 		claimed, cErr := e.Store.ClaimJob(ctx, db.TableSources, src.ID, "PENDING", "DOWNLOADING", bootID, e.now())
 		if cErr != nil || !claimed {
 			continue
@@ -100,6 +103,9 @@ func (e *Engine) processTriagedSources(ctx context.Context, bootID string, sum *
 	}
 
 	for _, src := range sources {
+		if err := e.checkSpace(ctx); err != nil {
+			return err
+		}
 		claimed, cErr := e.Store.ClaimJob(ctx, db.TableSources, src.ID, "TRIAGED", "TRANSCRIBING", bootID, e.now())
 		if cErr != nil || !claimed {
 			continue

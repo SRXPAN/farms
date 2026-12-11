@@ -73,6 +73,9 @@ func (e *Engine) generateTopicVideos(ctx context.Context, topicID string, count 
 	minW, maxW := storyTargetSec*130/60, storyTargetSec*160/60
 
 	for i := 0; i < count; i++ {
+		if err := e.checkSpace(ctx); err != nil {
+			return res, err
+		}
 		angles, aErr := e.Store.ListTopicAngles(ctx, t.ID)
 		if aErr != nil {
 			return res, aErr

@@ -13,7 +13,7 @@
       <span class="logo" aria-hidden="true">▶</span>
       <div>
         <h1>Farm Workbench</h1>
-        <p class="muted small" id="version">Фаза 2.5</p>
+        <p class="muted small" id="version">Фаза 3A</p>
       </div>
     </div>
     <div class="topbar-meta">
@@ -32,10 +32,18 @@
 
   <main>
     <section id="tab-dashboard" class="tab-panel" hidden>
+      <article class="card">
+        <div class="row wrap">
+          <h2>Обслуговування</h2>
+          <span class="muted small" id="maintenance-status" aria-live="polite"></span>
+          <button class="btn small" id="backup-btn">Створити бекап</button>
+          <button class="btn small" id="cleanup-btn" title="Також видаляє прострочені пакети PUBLISHED">Очистити temp</button>
+        </div>
+      </article>
       <div class="grid two">
         <article class="card" id="gate-card">
           <h2>Ворота MVP</h2>
-          <p class="muted">20 опублікованих і підтверджених відео → перехід до Фази 3</p>
+          <p class="muted">Інформаційна ціль · 20 підтверджених публікацій</p>
           <div class="progress"><div class="progress-bar" id="gate-bar"></div></div>
           <p class="big" id="gate-text">0 / 20</p>
         </article>

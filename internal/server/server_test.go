@@ -18,6 +18,8 @@ import (
 )
 
 func newTestServer(t *testing.T) (*Server, *db.Store, string) {
+	t.Setenv("TELEGRAM_BOT_TOKEN", "")
+	t.Setenv("TELEGRAM_CHAT_ID", "")
 	t.Helper()
 	root := t.TempDir()
 	store, err := db.Open(filepath.Join(root, "data", "factory.db"))

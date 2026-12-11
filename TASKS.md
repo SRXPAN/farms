@@ -1,6 +1,6 @@
 # TASKS.md — Дорожня карта та прогрес задач
 
-**Активна фаза:** 2.7
+**Активна фаза:** 3 (Блок 3A)
 
 > Хвилі оркестратора -> фази: **Хвиля 1** = стабілізація Фази 2 + Gemini/LM Studio + документи (закрито); **Хвиля 2** = Фаза 2.5 Workbench UI (закрито, чекає живого тесту користувача); **Хвиля 3** = Фаза 2.7 Topic-First Autopilot (живий тест пройдено 2026-12-11). Рішення користувача: edge-tts — основний TTS (зовнішній сервіс), `topic_storyboard` і Vision -> Gemini (Vision без текстового fallback), `caption` -> LM Studio, ролики Topic Autopilot зараховуються у ворота MVP (20 відео).
 
@@ -38,7 +38,7 @@
 - [x] Реалізувати нарізку, `9:16` blur-fill/center crop, `-fps_mode cfr -r 30 -pix_fmt yuv420p`, `.ass` субтитри зі шрифтами з `data/assets/fonts/` (виняток у `.gitignore`, `fontsdir=data/assets/fonts`), `loudnorm`, `FFMPEG_ENCODER=auto` (`h264_amf`/`h264_nvenc` -> `libx264` fallback)
 - [x] Реалізувати `Content Sanity Gate` (`internal/sanity/`, до 2 спроб самокорекції) та Pre-Flight `ffprobe` валідатор (`internal/validator/`)
 - [x] Реалізувати `manual_outbox` (`outbox/{date}/{account_id}/{publication_id}/`, `factory outbox`, `factory publish confirm`), Drip-Feed/Jitter розклад та `--dry-run`
-- **Ворота MVP** (проводяться через Workbench Фази 2.5, див. нижче): 1 платформа, 2 бренди; перехід до Фази 3 після **20 реально опублікованих і підтверджених відео** без дублікатів і завислих процесів.
+- **Інформаційна ціль MVP** — 20 підтверджених публікацій на 1 платформі для 2 брендів. Лічильник Dashboard не обмежує розробку Фази 3.
 
 ### Аудит Фази 2 (Exit Gate Audit, 2026-12-10) — виправлення перед бойовим прогоном
 - [x] B1: `internal/outbox` додано в git; `.gitignore` ігнорує лише кореневі `/outbox/`, `/temp/`, `/logs/`, `/backups/`; `factory map` пропускає runtime-папки тільки в корені (`internal/outbox` є в `PROJECT_MAP.md`)
@@ -67,7 +67,7 @@
 - [x] Вкладка **Outbox & Preview**: HTML5-плеєр (роздача `.mp4`/`cover.jpg` лише за ID сутності і лише в межах проєкту), текст хука/підпису, субтитри `.ass`, Approve, Export to Outbox, Publish Confirm
 - [x] Вкладка **Topics** (у Хвилі 2 — статичний каркас; повна реалізація — Фаза 2.7)
 - [x] Тести Workbench (захист Host/CSRF/loopback, MIME статики, API-сценарій, медіа лише за ID у межах проєкту + Range, SSE) і headless-браузерний прогін усіх вкладок без помилок консолі
-- **Ворота Фази 2.5 / MVP (перехід до Фази 3):** через UI прогнати 1 пробний донор > 3 хв і підтвердити синхрон субтитрів у плеєрі; далі через UI підтвердити **20 реально опублікованих відео** (1 платформа, 2 бренди) без дублікатів, завислих задач і `QUARANTINE`. Ролики Topic Autopilot зараховуються у ці 20 (рішення користувача 2026-12-10).
+- Перевірити синхрон субтитрів на донорі > 3 хв. Донорські й тематичні публікації враховуються в одному лічильнику MVP.
 
 ## Фаза 2.7 — Topic-First Autopilot (`Хвиля 3`)
 Мета: ввести тему (напр. `"GTA 6"`) у Workbench -> отримати змонтований ролик із чистих вихідників, новою озвучкою й кадрівкою. Архітектура — [`docs/future_phases.md`](docs/future_phases.md) (розділ «Фаза 2.7»). Topic-ролик іде тим самим конвеєром, що й донорський (синтетичне джерело `origin=topic` -> кліп -> варіант `MUTATED` -> TTS + `multi_scene` -> валідатор -> Approve -> Outbox).
@@ -85,9 +85,17 @@
 - [x] Живий тест GTA 6 пройдено. Edge озвучив 111 слів, AMF змонтував 8 сцен за 4 с. Ролик схвалено й експортовано в Outbox.
 - **Ворота Хвилі 3:** `go test`, `pytest`, `ruff`, `factory map --check`, збірка `bin\factory.exe` -> **живий тест користувачем на темі `"GTA 6"`**.
 
+## Фаза 3 — Блок 3A. Обслуговування й керування
+За рішенням власника від 2026-12-11 розробку відкрито без очікування 20 публікацій.
+
+- [x] Disk Guard перевіряє місце перед запуском. `factory cleanup --dry-run` показує обсяг, `factory cleanup` виконує очищення під `factory.lock`.
+- [x] `factory backup` створює перевірену копію SQLite. Workbench запускає щоденне обслуговування та показує стан на Dashboard.
+- [x] Telegram під час `factory ui` підтримує `/status`, `/topics`, `/generate gta-6 1`, `/approve <variant_id>`, `/backup`, `/cleanup`, кнопки Approve і Reject, повідомлення про готовність, збої й fallback.
+- [ ] Блок 3B закрито до окремого підтвердження власника. У ньому заплановано `camoufox-browser`, керування проксі й автопостинг.
+
 ## Майбутні фази (орієнтир — не реалізувати до відкриття фази)
 Детальні специфікації — у [`docs/future_phases.md`](docs/future_phases.md); читати лише при відкритті відповідної фази.
-- **Фаза 3 (V1 Armor & Automation):** Telegram-бот, Disk Guard, Keep-Awake, бекапи, `LLM_MAX_RPM`, `assets` + `broll_library`, `script_remix_broll`, повний Triage (OCR/обличчя), Visual Diversity Gate, спліт-скрін, `camoufox-browser`, `proxies` + ротація, `warmer`, режими CTA, локальний TTS `kokoro`. (edge-tts, мульти-сценовий рендер і пул чистих планів уже є з Хвилі 3.)
+- Поза відкритим блоком залишаються Keep-Awake, LLM_MAX_RPM, B-roll, повний Triage, Visual Diversity Gate та спліт-скрін.
 - **Фаза 4 (Analytics & Money):** `video_metrics` з `clicks`, read-only YouTube статистика, Shadowban Shield, `source_channels` + `viral_score`, `top_winners.json`, `clone_brand`, `comment_responder`, `official_api`, рецепти `short_clean_vertical`, `no_speech_visual`, смарт-кроп.
 - **Фаза 5 (Visual UI & Scale to 10 Brands):** React `@xyflow/react` Live Pipeline & Farm UI (наступник Workbench), `remotion`, `whisperX`/`F5-TTS`, `stock_api`, `kenburns`.
 - **Фаза 6 (Physical Android Farm):** `android-adb`, SIM/режим польоту або OpenWrt-роутер, керування живленням портів, телеметрія, `scrcpy`.

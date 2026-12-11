@@ -13,19 +13,21 @@ import (
 )
 
 func writeValidEnv(t *testing.T, extra map[string]string) string {
+	t.Setenv("TELEGRAM_BOT_TOKEN", "")
+	t.Setenv("TELEGRAM_CHAT_ID", "")
 	t.Helper()
 	vals := map[string]string{
-		"HARDWARE_DEVICE":        "cuda",
-		"LLM_PROVIDER":           "ollama",
-		"LLM_BASE_URL":           "http://localhost:11434/v1",
-		"LLM_API_KEY":            "",
-		"LLM_MODEL":              "qwen2.5:14b",
-		"TELEGRAM_BOT_TOKEN":     "",
-		"TELEGRAM_ADMIN_CHAT_ID": "",
-		"DISK_MIN_FREE_GB":       "15",
-		"JITTER_MIN_MINUTES":     "-15",
-		"JITTER_MAX_MINUTES":     "25",
-		"HTTP_ADDR":              "127.0.0.1:8080",
+		"HARDWARE_DEVICE":    "cuda",
+		"LLM_PROVIDER":       "ollama",
+		"LLM_BASE_URL":       "http://localhost:11434/v1",
+		"LLM_API_KEY":        "",
+		"LLM_MODEL":          "qwen2.5:14b",
+		"TELEGRAM_BOT_TOKEN": "",
+		"TELEGRAM_CHAT_ID":   "",
+		"DISK_MIN_FREE_GB":   "15",
+		"JITTER_MIN_MINUTES": "-15",
+		"JITTER_MAX_MINUTES": "25",
+		"HTTP_ADDR":          "127.0.0.1:8080",
 	}
 	for k, v := range extra {
 		vals[k] = v

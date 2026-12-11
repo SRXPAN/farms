@@ -48,6 +48,7 @@ type Engine struct {
 	RunCmd        validator.RunFunc
 	Now           func() time.Time
 
+	alert func(context.Context, string, string)
 	scope map[string]bool // non-nil: targeted run limited to these variant IDs (see runScoped)
 }
 

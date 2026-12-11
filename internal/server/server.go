@@ -20,6 +20,7 @@ import (
 
 	"farms/internal/config"
 	"farms/internal/db"
+	"farms/internal/telegram"
 )
 
 //go:embed web
@@ -37,6 +38,7 @@ type Options struct {
 
 // Server is the Workbench HTTP handler with in-process pipeline run state.
 type Server struct {
+	bot  *telegram.Bot
 	opts Options
 	mux  *http.ServeMux
 	feed *feed
@@ -98,6 +100,7 @@ func (s *Server) routes() error {
 	s.mux.HandleFunc("POST /api/publications/{id}/open-folder", s.handleOpenFolder)
 	s.mux.HandleFunc("GET /media/variant/{id}/{kind}", s.handleMedia)
 	s.topicRoutes()
+	s.maintenanceRoutes()
 	return nil
 }
 
@@ -152,6 +155,8 @@ func (s *Server) ListenAndServe(ctx context.Context, addr string, onReady func(u
 	if onReady != nil {
 		onReady(url)
 	}
+	stop := s.startMaintenance(ctx)
+	defer func() { stop(); s.run.wait() }()
 	errCh := make(chan error, 1)
 	go func() { errCh <- srv.Serve(ln) }()
 	select {
@@ -159,7 +164,6 @@ func (s *Server) ListenAndServe(ctx context.Context, addr string, onReady func(u
 		shutdownCtx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 		defer cancel()
 		_ = srv.Shutdown(shutdownCtx)
-		s.run.wait()
 		return nil
 	case err := <-errCh:
 		if errors.Is(err, http.ErrServerClosed) {

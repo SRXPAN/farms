@@ -23,7 +23,9 @@ var envKeys = []string{
 	"LLM_API_KEY",
 	"LLM_MODEL",
 	"TELEGRAM_BOT_TOKEN",
-	"TELEGRAM_ADMIN_CHAT_ID",
+	"TELEGRAM_CHAT_ID",
+	"OUTBOX_RETENTION_DAYS",
+	"BACKUP_KEEP_COUNT",
 	"DISK_MIN_FREE_GB",
 	"JITTER_MIN_MINUTES",
 	"JITTER_MAX_MINUTES",
@@ -52,7 +54,9 @@ type Config struct {
 	LocalLLMBaseURL        string // LM Studio endpoint for routine tasks (hybrid)
 	LocalLLMModel          string
 	TelegramBotToken       string
-	TelegramAdminChatID    string
+	TelegramChatID         string
+	OutboxRetentionDays    int
+	BackupKeepCount        int
 	DiskMinFreeGB          int
 	JitterMinMinutes       int
 	JitterMaxMinutes       int
@@ -100,17 +104,17 @@ func Load(envPath string) (Config, error) {
 	}
 
 	cfg := Config{
-		HardwareDevice:      strings.TrimSpace(values["HARDWARE_DEVICE"]),
-		LLMProvider:         strings.TrimSpace(values["LLM_PROVIDER"]),
-		LLMBaseURL:          strings.TrimSpace(values["LLM_BASE_URL"]),
-		LLMAPIKey:           strings.TrimSpace(values["LLM_API_KEY"]),
-		LLMModel:            strings.TrimSpace(values["LLM_MODEL"]),
-		TelegramBotToken:    strings.TrimSpace(values["TELEGRAM_BOT_TOKEN"]),
-		TelegramAdminChatID: strings.TrimSpace(values["TELEGRAM_ADMIN_CHAT_ID"]),
-		HTTPAddr:            strings.TrimSpace(values["HTTP_ADDR"]),
-		TTSProvider:         strings.TrimSpace(values["TTS_PROVIDER"]),
-		FFMPEGEncoder:       strings.TrimSpace(values["FFMPEG_ENCODER"]),
-		Extras:              extras,
+		HardwareDevice:   strings.TrimSpace(values["HARDWARE_DEVICE"]),
+		LLMProvider:      strings.TrimSpace(values["LLM_PROVIDER"]),
+		LLMBaseURL:       strings.TrimSpace(values["LLM_BASE_URL"]),
+		LLMAPIKey:        strings.TrimSpace(values["LLM_API_KEY"]),
+		LLMModel:         strings.TrimSpace(values["LLM_MODEL"]),
+		TelegramBotToken: strings.TrimSpace(values["TELEGRAM_BOT_TOKEN"]),
+		TelegramChatID:   strings.TrimSpace(values["TELEGRAM_CHAT_ID"]),
+		HTTPAddr:         strings.TrimSpace(values["HTTP_ADDR"]),
+		TTSProvider:      strings.TrimSpace(values["TTS_PROVIDER"]),
+		FFMPEGEncoder:    strings.TrimSpace(values["FFMPEG_ENCODER"]),
+		Extras:           extras,
 	}
 	if cfg.TTSProvider == "" {
 		cfg.TTSProvider = "auto"
@@ -123,7 +127,9 @@ func Load(envPath string) (Config, error) {
 		cfg.LLMBaseURL = DefaultLLMBaseURL(cfg.LLMProvider)
 	}
 
-	cfg.DiskMinFreeGB = parseIntField("DISK_MIN_FREE_GB", values["DISK_MIN_FREE_GB"], &cfg.parseErrs)
+	cfg.OutboxRetentionDays = parseOptionalIntField("OUTBOX_RETENTION_DAYS", values["OUTBOX_RETENTION_DAYS"], 7, &cfg.parseErrs)
+	cfg.BackupKeepCount = parseOptionalIntField("BACKUP_KEEP_COUNT", values["BACKUP_KEEP_COUNT"], 14, &cfg.parseErrs)
+	cfg.DiskMinFreeGB = parseOptionalIntField("DISK_MIN_FREE_GB", values["DISK_MIN_FREE_GB"], 15, &cfg.parseErrs)
 	cfg.JitterMinMinutes = parseIntField("JITTER_MIN_MINUTES", values["JITTER_MIN_MINUTES"], &cfg.parseErrs)
 	cfg.JitterMaxMinutes = parseIntField("JITTER_MAX_MINUTES", values["JITTER_MAX_MINUTES"], &cfg.parseErrs)
 	cfg.IngestMaxHeight = parseOptionalIntField("INGEST_MAX_HEIGHT", values["INGEST_MAX_HEIGHT"], 1080, &cfg.parseErrs)
@@ -175,6 +181,12 @@ func (c Config) Validate() []error {
 
 	errs = append(errs, c.validateLLM()...)
 
+	if c.OutboxRetentionDays > 36500 {
+		errs = append(errs, errors.New("OUTBOX_RETENTION_DAYS має бути <= 36500"))
+	}
+	if c.OutboxRetentionDays < 0 || c.BackupKeepCount < 0 {
+		errs = append(errs, errors.New("OUTBOX_RETENTION_DAYS та BACKUP_KEEP_COUNT мають бути > 0"))
+	}
 	if c.DiskMinFreeGB <= 0 {
 		errs = append(errs, fmt.Errorf("DISK_MIN_FREE_GB має бути > 0, отримано %d", c.DiskMinFreeGB))
 	}
@@ -298,8 +310,10 @@ func (c Config) Redacted() map[string]string {
 		"LLM_BASE_URL":              c.LLMBaseURL,
 		"LLM_API_KEY":               maskSecret(c.LLMAPIKey),
 		"LLM_MODEL":                 c.LLMModel,
-		"TELEGRAM_BOT_TOKEN":        maskSecret(c.TelegramBotToken),
-		"TELEGRAM_ADMIN_CHAT_ID":    c.TelegramAdminChatID,
+		"TELEGRAM_BOT_TOKEN":        redactedToken(c.TelegramBotToken),
+		"TELEGRAM_CHAT_ID":          c.TelegramChatID,
+		"OUTBOX_RETENTION_DAYS":     strconv.Itoa(c.OutboxRetentionDays),
+		"BACKUP_KEEP_COUNT":         strconv.Itoa(c.BackupKeepCount),
 		"DISK_MIN_FREE_GB":          strconv.Itoa(c.DiskMinFreeGB),
 		"JITTER_MIN_MINUTES":        strconv.Itoa(c.JitterMinMinutes),
 		"JITTER_MAX_MINUTES":        strconv.Itoa(c.JitterMaxMinutes),
@@ -314,6 +328,13 @@ func (c Config) Redacted() map[string]string {
 		m[k] = maskSecret(v)
 	}
 	return m
+}
+
+func redactedToken(token string) string {
+	if token == "" {
+		return ""
+	}
+	return "****"
 }
 
 func maskSecret(s string) string {

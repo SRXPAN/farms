@@ -39,7 +39,7 @@ func runUI(args []string, stdout, stderr io.Writer, logger *slog.Logger) int {
 		return 1
 	}
 	_ = toolchain.Resolve(absRoot).ActivateProcess()
-	resolvedEnv := resolveDoctorEnvPath(*root, *envPath, wasFlagSet(fs, "env"))
+	resolvedEnv := resolveDoctorEnvPath(absRoot, *envPath, wasFlagSet(fs, "env"))
 	if !filepath.IsAbs(resolvedEnv) {
 		resolvedEnv = filepath.Join(absRoot, resolvedEnv)
 	}

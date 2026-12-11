@@ -37,9 +37,15 @@ func (e *Engine) scheduleAndExportReady(ctx context.Context, sum *RunSummary) er
 		if !e.inScope(v.ID) {
 			continue
 		}
+		if err := e.checkSpace(ctx); err != nil {
+			return err
+		}
 		e.scheduleVariant(ctx, v, ranks, sum)
 	}
 
+	if err := e.checkSpace(ctx); err != nil {
+		return err
+	}
 	var keep func(db.PublicationDetail) bool
 	if e.scope != nil { // targeted run: export only the packages of its own variants
 		keep = func(p db.PublicationDetail) bool { return e.scope[p.VariantID] }

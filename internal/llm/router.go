@@ -91,6 +91,9 @@ func (c *Client) complete(ctx context.Context, promptID, prompt string, images [
 	if err == nil || second == nil || !shouldFallback(first, err) {
 		return out, err
 	}
+	if c.OnFallback != nil {
+		c.OnFallback(ctx, promptID)
+	}
 	if c.logger != nil {
 		c.logger.Warn("LLM fallback: основний endpoint недоступний, задачу передано іншому",
 			"prompt_id", promptID, "from", first.Role, "from_provider", first.Provider,
