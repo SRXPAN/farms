@@ -117,6 +117,9 @@ func runOutbox(args []string, stdout, stderr io.Writer, logger *slog.Logger) int
 }
 
 func runPublish(args []string, stdout, stderr io.Writer, logger *slog.Logger) int {
+	if len(args) > 0 && args[0] != "confirm" {
+		return browserCommand(false, args, stdout, stderr)
+	}
 	if len(args) == 0 || args[0] != "confirm" {
 		_, _ = fmt.Fprintln(stderr, "Використання: factory publish confirm <publication_id> --url <post_url>")
 		return 2

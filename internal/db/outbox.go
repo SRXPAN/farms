@@ -34,6 +34,7 @@ type Publication struct {
 
 // PublicationDetail combines publication fields with brand/account/variant metadata for outbox export (never proxies).
 type PublicationDetail struct {
+	NextRetryAt *string `json:"next_retry_at,omitempty"`
 	Publication
 	BrandID        string
 	BrandName      string
@@ -150,10 +151,18 @@ RETURNING id`
 
 // ListOutboxPublications returns manual_outbox publications with variant/brand/account details.
 func (s *Store) ListOutboxPublications(ctx context.Context, statusFilter string) ([]PublicationDetail, error) {
+	return s.listPublications(ctx, statusFilter, "manual_outbox")
+}
+
+func (s *Store) ListBrowserPublications(ctx context.Context, status string) ([]PublicationDetail, error) {
+	return s.listPublications(ctx, status, "camoufox")
+}
+
+func (s *Store) listPublications(ctx context.Context, statusFilter, mode string) ([]PublicationDetail, error) {
 	q := `
 SELECT p.id, p.variant_id, p.account_id, p.platform, p.caption_text, p.commit_point_reached,
        p.scheduled_at, p.published_at, p.external_post_id, p.post_url, p.redirect_slug,
-       p.status, p.retry_count, p.error_code, p.error_reason, p.created_at, p.updated_at,
+       p.status, p.retry_count, p.error_code, p.error_reason, p.created_at, p.updated_at,p.next_retry_at,
        b.id, b.name, b.target_timezone, b.offer_url,
        pa.cta_mode, COALESCE(NULLIF(pa.cta_text_override, ''), b.cta_text),
        pa.handle, pa.execution_mode,
@@ -162,8 +171,8 @@ FROM publications p
 JOIN variants v ON v.id = p.variant_id
 JOIN brands b ON b.id = v.brand_id
 JOIN platform_accounts pa ON pa.id = p.account_id
-WHERE pa.execution_mode = 'manual_outbox'`
-	var args []any
+WHERE pa.publish_mode=? AND (pa.execution_mode='manual_outbox' OR pa.publish_mode='camoufox')`
+	args := []any{mode}
 	if strings.TrimSpace(statusFilter) != "" {
 		q += " AND p.status = ?"
 		args = append(args, strings.TrimSpace(statusFilter))
@@ -182,7 +191,7 @@ WHERE pa.execution_mode = 'manual_outbox'`
 		err := rows.Scan(
 			&d.ID, &d.VariantID, &d.AccountID, &d.Platform, &d.CaptionText, &d.CommitPointReached,
 			&d.ScheduledAt, &d.PublishedAt, &d.ExternalPostID, &d.PostURL, &d.RedirectSlug,
-			&d.Status, &d.RetryCount, &d.ErrorCode, &d.ErrorReason, &d.CreatedAt, &d.UpdatedAt,
+			&d.Status, &d.RetryCount, &d.ErrorCode, &d.ErrorReason, &d.CreatedAt, &d.UpdatedAt, &d.NextRetryAt,
 			&d.BrandID, &d.BrandName, &d.TargetTimezone, &d.OfferURL,
 			&d.CTAMode, &d.CTAText,
 			&d.Handle, &d.ExecutionMode,

@@ -157,6 +157,9 @@ func runBrandStatusChange(_, targetStatus string, args []string, stdout, stderr 
 }
 
 func runAccount(args []string, stdout, stderr io.Writer, logger *slog.Logger) int {
+	if len(args) > 0 && args[0] == "login" {
+		return browserCommand(true, args[1:], stdout, stderr)
+	}
 	if len(args) == 0 {
 		_, _ = fmt.Fprintln(stderr, "Використання: factory account <add|list|pause|resume|ban> [прапорці]")
 		return 2

@@ -76,7 +76,7 @@
       }
       if (v.post_url) pubBlock.append(el('p', {}, 'Опубліковано: ', el('a', { href: v.post_url, target: '_blank', rel: 'noopener', text: v.post_url })));
     } else if (v.status === 'READY') {
-      pubBlock.append(el('p', { class: 'muted', text: 'READY: натисніть «Export to Outbox», щоб запланувати та експортувати пакет.' }));
+      pubBlock.append(el('p', { class: 'muted', text: 'READY: натисніть «Запланувати / Export to Outbox». Для Camoufox кнопка запуску з’явиться в таблиці публікацій.' }));
     }
 
     const info = el('div', {},
@@ -103,6 +103,26 @@
     el('span', { class: 'muted small', text: v.id + ' · ' + FW.fmtSec(v.duration_sec) }))));
   }
 
+  function publish(p) {
+    if (p.publish_mode !== 'camoufox') return '';
+    if (p.status === 'ACTION_REQUIRED' || p.session_status === 'ACTION_REQUIRED') {
+      const box = el('div', { text: 'Перевірте результат у Studio та сесію акаунта. ' });
+      if (p.screenshot) box.append(el('a', { href: '/media/publisher/' + p.account_id, target: '_blank', rel: 'noopener', text: 'Останній скріншот акаунта' }));
+      return box;
+    }
+    if (!['EXPORTED', 'SCHEDULED'].includes(p.status)) return '';
+    if (p.session_status !== 'ACTIVE') return FW.badge(p.session_status);
+    const modes = ['private', p.platform === 'youtube' ? 'unlisted' : 'draft', 'public'];
+    const choice = el('select', {}, modes.map(v => el('option', { value: v, text: v, selected: v === p.default_visibility })));
+    const btn = el('button', { class: 'btn small', text: 'Опублікувати (Camoufox)' });
+    btn.onclick = () => FW.busy(btn, async () => {
+      if (!confirm(p.handle + ' · ' + p.id + ' · ' + choice.value + ' — надіслати в Studio?')) return;
+      await api('POST', '/api/publications/' + p.id + '/publish', { visibility: choice.value });
+      FW.toast('Перевіряю розклад і ліміт. Результат у журналі.', 'ok');
+    });
+    return el('div', {}, choice, btn);
+  }
+
   async function show() {
     try {
       const [vs, pubs] = await Promise.all([api('GET', '/api/variants'), api('GET', '/api/publications')]);
@@ -116,6 +136,7 @@
         { label: 'Акаунт', render: (p) => p.platform + ' ' + p.handle },
         { label: 'Статус', render: (p) => FW.badge(p.status) },
         { label: 'Рекомендований час', render: (p) => FW.fmtTime(p.scheduled_at) },
+        { label: 'Studio', render: publish },
         { label: 'URL / помилка', cls: 'err', render: (p) => (p.post_url ? el('a', { href: p.post_url, target: '_blank', rel: 'noopener', text: p.post_url }) : p.error_reason) },
         { label: '', render: (p) => (p.status === 'FAILED' ? FW.retryButton('publication', p.id) : '') },
       ], pubs, 'Публікацій ще немає.'));

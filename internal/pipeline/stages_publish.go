@@ -61,7 +61,7 @@ func (e *Engine) scheduleAndExportReady(ctx context.Context, sum *RunSummary) er
 }
 
 func (e *Engine) scheduleVariant(ctx context.Context, v db.Variant, cache map[string][]db.Variant, sum *RunSummary) {
-	accounts, err := e.Store.ListAccounts(ctx, v.BrandID)
+	accounts, err := e.Store.PublisherAccounts(ctx, v.BrandID)
 	if err != nil {
 		e.warn(sum, "не вдалося прочитати акаунти бренду", "variant_id", v.ID, "err", err)
 		return
@@ -77,7 +77,7 @@ func (e *Engine) scheduleVariant(ctx context.Context, v db.Variant, cache map[st
 	rank := -1
 	platIdx := 0
 	for _, acc := range accounts {
-		if acc.ExecutionMode != "manual_outbox" || acc.AccountStatus != string(models.AccountActive) {
+		if (acc.ExecutionMode != "manual_outbox" && acc.Mode != "camoufox") || acc.AccountStatus != string(models.AccountActive) {
 			continue
 		}
 		queued, qErr := e.Store.HasActivePublication(ctx, v.ID, acc.Platform)

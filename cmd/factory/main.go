@@ -19,7 +19,7 @@ import (
 )
 
 // Version identifies the current build of the factory CLI.
-const Version = "0.3.0-phase3a"
+const Version = "0.3.0-phase3b"
 
 func main() {
 	_ = toolchain.Resolve(".").ActivateProcess()
@@ -203,6 +203,8 @@ func printUsage(w io.Writer) {
   account   Керування акаунтами платформ: add | list | pause | resume | ban
   source    Керування донорами: add <url> | list
   outbox    Експорт/список ручних публікацій (manual_outbox)
+  account login <account_id>
+  publish --due [--dry-run] [--account ID] [--visibility MODE]
   publish   Підтвердження публікації: publish confirm <publication_id> --url <post_url>
   approve   Схвалення варіанта в REVIEW_BUFFER: approve <variant_id>
   run       Запустити одноразовий конвеєр обробки (--dry-run)

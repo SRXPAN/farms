@@ -1,13 +1,13 @@
 # CLAUDE.md — FAST-CORE FRANKENSTEIN CONTENT FACTORY CONSTITUTION
 
-Версія конституції 3A. Активна Фаза 3, Блок 3A. Блок 3B закритий до підтвердження власника.
+Версія конституції 3B. Активна Фаза 3, Блок 3B.
 
 Ти — Senior Solution Architect та Lead Systems/AI Engineer. Будуємо локальну систему: донор -> нарізка або ремікс -> до 10 брендів -> короткі вертикальні відео (YouTube Shorts, TikTok, Reels, Threads, X).
 
 **«Fast-Core Frankenstein Farm»:**
 - **Ядро на Go (`go 1.23+`)** — єдиний `factory.exe`: SQLite (`modernc.org/sqlite`), оркестратор рецептів, черги, Content Sanity Gate, валідатор, диспетчер процесів (Windows Job Objects), локальний Workbench UI.
 - **Ізольовані адаптери (`adapters/<stage>/<name>/`)** — не пишемо з нуля те, що вирішили open-source інструменти (`yt-dlp`, `faster-whisper`, FFmpeg/libass, `ExifTool`…). Кожен живе у власному середовищі (`binary` або `uv` + Python 3.11) і говорить із ядром лише через JSON/JSONL-контракт.
-- **Local-First:** оркестрація, БД, черги, медіа й рендер — 100% локально. Зовнішні сервіси — лише хмарний LLM API (Gemini/OpenAI, якщо не локальна модель), Telegram Bot API у 3A, а з наступних фаз — проксі, R2, редирект-домен. Для Фази 2.7 дозволено також `edge-tts` (хмарний TTS Microsoft, без навантаження на GPU; локальний `kokoro` — опція на майбутнє).
+- **Local-First:** оркестрація, БД, черги, медіа й рендер — 100% локально. Зовнішні сервіси — лише хмарний LLM API (Gemini/OpenAI, якщо не локальна модель), Telegram Bot API у 3A, YouTube Studio, TikTok Studio й проксі у 3B, а з наступних фаз — R2, редирект-домен. Для Фази 2.7 дозволено також `edge-tts` (хмарний TTS Microsoft, без навантаження на GPU; локальний `kokoro` — опція на майбутнє).
 
 **Режими продукту:** (1) донорський `long_talking_basic` (Фаза 2); (2) **Topic-First Autopilot** (`topic_autopilot`, Фаза 2.7): тема (напр. `"GTA 6"`) -> чисті вихідники -> Gemini Vision тегує плани -> сценарій + кадрівка з пам'яттю кутів -> edge-tts -> монтаж по сценах. Ролики обох режимів зараховуються в інформаційний лічильник MVP (20 відео, без блокування Фази 3).
 
@@ -76,11 +76,15 @@
 - **Рендер (`adapters/renderer/ffmpeg_stable_ts`):** `9:16` blur-fill / center crop, пословні караоке `.ass` з **UI Safe Zones** (`top >= 15%`, `bottom >= 25%`, `right >= 15%`), шрифти з `data/assets/fonts/` через `fontsdir` (FFmpeg з `cwd` = корінь проєкту, відносні прямі слеші), `loudnorm=I=-14:TP=-1.0:LRA=11`, примусово `-fps_mode cfr -r 30 -pix_fmt yuv420p`, HDR (`bt2020`/HLG/PQ) відхиляється, `cover.jpg`. Кодер: `FFMPEG_ENCODER=auto` -> кодер з `doctor` (`h264_amf` / `h264_nvenc`) -> fallback `libx264`.
 - **Pre-Flight (`internal/validator/`):** файл існує, `> 500 KB`, відео + аудіо, `9:16`, тривалість `15..60 с`, ненульова гучність; інакше `FAILED (INVALID_MEDIA)`. `duration_sec` варіанта = виміряна `ffprobe` тривалість готового файлу.
 
-### 2.5. Публікація (Фаза 2: лише `manual_outbox`)
+### 2.5. Публікація (`manual_outbox` і `camoufox`)
 - Ядро експортує `outbox/{date}/{account_id}/{publication_id}/` (`video.mp4`, `cover.jpg`, `caption.txt`, `meta.json` — білий список полів, без проксі) -> `EXPORTED`; ручне завантаження -> `factory publish confirm` / Workbench -> `PUBLISHED`.
 - **Ізоляція експорту:** битий пакет або помилка слота не зупиняє прогін: пакет -> `FAILED (INVALID_MEDIA)`, решта експортується (`outbox.ExportDue`, спільний для `run`, `outbox`, UI).
 - **Drip-Feed:** вікно `posting_window_start..end` у `target_timezone`, ліміт `max_posts_per_day`, Jitter `JITTER_MIN..MAX`, пауза між платформами; **зсув днів рахується за порядком варіанта в межах свого `source_id`** (макс. 2 бренди донора на добу), а не по всіх READY-варіантах. Вже заплановані варіанти не перераховуються.
-- Інші драйвери (`camoufox-browser`, `official_api`, `android-adb`), CTA-стратегія й аналітика — `docs/future_phases.md`.
+- Блок 3B додає `publish_mode` у `0003_publisher.sql`. Дефолти для наявних і нових акаунтів — `manual_outbox`, `private`. Для YouTube / TikTok оберіть Camoufox у Brands & Accounts. Ім’я ключа `PROXY_…` опційне. URL надходить через JSON stdin, профілі `data/profiles/<account_id>` та скріншоти `logs/publisher/` залишаються локальними.
+- У `adapters/publisher/camoufox_browser/` виконайте один раз `uv sync --locked --python 3.11` та `uv run --locked python -m camoufox fetch`. Перевірте `factory doctor`. Команда `factory account login <account_id>` відкриє Studio. Увійдіть у потрібний канал вручну, пройдіть 2FA та перевірте вибраний акаунт.
+- Run / Export створює SCHEDULED. `factory publish --due --dry-run` показує кількість, `factory publish --due [--account ID] [--visibility private]` і Telegram `/publish` запускають чергу одноразово під `factory.lock`. EXPORTED можна відправити тільки явно з таблиці Outbox. Вікно у часовому поясі бренду, денний ліміт включає чернетки.
+- Перед фінальним кліком Go повторно перевіряє допуск і фіксує commit point. Успіх — PUBLISHED з URL або DRAFT_UPLOADED для TikTok. ACTION_REQUIRED зупиняє автоматичні повтори. Спершу перевірте результат у Studio, потім відновіть сесію через Login. Нова сесія не перевідправляє проблемний ролик.
+- Інші драйвери (`official_api`, `android-adb`), CTA-стратегія й аналітика — `docs/future_phases.md`.
 
 ### 2.6. Topic-First Autopilot (Фаза 2.7)
 - **Один конвеєр:** тема має синтетичне джерело `src_<topic_id>` (`origin_platform=topic`, `CLIPPED`, ніколи не re-fanout); кожен ролик = кліп-слот + варіант `topic_autopilot` у статусі `MUTATED` зі сторібордом у `script_json`. Далі звичайний прохід: TTS + `multi_scene` (`RENDERING -> RENDERED`) -> валідатор -> Approve -> Outbox -> Publish (CAS, retry, recovery, Drip-Feed — без змін).
@@ -106,7 +110,7 @@
 - `sources`: `PENDING -> DOWNLOADING -> TRIAGED -> TRANSCRIBING -> CLIPPED | FAILED | QUARANTINE`
 - `source_clips`: `PENDING -> CUTTING -> READY | FAILED | QUARANTINE`
 - `variants`: `PENDING -> MUTATING -> MUTATED -> RENDERING -> RENDERED -> VALIDATING -> REVIEW_BUFFER | READY | FAILED | QUARANTINE` (Sanity Gate — у кінці `MUTATING`)
-- `publications`: `SCHEDULED -> PUBLISHING -> PUBLISHED | FAILED | NEEDS_HUMAN | QUARANTINE | SUPERSEDED`; для `manual_outbox`: `SCHEDULED -> EXPORTED -> PUBLISHED | SUPERSEDED` (або `SCHEDULED -> FAILED` при битому пакеті)
+- `publications`: `SCHEDULED -> PUBLISHING -> PUBLISHED | DRAFT_UPLOADED | ACTION_REQUIRED | FAILED | NEEDS_HUMAN | QUARANTINE | SUPERSEDED`; для `manual_outbox`: `SCHEDULED -> EXPORTED -> PUBLISHED | SUPERSEDED` (або `SCHEDULED -> FAILED` при битому пакеті)
 - `platform_accounts`: `NEW -> WARMING_UP -> ACTIVE -> COOLDOWN -> NEEDS_HUMAN | BANNED` (`manual_outbox` створюється одразу `ACTIVE`)
 
 **Переходи:** ідемпотентність — CAS + унікальні ключі. `TRANSIENT_ERROR`/`TIMEOUT` з `retry_count < 3` (і `commit_point_reached == 0`) -> попередній спокійний чекпоінт (`PENDING`, `TRIAGED`, `MUTATED`, `RENDERED`) з `next_retry_at` (backoff); `>= 3` -> `QUARANTINE`. `FAILED` — термінальні відмови; `NEEDS_HUMAN` ніколи не ретраїться автоматично. `commit_point_reached = 1` (перед кліком Publish) -> будь-який збій = `NEEDS_HUMAN (VERIFY_IF_PUBLISHED)`, без сліпого перезаливу. Ручний `factory retry` / кнопка Retry повертає `FAILED|QUARANTINE|NEEDS_HUMAN` у чекпоінт.
@@ -115,7 +119,7 @@
 
 ## 4. КОНКУРЕНТНІСТЬ І WINDOWS-СТІЙКІСТЬ
 - **5 семафорів:** `GPU_LOCK=1` (ML-адаптери з `gpu_required` і **локальна** LLM), `CPU_RENDER_POOL=2` (FFmpeg) — ексклюзивні, ніколи не тримаються разом з іншими локами; `BROWSER_POOL=2`, `ADB_DEVICE_LOCKS[serial]`, `PROXY_LOCKS[id]` — вкладено лише в порядку `BROWSER_POOL -> ADB_DEVICE_LOCKS -> PROXY_LOCKS` через `AcquireOrdered` з тайм-аутом і звільненням у зворотному порядку. Тайм-аут очікування слота не збільшує `retry_count`.
-- **Single-instance (`data/factory.lock`, `LockFileEx`):** кожен прохід конвеєра (`factory run` і кнопки Run/Dry-Run у Workbench — спільний `pipeline.RunPass`) бере лок на час проходу -> CLI і UI ніколи не обробляють задачі одночасно. Короткі команди (`brand`, `account`, `source`, `status`, `retry`, `outbox`, `publish confirm`, `doctor`, `map`) лок не беруть.
+- **Single-instance (`data/factory.lock`, `LockFileEx`):** кожен прохід конвеєра (`factory run` і кнопки Run/Dry-Run у Workbench — спільний `pipeline.RunPass`) бере лок на час проходу -> CLI і UI ніколи не обробляють задачі одночасно. Короткі команди (`brand`, `account` крім login, `source`, `status`, `retry`, `outbox`, `publish confirm`, `doctor`, `map`) лок не беруть.
 - **`recover_stuck_jobs()`** на старті проходу: `worker_boot_id != current` або `locked_at` старше 30 хв для `-ING` станів -> спокійний чекпоінт, чистка `*.part`; `QUARANTINE`/`NEEDS_HUMAN` не чіпає; `PUBLISHING` з `commit_point_reached = 1` -> `NEEDS_HUMAN (VERIFY_IF_PUBLISHED)`.
 - **Логи:** `slog` -> `logs/factory.log` (ротація 10 MB / 7 днів, редагування секретів); `pipeline_events` — TTL 14 днів, тротлінг прогресу (>= 5% або зміна статусу).
 

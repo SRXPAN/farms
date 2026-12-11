@@ -6,6 +6,7 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"farms/internal/publisher"
 	"io"
 	"net/http"
 	"os/exec"
@@ -36,12 +37,13 @@ type Check struct {
 
 // Deps injects OS, process, network, disk, and time dependencies for testability.
 type Deps struct {
-	ProbeTTS  func(context.Context, string, string, string) (string, error)
-	LookPath  func(file string) (string, error)
-	Run       func(ctx context.Context, name string, args ...string) (string, error)
-	HTTPGet   func(ctx context.Context, url string) (int, error)
-	FreeBytes func(path string) (uint64, error)
-	Now       func() time.Time
+	ProbeBrowser func(context.Context) (string, error)
+	ProbeTTS     func(context.Context, string, string, string) (string, error)
+	LookPath     func(file string) (string, error)
+	Run          func(ctx context.Context, name string, args ...string) (string, error)
+	HTTPGet      func(ctx context.Context, url string) (int, error)
+	FreeBytes    func(path string) (uint64, error)
+	Now          func() time.Time
 	// HTTPGetAuth is HTTPGet with an optional Bearer token (cloud LLM endpoint probes). When nil,
 	// it falls back to HTTPGet without the header, so mocked HTTPGet never reaches the network.
 	HTTPGetAuth func(ctx context.Context, url, bearer string) (int, error)
@@ -60,7 +62,8 @@ func DefaultDepsForRoot(root string) Deps {
 	layout := toolchain.Resolve(root)
 	client := &http.Client{Timeout: 3 * time.Second}
 	return Deps{
-		ProbeTTS: probeTTS,
+		ProbeBrowser: func(ctx context.Context) (string, error) { return publisher.Probe(ctx, root) },
+		ProbeTTS:     probeTTS,
 		LookPath: func(file string) (string, error) {
 			p, _, err := layout.LookPath(file)
 			return p, err

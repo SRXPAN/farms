@@ -87,7 +87,7 @@ SELECT entity, id, status, COALESCE(error_code, ''), COALESCE(error_reason, ''),
     UNION ALL
     SELECT 'publication' AS entity, id, status, error_code, error_reason, updated_at FROM publications
 )
-WHERE status IN ('NEEDS_HUMAN', 'QUARANTINE', 'FAILED')
+WHERE status IN ('NEEDS_HUMAN', 'ACTION_REQUIRED', 'QUARANTINE', 'FAILED')
 ORDER BY updated_at DESC
 LIMIT 15`
 

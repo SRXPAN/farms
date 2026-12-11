@@ -28,6 +28,52 @@
     );
   }
 
+  function settings(x = {}) {
+    const mode = select('publish_mode', ['manual_outbox', 'camoufox'], x.publish_mode || 'manual_outbox');
+    const key = el('input', { name: 'proxy_env_key', value: x.proxy_env_key || '', placeholder: 'PROXY_YT_1',
+      pattern: 'PROXY_[A-Z0-9_]{1,80}', autocomplete: 'off' });
+    const visibility = select('default_visibility', ['private', 'unlisted', 'draft', 'public'], x.default_visibility || 'private');
+    function sync() {
+      const manual = mode.value === 'manual_outbox';
+      const platform = x.platform || mode.form?.elements.platform.value;
+      key.disabled = visibility.disabled = manual;
+      for (const opt of visibility.options) {
+        opt.disabled = (opt.value === 'draft' && platform !== 'tiktok') || (opt.value === 'unlisted' && platform !== 'youtube');
+      }
+      if (manual || visibility.selectedOptions[0]?.disabled) visibility.value = 'private';
+      if (manual) key.value = '';
+    }
+    mode.onchange = sync;
+    queueMicrotask(() => {
+      if (mode.form?.elements.platform) mode.form.elements.platform.onchange = sync;
+      sync();
+    });
+    return [field('Режим', mode), field('Ключ проксі з .env', key), field('Видимість', visibility)];
+  }
+
+  function accountSettings(x) {
+    if (!['youtube', 'tiktok'].includes(x.platform)) return x.publish_mode;
+    const url = '/api/accounts/' + x.id;
+    const f = el('form', {}, ...settings(x), el('button', { type: 'submit', class: 'btn small', text: 'Зберегти' }));
+    f.onsubmit = (e) => {
+      e.preventDefault();
+      FW.busy(f.querySelector('button'), async () => {
+        await api('POST', url + '/publisher', formData(f));
+        show();
+      });
+    };
+    const box = el('div', {}, el('details', {}, el('summary', { text: x.publish_mode }), f));
+    if (x.publish_mode === 'camoufox') {
+      box.append(FW.badge(x.session_status));
+      if (x.account_status === 'ACTIVE') box.append(actionBtn('Увійти (Camoufox)', async () => {
+        await api('POST', url + '/login', {});
+        FW.toast('Увійдіть вручну у вікні Studio на ПК', 'ok');
+      }));
+      if (x.last_error_screenshot) box.append(el('a', { href: '/media/publisher/' + x.id, target: '_blank', rel: 'noopener', text: 'Скріншот' }));
+    }
+    return box;
+  }
+
   function buildAccountForm() {
     const f = document.getElementById('account-form');
     const brandSel = el('select', { name: 'brand_id', required: true },
@@ -36,6 +82,7 @@
     f.replaceChildren(
       field('Бренд', brandSel, true),
       field('Платформа', select('platform', PLATFORMS, 'youtube')),
+      ...settings(),
       field('Handle', el('input', { name: 'handle', required: true, placeholder: '@brandone' })),
       field('Макс. постів/день', el('input', { name: 'max_posts_per_day', type: 'number', min: 1, max: 20, value: 2 })),
       field('CTA режим', select('cta_mode', CTA, 'bio_link')),
@@ -82,7 +129,7 @@
         { label: 'Бренд', render: (x) => brandName[x.brand_id] || x.brand_id },
         { label: 'Платформа', render: (x) => x.platform },
         { label: 'Handle', render: (x) => x.handle },
-        { label: 'Режим', render: (x) => x.execution_mode },
+        { label: 'Режим', render: accountSettings },
         { label: 'Пости/день', render: (x) => String(x.max_posts_per_day) },
         { label: 'Вікно', render: (x) => x.posting_window_start + '–' + x.posting_window_end },
         { label: 'CTA', render: (x) => x.cta_mode },

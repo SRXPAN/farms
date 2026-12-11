@@ -8,7 +8,7 @@ import (
 	"strings"
 )
 
-var urlCredsPattern = regexp.MustCompile(`([a-zA-Z][a-zA-Z0-9+.-]*://)([^:@/\s]+):([^@/\s]+)@`)
+var urlCredsPattern = regexp.MustCompile(`([a-zA-Z][a-zA-Z0-9+.-]*://)?([^:@/\s]+):([^@/\s]+)@`)
 
 // Redactor masks sensitive credentials in logs, events, and database error messages.
 type Redactor struct {

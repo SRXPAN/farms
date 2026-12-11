@@ -137,7 +137,7 @@ func (s *Store) MarkPublicationCommitPoint(ctx context.Context, pubID string, no
 		var id string
 		err := conn.QueryRowContext(
 			ctx,
-			"UPDATE publications SET commit_point_reached = 1, updated_at = ? WHERE id = ? RETURNING id",
+			"UPDATE publications SET commit_point_reached = 1, updated_at = ? WHERE id = ? AND status = 'PUBLISHING' AND commit_point_reached = 0 RETURNING id",
 			nowStr, pubID,
 		).Scan(&id)
 		if errors.Is(err, sql.ErrNoRows) {

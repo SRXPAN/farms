@@ -223,8 +223,8 @@ func TestRedacted(t *testing.T) {
 	if red["TELEGRAM_BOT_TOKEN"] != "****" {
 		t.Errorf("TELEGRAM_BOT_TOKEN=%q, want ****", red["TELEGRAM_BOT_TOKEN"])
 	}
-	if red["PROXY_MOBILE_1_URL"] != "****1080" {
-		t.Errorf("PROXY_MOBILE_1_URL=%q, want ****1080", red["PROXY_MOBILE_1_URL"])
+	if red["PROXY_MOBILE_1_URL"] != "****" {
+		t.Errorf("PROXY_MOBILE_1_URL=%q, want ****", red["PROXY_MOBILE_1_URL"])
 	}
 	if strings.Contains(red["LLM_API_KEY"], "secret") || strings.Contains(red["PROXY_MOBILE_1_URL"], "pass") {
 		t.Errorf("secret leaked in redacted map")

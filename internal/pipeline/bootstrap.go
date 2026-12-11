@@ -68,6 +68,9 @@ func withLockedEngine(ctx context.Context, o PassOptions, fn func(eng *Engine, b
 		}
 	}
 
+	if err := o.Store.RecoverBrowser(ctx, time.Now()); err != nil {
+		return err
+	}
 	bootID := fmt.Sprintf("run-%d-%d", os.Getpid(), time.Now().UnixNano())
 	if _, rErr := o.Store.RecoverStuckJobs(ctx, bootID, time.Now(), 30*time.Minute); rErr != nil {
 		return fmt.Errorf("RecoverStuckJobs: %w", rErr)

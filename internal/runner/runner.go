@@ -35,13 +35,14 @@ type EntityRef struct {
 
 // Call defines one adapter execution request and its lock/redaction metadata.
 type Call struct {
-	Manifest     models.AdapterManifest
-	AdapterDir   string
-	Request      models.AdapterRequest
-	Env          []string
-	Locks        []orchestrator.LockKey
-	ItemBrands   map[string]string
-	ItemEntities map[string]EntityRef
+	BeforePublish func(context.Context) error
+	Manifest      models.AdapterManifest
+	AdapterDir    string
+	Request       models.AdapterRequest
+	Env           []string
+	Locks         []orchestrator.LockKey
+	ItemBrands    map[string]string
+	ItemEntities  map[string]EntityRef
 }
 
 // Outcome captures the final adapter result, isolated per-item completions, and redacted diagnostics.
@@ -277,6 +278,11 @@ func (r *Runner) readStdout(
 			var ev models.PipelineEvent
 			if err := json.Unmarshal([]byte(line), &ev); err != nil {
 				continue
+			}
+			if ev.StepLabel == "publish_commit" && call.BeforePublish != nil && ev.JobID == call.Request.JobID {
+				if err := call.BeforePublish(ctx); err != nil {
+					return err
+				}
 			}
 			r.handleEvent(ctx, call, ev, out)
 		case "result":

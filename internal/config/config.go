@@ -325,7 +325,11 @@ func (c Config) Redacted() map[string]string {
 	}
 	c.redactedLLM(m)
 	for k, v := range c.Extras {
-		m[k] = maskSecret(v)
+		if strings.HasPrefix(k, "PROXY_") {
+			m[k] = redactedToken(v)
+		} else {
+			m[k] = maskSecret(v)
+		}
 	}
 	return m
 }

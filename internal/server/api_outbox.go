@@ -24,7 +24,25 @@ func (s *Server) handlePublications(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusInternalServerError, err)
 		return
 	}
+	browser, err := s.opts.Store.ListBrowserPublications(r.Context(), r.URL.Query().Get("status"))
+	if err != nil {
+		writeErr(w, 500, err)
+		return
+	}
+	pubs = append(pubs, browser...)
+	accounts, err := s.opts.Store.PublisherAccounts(r.Context(), "")
+	if err != nil {
+		writeErr(w, 500, err)
+		return
+	}
+	byID := map[string]db.PublisherAccount{}
+	for _, a := range accounts {
+		byID[a.ID] = a
+	}
 	type row struct {
+		db.PublisherSettings
+		Session     string `json:"session_status"`
+		Screenshot  bool   `json:"screenshot"`
 		ID          string `json:"id"`
 		VariantID   string `json:"variant_id"`
 		AccountID   string `json:"account_id"`
@@ -41,7 +59,8 @@ func (s *Server) handlePublications(w http.ResponseWriter, r *http.Request) {
 	out := make([]row, 0, len(pubs))
 	for _, p := range pubs {
 		dir, _, _, _ := outbox.PackageDir(s.opts.Root, p)
-		out = append(out, row{p.ID, p.VariantID, p.AccountID, p.Platform, p.Handle, p.BrandName, p.Status,
+		a := byID[p.AccountID]
+		out = append(out, row{a.PublisherSettings, a.Session, a.Screenshot != "", p.ID, p.VariantID, p.AccountID, p.Platform, p.Handle, p.BrandName, p.Status,
 			p.ScheduledAt, deref(p.PostURL), dir, p.CaptionText, deref(p.ErrorReason)})
 	}
 	writeJSON(w, http.StatusOK, out)

@@ -59,14 +59,16 @@ const (
 type PublicationStatus string
 
 const (
-	PubScheduled  PublicationStatus = "SCHEDULED"
-	PubPublishing PublicationStatus = "PUBLISHING"
-	PubExported   PublicationStatus = "EXPORTED"
-	PubPublished  PublicationStatus = "PUBLISHED"
-	PubFailed     PublicationStatus = "FAILED"
-	PubNeedsHuman PublicationStatus = "NEEDS_HUMAN"
-	PubQuarantine PublicationStatus = "QUARANTINE"
-	PubSuperseded PublicationStatus = "SUPERSEDED"
+	PubDraft          PublicationStatus = "DRAFT_UPLOADED"
+	PubActionRequired PublicationStatus = "ACTION_REQUIRED"
+	PubScheduled      PublicationStatus = "SCHEDULED"
+	PubPublishing     PublicationStatus = "PUBLISHING"
+	PubExported       PublicationStatus = "EXPORTED"
+	PubPublished      PublicationStatus = "PUBLISHED"
+	PubFailed         PublicationStatus = "FAILED"
+	PubNeedsHuman     PublicationStatus = "NEEDS_HUMAN"
+	PubQuarantine     PublicationStatus = "QUARANTINE"
+	PubSuperseded     PublicationStatus = "SUPERSEDED"
 )
 
 // AccountStatus represents the operational state of a platform_account.
@@ -108,8 +110,8 @@ var variantTransitions = map[VariantStatus][]VariantStatus{
 
 var publicationTransitions = map[PublicationStatus][]PublicationStatus{
 	PubScheduled:  {PubPublishing, PubExported, PubFailed, PubNeedsHuman, PubSuperseded},
-	PubPublishing: {PubPublished, PubScheduled, PubFailed, PubNeedsHuman, PubQuarantine},
-	PubExported:   {PubPublished, PubSuperseded},
+	PubPublishing: {PubDraft, PubActionRequired, PubPublished, PubScheduled, PubFailed, PubNeedsHuman, PubQuarantine},
+	PubExported:   {PubPublishing, PubPublished, PubSuperseded},
 	PubPublished:  {PubSuperseded},
 	PubFailed:     {PubSuperseded},
 	PubNeedsHuman: {PubScheduled, PubPublished, PubSuperseded},

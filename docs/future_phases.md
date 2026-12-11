@@ -45,10 +45,7 @@
 - Токен-бакет лімітер `LLM_MAX_RPM` поверх наявного `429`/`Retry-After` backoff.
 
 ### Драйвер публікації `camoufox-browser`
-- `Camoufox` (Firefox) + стандартний Playwright (Python): спершу YouTube Studio, далі TikTok / X.
-- Ізольовані `data/browser_profiles/{account_id}`, проксі з ротацією, `Timezone`/`WebRTC`/`Accept-Language` під GeoIP і `brands.language`, селектори лише в `config/selectors.json`.
-- Посимвольний ввід `40..120 мс`, паузи `3..12 с`, очікування 100% перевірки відео; при збої — скріншот у `logs/errors/` + `NEEDS_HUMAN` без авторетраїв.
-- `commit_point_reached = 1` виставляється перед кліком `Publish` (див. `CLAUDE.md`).
+- YouTube Studio і TikTok Studio реалізовані в Блоці 3B. Поточний контракт описано в §2.5 `CLAUDE.md`. Решта пунктів нижче лишається поза обсягом 3B.
 - `warmer`: 10–20 хв скрол/перегляди `5..25 с`, лайки `15..20%`, `warmup_days=4`.
 - Бекап `cookies.sqlite`: перед запуском `PRAGMA integrity_check` (при пошкодженні — відновлення з бекапу); ротаційний бекап (3 копії) — **лише після успішної авторизованої сесії** (`PUBLISHED` / чистий `warmer`, ніколи після `NEEDS_HUMAN`/`FAILED`).
 

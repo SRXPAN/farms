@@ -3,6 +3,7 @@ data/factory.db*
 data/factory.lock
 data/backup.lock
 data/browser_profiles/
+data/profiles/
 data/assets/*
 !data/assets/fonts/
 /outbox/

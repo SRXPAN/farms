@@ -2,6 +2,7 @@ package server
 
 import (
 	"context"
+	"farms/internal/publisher"
 	"fmt"
 	"strconv"
 	"strings"
@@ -21,6 +22,14 @@ func slug(query string) string {
 
 func (s *Server) command(ctx context.Context, cmd string, args []string) string {
 	switch cmd {
+	case "/publish":
+		if len(args) != 0 {
+			return "/publish"
+		}
+		if _, err := s.browserJob("", publisher.Options{}); err != nil {
+			return err.Error()
+		}
+		return "Перевіряю заплановані публікації Camoufox"
 	case "/status":
 		return s.summary(ctx)
 	case "/topics", "/generate":
@@ -103,7 +112,7 @@ func (s *Server) command(ctx context.Context, cmd string, args []string) string 
 		}
 		return msg
 	}
-	return "/status /topics /generate /approve /backup /cleanup"
+	return "/status /topics /generate /approve /backup /cleanup /publish"
 }
 
 func (s *Server) startGenerate(opts pipeline.PassOptions, t db.Topic, count int) (runSnapshot, error) {

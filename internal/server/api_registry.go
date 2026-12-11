@@ -76,7 +76,7 @@ func (s *Server) handleBrandStatus(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) handleAccounts(w http.ResponseWriter, r *http.Request) {
-	accs, err := s.opts.Store.ListAccounts(r.Context(), r.URL.Query().Get("brand_id"))
+	accs, err := s.opts.Store.PublisherAccounts(r.Context(), r.URL.Query().Get("brand_id"))
 	if err != nil {
 		writeErr(w, http.StatusInternalServerError, err)
 		return
@@ -85,6 +85,7 @@ func (s *Server) handleAccounts(w http.ResponseWriter, r *http.Request) {
 }
 
 type accountForm struct {
+	db.PublisherSettings
 	BrandID        string `json:"brand_id"`
 	Platform       string `json:"platform"`
 	Handle         string `json:"handle"`
@@ -94,12 +95,24 @@ type accountForm struct {
 	CTAMode        string `json:"cta_mode"`
 }
 
-// handleAccountCreate mirrors `factory account add --mode manual_outbox` (the only Phase 2 driver).
+// New accounts always start with a safe manual configuration.
 func (s *Server) handleAccountCreate(w http.ResponseWriter, r *http.Request) {
 	var f accountForm
 	if err := decodeJSON(r, &f); err != nil {
 		writeErr(w, http.StatusBadRequest, err)
 		return
+	}
+	if err := f.PublisherSettings.Validate(f.Platform); err != nil {
+		writeErr(w, 400, err)
+		return
+	}
+	if f.Mode == "camoufox" {
+		lock, err := db.AcquireDaemonLock(s.opts.LockPath)
+		if err != nil {
+			writeErr(w, 409, err)
+			return
+		}
+		defer lock.Release()
 	}
 	cta := f.CTAMode
 	if cta == "" {
@@ -114,6 +127,12 @@ func (s *Server) handleAccountCreate(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	s.feed.add("info", "Створено акаунт "+acc.ID+" ("+acc.Platform+" "+acc.Handle+")")
+	if f.Mode == "camoufox" {
+		if err = s.opts.Store.ConfigurePublisher(r.Context(), acc.ID, f.PublisherSettings); err != nil {
+			writeErr(w, 400, err)
+			return
+		}
+	}
 	writeJSON(w, http.StatusCreated, acc)
 }
 

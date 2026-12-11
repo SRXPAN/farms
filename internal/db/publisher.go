@@ -1,0 +1,176 @@
+package db
+
+import (
+	"context"
+	"database/sql"
+	"errors"
+	"fmt"
+	"regexp"
+	"time"
+
+	"farms/internal/models"
+)
+
+type PublisherSettings struct {
+	Mode       string `json:"publish_mode"`
+	ProxyKey   string `json:"proxy_env_key"`
+	Visibility string `json:"default_visibility"`
+}
+
+type PublisherAccount struct {
+	PlatformAccount
+	PublisherSettings
+	Session     string `json:"session_status"`
+	Screenshot  string `json:"last_error_screenshot"`
+	Timezone    string `json:"-"`
+	BrandStatus string `json:"-"`
+}
+
+var proxyKey = regexp.MustCompile("^PROXY_[A-Z0-9_]{1,80}$")
+
+func ValidVisibility(platform, value string) bool {
+	switch platform {
+	case "youtube":
+		return value == "private" || value == "unlisted" || value == "public"
+	case "tiktok":
+		return value == "private" || value == "draft" || value == "public"
+	}
+	return false
+}
+
+func (p *PublisherSettings) Validate(platform string) error {
+	if p.Mode == "" {
+		p.Mode = "manual_outbox"
+	}
+	if p.Visibility == "" {
+		p.Visibility = "private"
+	}
+	if p.ProxyKey != "" && !proxyKey.MatchString(p.ProxyKey) {
+		return errors.New("очікується назва PROXY_… без URL або пароля")
+	}
+	if p.Mode == "manual_outbox" {
+		if p.Visibility != "private" || p.ProxyKey != "" {
+			return errors.New("налаштування браузера доступні лише в режимі camoufox")
+		}
+		return nil
+	}
+	if p.Mode != "camoufox" || !ValidVisibility(platform, p.Visibility) {
+		return errors.New("несумісні платформа, режим або видимість")
+	}
+	return nil
+}
+
+func (s *Store) PublisherAccounts(ctx context.Context, brandID string) ([]PublisherAccount, error) {
+	base, err := s.ListAccounts(ctx, brandID)
+	if err != nil {
+		return nil, err
+	}
+	items := make([]PublisherAccount, 0, len(base))
+	for _, a := range base {
+		p := PublisherAccount{PlatformAccount: a}
+		err = s.reader.QueryRowContext(ctx, `SELECT a.publish_mode,a.proxy_env_key,a.default_visibility,a.session_status,
+ a.last_error_screenshot,b.target_timezone,b.status FROM platform_accounts a JOIN brands b ON b.id=a.brand_id WHERE a.id=?`, a.ID).
+			Scan(&p.Mode, &p.ProxyKey, &p.Visibility, &p.Session, &p.Screenshot, &p.Timezone, &p.BrandStatus)
+		if err != nil {
+			return nil, err
+		}
+		items = append(items, p)
+	}
+	return items, nil
+}
+
+func (s *Store) PublisherAccount(ctx context.Context, id string) (PublisherAccount, error) {
+	items, err := s.PublisherAccounts(ctx, "")
+	if err != nil {
+		return PublisherAccount{}, err
+	}
+	for _, a := range items {
+		if a.ID == id {
+			return a, nil
+		}
+	}
+	return PublisherAccount{}, sql.ErrNoRows
+}
+
+func (s *Store) ConfigurePublisher(ctx context.Context, id string, p PublisherSettings) error {
+	if !models.IsValidSafeID(id) {
+		return errors.New("invalid account ID")
+	}
+	return s.WithWriteTx(ctx, func(c *sql.Conn) error {
+		var platform string
+		if err := c.QueryRowContext(ctx, "SELECT platform FROM platform_accounts WHERE id=?", id).Scan(&platform); err != nil {
+			return err
+		}
+		if err := p.Validate(platform); err != nil {
+			return err
+		}
+		_, err := c.ExecContext(ctx, `UPDATE platform_accounts SET
+ session_status=CASE WHEN account_status IN ('BANNED','COOLDOWN') THEN 'PAUSED'
+ WHEN publish_mode!=? OR proxy_env_key!=? THEN 'NEEDS_LOGIN' ELSE session_status END,
+ publish_mode=?,proxy_env_key=?,default_visibility=?,profile_dir='data/profiles/'||id,updated_at=?
+ WHERE id=?`, p.Mode, p.ProxyKey, p.Mode, p.ProxyKey, p.Visibility, FormatTime(time.Now()), id)
+		return err
+	})
+}
+
+func (s *Store) SetSession(ctx context.Context, id, status, shot string) error {
+	return s.WithWriteTx(ctx, func(c *sql.Conn) error { return session(ctx, c, id, status, shot) })
+}
+
+func session(ctx context.Context, c *sql.Conn, id, status, shot string) error {
+	var found string
+	return c.QueryRowContext(ctx, `UPDATE platform_accounts SET session_status=CASE WHEN account_status IN ('BANNED','COOLDOWN')
+ THEN 'PAUSED' ELSE ? END,last_error_screenshot=COALESCE(NULLIF(?,''),last_error_screenshot),updated_at=? WHERE id=? AND publish_mode='camoufox' RETURNING id`,
+		status, shot, FormatTime(time.Now()), id).Scan(&found)
+}
+
+// FinishBrowser records the publication and the circuit breaker in a single transaction.
+func (s *Store) FinishBrowser(ctx context.Context, id, account, state, link, shot string, now time.Time) error {
+	return s.WithWriteTx(ctx, func(c *sql.Conn) error {
+		var code, reason, stamp any
+		status := "ACTIVE"
+		switch state {
+		case "PUBLISHED", "DRAFT_UPLOADED":
+			stamp = FormatTime(now)
+		case "ACTION_REQUIRED":
+			status = state
+			code = "NEEDS_HUMAN"
+			reason = "Перевірте Studio перед повтором"
+		default:
+			return fmt.Errorf("invalid browser outcome")
+		}
+		var found string
+		err := c.QueryRowContext(ctx, `UPDATE publications SET status=?,post_url=NULLIF(?,''),published_at=?,error_code=?,error_reason=?,
+ worker_boot_id=NULL,locked_at=NULL,next_retry_at=NULL,updated_at=?
+ WHERE id=? AND account_id=? AND status='PUBLISHING' AND (commit_point_reached=1 OR ?='ACTION_REQUIRED') RETURNING id`,
+			state, link, stamp, code, reason, FormatTime(now), id, account, state).Scan(&found)
+		if err != nil {
+			return err
+		}
+		return session(ctx, c, account, status, shot)
+	})
+}
+
+func (s *Store) PostedToday(ctx context.Context, account string, local time.Time) (int, error) {
+	start := time.Date(local.Year(), local.Month(), local.Day(), 0, 0, 0, 0, local.Location())
+	var n int
+	err := s.reader.QueryRowContext(ctx, `SELECT count(*) FROM publications WHERE account_id=? AND
+ status IN ('PUBLISHED','DRAFT_UPLOADED') AND published_at>=? AND published_at<?`,
+		account, FormatTime(start), FormatTime(start.AddDate(0, 0, 1))).Scan(&n)
+	return n, err
+}
+
+// RecoverBrowser runs under factory.lock. Never replay a browser submission after a crash.
+func (s *Store) RecoverBrowser(ctx context.Context, now time.Time) error {
+	return s.WithWriteTx(ctx, func(c *sql.Conn) error {
+		stamp := FormatTime(now)
+		if _, err := c.ExecContext(ctx, `UPDATE platform_accounts SET session_status='ACTION_REQUIRED',updated_at=?
+ WHERE publish_mode='camoufox' AND id IN(SELECT account_id FROM publications WHERE status='PUBLISHING')`, stamp); err != nil {
+			return err
+		}
+		_, err := c.ExecContext(ctx, `UPDATE publications SET status='ACTION_REQUIRED',error_code='NEEDS_HUMAN',
+ error_reason='Перервано сесію Studio. Перевірте результат вручну',locked_at=NULL,worker_boot_id=NULL,updated_at=?
+ WHERE status='PUBLISHING' AND account_id IN(SELECT id FROM platform_accounts WHERE publish_mode='camoufox')`, stamp)
+		return err
+	})
+}

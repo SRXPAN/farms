@@ -1,6 +1,6 @@
 # TASKS.md — Дорожня карта та прогрес задач
 
-**Активна фаза:** 3 (Блок 3A)
+**Активна фаза:** 3 (Блок 3B)
 
 > Хвилі оркестратора -> фази: **Хвиля 1** = стабілізація Фази 2 + Gemini/LM Studio + документи (закрито); **Хвиля 2** = Фаза 2.5 Workbench UI (закрито, чекає живого тесту користувача); **Хвиля 3** = Фаза 2.7 Topic-First Autopilot (живий тест пройдено 2026-12-11). Рішення користувача: edge-tts — основний TTS (зовнішній сервіс), `topic_storyboard` і Vision -> Gemini (Vision без текстового fallback), `caption` -> LM Studio, ролики Topic Autopilot зараховуються у ворота MVP (20 відео).
 
@@ -91,7 +91,11 @@
 - [x] Disk Guard перевіряє місце перед запуском. `factory cleanup --dry-run` показує обсяг, `factory cleanup` виконує очищення під `factory.lock`.
 - [x] `factory backup` створює перевірену копію SQLite. Workbench запускає щоденне обслуговування та показує стан на Dashboard.
 - [x] Telegram під час `factory ui` підтримує `/status`, `/topics`, `/generate gta-6 1`, `/approve <variant_id>`, `/backup`, `/cleanup`, кнопки Approve і Reject, повідомлення про готовність, збої й fallback.
-- [ ] Блок 3B закрито до окремого підтвердження власника. У ньому заплановано `camoufox-browser`, керування проксі й автопостинг.
+
+## Фаза 3 — Блок 3B. Публікація через Studio
+- [x] Профілі акаунтів, проксі за назвою змінної, ручний вхід, YouTube Shorts та TikTok через Camoufox.
+- [x] Розклад, ліміти, захист від повторного кліку, ACTION_REQUIRED, локальні скріншоти, сповіщення Telegram, /publish, CLI і Workbench.
+- [ ] Живий тест власника. Перевірити обліковий запис, вхід, YouTube private та TikTok draft, посилання, статуси й сповіщення. Локатори Studio у `adapters/publisher/camoufox_browser/studio/selectors.py`.
 
 ## Майбутні фази (орієнтир — не реалізувати до відкриття фази)
 Детальні специфікації — у [`docs/future_phases.md`](docs/future_phases.md); читати лише при відкритті відповідної фази.
