@@ -2,7 +2,6 @@ package server
 
 import (
 	"context"
-	"errors"
 	"fmt"
 	"net/http"
 	"os"
@@ -116,14 +115,9 @@ func (s *Server) handleTopicGenerate(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	snap, err := s.startJob("Generate «"+t.Query+"»", false, func(ctx context.Context) (*pipeline.RunSummary, string, error) {
-		gen, gErr := pipeline.GenerateTopicVideos(ctx, opts, t.ID, body.Count)
-		if gErr != nil && len(gen.Created) == 0 {
-			return nil, "", gErr
-		}
-		// Targeted: only the new topic variants (no donor ingestion/whisper from the Sources queue, B8).
-		sum, rErr := pipeline.RunVariants(ctx, opts, gen.Created)
+		gen, sum, runErr := pipeline.GenerateAndRender(ctx, opts, t.ID, body.Count)
 		msg := fmt.Sprintf("сценаріїв %d, відрендерено %d — дивіться Outbox & Preview", len(gen.Created), sum.VariantsRendered)
-		return &sum, msg, errors.Join(gErr, rErr)
+		return &sum, msg, runErr
 	})
 	if err != nil {
 		writeErr(w, http.StatusConflict, err)

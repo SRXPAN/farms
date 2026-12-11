@@ -37,7 +37,7 @@ type segment struct {
 	DurationMs int64
 }
 
-// renderTopicVariant voices a MUTATED topic storyboard with edge-tts, cuts scenes on spoken word
+// renderTopicVariant voices a MUTATED topic storyboard with the configured TTS provider, cuts scenes on spoken word
 // boundaries and renders the multi_scene montage. Failures follow the normal variant state machine.
 func (e *Engine) renderTopicVariant(ctx context.Context, bootID string, v db.Variant, sum *RunSummary) {
 	claimed, err := e.Store.ClaimJob(ctx, db.TableVariants, v.ID, "MUTATED", "RENDERING", bootID, e.now())
@@ -67,11 +67,15 @@ func (e *Engine) renderTopicVariant(ctx context.Context, bootID string, v db.Var
 	bID := v.BrandID
 	tts, err := e.Runner.Execute(ctx, runner.Call{Manifest: ttsManifest, AdapterDir: ttsDir, Request: models.AdapterRequest{
 		JobID: db.TopicSourceID(sb.TopicID), Stage: models.StageMutator, SchemaVersion: "1.1", Workdir: workdir, BrandID: &bID,
-		Payload: map[string]any{"text": strings.Join(narration, " "), "language": v.Language, "voice": v.VoiceID},
+		Payload: map[string]any{"text": strings.Join(narration, " "), "language": v.Language, "voice": v.VoiceID,
+			"provider": e.Config.TTSProvider, "scenes": narration, "local_models_dir": filepath.Join(e.Root, "tools", "models", "piper")},
 	}})
 	if err != nil {
 		fail(coreOr(tts.CoreErr), "TTS: "+tts.ErrorReason)
 		return
+	}
+	if strVal(tts.Result.Data, "engine") == "piper" && e.Config.TTSProvider != "local" {
+		e.warn(sum, "Edge TTS недоступний, озвучено локально через Piper", "variant_id", v.ID)
 	}
 	audioPath, wordsPath := strVal(tts.Result.Data, "audio_path"), strVal(tts.Result.Data, "words_path")
 	durMs := int64(floatVal(tts.Result.Data, "duration_ms"))
@@ -81,12 +85,35 @@ func (e *Engine) renderTopicVariant(ctx context.Context, bootID string, v db.Var
 		return
 	}
 	var words []ttsWord
-	if raw, rErr := os.ReadFile(wordsPath); rErr == nil {
-		_ = json.Unmarshal(raw, &words)
+	raw, rErr := os.ReadFile(wordsPath)
+	if rErr != nil || json.Unmarshal(raw, &words) != nil || len(words) == 0 {
+		fail(models.CoreErrTransient, "TTS: invalid words.json")
+		return
 	}
 	counts := make([]int, len(narration))
-	for i, n := range narration {
-		counts[i] = len(spokenWords(n))
+	if values, ok := tts.Result.Data["scene_word_counts"].([]any); ok {
+		if len(values) != len(counts) {
+			fail(models.CoreErrTransient, "TTS: invalid scene count")
+			return
+		}
+		total := 0
+		for i, val := range values {
+			n, ok := val.(float64)
+			if !ok || n < 1 || n != float64(int(n)) {
+				fail(models.CoreErrTransient, "TTS: invalid scene word count")
+				return
+			}
+			counts[i] = int(n)
+			total += counts[i]
+		}
+		if total != len(words) {
+			fail(models.CoreErrTransient, "TTS: inconsistent scene boundaries")
+			return
+		}
+	} else {
+		for i, n := range narration {
+			counts[i] = len(spokenWords(n))
+		}
 	}
 	segments, used, sErr := e.topicSegments(ctx, sb, sceneSpans(counts, words, durMs))
 	if sErr != nil {

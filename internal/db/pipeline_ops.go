@@ -71,9 +71,27 @@ var retryNowTables = map[string]EntityTable{
 	"source": TableSources, "clip": TableSourceClips, "variant": TableVariants, "publication": TablePublications,
 }
 
-// RetryNow ends the exponential backoff of a job waiting in its calm checkpoint (next_retry_at in
-// the future), so the next pass takes it immediately. FAILED/QUARANTINE/NEEDS_HUMAN jobs use
-// ManualRetry instead. Returns the job status.
+// A due variant still needs a targeted pass when no daemon is polling.
+const waitingBackoff = `worker_boot_id IS NULL AND next_retry_at IS NOT NULL
+ AND status NOT IN ('FAILED','QUARANTINE','NEEDS_HUMAN')
+ AND (next_retry_at > ? OR (? = 'variant' AND status IN ('PENDING','MUTATED','RENDERED')))`
+
+// BackoffStatus rejects stale UI actions before scheduling a background job.
+func (s *Store) BackoffStatus(ctx context.Context, entity, id string, now time.Time) (string, error) {
+	table, ok := retryNowTables[entity]
+	if !ok {
+		return "", fmt.Errorf("невідома сутність %q", entity)
+	}
+	var status string
+	q := fmt.Sprintf("SELECT status FROM %s WHERE id = ? AND "+waitingBackoff, table)
+	err := s.reader.QueryRowContext(ctx, q, id, FormatTime(now), entity).Scan(&status)
+	if errors.Is(err, sql.ErrNoRows) {
+		return "", fmt.Errorf("%s/%s не чекає backoff", entity, id)
+	}
+	return status, err
+}
+
+// RetryNow consumes a waiting retry once, including due variants in a calm checkpoint.
 func (s *Store) RetryNow(ctx context.Context, entity, id string, now time.Time) (string, error) {
 	table, ok := retryNowTables[entity]
 	if !ok {
@@ -82,8 +100,8 @@ func (s *Store) RetryNow(ctx context.Context, entity, id string, now time.Time) 
 	var status string
 	err := s.WithWriteTx(ctx, func(conn *sql.Conn) error {
 		q := fmt.Sprintf(`UPDATE %s SET next_retry_at = NULL, updated_at = ?
-WHERE id = ? AND next_retry_at IS NOT NULL RETURNING status`, string(table))
-		if err := conn.QueryRowContext(ctx, q, FormatTime(now), id).Scan(&status); errors.Is(err, sql.ErrNoRows) {
+WHERE id = ? AND `+waitingBackoff+` RETURNING status`, string(table))
+		if err := conn.QueryRowContext(ctx, q, FormatTime(now), id, FormatTime(now), entity).Scan(&status); errors.Is(err, sql.ErrNoRows) {
 			return fmt.Errorf("%s/%s не чекає backoff — для FAILED/QUARANTINE використовуйте Retry", entity, id)
 		} else if err != nil {
 			return err

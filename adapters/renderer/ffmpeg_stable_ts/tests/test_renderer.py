@@ -312,3 +312,19 @@ def test_real_ffmpeg_multi_scene_montage(monkeypatch, tmp_path: Path) -> None:
     assert v["width"] == 1080 and v["height"] == 1920
     assert any(s["codec_type"] == "audio" for s in streams)
     assert "Dialogue: 0,0:00:00.20" in Path(res.data["subs_path"]).read_text(encoding="utf-8")
+
+
+def test_multi_scene_sentence_chunks():
+    from multi_scene import words_transcript
+
+    tokens = ["luxury", "vacation", "destination", "The", "brochures", "When", "the", "sun", "sets!", "Next"]
+    words = [
+        {"word": tok, "start_ms": i * 300, "end_ms": i * 300 + 250, "break_before": i in (3, 5)}
+        for i, tok in enumerate(tokens)
+    ]
+    ass = ass_builder.build_ass(words_transcript(words), 0, 4)
+    lines = [line for line in ass.splitlines() if line.startswith("Dialogue: 0,")]
+    assert len(lines) == 4
+    for line, expected in zip(lines, [tokens[:3], tokens[3:5], tokens[5:9], tokens[9:]], strict=True):
+        assert line.count("}") == len(expected)
+        assert all("}" + tok in line for tok in expected)

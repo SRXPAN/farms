@@ -6,6 +6,8 @@
   "entry_command": [
     "uv",
     "run",
+    "--offline",
+    "--locked",
     "--python",
     "3.11",
     "main.py"

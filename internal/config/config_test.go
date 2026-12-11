@@ -230,3 +230,33 @@ func TestRedacted(t *testing.T) {
 		t.Errorf("secret leaked in redacted map")
 	}
 }
+
+func TestTTSProvider(t *testing.T) {
+	path := filepath.Join(t.TempDir(), ".env")
+	if err := os.WriteFile(path, []byte("HARDWARE_DEVICE=cpu"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	for _, mode := range []string{"", "local", "edge", "auto", "bad"} {
+		t.Setenv("TTS_PROVIDER", mode)
+		cfg, err := Load(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		want := mode
+		if want == "" {
+			want = "auto"
+		}
+		if cfg.TTSProvider != want {
+			t.Fatalf("got %q want %q", cfg.TTSProvider, want)
+		}
+		invalid := false
+		for _, err := range cfg.Validate() {
+			if strings.Contains(err.Error(), "TTS_PROVIDER") {
+				invalid = true
+			}
+		}
+		if invalid != (mode == "bad") {
+			t.Errorf("validation: %s", mode)
+		}
+	}
+}

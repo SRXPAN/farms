@@ -140,19 +140,14 @@ func (s *Server) handleRetryNow(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusBadRequest, err)
 		return
 	}
-	status, err := s.opts.Store.RetryNow(r.Context(), strings.TrimSpace(body.Entity), strings.TrimSpace(body.ID), time.Now())
+	body.Entity, body.ID = strings.TrimSpace(body.Entity), strings.TrimSpace(body.ID)
+	status, err := s.opts.Store.BackoffStatus(r.Context(), body.Entity, body.ID, time.Now())
 	if err != nil {
 		writeErr(w, http.StatusBadRequest, err)
 		return
 	}
 	snap, err := s.startJob("Retry now "+body.ID, false, func(ctx context.Context) (*pipeline.RunSummary, string, error) {
-		var sum pipeline.RunSummary
-		var rErr error
-		if body.Entity == "variant" {
-			sum, rErr = pipeline.RunVariants(ctx, opts, []string{body.ID})
-		} else {
-			sum, rErr = pipeline.RunPass(ctx, opts)
-		}
+		sum, rErr := pipeline.RetryJob(ctx, opts, body.Entity, body.ID)
 		return &sum, runMessage(sum), rErr
 	})
 	if err != nil {

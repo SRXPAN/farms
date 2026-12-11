@@ -20,7 +20,7 @@ from pydantic import ValidationError
 import edge
 import local_tts
 from protocol import AdapterRequest, AdapterResult, atomic_finalize, emit, emit_step, force_utf8_stdio
-from text_clean import clean_text
+from text_clean import clean_text, mark_sentences, scene_counts, spoken_tokens
 
 PROVIDERS = {"auto", "edge", "local"}
 
@@ -31,27 +31,67 @@ def pick_voice(payload: dict[str, Any]) -> str:
 
 
 def probe_ms(path: Path) -> int:
-    proc = subprocess.run(["ffprobe", "-v", "error", "-show_entries", "format=duration", "-of", "csv=p=0", str(path)],
-                          capture_output=True, text=True, check=False)
+    proc = subprocess.run(
+        ["ffprobe", "-v", "error", "-show_entries", "format=duration", "-of", "csv=p=0", str(path)],
+        timeout=8,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
     try:
         return round(float(proc.stdout.strip()) * 1000)
     except ValueError:
         return 0
 
 
-def _finish(req: AdapterRequest, audio_part: Path, final_name: str, words: list[dict[str, Any]], duration_ms: int,
-            engine: str, voice: str, failures: list[str]) -> AdapterResult:
+def validate_words(words, duration_ms):
+    last = 0
+    if not words or duration_ms <= 0:
+        raise ValueError("TTS: missing audio or timestamps")
+    for item in words:
+        if not item["word"].strip() or not last <= item["start_ms"] < item["end_ms"] <= duration_ms:
+            raise ValueError(f"TTS: invalid timestamp {item} for {duration_ms} ms")
+        last = item["end_ms"]
+
+
+def _finish(
+    req: AdapterRequest,
+    audio_part: Path,
+    final_name: str,
+    words: list[dict[str, Any]],
+    duration_ms: int,
+    engine: str,
+    voice: str,
+    failures: list[str],
+) -> AdapterResult:
     workdir = Path(req.workdir)
+    counts = scene_counts(req.payload.get("scenes", []), words)
+    scenes = req.payload.get("scenes") or [clean_text(str(req.payload.get("text") or ""))]
+    mark_sentences(scenes, counts or [len(words)], words)
     audio = atomic_finalize(audio_part, workdir / final_name)
     words_part = workdir / "words.part.json"
     words_part.write_text(json.dumps(words, ensure_ascii=False), encoding="utf-8")
     words_path = atomic_finalize(words_part, workdir / "words.json")
-    duration_ms = duration_ms or probe_ms(audio) or words[-1]["end_ms"] + 300
-    emit_step(req, "DONE", 100, f"озвучено {engine}/{voice}: {len(words)} слів, {duration_ms / 1000:.1f} с",
-              artifact=str(audio))
-    return AdapterResult(ok=True, data={"audio_path": str(audio), "words_path": str(words_path),
-                                        "duration_ms": duration_ms, "voice": voice, "engine": engine,
-                                        "word_count": len(words), "fallbacks": failures})
+    emit_step(
+        req,
+        "DONE",
+        100,
+        f"озвучено {engine}/{voice}: {len(words)} слів, {duration_ms / 1000:.1f} с",
+        artifact=str(audio),
+    )
+    return AdapterResult(
+        ok=True,
+        data={
+            "audio_path": str(audio),
+            "words_path": str(words_path),
+            "duration_ms": duration_ms,
+            "voice": voice,
+            "engine": engine,
+            "word_count": len(words),
+            "scene_word_counts": counts,
+            "fallbacks": failures,
+        },
+    )
 
 
 def run_local(req: AdapterRequest, text: str, failures: list[str]) -> AdapterResult:
@@ -60,23 +100,37 @@ def run_local(req: AdapterRequest, text: str, failures: list[str]) -> AdapterRes
     try:
         model = local_tts.model_path(models_dir, str(p.get("language") or "en"), str(p.get("local_voice") or ""))
     except FileNotFoundError as exc:
-        return AdapterResult(ok=False, error_code="TRANSIENT_ERROR", error_reason="; ".join([*failures, str(exc)])[:400])
+        return AdapterResult(
+            ok=False, error_code="TRANSIENT_ERROR", error_reason="; ".join([str(exc), *failures])[:400]
+        )
     emit_step(req, "RUNNING", 50, f"локальна озвучка Piper на CPU ({model.stem})")
     part = Path(req.workdir) / "narration.part.wav"
     try:
         words, dur = local_tts.synthesize_local(
-            text, model, part, on_sentence=lambda i, n: emit_step(req, "RUNNING", 50 + 45 * i / n, f"Piper: речення {i}/{n}"))
+            text,
+            model,
+            part,
+            scenes=p.get("scenes"),
+            on_sentence=lambda i, n: emit_step(req, "RUNNING", 50 + 45 * i / n, f"Piper: речення {i}/{n}"),
+        )
+        validate_words(words, dur)
     except Exception as exc:  # noqa: BLE001 — surface any engine failure as a transient adapter error
         part.unlink(missing_ok=True)
-        return AdapterResult(ok=False, error_code="TRANSIENT_ERROR",
-                             error_reason="; ".join([*failures, f"Piper: {exc}"])[:400])
+        return AdapterResult(
+            ok=False, error_code="TRANSIENT_ERROR", error_reason="; ".join([f"Piper: {exc}", *failures])[:400]
+        )
     return _finish(req, part, "narration.wav", words, dur, "piper", model.stem, failures)
 
 
 def process_request(req: AdapterRequest) -> AdapterResult:
     p = req.payload
     text = clean_text(str(p.get("text") or ""))
-    if not text:
+    if "scenes" in p:
+        if not isinstance(p["scenes"], list) or not all(isinstance(s, str) for s in p["scenes"]):
+            return AdapterResult(ok=False, error_code="INVALID_MEDIA", error_reason="invalid scenes")
+        p["scenes"] = [clean_text(s) for s in p["scenes"]]
+        text = " ".join(p["scenes"])
+    if not spoken_tokens(text) or any(not spoken_tokens(s) for s in p.get("scenes", [])):
         return AdapterResult(ok=False, error_code="INVALID_MEDIA", error_reason="порожній текст для озвучки")
     provider = str(p.get("provider") or "auto").lower()
     if provider not in PROVIDERS:
@@ -92,17 +146,28 @@ def process_request(req: AdapterRequest) -> AdapterResult:
     emit_step(req, "RUNNING", 10, f"озвучка edge-tts ({voices[0]})")
     part = Path(req.workdir) / "narration.part.mp3"
 
+    duration = 0
+
+    def validate_audio(path, words):
+        nonlocal duration
+        duration = probe_ms(path)
+        validate_words(words, duration)
+        if p.get("scenes"):
+            scene_counts(p["scenes"], words)
+
     def on_skip(voice: str, exc: Exception) -> None:
         emit_step(req, "RUNNING", 20, f"edge-tts: голос {voice} не відповів ({type(exc).__name__}) — пробую наступний")
 
     try:
-        words, voice, failures = edge.synthesize_with_pool(text, voices, str(p.get("rate") or "+0%"), part, on_skip)
+        words, voice, failures = edge.synthesize_with_pool(
+            text, voices, str(p.get("rate") or "+0%"), part, on_skip, validate_audio
+        )
     except RuntimeError as exc:
         if provider == "edge":
             return AdapterResult(ok=False, error_code="TRANSIENT_ERROR", error_reason=str(exc)[:400])
-        emit_step(req, "RUNNING", 45, "edge-tts недоступний — перемикаюсь на локальний Piper (офлайн)")
+        emit_step(req, "RUNNING", 45, "WARN: edge-tts недоступний — перемикаюсь на локальний Piper (офлайн)")
         return run_local(req, text, [str(exc)[:300]])
-    return _finish(req, part, "narration.mp3", words, 0, "edge-tts", voice, failures)
+    return _finish(req, part, "narration.mp3", words, duration, "edge-tts", voice, failures)
 
 
 def main() -> int:

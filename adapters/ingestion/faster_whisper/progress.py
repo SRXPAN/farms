@@ -2,9 +2,10 @@
 
 faster-whisper yields segments lazily; on CPU a 12 min podcast used to print nothing between the
 initial 5 % event and the end, so the core watchdog (idle_timeout_sec) killed a healthy process.
-Heartbeat emits a RUNNING event at least every ``interval`` seconds of wall time (from a background
+Heartbeat emits a RUNNING event every ``interval`` seconds of wall time (from a background
 thread, so even one slow 30 s chunk keeps the adapter alive), and progress moves 10 %..95 % with the
-position of the last decoded segment in the audio.
+position of the last decoded segment in the audio. A blocked decoder must not keep itself alive:
+between segments only actual CPU work buys a heartbeat, for at most 120 seconds.
 """
 
 from __future__ import annotations
@@ -20,11 +21,14 @@ SendFn = Callable[[float, str], None]
 class Heartbeat:
     def __init__(self, send: SendFn, interval: float = 8.0) -> None:
         self._send = send
-        self.interval = max(0.0, interval)
+        self.interval = max(0.05, interval)
         self.pct = 10.0
         self.label = "транскрипція…"
         self._lock = threading.Lock()
         self._last = 0.0
+        self._last_segment = 0.0
+        self._cpu = 0.0
+        self._pending = False
         self._stop = threading.Event()
         self._thread = threading.Thread(target=self._run, name="whisper-heartbeat", daemon=True)
 
@@ -40,23 +44,32 @@ class Heartbeat:
     def push(self, pct: float, label: str, force: bool = False) -> None:
         """Record progress; emit now if forced or the interval has elapsed since the last event."""
         with self._lock:
-            self.pct, self.label = pct, label
-            due = force or time.monotonic() - self._last >= self.interval
-            if due:
-                self._last = time.monotonic()
-        if due:
-            self._send(pct, label)
+            now = time.monotonic()
+            self.pct, self.label = max(self.pct, pct), label
+            self._last_segment = now
+            self._pending = True
+            if force or now - self._last >= self.interval:
+                self._emit(now)
+
+    def _emit(self, now: float) -> None:
+        # Serialize timer and segment writes so stale percentages cannot follow 95%.
+        self._last = now
+        self._cpu = time.process_time()
+        self._pending = False
+        self._send(self.pct, self.label)
+
+    def _tick(self) -> None:
+        with self._lock:
+            now = time.monotonic()
+            if now - self._last < self.interval:
+                return
+            working = time.process_time() - self._cpu >= 0.1 and now - self._last_segment <= 120
+            if self._pending or working:
+                self._emit(now)
 
     def _run(self) -> None:
-        tick = min(self.interval, 1.0) if self.interval > 0 else 0.5
-        while not self._stop.wait(tick):
-            with self._lock:
-                due = time.monotonic() - self._last >= self.interval
-                if due:
-                    self._last = time.monotonic()
-                pct, label = self.pct, self.label
-            if due:
-                self._send(pct, label)
+        while not self._stop.wait(min(self.interval, 1.0)):
+            self._tick()
 
 
 def fmt_clock(sec: float) -> str:

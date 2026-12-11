@@ -32,6 +32,9 @@ func (e *Engine) processPendingVariants(ctx context.Context, bootID string) erro
 	}
 
 	for _, v := range vars {
+		if !e.inScope(v.ID) {
+			continue
+		}
 		clip, cErr := e.Store.GetClip(ctx, v.ClipID)
 		if cErr != nil || clip.Status != string(models.ClipReady) {
 			continue

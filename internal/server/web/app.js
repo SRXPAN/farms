@@ -112,19 +112,21 @@ FW.retryButton = (entity, id) =>
     }),
   });
 
-// retryCell: FAILED/QUARANTINE/NEEDS_HUMAN -> Retry; waiting in backoff (next_retry_at in the
-// future) -> next attempt time + «Retry now» (ends the backoff and runs it immediately).
+// Due variants remain individually runnable without starting a full pass.
 FW.retryCell = function (entity, row) {
   if (/^(FAILED|QUARANTINE|NEEDS_HUMAN)$/.test(row.status)) return FW.retryButton(entity, row.id);
   const next = row.next_retry_at ? new Date(row.next_retry_at) : null;
-  if (!next || isNaN(next) || next <= new Date()) return '';
+  if (!next || isNaN(next)) return '';
+  const due = next <= new Date();
+  if (entity === 'variant' ? !/^(PENDING|MUTATED|RENDERED)$/.test(row.status) : due) return '';
   return FW.el('div', { class: 'row wrap' },
-    FW.el('span', { class: 'muted small', text: 'спроба о ' + FW.fmtClock(row.next_retry_at) }),
+    FW.el('span', { class: 'muted small', text: due ? 'готово до повтору' : 'спроба о ' + FW.fmtClock(row.next_retry_at) }),
     FW.el('button', {
       class: 'btn small primary', text: 'Retry now',
+      title: entity === 'variant' ? 'Повторити лише цей варіант' : 'Зняти backoff і запустити загальну чергу',
       onclick: (e) => FW.busy(e.target, async () => {
         await FW.api('POST', '/api/retry-now', { entity, id: row.id });
-        FW.toast('Backoff знято — ' + entity + '/' + row.id + ' обробляється зараз', 'ok');
+        FW.toast('Запит на повтор прийнято — ' + entity + '/' + row.id, 'ok');
         FW.emit('refresh');
       }),
     }));

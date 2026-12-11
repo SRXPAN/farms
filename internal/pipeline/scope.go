@@ -2,29 +2,66 @@ package pipeline
 
 import (
 	"context"
+	"errors"
 )
 
-// RunVariants renders, validates, schedules and exports ONLY the given variants — e.g. the videos a
-// Topics «Generate Video» just created, or one variant pushed with «Retry now». No ingestion,
-// transcription, clip cutting or foreign variants run, so a slow donor waiting in the Sources queue
-// can never delay or time out a topic render (regression B8). Runs under data/factory.lock.
-func RunVariants(ctx context.Context, o PassOptions, variantIDs []string) (RunSummary, error) {
+// GenerateAndRender keeps the daemon lock across storyboard creation and rendering.
+func GenerateAndRender(ctx context.Context, o PassOptions, topicID string, count int) (GenerateResult, RunSummary, error) {
+	var gen GenerateResult
 	var sum RunSummary
-	err := withLockedEngine(ctx, o, func(eng *Engine, bootID string) error {
-		eng.scope = make(map[string]bool, len(variantIDs))
-		for _, id := range variantIDs {
-			eng.scope[id] = true
-		}
-		var rErr error
-		sum, rErr = eng.runScoped(ctx, bootID)
-		return rErr
+	err := withLockedEngine(ctx, o, func(e *Engine, bootID string) error {
+		var err error
+		gen, sum, err = e.generateAndRender(ctx, bootID, topicID, count)
+		return err
+	})
+	return gen, sum, err
+}
+
+func (e *Engine) generateAndRender(ctx context.Context, bootID, topicID string, count int) (GenerateResult, RunSummary, error) {
+	gen, err := e.generateTopicVideos(ctx, topicID, count)
+	// A later storyboard can fail after earlier variants were committed.
+	sum, runErr := e.runScoped(ctx, bootID, gen.Created, false)
+	sum.Warnings = append(sum.Warnings, gen.Warnings...)
+	return gen, sum, errors.Join(err, runErr)
+}
+
+// RetryJob consumes the backoff only after acquiring the daemon lock and building the engine.
+func RetryJob(ctx context.Context, o PassOptions, entity, id string) (RunSummary, error) {
+	var sum RunSummary
+	err := withLockedEngine(ctx, o, func(e *Engine, bootID string) error {
+		var err error
+		sum, err = e.retryJob(ctx, bootID, entity, id)
+		return err
 	})
 	return sum, err
 }
 
-// runScoped is RunOnce restricted to the variant stages; e.scope filters every list.
-func (e *Engine) runScoped(ctx context.Context, bootID string) (RunSummary, error) {
+func (e *Engine) retryJob(ctx context.Context, bootID, entity, id string) (RunSummary, error) {
+	status, err := e.Store.RetryNow(ctx, entity, id, e.now())
+	if err != nil {
+		return RunSummary{}, err
+	}
+	if entity == "variant" {
+		return e.runScoped(ctx, bootID, []string{id}, status == "PENDING")
+	}
+	return e.RunOnce(ctx, bootID, false)
+}
+
+// Use a value receiver so the ID filter cannot leak into subsequent passes.
+func (e Engine) runScoped(ctx context.Context, bootID string, ids []string, pending bool) (RunSummary, error) {
 	var sum RunSummary
+	if len(ids) == 0 {
+		return sum, nil
+	}
+	e.scope = make(map[string]bool, len(ids))
+	for _, id := range ids {
+		e.scope[id] = true
+	}
+	if pending {
+		if err := e.processPendingVariants(ctx, bootID); err != nil {
+			return sum, err
+		}
+	}
 	if err := e.processMutatedVariants(ctx, bootID, &sum); err != nil {
 		return sum, err
 	}

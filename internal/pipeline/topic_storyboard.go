@@ -47,18 +47,6 @@ type GenerateResult struct {
 	Warnings []string `json:"warnings,omitempty"`
 }
 
-// GenerateTopicVideos writes `count` storyboards (Gemini, strict task) with angle memory and queues
-// each as a MUTATED topic_autopilot variant; the next pipeline pass voices and renders them.
-func GenerateTopicVideos(ctx context.Context, o PassOptions, topicID string, count int) (GenerateResult, error) {
-	var res GenerateResult
-	err := withLockedEngine(ctx, o, func(eng *Engine, _ string) error {
-		var gErr error
-		res, gErr = eng.generateTopicVideos(ctx, topicID, count)
-		return gErr
-	})
-	return res, err
-}
-
 func (e *Engine) generateTopicVideos(ctx context.Context, topicID string, count int) (GenerateResult, error) {
 	var res GenerateResult
 	count = max(1, min(count, 5))

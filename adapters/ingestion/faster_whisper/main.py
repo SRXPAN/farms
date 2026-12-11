@@ -144,7 +144,7 @@ def process_request(req: AdapterRequest) -> AdapterResult:
     device, compute_type = resolve_device_and_compute(req.payload)
     beam_size = int(req.payload.get("beam_size", 5))
     vad_filter = bool(req.payload.get("vad_filter", True))
-    progress_interval = float(req.payload.get("progress_interval_sec", 8.0))
+    progress_interval = min(10.0, max(5.0, float(req.payload.get("progress_interval_sec", 8.0))))
 
     emit(PipelineEvent(
         job_id=req.job_id,

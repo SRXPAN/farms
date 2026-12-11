@@ -88,6 +88,10 @@ func intVal(m map[string]any, k string) int {
 // (the runner reports "перевищено тайм-аут адаптера (watchdog)" both as error and as reason).
 func errWithReason(prefix string, err error, reason string) error {
 	reason = strings.TrimSpace(reason)
+	// Some wrappers already add parentheses around the runner detail.
+	if strings.HasPrefix(reason, "(") && strings.HasSuffix(reason, ")") && strings.Contains(err.Error(), reason[1:len(reason)-1]) {
+		return fmt.Errorf("%s: %w", prefix, err)
+	}
 	if reason == "" || strings.Contains(err.Error(), reason) {
 		return fmt.Errorf("%s: %w", prefix, err)
 	}

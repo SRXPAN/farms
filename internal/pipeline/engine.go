@@ -48,7 +48,7 @@ type Engine struct {
 	RunCmd        validator.RunFunc
 	Now           func() time.Time
 
-	scope map[string]bool // non-nil: targeted run limited to these variant IDs (see RunVariants)
+	scope map[string]bool // non-nil: targeted run limited to these variant IDs (see runScoped)
 }
 
 type transcriptFile struct {

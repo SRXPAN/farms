@@ -35,6 +35,7 @@ type Check struct {
 
 // Deps injects OS, process, network, disk, and time dependencies for testability.
 type Deps struct {
+	ProbeTTS  func(context.Context, string, string, string) (string, error)
 	LookPath  func(file string) (string, error)
 	Run       func(ctx context.Context, name string, args ...string) (string, error)
 	HTTPGet   func(ctx context.Context, url string) (int, error)
@@ -58,6 +59,7 @@ func DefaultDepsForRoot(root string) Deps {
 	layout := toolchain.Resolve(root)
 	client := &http.Client{Timeout: 3 * time.Second}
 	return Deps{
+		ProbeTTS: probeTTS,
 		LookPath: func(file string) (string, error) {
 			p, _, err := layout.LookPath(file)
 			return p, err

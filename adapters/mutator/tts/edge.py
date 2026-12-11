@@ -42,19 +42,23 @@ async def synthesize(text: str, voice: str, rate: str, out_part: Path) -> list[d
             elif chunk["type"] == "WordBoundary":
                 start = int(chunk["offset"]) // TICKS_PER_MS
                 end = start + int(chunk["duration"]) // TICKS_PER_MS
-                words.append({"start_ms": start, "end_ms": max(end, start + 60), "word": str(chunk["text"])})
+                words.append({"start_ms": start, "end_ms": max(end, start + 1), "word": str(chunk["text"])})
     if not words or out_part.stat().st_size == 0:
         raise RuntimeError("edge-tts не повернув аудіо або таймкоди слів")
     return words
 
 
-def synthesize_with_pool(text: str, voices: list[str], rate: str, out_part: Path,
-                         on_skip) -> tuple[list[dict[str, Any]], str, list[str]]:
+def synthesize_with_pool(
+    text: str, voices: list[str], rate: str, out_part: Path, on_skip, validate=None
+) -> tuple[list[dict[str, Any]], str, list[str]]:
     """Try each voice until one returns audio. Returns (words, voice, failures); raises if all fail."""
     failures: list[str] = []
     for voice in voices:
         try:
-            return asyncio.run(synthesize(text, voice, rate, out_part)), voice, failures
+            words = asyncio.run(asyncio.wait_for(synthesize(text, voice, rate, out_part), timeout=25))
+            if validate:
+                validate(out_part, words)
+            return words, voice, failures
         except Exception as exc:  # noqa: BLE001 — every service/network error means "try the next voice"
             out_part.unlink(missing_ok=True)
             failures.append(f"{voice}: {type(exc).__name__}: {exc}"[:200])

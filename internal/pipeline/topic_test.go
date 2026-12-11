@@ -55,6 +55,14 @@ func helperTopicScout(req models.AdapterRequest) {
 // helperTTS mocks adapters/mutator/tts: 300 ms per word.
 func helperTTS(req models.AdapterRequest) {
 	text, _ := req.Payload["text"].(string)
+	scenes := req.Payload["scenes"].([]any)
+	counts := make([]int, len(scenes))
+	for i, sc := range scenes {
+		counts[i] = len(strings.Fields(sc.(string)))
+	}
+	if req.Payload["provider"] != "auto" {
+		panic("unexpected TTS provider")
+	}
 	var words []map[string]any
 	for i, w := range strings.Fields(text) {
 		words = append(words, map[string]any{"start_ms": i * 300, "end_ms": i*300 + 250, "word": w})
@@ -63,7 +71,7 @@ func helperTTS(req models.AdapterRequest) {
 	_ = os.WriteFile(audio, []byte("mp3"), 0o644)
 	raw, _ := json.Marshal(words)
 	_ = os.WriteFile(wordsPath, raw, 0o644)
-	writeResult(map[string]any{"audio_path": audio, "words_path": wordsPath, "duration_ms": len(words)*300 + 200})
+	writeResult(map[string]any{"audio_path": audio, "words_path": wordsPath, "duration_ms": len(words)*300 + 200, "scene_word_counts": counts})
 }
 
 const storyScene16 = "the new city is alive and you can feel it in every street of the map"
@@ -137,7 +145,7 @@ func TestTopicAutopilotEndToEnd(t *testing.T) {
 	var sawImage atomic.Bool
 	srv := topicLLMServer(t, &prompts, &sawImage)
 	defer srv.Close()
-	cfg := config.Config{LLMProvider: "openai", LLMBaseURL: srv.URL + "/v1", LLMAPIKey: "k", LLMModel: "m",
+	cfg := config.Config{TTSProvider: "auto", LLMProvider: "openai", LLMBaseURL: srv.URL + "/v1", LLMAPIKey: "k", LLMModel: "m",
 		IngestMaxHeight: 1080, FFMPEGEncoder: "auto", JitterMinMinutes: -15, JitterMaxMinutes: 25}
 	gate, _ := sanity.LoadDir(filepath.Join(root, "config"))
 	cat, err := recipes.LoadDir(filepath.Join(root, "config", "recipes"))
@@ -195,6 +203,57 @@ func TestTopicAutopilotEndToEnd(t *testing.T) {
 	if used < 12 || len(angles) != 2 {
 		t.Errorf("shot usage and angle memory must be recorded: used=%d angles=%d", used, len(angles))
 	}
+	t.Run("B8", func(t *testing.T) {
+		old, err := eng.generateTopicVideos(ctx, topic.ID, 1)
+		if err != nil || len(old.Created) != 1 {
+			t.Fatalf("old variant: %+v %v", old, err)
+		}
+		foreign := seedReadyVariant(t, store, "https://youtu.be/dQw4w9WgXcQ", "brand_en", writeVideo(t, filepath.Join(root, "temp", "foreign.mp4")), regressNow)
+		fresh, pass, err := eng.generateAndRender(ctx, "boot-b8", topic.ID, 1)
+		if err != nil || len(fresh.Created) != 1 || pass.VariantsRendered != 1 || pass.PublicationsExported != 1 || pass.SourcesProcessed != 0 {
+			t.Fatalf("targeted pass: %+v %+v %v", fresh, pass, err)
+		}
+		v, err := store.GetVariantView(ctx, old.Created[0])
+		if err != nil || v.Status != "MUTATED" {
+			t.Fatalf("old variant touched: %+v %v", v, err)
+		}
+		v, err = store.GetVariantView(ctx, foreign)
+		if err != nil || v.PubStatus != "" {
+			t.Fatalf("foreign publication: %+v %v", v, err)
+		}
+		id := old.Created[0]
+		if _, err := store.Writer().Exec("UPDATE variants SET next_retry_at=? WHERE id=?", db.FormatTime(regressNow.Add(-time.Hour)), id); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := store.BackoffStatus(ctx, "variant", id, regressNow); err != nil {
+			t.Fatalf("due variant hidden: %v", err)
+		}
+		retry, err := eng.retryJob(ctx, "boot-retry", "variant", id)
+		if err != nil || retry.VariantsRendered != 1 || retry.SourcesProcessed != 0 || retry.PublicationsExported != 1 {
+			t.Fatalf("variant retry: %+v %v", retry, err)
+		}
+		if _, err := eng.retryJob(ctx, "boot-retry", "variant", id); err == nil {
+			t.Fatal("duplicate retry accepted")
+		}
+		// Invalid caption from the storyboard mock must still cause a new attempt.
+		if _, err := store.Writer().Exec("UPDATE source_clips SET status='READY' WHERE id=(SELECT clip_id FROM variants WHERE id=?)", foreign); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := store.Writer().Exec("UPDATE variants SET status='PENDING',next_retry_at=? WHERE id=?", db.FormatTime(regressNow.Add(time.Hour)), foreign); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := eng.retryJob(ctx, "boot-caption", "variant", foreign); err != nil {
+			t.Fatal(err)
+		}
+		v, err = store.GetVariantView(ctx, foreign)
+		if err != nil || (v.Status == "PENDING" && v.RetryCount == 0) {
+			t.Fatalf("caption skipped: %+v %v", v, err)
+		}
+		src, _, err := store.AddOrGetSource(ctx, "https://youtu.be/dQw4w9WgXcQ", regressNow)
+		if err != nil || src.Status != "PENDING" || src.RetryCount != 0 {
+			t.Fatalf("donor touched: %+v %v", src, err)
+		}
+	})
 }
 
 func TestSceneSpansFollowWordBoundaries(t *testing.T) {

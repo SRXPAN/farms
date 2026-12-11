@@ -56,6 +56,20 @@ def _extract_words(transcript: dict[str, Any], offset_ms: int, limit_ms: int) ->
     return words
 
 
+def _caption_chunks(words: list[tuple[int, int, str]], breaks: set[int]):
+    chunk = []
+    for word in words:
+        if chunk and word[0] in breaks:
+            yield chunk
+            chunk = []
+        chunk.append(word)
+        if len(chunk) == 4 or word[2].rstrip('"”’»)').endswith((".", "!", "?", "…")):
+            yield chunk
+            chunk = []
+    if chunk:
+        yield chunk
+
+
 def build_ass(
     transcript: dict[str, Any],
     clip_offset_ms: int,
@@ -98,9 +112,12 @@ def build_ass(
         events.append(f"Dialogue: 1,{_fmt_ass_time(0)},{_fmt_ass_time(hook_end)},Hook,,0,0,0,,{clean_hook}")
 
     words = _extract_words(transcript, clip_offset_ms, limit_ms)
-    chunk_size = 4
-    for idx in range(0, len(words), chunk_size):
-        chunk = words[idx : idx + chunk_size]
+    breaks = {
+        int(w["start_ms"]) - clip_offset_ms
+        for seg in transcript.get("segments") or [] if isinstance(seg, dict)
+        for w in seg.get("words") or [] if w.get("break_before")
+    }
+    for chunk in _caption_chunks(words, breaks):
         start_ms = chunk[0][0]
         end_ms = max(start_ms + 150, chunk[-1][1])
         parts = []

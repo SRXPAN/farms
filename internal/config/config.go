@@ -30,6 +30,7 @@ var envKeys = []string{
 	"HTTP_ADDR",
 	"INGEST_MAX_HEIGHT",
 	"INGEST_MAX_SOURCE_MINUTES",
+	"TTS_PROVIDER",
 	"FFMPEG_ENCODER",
 	"LLM_ROUTING_MODE",
 	"LOCAL_LLM_BASE_URL",
@@ -58,6 +59,7 @@ type Config struct {
 	HTTPAddr               string
 	IngestMaxHeight        int
 	IngestMaxSourceMinutes int
+	TTSProvider            string
 	FFMPEGEncoder          string
 	Extras                 map[string]string
 
@@ -106,8 +108,12 @@ func Load(envPath string) (Config, error) {
 		TelegramBotToken:    strings.TrimSpace(values["TELEGRAM_BOT_TOKEN"]),
 		TelegramAdminChatID: strings.TrimSpace(values["TELEGRAM_ADMIN_CHAT_ID"]),
 		HTTPAddr:            strings.TrimSpace(values["HTTP_ADDR"]),
+		TTSProvider:         strings.TrimSpace(values["TTS_PROVIDER"]),
 		FFMPEGEncoder:       strings.TrimSpace(values["FFMPEG_ENCODER"]),
 		Extras:              extras,
+	}
+	if cfg.TTSProvider == "" {
+		cfg.TTSProvider = "auto"
 	}
 	if cfg.FFMPEGEncoder == "" {
 		cfg.FFMPEGEncoder = "auto"
@@ -192,6 +198,9 @@ func (c Config) Validate() []error {
 	}
 	if c.IngestMaxSourceMinutes != 0 && (c.IngestMaxSourceMinutes < 1 || c.IngestMaxSourceMinutes > 240) {
 		errs = append(errs, fmt.Errorf("INGEST_MAX_SOURCE_MINUTES має бути в межах [1..240], отримано %d", c.IngestMaxSourceMinutes))
+	}
+	if c.TTSProvider != "" && !slices.Contains([]string{"auto", "edge", "local"}, c.TTSProvider) {
+		errs = append(errs, fmt.Errorf("TTS_PROVIDER має бути auto, edge або local, отримано %q", c.TTSProvider))
 	}
 	if c.FFMPEGEncoder != "" && !slices.Contains(validFFMPEGEncoders, c.FFMPEGEncoder) {
 		errs = append(errs, fmt.Errorf("FFMPEG_ENCODER має бути одним із %v, отримано %q", validFFMPEGEncoders, c.FFMPEGEncoder))
@@ -297,6 +306,7 @@ func (c Config) Redacted() map[string]string {
 		"HTTP_ADDR":                 c.HTTPAddr,
 		"INGEST_MAX_HEIGHT":         strconv.Itoa(c.IngestMaxHeight),
 		"INGEST_MAX_SOURCE_MINUTES": strconv.Itoa(c.IngestMaxSourceMinutes),
+		"TTS_PROVIDER":              c.TTSProvider,
 		"FFMPEG_ENCODER":            c.FFMPEGEncoder,
 	}
 	c.redactedLLM(m)

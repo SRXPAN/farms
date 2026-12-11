@@ -132,6 +132,11 @@ def test_long_cpu_transcription_streams_progress_and_heartbeat(monkeypatch, tmp_
     import time
 
     wav = _make_wav(tmp_path / "pod.wav")
+    import progress
+
+    # Simulate CPU time spent decoding even though the fixture sleeps.
+    monkeypatch.setattr(progress, "time", SimpleNamespace(monotonic=time.monotonic, process_time=lambda: 5*time.monotonic()))
+    monkeypatch.setattr(adapter, "Heartbeat", lambda send, interval: progress.Heartbeat(send, 0.1))
     duration = 708.0  # 11.8 min
 
     class SlowModel:
@@ -149,7 +154,7 @@ def test_long_cpu_transcription_streams_progress_and_heartbeat(monkeypatch, tmp_
     monkeypatch.setattr(adapter, "WhisperModel", SlowModel)
     req = adapter.AdapterRequest(
         job_id="src_long", stage="ingestion", schema_version="1.1", workdir=str(tmp_path),
-        payload={"model": "small", "device": "cpu", "progress_interval_sec": 0.1},
+        payload={"model": "small", "device": "cpu"},
         items=[adapter.AdapterRequestItem(item_id="src_long", payload={"audio_path": str(wav),
                                                                          "output_path": str(tmp_path / "t.json")})],
     )
@@ -161,3 +166,25 @@ def test_long_cpu_transcription_streams_progress_and_heartbeat(monkeypatch, tmp_
     assert len(running) >= 6, f"expected streamed progress + heartbeats, got {pcts}"
     assert pcts[0] == 10.0 and max(pcts) == 95.0 and pcts == sorted(pcts)
     assert any("11:48" in e["step_label"] for e in running), "label shows position / total audio time"
+
+
+def test_watchdog_stops_receiving_idle_and_spinning_heartbeats(monkeypatch):
+    import progress
+
+    clock = SimpleNamespace(wall=0.0, cpu=0.0)
+    monkeypatch.setattr(progress, "time", SimpleNamespace(monotonic=lambda: clock.wall, process_time=lambda: clock.cpu))
+    sent = []
+    hb = progress.Heartbeat(lambda pct, label: sent.append((clock.wall, pct)))
+    hb.push(10, "start", force=True)
+    clock.wall = 8
+    hb._tick()  # blocked, no CPU activity
+    assert sent == [(0, 10)]
+    clock.cpu = 2
+    hb._tick()
+    clock.wall = 12
+    hb.push(35, "decoded")
+    clock.wall = 16
+    hb._tick()
+    clock.wall, clock.cpu = 133, 100
+    hb._tick()  # spinning for >120 s with no new segment
+    assert sent == [(0, 10), (8, 10), (16, 35)]
