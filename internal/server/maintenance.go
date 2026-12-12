@@ -88,6 +88,17 @@ func (s *Server) startMaintenance(parent context.Context) func() {
 	ctx, cancel := context.WithCancel(parent)
 	var wg sync.WaitGroup
 	spawn := func(fn func()) { wg.Add(1); go func() { defer wg.Done(); fn() }() }
+	ready := make(chan struct{})
+	if s.loop != nil {
+		spawn(func() {
+			select {
+			case <-ctx.Done():
+				return
+			case <-ready:
+				s.loop.Run(ctx)
+			}
+		})
+	}
 	if s.bot != nil {
 		spawn(func() { s.bot.Poll(ctx, s.command) })
 	}
@@ -95,6 +106,7 @@ func (s *Server) startMaintenance(parent context.Context) func() {
 		ticker := time.NewTicker(time.Hour)
 		defer ticker.Stop()
 		var cleaned time.Time
+		var startup sync.Once
 		for ctx.Err() == nil {
 			if time.Since(cleaned) >= 24*time.Hour {
 				if _, err := s.maintain(ctx, "cleanup"); err == nil {
@@ -115,6 +127,7 @@ func (s *Server) startMaintenance(parent context.Context) func() {
 				s.feed.add("error", fmt.Sprintf("Backup: %v", err))
 				s.bot.Notify(ctx, "backup", "Збій резервного копіювання SQLite", "")
 			}
+			startup.Do(func() { close(ready) })
 			select {
 			case <-ctx.Done():
 				return

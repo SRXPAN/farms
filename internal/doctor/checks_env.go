@@ -71,6 +71,7 @@ func checkEnvAndSystem(ctx context.Context, deps Deps, root, envPath string) []C
 	}
 
 	layout := toolchain.Resolve(root)
+	checks = append(checks, growthChecks(cfg)...)
 	checks = append(checks, checkGPU(ctx, deps, cfg))
 	checks = append(checks, checkCTranslate2(ctx, deps, layout, cfg))
 	checks = append(checks, checkTTS(ctx, deps, root, cfg.TTSProvider)...)

@@ -20,6 +20,7 @@ import (
 
 	"farms/internal/config"
 	"farms/internal/db"
+	"farms/internal/scheduler"
 	"farms/internal/telegram"
 )
 
@@ -38,6 +39,7 @@ type Options struct {
 
 // Server is the Workbench HTTP handler with in-process pipeline run state.
 type Server struct {
+	loop *scheduler.Loop
 	bot  *telegram.Bot
 	opts Options
 	mux  *http.ServeMux
@@ -61,6 +63,7 @@ func New(opts Options) (*Server, error) {
 	if err := s.routes(); err != nil {
 		return nil, err
 	}
+	s.prepareLoop()
 	return s, nil
 }
 
@@ -159,7 +162,14 @@ func (s *Server) ListenAndServe(ctx context.Context, addr string, onReady func(u
 	if onReady != nil {
 		onReady(url)
 	}
-	stop := s.startMaintenance(ctx)
+	stop := func() {}
+	owner, lockErr := db.AcquireDaemonLock(filepath.Join(s.opts.Root, "data", "scheduler.lock"))
+	if lockErr == nil {
+		defer owner.Release()
+		stop = s.startMaintenance(ctx)
+	} else {
+		s.feed.add("warn", "Фоновий цикл не запущено: перевірте scheduler.lock та daemon")
+	}
 	defer func() { stop(); s.run.wait() }()
 	errCh := make(chan error, 1)
 	go func() { errCh <- srv.Serve(ln) }()

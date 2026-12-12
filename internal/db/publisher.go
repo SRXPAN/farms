@@ -18,6 +18,7 @@ type PublisherSettings struct {
 }
 
 type PublisherAccount struct {
+	HealthStatus string `json:"health_status"`
 	PlatformAccount
 	PublisherSettings
 	Session     string `json:"session_status"`
@@ -69,8 +70,8 @@ func (s *Store) PublisherAccounts(ctx context.Context, brandID string) ([]Publis
 	for _, a := range base {
 		p := PublisherAccount{PlatformAccount: a}
 		err = s.reader.QueryRowContext(ctx, `SELECT a.publish_mode,a.proxy_env_key,a.default_visibility,a.session_status,
- a.last_error_screenshot,b.target_timezone,b.status FROM platform_accounts a JOIN brands b ON b.id=a.brand_id WHERE a.id=?`, a.ID).
-			Scan(&p.Mode, &p.ProxyKey, &p.Visibility, &p.Session, &p.Screenshot, &p.Timezone, &p.BrandStatus)
+ a.health_status,a.last_error_screenshot,b.target_timezone,b.status FROM platform_accounts a JOIN brands b ON b.id=a.brand_id WHERE a.id=?`, a.ID).
+			Scan(&p.Mode, &p.ProxyKey, &p.Visibility, &p.Session, &p.HealthStatus, &p.Screenshot, &p.Timezone, &p.BrandStatus)
 		if err != nil {
 			return nil, err
 		}

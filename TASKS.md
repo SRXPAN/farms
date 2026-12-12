@@ -1,6 +1,6 @@
 # TASKS.md — Дорожня карта та прогрес задач
 
-**Активна фаза:** 3 (Блок 3B)
+**Активна фаза:** 4 (0.4.0-phase4)
 
 > Хвилі оркестратора -> фази: **Хвиля 1** = стабілізація Фази 2 + Gemini/LM Studio + документи (закрито); **Хвиля 2** = Фаза 2.5 Workbench UI (закрито, чекає живого тесту користувача); **Хвиля 3** = Фаза 2.7 Topic-First Autopilot (живий тест пройдено 2026-12-11). Рішення користувача: edge-tts — основний TTS (зовнішній сервіс), `topic_storyboard` і Vision -> Gemini (Vision без текстового fallback), `caption` -> LM Studio, ролики Topic Autopilot зараховуються у ворота MVP (20 відео).
 
@@ -97,9 +97,16 @@
 - [x] Розклад, ліміти, захист від повторного кліку, ACTION_REQUIRED, локальні скріншоти, сповіщення Telegram, /publish, CLI і Workbench.
 - [ ] Живий тест власника. Перевірити обліковий запис, вхід, YouTube private та TikTok draft, посилання, статуси й сповіщення. Локатори Studio у `adapters/publisher/camoufox_browser/studio/selectors.py`.
 
+## Фаза 4 — Автономний цикл та аналітика
+- [x] Міграція 0004, перевірка відновленої копії, окремі налаштування каналів і тем.
+- [x] UI / daemon, автоскаут, добові слоти, опитування каналів, публікація за розкладом і резервні копії. Глобальний запуск вимкнений за замовчуванням.
+- [x] Історія метрик і кліків, ранжування ракурсів для topic_storyboard, пауза Shield, Telegram /stats, /autopilot, /reset.
+- [x] Опційний клієнт Instagram Reels / Threads та локальні чернетки відповідей. Команди й обмеження в CLAUDE.md §5.2.
+- [ ] Перевірка власником на реальних каналах і профілях. До ввімкнення циклу перевірити налаштування видимості та чергу SCHEDULED.
+
 ## Майбутні фази (орієнтир — не реалізувати до відкриття фази)
 Детальні специфікації — у [`docs/future_phases.md`](docs/future_phases.md); читати лише при відкритті відповідної фази.
 - Поза відкритим блоком залишаються Keep-Awake, LLM_MAX_RPM, B-roll, повний Triage, Visual Diversity Gate та спліт-скрін.
-- **Фаза 4 (Analytics & Money):** `video_metrics` з `clicks`, read-only YouTube статистика, Shadowban Shield, `source_channels` + `viral_score`, `top_winners.json`, `clone_brand`, `comment_responder`, `official_api`, рецепти `short_clean_vertical`, `no_speech_visual`, смарт-кроп.
+- **Поза поточним обсягом:** viral_score, top_winners.json, clone_brand, рецепти short_clean_vertical та no_speech_visual, смарт-кроп.
 - **Фаза 5 (Visual UI & Scale to 10 Brands):** React `@xyflow/react` Live Pipeline & Farm UI (наступник Workbench), `remotion`, `whisperX`/`F5-TTS`, `stock_api`, `kenburns`.
 - **Фаза 6 (Physical Android Farm):** `android-adb`, SIM/режим польоту або OpenWrt-роутер, керування живленням портів, телеметрія, `scrcpy`.

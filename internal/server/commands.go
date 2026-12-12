@@ -22,6 +22,8 @@ func slug(query string) string {
 
 func (s *Server) command(ctx context.Context, cmd string, args []string) string {
 	switch cmd {
+	case "/autopilot", "/stats", "/reset":
+		return s.growthCommand(ctx, cmd, args)
 	case "/publish":
 		if len(args) != 0 {
 			return "/publish"
@@ -112,7 +114,7 @@ func (s *Server) command(ctx context.Context, cmd string, args []string) string 
 		}
 		return msg
 	}
-	return "/status /topics /generate /approve /backup /cleanup /publish"
+	return "/status /topics /generate /approve /backup /cleanup /publish /stats /autopilot /reset"
 }
 
 func (s *Server) startGenerate(opts pipeline.PassOptions, t db.Topic, count int) (runSnapshot, error) {

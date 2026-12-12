@@ -243,6 +243,9 @@ func (s Service) allowed(ctx context.Context, a db.PublisherAccount, p db.Public
 	if err != nil || due.After(now) || p.CommitPointReached != 0 {
 		return errors.New("час публікації ще не настав або потрібна перевірка")
 	}
+	if a.HealthStatus != "HEALTHY" {
+		return errors.New("Shadowban Shield: автоматичну публікацію призупинено")
+	}
 	if a.Mode != "camoufox" || a.Session != "ACTIVE" || a.AccountStatus != "ACTIVE" || a.BrandStatus != "ACTIVE" || p.Platform != a.Platform || p.AccountID != a.ID {
 		return errors.New("потрібна активна сесія Camoufox")
 	}

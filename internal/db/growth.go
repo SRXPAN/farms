@@ -1,0 +1,154 @@
+package db
+
+import (
+	"context"
+	"database/sql"
+	"errors"
+	"regexp"
+	"strings"
+	"time"
+)
+
+type Channel struct {
+	ID, Brand, Platform, URL, Last, Status string
+	Minutes                                int
+}
+
+var channelPattern = regexp.MustCompile(`^https://(?:www\.)?(youtube\.com|tiktok\.com)/(@[A-Za-z0-9._-]{1,100}|channel/[A-Za-z0-9_-]+)(/videos)?/?$`)
+
+func (s *Store) AddChannel(ctx context.Context, brand, raw string, minutes int) (string, error) {
+	m := channelPattern.FindStringSubmatch(strings.TrimSpace(raw))
+	if m == nil {
+		return "", errors.New("expected HTTPS YouTube or TikTok channel URL")
+	}
+	platform := strings.TrimSuffix(m[1], ".com")
+	path := m[2]
+	if strings.HasPrefix(path, "@") {
+		path = strings.ToLower(path)
+	}
+	if platform == "tiktok" && !strings.HasPrefix(path, "@") {
+		return "", errors.New("expected TikTok handle")
+	}
+	url := "https://www." + m[1] + "/" + path
+	if platform == "youtube" {
+		url += "/videos"
+	}
+	id := "ch_" + shortHashHex(brand+"|"+url, 20)
+	err := s.WithWriteTx(ctx, func(c *sql.Conn) error {
+		return c.QueryRowContext(ctx, `INSERT INTO source_channels(id,brand_id,platform,channel_url,poll_interval_min)
+ VALUES(?,?,?,?,?) ON CONFLICT(brand_id,platform,channel_url) DO UPDATE SET poll_interval_min=excluded.poll_interval_min RETURNING id`, id, brand, platform, url, minutes).Scan(&id)
+	})
+	return id, err
+}
+
+func (s *Store) Channels(ctx context.Context) ([]Channel, error) {
+	rows, err := s.reader.QueryContext(ctx, `SELECT c.id,c.brand_id,c.platform,c.channel_url,coalesce(c.last_polled_at,''),CASE WHEN b.status='ACTIVE' THEN c.status ELSE 'PAUSED' END,c.poll_interval_min FROM source_channels c JOIN brands b ON b.id=c.brand_id ORDER BY last_polled_at,c.id`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []Channel
+	for rows.Next() {
+		var v Channel
+		if err = rows.Scan(&v.ID, &v.Brand, &v.Platform, &v.URL, &v.Last, &v.Status, &v.Minutes); err != nil {
+			return nil, err
+		}
+		out = append(out, v)
+	}
+	return out, rows.Err()
+}
+
+func (s *Store) growthUpdate(ctx context.Context, q string, args ...any) error {
+	return s.WithWriteTx(ctx, func(c *sql.Conn) error {
+		r, e := c.ExecContext(ctx, q, args...)
+		if e != nil {
+			return e
+		}
+		n, e := r.RowsAffected()
+		if e == nil && n == 0 {
+			return sql.ErrNoRows
+		}
+		return e
+	})
+}
+
+func (s *Store) MarkPoll(ctx context.Context, id string, now time.Time) error {
+	return s.growthUpdate(ctx, "UPDATE source_channels SET last_polled_at=? WHERE id=? AND status='ACTIVE'", FormatTime(now), id)
+}
+
+func (s *Store) SetAutoTopic(ctx context.Context, id string, on bool, posts, minShots int) error {
+	return s.growthUpdate(ctx, "UPDATE topics SET autopilot_enabled=?,posts_per_day=?,min_clean_shots=? WHERE id=?", on, posts, minShots, id)
+}
+
+type AutoTopic struct {
+	ID, Zone, Last    string
+	Posts, Min, Clean int
+}
+
+func (s *Store) AutoTopics(ctx context.Context) ([]AutoTopic, error) {
+	rows, err := s.reader.QueryContext(ctx, `SELECT t.id,b.target_timezone,coalesce(t.last_run_at,''),t.posts_per_day,t.min_clean_shots,
+ (SELECT count(*) FROM topic_shots sh WHERE sh.topic_id=t.id AND is_clean=1)
+ FROM topics t JOIN brands b ON b.id=t.brand_id WHERE t.autopilot_enabled=1 AND b.status='ACTIVE' ORDER BY t.last_run_at,t.id`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []AutoTopic
+	for rows.Next() {
+		var t AutoTopic
+		if err = rows.Scan(&t.ID, &t.Zone, &t.Last, &t.Posts, &t.Min, &t.Clean); err != nil {
+			return nil, err
+		}
+		out = append(out, t)
+	}
+	return out, rows.Err()
+}
+
+// Reserve a slot under factory.lock. Throttle failed attempts as well as successful runs.
+func (s *Store) ReserveTopic(ctx context.Context, t AutoTopic, now time.Time) (bool, error) {
+	loc, err := time.LoadLocation(t.Zone)
+	if err != nil {
+		return false, err
+	}
+	local := now.In(loc)
+	start := time.Date(local.Year(), local.Month(), local.Day(), 0, 0, 0, 0, loc)
+	end := start.AddDate(0, 0, 1)
+	if t.Posts < 1 || t.Posts > 20 {
+		return false, errors.New("invalid topic quota")
+	}
+	width := end.Sub(start) / time.Duration(t.Posts)
+	slot := start.Add(width * (now.Sub(start) / width))
+	since := now.Add(-30 * time.Minute)
+	var n int
+	err = s.reader.QueryRowContext(ctx, `SELECT count(*) FROM variants v JOIN source_clips c ON c.id=v.clip_id WHERE c.source_id=? AND v.created_at>=? AND v.created_at<?`, TopicSourceID(t.ID), FormatTime(start), FormatTime(end)).Scan(&n)
+	if err != nil || n >= t.Posts {
+		return false, err
+	}
+	err = s.growthUpdate(ctx, `UPDATE topics SET last_run_at=? WHERE id=? AND autopilot_enabled=1 AND
+ (last_run_at IS NULL OR (last_run_at<? AND last_run_at<=?)) AND posts_per_day=? AND min_clean_shots=?`, FormatTime(now), t.ID, FormatTime(slot), FormatTime(since), t.Posts, t.Min)
+	if errors.Is(err, sql.ErrNoRows) {
+		return false, nil
+	}
+	return err == nil, err
+}
+
+func (s *Store) ReadyAutoVariants(ctx context.Context) (map[string]bool, error) {
+	rows, err := s.reader.QueryContext(ctx, `SELECT a.variant_id FROM topic_angles a JOIN topics t ON t.id=a.topic_id
+ JOIN brands b ON b.id=t.brand_id JOIN variants v ON v.id=a.variant_id
+ WHERE t.autopilot_enabled=1 AND b.status='ACTIVE' AND v.status='READY'
+ AND EXISTS(SELECT 1 FROM platform_accounts pa WHERE pa.brand_id=b.id AND pa.account_status='ACTIVE'
+ AND NOT EXISTS(SELECT 1 FROM publications p WHERE p.variant_id=v.id AND p.platform=pa.platform AND p.status!='SUPERSEDED'))`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	ids := map[string]bool{}
+	for rows.Next() {
+		var id string
+		if err = rows.Scan(&id); err != nil {
+			return nil, err
+		}
+		ids[id] = true
+	}
+	return ids, rows.Err()
+}

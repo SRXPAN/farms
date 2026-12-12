@@ -66,6 +66,10 @@ func (e *Engine) generateTopicVideos(ctx context.Context, topicID string, count 
 		return res, fmt.Errorf("замало чистих планів (%d < %d): запустіть Scout Footage або позначте шоти як добрі в галереї", len(pool), storyMinShots)
 	}
 	pool = pool[:min(len(pool), storyMaxShots)]
+	feedback, err := e.Store.Feedback(ctx, t.BrandID)
+	if err != nil {
+		return res, err
+	}
 	prompt, err := llm.LoadPrompt(filepath.Join(e.Root, "config", "prompts"), "topic_storyboard")
 	if err != nil {
 		return res, err
@@ -83,7 +87,7 @@ func (e *Engine) generateTopicVideos(ctx context.Context, topicID string, count 
 		vars := map[string]string{
 			"brand_name": brand.Name, "niche": brand.Niche, "persona_prompt": orDash(brand.PersonaPrompt),
 			"topic": t.Query, "language": t.Language, "fresh_context": freshContext(pool),
-			"used_angles": usedAngles(angles), "shots": shotMenu(pool), "min_words": fmt.Sprint(minW),
+			"used_angles": storyMemory(angles, feedback), "shots": shotMenu(pool), "min_words": fmt.Sprint(minW),
 			"max_words": fmt.Sprint(maxW), "target_sec": fmt.Sprint(storyTargetSec), "min_scenes": fmt.Sprint(storyMinScenes),
 			"max_scenes": fmt.Sprint(storyMaxScenes), "cta_text": orDash(brand.CTAText),
 		}
@@ -189,6 +193,14 @@ func freshContext(pool []db.TopicShot) string {
 		return "none"
 	}
 	return strings.Join(titles, "\n")
+}
+
+func storyMemory(angles []db.TopicAngle, feedback string) string {
+	memory := usedAngles(angles)
+	if feedback != "" {
+		memory += "\n" + feedback
+	}
+	return memory
 }
 
 func usedAngles(angles []db.TopicAngle) string {

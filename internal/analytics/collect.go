@@ -1,0 +1,231 @@
+// Package analytics collects bounded public snapshots via the managed ingestion adapter.
+package analytics
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"log/slog"
+	"net/url"
+	"os"
+	"path/filepath"
+	"strings"
+	"time"
+
+	"farms/internal/config"
+	"farms/internal/db"
+	"farms/internal/diskguard"
+	"farms/internal/events"
+	"farms/internal/models"
+	"farms/internal/runner"
+	"farms/internal/shield"
+	"farms/internal/toolchain"
+)
+
+var ErrIncomplete = errors.New("partial metrics")
+
+type Collector struct {
+	Root, Lock string
+	Store      *db.Store
+	Config     config.Config
+	Bot        shield.Alerts
+	fetch      func(context.Context, string, string) (map[string]any, error)
+	next       time.Time
+}
+
+func (c *Collector) read(ctx context.Context, mode, raw string) (map[string]any, error) {
+	if d := time.Until(c.next); d > 0 {
+		select {
+		case <-ctx.Done():
+			return nil, ctx.Err()
+		case <-time.After(d):
+		}
+	}
+	defer func() { c.next = time.Now().Add(4 * time.Second) }()
+	if c.fetch != nil {
+		return c.fetch(ctx, mode, raw)
+	}
+	root, err := filepath.Abs(c.Root)
+	if err != nil {
+		return nil, err
+	}
+	dir := filepath.Join(root, "adapters", "ingestion", "yt_dlp")
+	manifest, err := runner.LoadManifest(filepath.Join(dir, "adapter.json"))
+	if err != nil {
+		return nil, err
+	}
+	temp := filepath.Join(root, "temp")
+	if err = os.MkdirAll(temp, 0700); err != nil {
+		return nil, err
+	}
+	work, err := os.MkdirTemp(temp, "metadata-")
+	if err != nil {
+		return nil, err
+	}
+	defer os.RemoveAll(work)
+	r := runner.New(nil, nil, events.NewRedactor(c.Config.SecretValues()...), slog.New(slog.NewTextHandler(io.Discard, nil))).WithToolchain(toolchain.Resolve(root))
+	ctx, cancel := context.WithTimeout(ctx, 90*time.Second)
+	defer cancel()
+	out, err := r.Execute(ctx, runner.Call{Manifest: manifest, AdapterDir: dir, Request: models.AdapterRequest{
+		JobID: "read_" + mode, Stage: models.StageIngestion, SchemaVersion: "1.1", Workdir: work, Payload: map[string]any{"mode": mode, "url": raw}}})
+	if err != nil || out.Result == nil {
+		return nil, errors.New("yt-dlp: metadata unavailable")
+	}
+	return out.Result.Data, nil
+}
+
+func parse(data map[string]any) (db.Metric, error) {
+	var v struct {
+		Views    *int64 `json:"view_count"`
+		Likes    *int64 `json:"like_count"`
+		Comments *int64 `json:"comment_count"`
+	}
+	b, err := json.Marshal(data)
+	if err != nil || json.Unmarshal(b, &v) != nil || v.Views == nil || *v.Views < 0 {
+		return db.Metric{}, errors.New("missing or invalid views")
+	}
+	return db.Metric{Views: v.Views, Likes: v.Likes, Comments: v.Comments}, nil
+}
+
+func publicURL(raw, platform string) bool {
+	u, e := url.Parse(raw)
+	if e != nil || u.User != nil || u.Scheme != "https" || u.Port() != "" {
+		return false
+	}
+	host := strings.TrimPrefix(strings.ToLower(u.Hostname()), "www.")
+	return platform == "youtube" && (host == "youtube.com" || host == "youtu.be" || host == "m.youtube.com") || platform == "tiktok" && host == "tiktok.com"
+}
+
+func (c *Collector) guard(ctx context.Context) (*db.DaemonLock, error) {
+	lock, err := db.AcquireDaemonLock(c.Lock)
+	if err != nil {
+		return nil, err
+	}
+	if err = diskguard.EnsureLocked(ctx, c.Store, c.Root, c.Config); err != nil {
+		lock.Release()
+		if c.Bot != nil {
+			c.Bot.Notify(ctx, "disk", "Disk Guard · аналітику призупинено", "")
+		}
+		return nil, err
+	}
+	return lock, nil
+}
+
+func (c *Collector) Collect(ctx context.Context) (int, error) {
+	g, err := c.Config.Growth()
+	if err != nil {
+		return 0, err
+	}
+	lock, err := c.guard(ctx)
+	if err != nil {
+		return 0, err
+	}
+	defer lock.Release()
+	targets, err := c.Store.MetricTargets(ctx, time.Now())
+	if err != nil {
+		return 0, err
+	}
+	count := 0
+	checked := make(map[string]bool)
+	var problems []error
+	failures := 0
+	for _, p := range targets {
+		if ctx.Err() != nil {
+			return count, ctx.Err()
+		}
+		if err = c.Store.MarkCheck(ctx, p.ID, time.Now()); err != nil {
+			return count, err
+		}
+		if !publicURL(p.URL, p.Platform) {
+			problems = append(problems, fmt.Errorf("%s: unsupported public URL", p.ID))
+			continue
+		}
+		data, e := c.read(ctx, "metrics", p.URL)
+		m, bad := parse(data)
+		if e != nil || bad != nil {
+			problems = append(problems, fmt.Errorf("%s: немає метрик", p.ID))
+			failures++
+			if failures >= 3 {
+				break
+			}
+			continue
+		}
+		failures = 0
+		if err = c.Store.SaveMetric(ctx, p.ID, m, nil, time.Now()); err != nil {
+			return count, err
+		}
+		count++
+		// A slow or failed request for the next video must not delay a pause.
+		if err = shield.Check(ctx, c.Store, c.Bot, p.Account, g.MinViews, time.Now()); err != nil {
+			return count, err
+		}
+		checked[p.Account] = true
+	}
+	accounts, err := c.Store.Health(ctx, "")
+	if err != nil {
+		return count, err
+	}
+	for _, a := range accounts {
+		if checked[a.ID] {
+			continue
+		}
+		if err = shield.Check(ctx, c.Store, c.Bot, a.ID, g.MinViews, time.Now()); err != nil {
+			return count, err
+		}
+	}
+	if len(problems) > 0 {
+		return count, errors.Join(append(problems, ErrIncomplete)...)
+	}
+	return count, nil
+}
+
+func (c *Collector) Poll(ctx context.Context) error {
+	lock, err := c.guard(ctx)
+	if err != nil {
+		return err
+	}
+	defer lock.Release()
+	channels, err := c.Store.Channels(ctx)
+	if err != nil {
+		return err
+	}
+	var problems []error
+	checked := 0
+	for _, ch := range channels {
+		if ctx.Err() != nil {
+			return ctx.Err()
+		}
+		last, _ := db.ParseTime(ch.Last)
+		if ch.Status != "ACTIVE" || time.Since(last) < time.Duration(ch.Minutes)*time.Minute {
+			continue
+		}
+		if checked >= 5 {
+			break
+		}
+		checked++
+		if err = c.Store.MarkPoll(ctx, ch.ID, time.Now()); err != nil {
+			return err
+		}
+		if !publicURL(ch.URL, ch.Platform) {
+			continue
+		}
+		data, e := c.read(ctx, "channel", ch.URL)
+		if e != nil {
+			problems = append(problems, fmt.Errorf("%s: poll failed", ch.ID))
+			continue
+		}
+		videos, _ := data["videos"].([]any)
+		for _, item := range videos {
+			raw, _ := item.(string)
+			if !publicURL(raw, ch.Platform) {
+				continue
+			}
+			if _, _, e = c.Store.AddOrGetSource(ctx, raw, time.Now()); e != nil {
+				problems = append(problems, fmt.Errorf("%s: insert failed", ch.ID))
+			}
+		}
+	}
+	return errors.Join(problems...)
+}

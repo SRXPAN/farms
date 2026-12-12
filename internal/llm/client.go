@@ -57,9 +57,14 @@ func NewClient(cfg config.Config, cache *Cache, redactor *events.Redactor) *Clie
 		redactor = events.NewRedactor(cfg.SecretValues()...)
 	}
 	c := &Client{
-		cfg:            cfg,
-		primary:        cfg.PrimaryLLM(),
-		httpClient:     &http.Client{Timeout: 90 * time.Second},
+		cfg:     cfg,
+		primary: cfg.PrimaryLLM(),
+		httpClient: &http.Client{Timeout: 90 * time.Second, CheckRedirect: func(req *http.Request, via []*http.Request) error {
+			if len(via) >= 10 || req.URL.Host != via[0].URL.Host || req.URL.Scheme != via[0].URL.Scheme {
+				return http.ErrUseLastResponse
+			}
+			return nil
+		}},
 		cache:          cache,
 		redactor:       redactor,
 		now:            time.Now,

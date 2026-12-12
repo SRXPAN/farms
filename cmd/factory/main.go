@@ -19,7 +19,7 @@ import (
 )
 
 // Version identifies the current build of the factory CLI.
-const Version = "0.3.0-phase3b"
+const Version = "0.4.0-phase4"
 
 func main() {
 	_ = toolchain.Resolve(".").ActivateProcess()
@@ -34,6 +34,8 @@ func run(args []string, stdout, stderr io.Writer, logger *slog.Logger) int {
 	}
 
 	switch args[0] {
+	case "daemon", "metrics", "channel", "shield", "topic", "reply", "meta":
+		return growthCLI(args, stdout, stderr)
 	case "backup", "cleanup":
 		return maintenance(args[0], args[1:], stdout, stderr)
 	case "doctor":
@@ -203,6 +205,13 @@ func printUsage(w io.Writer) {
   account   Керування акаунтами платформ: add | list | pause | resume | ban
   source    Керування донорами: add <url> | list
   outbox    Експорт/список ручних публікацій (manual_outbox)
+  daemon    Фоновий цикл без HTTP
+  channel add --brand ID --url URL [--interval 60] | channel list
+  topic auto [--posts 1] [--shots 8] ID on|off
+  metrics collect | metrics clicks PUBLICATION_ID TOTAL
+  shield status [ID] | shield reset ID
+  reply "comment"    Локальна чернетка
+  meta create|status|publish instagram|threads [CONTAINER_ID]
   account login <account_id>
   publish --due [--dry-run] [--account ID] [--visibility MODE]
   publish   Підтвердження публікації: publish confirm <publication_id> --url <post_url>

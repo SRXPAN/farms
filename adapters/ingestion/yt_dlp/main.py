@@ -274,6 +274,13 @@ def process_request(req: AdapterRequest) -> AdapterResult:
         emit_step(req, "DONE", 100, "dry-run завершено")
         return AdapterResult(ok=True, data={"dry_run": True, "mode": mode, "url": req.payload.get("url")})
 
+    if mode in ("metrics", "channel"):
+        from growth import extract
+
+        try:
+            return AdapterResult(ok=True, data=extract(mode, str(req.payload["url"]), run_ytdlp))
+        except (ValueError, KeyError, TypeError, AttributeError, OSError):
+            return AdapterResult(ok=False, error_code="TRANSIENT_ERROR", error_reason="metadata unavailable")
     if mode == "cut_section":
         return handle_cut_section(req, workdir)
     return handle_ingest(req, workdir)

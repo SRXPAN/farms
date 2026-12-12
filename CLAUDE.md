@@ -1,13 +1,13 @@
 # CLAUDE.md — FAST-CORE FRANKENSTEIN CONTENT FACTORY CONSTITUTION
 
-Версія конституції 3B. Активна Фаза 3, Блок 3B.
+Версія 0.4.0-phase4. Активна Фаза 4 — автономний цикл та аналітика.
 
 Ти — Senior Solution Architect та Lead Systems/AI Engineer. Будуємо локальну систему: донор -> нарізка або ремікс -> до 10 брендів -> короткі вертикальні відео (YouTube Shorts, TikTok, Reels, Threads, X).
 
 **«Fast-Core Frankenstein Farm»:**
 - **Ядро на Go (`go 1.23+`)** — єдиний `factory.exe`: SQLite (`modernc.org/sqlite`), оркестратор рецептів, черги, Content Sanity Gate, валідатор, диспетчер процесів (Windows Job Objects), локальний Workbench UI.
 - **Ізольовані адаптери (`adapters/<stage>/<name>/`)** — не пишемо з нуля те, що вирішили open-source інструменти (`yt-dlp`, `faster-whisper`, FFmpeg/libass, `ExifTool`…). Кожен живе у власному середовищі (`binary` або `uv` + Python 3.11) і говорить із ядром лише через JSON/JSONL-контракт.
-- **Local-First:** оркестрація, БД, черги, медіа й рендер — 100% локально. Зовнішні сервіси — лише хмарний LLM API (Gemini/OpenAI, якщо не локальна модель), Telegram Bot API у 3A, YouTube Studio, TikTok Studio й проксі у 3B, а з наступних фаз — R2, редирект-домен. Для Фази 2.7 дозволено також `edge-tts` (хмарний TTS Microsoft, без навантаження на GPU; локальний `kokoro` — опція на майбутнє).
+- **Local-First:** оркестрація, БД, черги, медіа й рендер — 100% локально. Зовнішні сервіси — лише хмарний LLM API (Gemini/OpenAI, якщо не локальна модель), Telegram Bot API у 3A, YouTube Studio, TikTok Studio й проксі у 3B, опційні Instagram Graph / Threads у Фазі 4, а з наступних фаз — R2, редирект-домен. Для Фази 2.7 дозволено також `edge-tts` (хмарний TTS Microsoft, без навантаження на GPU; локальний `kokoro` — опція на майбутнє).
 
 **Режими продукту:** (1) донорський `long_talking_basic` (Фаза 2); (2) **Topic-First Autopilot** (`topic_autopilot`, Фаза 2.7): тема (напр. `"GTA 6"`) -> чисті вихідники -> Gemini Vision тегує плани -> сценарій + кадрівка з пам'яттю кутів -> edge-tts -> монтаж по сценах. Ролики обох режимів зараховуються в інформаційний лічильник MVP (20 відео, без блокування Фази 3).
 
@@ -84,7 +84,7 @@
 - У `adapters/publisher/camoufox_browser/` виконайте один раз `uv sync --locked --python 3.11` та `uv run --locked python -m camoufox fetch`. Перевірте `factory doctor`. Команда `factory account login <account_id>` відкриє Studio. Увійдіть у потрібний канал вручну, пройдіть 2FA та перевірте вибраний акаунт.
 - Run / Export створює SCHEDULED. `factory publish --due --dry-run` показує кількість, `factory publish --due [--account ID] [--visibility private]` і Telegram `/publish` запускають чергу одноразово під `factory.lock`. EXPORTED можна відправити тільки явно з таблиці Outbox. Вікно у часовому поясі бренду, денний ліміт включає чернетки.
 - Перед фінальним кліком Go повторно перевіряє допуск і фіксує commit point. Успіх — PUBLISHED з URL або DRAFT_UPLOADED для TikTok. ACTION_REQUIRED зупиняє автоматичні повтори. Спершу перевірте результат у Studio, потім відновіть сесію через Login. Нова сесія не перевідправляє проблемний ролик.
-- Інші драйвери (`official_api`, `android-adb`), CTA-стратегія й аналітика — `docs/future_phases.md`.
+- Інші драйвери (`android-adb`), CTA-стратегія й аналітика — `docs/future_phases.md`.
 
 ### 2.6. Topic-First Autopilot (Фаза 2.7)
 - **Один конвеєр:** тема має синтетичне джерело `src_<topic_id>` (`origin_platform=topic`, `CLIPPED`, ніколи не re-fanout); кожен ролик = кліп-слот + варіант `topic_autopilot` у статусі `MUTATED` зі сторібордом у `script_json`. Далі звичайний прохід: TTS + `multi_scene` (`RENDERING -> RENDERED`) -> валідатор -> Approve -> Outbox -> Publish (CAS, retry, recovery, Drip-Feed — без змін).
@@ -141,6 +141,17 @@
 - `factory backup` і добовий розклад використовують `data/backup.lock` та `VACUUM INTO` на writer поза транзакцією. Після синхронізації й `quick_check` файл `.part` отримує ім’я `backups/factory_YYYYMMDD_HHMMSS.db` (UTC). Зберігається `BACKUP_KEEP_COUNT` копій (14). Копія охоплює лише SQLite. Відео й конфігурація зберігаються окремо.
 - Заповни `TELEGRAM_BOT_TOKEN` та `TELEGRAM_CHAT_ID` і перезапусти `factory ui`. Порожнє поле вимикає бота. Використовуй приватний чат. Дозвіл надається всьому чату, включно з учасниками групи. Помилки HTTP не містять URL або відповіді Telegram. `doctor` перевіряє `getMe` та формат ID, без тестового повідомлення.
 - `/status` показує локальний стан, `/topics` — ідентифікатори й чисті плани, `/generate <slug або ID> [1–5]` працює через той самий запуск, що й Topics. `/approve <variant_id>` переводить REVIEW_BUFFER у READY. Reject переводить REVIEW_BUFFER або READY без чинних публікацій у QUARANTINE зі збереженням файлів. `/backup` та `/cleanup` виконують відповідні операції. Повторні алерти одного типу або варіанта обмежені 10 хв у межах процесу.
+
+### 5.2. Автономний цикл і аналітика (Фаза 4)
+
+- `factory daemon` працює до Ctrl+C без HTTP. `factory ui` запускає той самий цикл. Один власник `data/scheduler.lock` обслуговує Telegram, бекапи й таймери. Окремий `data/factory.lock` серіалізує роботи з Disk Guard. Щоденні бекапи та прибирання залишаються активними незалежно від автопілота.
+- `AUTOPILOT_ENABLED=false` за замовчуванням. `/autopilot on` дозволяє всі автоматичні дії до перезапуску, включно з відправленням SCHEDULED у Studio за видимістю акаунта. `/autopilot off` скасовує поточний цикл. Уже відправлений запит скасувати неможливо. Після перезапуску діє .env. Тік `AUTOPILOT_TICK_SEC=300` (30–86400 с) після завершення проходу.
+- Для теми виконайте `factory topic auto --posts 2 --shots 8 <topic_id> on`. Вимкнення — `factory topic auto <topic_id> off`. Квота враховує всі створені за місцеву добу варіанти теми. Слоти рівномірні по добі бренду, одна спроба на слот. Якщо планів недостатньо, спочатку Scout. Генерація ізольована, зберігає правила схвалення бренду. Публікація окремо перевіряє вікно й ліміт акаунта.
+- `factory channel add --brand <brand_id> --url https://www.youtube.com/@example --interval 60`, `factory channel list`. Підтримано також TikTok @handle. Повторне додавання оновлює інтервал у хвилинах. Вибірка до 10 останніх записів каналу з відомою датою за 14 днів. Дата YouTube може бути наближеною. Знайдені донори потрапляють у спільну чергу sources з дедуплікацією, їх обробляє звичайний Run.
+- `factory metrics collect` перевіряє до 20 PUBLISHED YouTube / TikTok за 14 днів, переважно раз на 6 годин, із додатковою перевіркою після 24 годин. Пауза 4 с між запитами, зупинка після трьох послідовних помилок. `factory metrics clicks <publication_id> <total>` записує накопичену кількість кліків. `/stats` показує останні зрізи та стан Shield. Сценарій отримує до 3 сильних і 2 слабких ракурсів бренду за сумою останніх переглядів по платформах.
+- Shield перевіряє три останні публікації віком від 24 годин. Кожна повинна мати вимір після 24 годин нижче `SHADOWBAN_MIN_VIEWS=50`. Відсутні дані переривають серію. Низьке охоплення є сигналом для паузи, причини невідомі. COOLDOWN триває 48 годин до наступної перевірки. `factory shield status [account_id]`, `factory shield reset <account_id>` або `/reset <account_id>`. Попередня серія після скидання не враховується. Пауза оператора зберігається.
+- `factory reply "текст коментаря"` друкує чернетку через локальний LM Studio та GPU_LOCK без хмарного fallback і без надсилання.
+- За потреби задайте META_ACCESS_TOKEN і відповідний IG_USER_ID або THREADS_USER_ID для токена вибраної платформи. Doctor перевіряє конфігурацію локально. `factory meta create instagram` або `factory meta create threads` читає зі stdin JSON з полями `video_url` (доступний із мережі HTTPS) і `caption`. `factory meta status <platform> <container_id>` перевіряє обробку. Лише явний `factory meta publish <platform> <container_id>` відправляє готовий контейнер. Автопілот не викликає Meta.
 
 ## 6. ОБОВ'ЯЗКОВІ ТЕСТИ
 - **Go Core:** переходи 5 машин станів; ідемпотентність унікальних ключів; конкурентний CAS (2 горутини -> рівно один переможець без `database is locked`); `recover_stuck_jobs()`; `AcquireOrdered`; **`proc_windows.go`** (tree kill + закриття pipe-хендлів); watchdog; батч `items[]` + ізоляція часткового збою; абсолютний `workdir`; Re-fanout і мовний фільтр брендів; суворий рендерер промптів; кеш `data/cache/`; Sanity Gate; `ffprobe` валідатор; Drip-Feed по `source_id` + Jitter; ізоляція битого пакета outbox; межі кліпів `<= 60 с`; провайдери LLM (`GPU_LOCK` лише локально, JSON-mode fallback); doctor по обраному провайдеру; захист і медіа Workbench.

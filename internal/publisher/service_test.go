@@ -2,7 +2,6 @@ package publisher
 
 import (
 	"context"
-	"farms/internal/events"
 	"os"
 	"path/filepath"
 	"strings"
@@ -11,6 +10,7 @@ import (
 
 	"farms/internal/config"
 	"farms/internal/db"
+	"farms/internal/events"
 	"farms/migrations"
 )
 
@@ -236,6 +236,27 @@ func TestExportedOnlyWithExplicitSelection(t *testing.T) {
 		t.Fatal(r, e)
 	}
 	if r, e := s.Run(ctx, Options{Publication: pub}); e != nil || r.Published != 1 {
+		t.Fatal(r, e)
+	}
+}
+
+func TestShieldBlocksDue(t *testing.T) {
+	ctx := context.Background()
+	s, id, _ := fixture(t, "youtube")
+	if _, e := s.Store.Writer().Exec("UPDATE platform_accounts SET health_status='COOLDOWN' WHERE id=?", id); e != nil {
+		t.Fatal(e)
+	}
+	s.execute = func(context.Context, string, request) (outcome, error) {
+		t.Fatal("unexpected browser")
+		return outcome{}, nil
+	}
+	if r, e := s.Run(ctx, Options{}); e != nil || r.Blocked != 1 || r.Due != 0 {
+		t.Fatal(r, e)
+	}
+	if e := s.Store.ResetHealth(ctx, id, s.now()); e != nil {
+		t.Fatal(e)
+	}
+	if r, e := s.Run(ctx, Options{DryRun: true}); e != nil || r.Due != 1 {
 		t.Fatal(r, e)
 	}
 }
