@@ -1,4 +1,4 @@
-// Package server hosts the Phase 2.5 Visual Workbench: an embedded, loopback-only web UI over the
+// Package server hosts the Workbench UI 2.0: an embedded, loopback-only web UI over the
 // Go core (doctor, brands/accounts, pipeline runs, outbox preview) with Server-Sent Events logs.
 package server
 
@@ -106,6 +106,7 @@ func (s *Server) routes() error {
 	s.mux.HandleFunc("POST /api/publications/{id}/confirm", s.handleConfirm)
 	s.mux.HandleFunc("POST /api/publications/{id}/open-folder", s.handleOpenFolder)
 	s.mux.HandleFunc("GET /media/variant/{id}/{kind}", s.handleMedia)
+	s.workbenchRoutes()
 	s.topicRoutes()
 	s.maintenanceRoutes()
 	return nil
@@ -132,7 +133,7 @@ func staticHandler(fsys fs.FS) http.Handler {
 		}
 		w.Header().Set("Cache-Control", "no-cache")
 		w.Header().Set("Content-Security-Policy",
-			"default-src 'self'; img-src 'self' data:; media-src 'self'; style-src 'self'; script-src 'self'; connect-src 'self'; frame-ancestors 'none'")
+			"default-src 'self'; img-src 'self' data:; media-src 'self' blob:; style-src 'self'; script-src 'self'; connect-src 'self'; frame-ancestors 'none'")
 		files.ServeHTTP(w, r)
 	})
 }
@@ -235,6 +236,9 @@ func (s *Server) guard(next http.Handler) http.Handler {
 		w.Header().Set("X-Content-Type-Options", "nosniff")
 		w.Header().Set("X-Frame-Options", "DENY")
 		w.Header().Set("Referrer-Policy", "no-referrer")
+		if strings.HasPrefix(r.URL.Path, "/api/") && r.URL.Path != "/api/events/stream" {
+			w = s.jsonGuard(w)
+		}
 		next.ServeHTTP(w, r)
 	})
 }
@@ -246,6 +250,9 @@ func (s *Server) loadConfig() (config.Config, error) {
 func writeJSON(w http.ResponseWriter, status int, v any) {
 	w.Header().Set("Content-Type", "application/json; charset=utf-8")
 	w.Header().Set("Cache-Control", "no-store")
+	if g, ok := w.(*guardedJSON); ok {
+		v = g.clean(v)
+	}
 	w.WriteHeader(status)
 	_ = json.NewEncoder(w).Encode(v)
 }
@@ -255,10 +262,13 @@ func writeErr(w http.ResponseWriter, status int, err error) {
 }
 
 func decodeJSON(r *http.Request, v any) error {
-	dec := json.NewDecoder(io.LimitReader(r.Body, 1<<20))
+	dec := json.NewDecoder(http.MaxBytesReader(nil, r.Body, 1<<20))
 	dec.DisallowUnknownFields()
 	if err := dec.Decode(v); err != nil {
-		return fmt.Errorf("некоректний JSON: %w", err)
+		return errors.New("некоректний JSON")
+	}
+	if dec.Decode(new(any)) != io.EOF {
+		return errors.New("очікується один JSON-об’єкт")
 	}
 	return nil
 }

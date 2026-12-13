@@ -99,7 +99,7 @@ func (s *Store) ListVariantsByStatus(ctx context.Context, status string, now tim
 SELECT id, clip_id, brand_id, recipe_id, language, hook_type, voice_id, template_id,
        script_json, tts_duration_sec, video_path, cover_path, duration_sec, status,
        retry_count, created_at, updated_at
-FROM variants WHERE status = ? AND (next_retry_at IS NULL OR next_retry_at <= ?)
+FROM variants WHERE status = ? AND storyboard_hold=0 AND (next_retry_at IS NULL OR next_retry_at <= ?)
 ORDER BY created_at ASC, id ASC`
 	return queryVariants(ctx, s.reader, q, status, FormatTime(now))
 }

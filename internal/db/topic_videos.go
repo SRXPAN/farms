@@ -21,6 +21,10 @@ func TopicSourceID(topicID string) string { return "src_" + topicID }
 // CreateTopicVideo creates the synthetic source (once per topic), a READY clip slot and a MUTATED
 // variant carrying the storyboard JSON. The next pipeline pass renders it (TTS + multi_scene).
 func (s *Store) CreateTopicVideo(ctx context.Context, t Topic, voiceID, storyboardJSON string, now time.Time) (Variant, error) {
+	return s.CreateStoryboard(ctx, t, voiceID, storyboardJSON, false, now)
+}
+
+func (s *Store) CreateStoryboard(ctx context.Context, t Topic, voiceID, storyboardJSON string, hold bool, now time.Time) (Variant, error) {
 	ts := FormatTime(now)
 	srcID := TopicSourceID(t.ID)
 	var v Variant
@@ -48,9 +52,9 @@ VALUES(?, ?, ?, ?, ?, 'READY', ?, ?)`, clipID, srcID, seq*1000, seq*1000+999, To
 			TemplateID: "default", ScriptJSON: storyboardJSON, Status: "MUTATED", CreatedAt: ts, UpdatedAt: ts,
 		}
 		_, err := conn.ExecContext(ctx, `
-INSERT INTO variants(id, clip_id, brand_id, recipe_id, language, hook_type, voice_id, template_id, script_json, status, created_at, updated_at)
-VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, 'MUTATED', ?, ?)`,
-			v.ID, v.ClipID, v.BrandID, v.RecipeID, v.Language, v.HookType, v.VoiceID, v.TemplateID, v.ScriptJSON, ts, ts)
+INSERT INTO variants(id, clip_id, brand_id, recipe_id, language, hook_type, voice_id, template_id, script_json, status, created_at, updated_at, storyboard_hold)
+VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, 'MUTATED', ?, ?, ?)`,
+			v.ID, v.ClipID, v.BrandID, v.RecipeID, v.Language, v.HookType, v.VoiceID, v.TemplateID, v.ScriptJSON, ts, ts, hold)
 		return err
 	})
 	return v, err

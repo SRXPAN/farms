@@ -3,7 +3,6 @@
   const { el, api } = FW;
   const MAX_LOG = 400;
   let pollTimer = null;
-
   function passport(src) {
     try { return JSON.parse(src.triage_json || '{}'); } catch (_) { return {}; }
   }
@@ -30,14 +29,14 @@
     const btns = ['run-btn', 'dry-run-btn'].map((id) => document.getElementById(id));
     btns.forEach((b) => { if (b) b.disabled = run.running; });
     if (!out) return;
+    if (run.running !== FW.wasRunningPipeline) schedulePoll(run.running);
+    FW.wasRunningPipeline = run.running;
     const kind = run.kind || (run.dry_run ? 'Dry-Run' : 'Run');
     if (run.running) { out.textContent = kind + ' виконується з ' + FW.fmtTime(run.started_at) + '…'; return; }
     if (!run.finished_at) { out.textContent = 'Конвеєр ще не запускався в цій сесії UI.'; return; }
     const warns = ((run.summary || {}).warnings || []).length;
     out.textContent = (run.error ? '✗ ' + run.error + ' · ' : '✓ ') + 'остання задача ' + kind + ' (' +
       FW.fmtTime(run.finished_at) + '): ' + (run.message || '') + (warns ? ', попереджень: ' + warns : '');
-    if (run.running !== FW.wasRunningPipeline) schedulePoll(run.running);
-    FW.wasRunningPipeline = run.running;
   });
 
   function schedulePoll(running) {
@@ -47,13 +46,12 @@
 
   async function startRun(btn, dryRun) {
     await FW.busy(btn, async () => {
-      await api('POST', '/api/run', { dry_run: dryRun });
-      FW.toast((dryRun ? 'Dry-Run' : 'Run') + ' запущено — дивіться «Живі події»', 'ok');
-      schedulePoll(true);
+      FW.track(await api('POST', '/api/run', { dry_run: dryRun }));
     });
   }
 
   async function show() {
+    FW.channels();
     try {
       const [sources, clips, variants] = await Promise.all([
         api('GET', '/api/sources'), api('GET', '/api/clips'), api('GET', '/api/variants'),
@@ -80,11 +78,11 @@
       FW.mount('variants-table', FW.table([
         { label: 'ID', render: (v) => el('span', { class: 'mono', text: v.id }) },
         { label: 'Бренд', render: (v) => v.brand_name },
-        { label: 'Статус', render: (v) => FW.badge(v.status) },
+        { label: 'Статус', render: (v) => FW.badge(v.storyboard_hold ? 'Чернетка' : v.status) },
         { label: 'Тривалість', render: (v) => FW.fmtSec(v.duration_sec) },
         { label: 'Публікація', render: (v) => (v.publication_status ? FW.badge(v.publication_status) : '') },
         { label: 'Помилка', cls: 'err', render: (v) => FW.errText(v.error_code, v.error_reason) },
-        { label: '', render: (v) => FW.retryCell('variant', v) },
+        { label: '', render: (v) => el('div', { class: 'row wrap' }, FW.editButton(v), FW.retryCell('variant', v)) },
       ], variants, 'Варіантів ще немає.'));
     } catch (e) { FW.toast(e.message, 'error'); }
   }

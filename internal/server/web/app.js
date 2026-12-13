@@ -46,7 +46,7 @@ FW.toast = function (msg, kind) {
 
 FW.statusClass = function (s) {
   s = String(s || '');
-  if (/^(FAILED|QUARANTINE|NEEDS_HUMAN|BANNED|FAIL)$/.test(s)) return 'bad';
+  if (/^(FAILED|QUARANTINE|NEEDS_HUMAN|BANNED|ACTION_REQUIRED|SHADOWBAN_SUSPECTED|FAIL)$/.test(s)) return 'bad';
   if (/ING$|^RUNNING$/.test(s)) return 'run';
   if (/^(PENDING|SCHEDULED|REVIEW_BUFFER|NEW|PAUSED|WARMING_UP|COOLDOWN|WARN)$/.test(s)) return 'wait';
   if (s) return 'ok';
@@ -150,7 +150,11 @@ function connectEvents() {
     const pill = document.getElementById('run-pill');
     pill.textContent = run.running ? 'Задача: ' + (run.kind || 'Run') + '…' : 'Конвеєр: idle';
     pill.classList.toggle('running', run.running);
-    if (FW.lastRunning && !run.running) FW.emit('refresh');
+    if (!run.running && run.finished_at && FW.pendingJob === run.started_at) {
+      FW.pendingJob = null;
+      FW.toast(run.error || run.message || 'Готово', run.error ? 'error' : 'ok');
+      FW.emit('refresh');
+    } else if (FW.lastRunning && !run.running) FW.emit('refresh');
     FW.lastRunning = run.running;
     FW.emit('run', run);
   });

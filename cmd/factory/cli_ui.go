@@ -20,7 +20,7 @@ import (
 	"farms/internal/toolchain"
 )
 
-// runUI starts the Phase 2.5 Visual Workbench on HTTP_ADDR (loopback only) and opens the browser.
+// runUI starts Workbench UI 2.0 on HTTP_ADDR (loopback only) and opens the browser.
 func runUI(args []string, stdout, stderr io.Writer, logger *slog.Logger) int {
 	fs := flag.NewFlagSet("ui", flag.ContinueOnError)
 	fs.SetOutput(stderr)

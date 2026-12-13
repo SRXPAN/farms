@@ -22,10 +22,13 @@ type Topic struct {
 	CreatedAt       string   `json:"created_at"`
 	UpdatedAt       string   `json:"updated_at"`
 	// Aggregates filled by ListTopics.
-	ShotsClean    int `json:"shots_clean"`
-	ShotsRejected int `json:"shots_rejected"`
-	ShotsUntagged int `json:"shots_untagged"`
-	AnglesUsed    int `json:"angles_used"`
+	ShotsClean       int  `json:"shots_clean"`
+	ShotsRejected    int  `json:"shots_rejected"`
+	ShotsUntagged    int  `json:"shots_untagged"`
+	AnglesUsed       int  `json:"angles_used"`
+	AutopilotEnabled bool `json:"autopilot_enabled"`
+	PostsPerDay      int  `json:"posts_per_day"`
+	MinCleanShots    int  `json:"min_clean_shots"`
 }
 
 // TopicAngle remembers an angle already turned into a video so storyboards never repeat it.
@@ -65,7 +68,7 @@ func (s *Store) CreateTopic(ctx context.Context, brandID, query string, modifier
 	modsJSON, _ := json.Marshal(clean)
 	ts := FormatTime(now)
 	t := Topic{ID: "top_" + shortHashHex(brandID+":"+strings.ToLower(query), 12), BrandID: brandID, Query: query,
-		SearchModifiers: clean, Language: brand.Language, Status: TopicNew, CreatedAt: ts, UpdatedAt: ts}
+		SearchModifiers: clean, Language: brand.Language, Status: TopicNew, PostsPerDay: 1, MinCleanShots: 8, CreatedAt: ts, UpdatedAt: ts}
 	err = s.WithWriteTx(ctx, func(conn *sql.Conn) error {
 		_, iErr := conn.ExecContext(ctx, `
 INSERT INTO topics(id, brand_id, query, search_modifiers, language, status, created_at, updated_at)
@@ -84,14 +87,14 @@ SELECT t.id, t.brand_id, t.query, t.search_modifiers, t.language, t.status, COAL
        (SELECT COUNT(*) FROM topic_shots s WHERE s.topic_id = t.id AND s.is_clean = 1),
        (SELECT COUNT(*) FROM topic_shots s WHERE s.topic_id = t.id AND s.is_clean = 0),
        (SELECT COUNT(*) FROM topic_shots s WHERE s.topic_id = t.id AND s.is_clean IS NULL),
-       (SELECT COUNT(*) FROM topic_angles a WHERE a.topic_id = t.id)
+       (SELECT COUNT(*) FROM topic_angles a WHERE a.topic_id = t.id), t.autopilot_enabled,t.posts_per_day,t.min_clean_shots
 FROM topics t`
 
 func scanTopic(r rowScanner) (Topic, error) {
 	var t Topic
 	var mods string
 	err := r.Scan(&t.ID, &t.BrandID, &t.Query, &mods, &t.Language, &t.Status, &t.ErrorReason, &t.CreatedAt, &t.UpdatedAt,
-		&t.ShotsClean, &t.ShotsRejected, &t.ShotsUntagged, &t.AnglesUsed)
+		&t.ShotsClean, &t.ShotsRejected, &t.ShotsUntagged, &t.AnglesUsed, &t.AutopilotEnabled, &t.PostsPerDay, &t.MinCleanShots)
 	if err == nil {
 		_ = json.Unmarshal([]byte(mods), &t.SearchModifiers)
 	}

@@ -30,7 +30,12 @@ func (s *Server) handleTopics(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusInternalServerError, err)
 		return
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"topics": nonNil(list), "default_modifiers": pipeline.DefaultTopicModifiers})
+	drafts, err := s.opts.Store.StoryDrafts(r.Context())
+	if err != nil {
+		writeErr(w, 500, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"topics": nonNil(list), "drafts": drafts, "default_modifiers": pipeline.DefaultTopicModifiers})
 }
 
 func (s *Server) handleTopicCreate(w http.ResponseWriter, r *http.Request) {
@@ -95,10 +100,11 @@ func (s *Server) handleTopicScout(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusAccepted, snap)
 }
 
-// handleTopicGenerate writes storyboards ({"count": n}) and immediately renders them in one pass.
+// A single draft can be held for editing before any TTS or rendering.
 func (s *Server) handleTopicGenerate(w http.ResponseWriter, r *http.Request) {
 	var body struct {
-		Count int `json:"count"`
+		Count int  `json:"count"`
+		Draft bool `json:"draft"`
 	}
 	if err := decodeJSON(r, &body); err != nil {
 		writeErr(w, http.StatusBadRequest, err)
@@ -112,6 +118,21 @@ func (s *Server) handleTopicGenerate(w http.ResponseWriter, r *http.Request) {
 	opts, err := s.passOptions(true, false)
 	if err != nil {
 		writeErr(w, http.StatusBadRequest, err)
+		return
+	}
+	if body.Draft {
+		if body.Count != 1 {
+			invalid(w)
+			return
+		}
+		snap, err := s.startJob("Кадрівка · "+t.Query, false, func(ctx context.Context) (*pipeline.RunSummary, string, error) {
+			id, e := pipeline.DraftStory(ctx, opts, t.ID)
+			if e != nil {
+				return nil, "", fmt.Errorf("не вдалося створити кадрівку, перевірте чисті шоти та LLM")
+			}
+			return nil, "Чернетка " + id + " готова до редагування в Topics", nil
+		})
+		respondJob(w, snap, err)
 		return
 	}
 	snap, err := s.startGenerate(opts, t, body.Count)

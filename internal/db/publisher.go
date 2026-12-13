@@ -126,7 +126,7 @@ func session(ctx context.Context, c *sql.Conn, id, status, shot string) error {
 }
 
 // FinishBrowser records the publication and the circuit breaker in a single transaction.
-func (s *Store) FinishBrowser(ctx context.Context, id, account, state, link, shot string, now time.Time) error {
+func (s *Store) FinishBrowser(ctx context.Context, id, account, state, link, shot, visibility string, now time.Time) error {
 	return s.WithWriteTx(ctx, func(c *sql.Conn) error {
 		var code, reason, stamp any
 		status := "ACTIVE"
@@ -141,10 +141,10 @@ func (s *Store) FinishBrowser(ctx context.Context, id, account, state, link, sho
 			return fmt.Errorf("invalid browser outcome")
 		}
 		var found string
-		err := c.QueryRowContext(ctx, `UPDATE publications SET status=?,post_url=NULLIF(?,''),published_at=?,error_code=?,error_reason=?,
+		err := c.QueryRowContext(ctx, `UPDATE publications SET status=?,studio_visibility=?,post_url=NULLIF(?,''),published_at=?,error_code=?,error_reason=?,
  worker_boot_id=NULL,locked_at=NULL,next_retry_at=NULL,updated_at=?
  WHERE id=? AND account_id=? AND status='PUBLISHING' AND (commit_point_reached=1 OR ?='ACTION_REQUIRED') RETURNING id`,
-			state, link, stamp, code, reason, FormatTime(now), id, account, state).Scan(&found)
+			state, visibility, link, stamp, code, reason, FormatTime(now), id, account, state).Scan(&found)
 		if err != nil {
 			return err
 		}

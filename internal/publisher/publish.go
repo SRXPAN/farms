@@ -77,7 +77,7 @@ func (s Service) publish(ctx context.Context, a db.PublisherAccount, p db.Public
 		result.state = "ACTION_REQUIRED"
 		result.link = ""
 	}
-	if err = s.Store.FinishBrowser(context.WithoutCancel(ctx), p.ID, a.ID, result.state, result.link, result.shot, s.now()); err != nil {
+	if err = s.Store.FinishBrowser(context.WithoutCancel(ctx), p.ID, a.ID, result.state, result.link, result.shot, vis, s.now()); err != nil {
 		return "", err
 	}
 	if result.state == "ACTION_REQUIRED" {

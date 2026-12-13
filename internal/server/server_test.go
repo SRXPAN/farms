@@ -91,7 +91,7 @@ func TestStaticAssetsHaveExplicitTypes(t *testing.T) {
 	if !strings.Contains(body, "Farm Workbench") {
 		t.Error("index.html not embedded")
 	}
-	for _, tab := range []string{"dashboard", "registry", "pipeline", "outbox", "topics"} {
+	for _, tab := range []string{"dashboard", "registry", "pipeline", "outbox", "topics", "analytics"} {
 		if !strings.Contains(body, `data-tab="`+tab+`"`) || !strings.Contains(body, `id="tab-`+tab+`"`) {
 			t.Errorf("Workbench must expose the %q tab", tab)
 		}

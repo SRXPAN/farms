@@ -15,13 +15,15 @@ import (
 )
 
 type Loop struct {
-	Options  pipeline.PassOptions
-	Settings config.Growth
-	Warn     func(string)
-	mu       sync.Mutex
-	enabled  bool
-	cancel   context.CancelFunc
-	wake     chan struct{}
+	Options         pipeline.PassOptions
+	Settings        config.Growth
+	Warn            func(string)
+	mu              sync.Mutex
+	enabled         bool
+	online, running bool
+	next            time.Time
+	cancel          context.CancelFunc
+	wake            chan struct{}
 }
 
 func New(o pipeline.PassOptions, g config.Growth, warn func(string)) *Loop {
@@ -35,6 +37,7 @@ func (l *Loop) Set(enabled bool) {
 		return
 	}
 	l.enabled = enabled
+	l.next = time.Time{}
 	if !enabled && l.cancel != nil {
 		l.cancel()
 	}
@@ -46,17 +49,70 @@ func (l *Loop) Set(enabled bool) {
 	}
 }
 
+type Status struct {
+	Online  bool   `json:"online"`
+	Enabled bool   `json:"enabled"`
+	Running bool   `json:"running"`
+	Next    string `json:"next_tick"`
+}
+
+func (l *Loop) Status() Status {
+	if l == nil {
+		return Status{}
+	}
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	s := Status{Online: l.online, Enabled: l.online && l.enabled, Running: l.running}
+	if s.Enabled && !l.next.IsZero() {
+		s.Next = db.FormatTime(l.next)
+	}
+	return s
+}
+
+// Tick only advances an armed timer. It cannot enable a paused or unowned worker.
+func (l *Loop) Tick() bool {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	if !l.online || !l.enabled || l.running || l.next.IsZero() {
+		return false
+	}
+	l.next = time.Time{}
+	select {
+	case l.wake <- struct{}{}:
+	default:
+	}
+	return true
+}
+
 func (l *Loop) Run(ctx context.Context) {
+	l.mu.Lock()
+	l.online = true
+	l.mu.Unlock()
+	defer func() { l.mu.Lock(); l.online = false; l.running = false; l.mu.Unlock() }()
 	for ctx.Err() == nil {
 		l.mu.Lock()
 		tick, cancel := context.WithCancel(ctx)
 		l.cancel = cancel
 		enabled := l.enabled
+		l.running = enabled
+		l.next = time.Time{}
+		// A timer and a manual wake can arrive together. Consume both once.
+		select {
+		case <-l.wake:
+		default:
+		}
 		l.mu.Unlock()
 		if enabled {
 			l.cycle(tick)
 		}
 		cancel()
+		l.mu.Lock()
+		l.running = false
+		l.cancel = nil
+		if l.enabled && len(l.wake) == 0 {
+			l.next = time.Now().Add(l.Settings.Tick)
+		}
+		l.mu.Unlock()
 		select {
 		case <-ctx.Done():
 			return

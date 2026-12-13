@@ -174,8 +174,15 @@ func TestTopicAutopilotEndToEnd(t *testing.T) {
 	if !strings.Contains(prompts[len(prompts)-1], "Angle 1") {
 		t.Error("the second storyboard prompt must list the already used angle (topic memory)")
 	}
+	t.Run("single storyboard rerender", func(t *testing.T) {
+		testRenderEdit(t, eng, gen.Created)
+	})
+	draft, err := eng.generateStories(ctx, topic.ID, 1, true)
+	if err != nil || len(draft.Created) != 1 {
+		t.Fatal(draft, err)
+	}
 	sum, err := eng.RunOnce(ctx, "boot-topic", false)
-	if err != nil || sum.VariantsRendered != 2 || sum.PublicationsExported != 2 {
+	if err != nil || sum.VariantsRendered != 1 || sum.PublicationsExported != 2 {
 		t.Fatalf("render+export: %+v err=%v", sum, err)
 	}
 	for _, w := range sum.Warnings {
@@ -200,7 +207,10 @@ func TestTopicAutopilotEndToEnd(t *testing.T) {
 		used += sh.UsageCount
 	}
 	angles, _ := store.ListTopicAngles(ctx, topic.ID)
-	if used < 12 || len(angles) != 2 {
+	if v, err := store.GetVariantView(ctx, draft.Created[0]); err != nil || !v.StoryboardHold || v.Status != "MUTATED" || v.VideoPath != nil {
+		t.Fatalf("held storyboard consumed by Run: %v %v", v, err)
+	}
+	if used < 12 || len(angles) != 3 {
 		t.Errorf("shot usage and angle memory must be recorded: used=%d angles=%d", used, len(angles))
 	}
 	t.Run("B8", func(t *testing.T) {

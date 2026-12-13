@@ -10,8 +10,15 @@ import (
 )
 
 type Channel struct {
-	ID, Brand, Platform, URL, Last, Status string
-	Minutes                                int
+	ID          string `json:"id"`
+	Brand       string `json:"brand_id"`
+	Platform    string `json:"platform"`
+	URL         string `json:"channel_url"`
+	Last        string `json:"last_polled_at"`
+	Status      string `json:"status"`
+	Minutes     int    `json:"poll_interval_min"`
+	BrandActive bool   `json:"brand_active"`
+	Paused      bool   `json:"paused"`
 }
 
 var channelPattern = regexp.MustCompile(`^https://(?:www\.)?(youtube\.com|tiktok\.com)/(@[A-Za-z0-9._-]{1,100}|channel/[A-Za-z0-9_-]+)(/videos)?/?$`)
@@ -42,7 +49,7 @@ func (s *Store) AddChannel(ctx context.Context, brand, raw string, minutes int) 
 }
 
 func (s *Store) Channels(ctx context.Context) ([]Channel, error) {
-	rows, err := s.reader.QueryContext(ctx, `SELECT c.id,c.brand_id,c.platform,c.channel_url,coalesce(c.last_polled_at,''),CASE WHEN b.status='ACTIVE' THEN c.status ELSE 'PAUSED' END,c.poll_interval_min FROM source_channels c JOIN brands b ON b.id=c.brand_id ORDER BY last_polled_at,c.id`)
+	rows, err := s.reader.QueryContext(ctx, `SELECT c.id,c.brand_id,c.platform,c.channel_url,coalesce(c.last_polled_at,''),CASE WHEN b.status='ACTIVE' THEN c.status ELSE 'PAUSED' END,c.poll_interval_min,b.status='ACTIVE',c.status='PAUSED' FROM source_channels c JOIN brands b ON b.id=c.brand_id ORDER BY last_polled_at,c.id`)
 	if err != nil {
 		return nil, err
 	}
@@ -50,7 +57,7 @@ func (s *Store) Channels(ctx context.Context) ([]Channel, error) {
 	var out []Channel
 	for rows.Next() {
 		var v Channel
-		if err = rows.Scan(&v.ID, &v.Brand, &v.Platform, &v.URL, &v.Last, &v.Status, &v.Minutes); err != nil {
+		if err = rows.Scan(&v.ID, &v.Brand, &v.Platform, &v.URL, &v.Last, &v.Status, &v.Minutes, &v.BrandActive, &v.Paused); err != nil {
 			return nil, err
 		}
 		out = append(out, v)
@@ -70,6 +77,16 @@ func (s *Store) growthUpdate(ctx context.Context, q string, args ...any) error {
 		}
 		return e
 	})
+}
+
+func (s *Store) SetChannel(ctx context.Context, id, status string) error {
+	switch status {
+	case "ACTIVE", "PAUSED":
+		return s.growthUpdate(ctx, "UPDATE source_channels SET status=? WHERE id=?", status, id)
+	case "DELETE":
+		return s.growthUpdate(ctx, "DELETE FROM source_channels WHERE id=?", id)
+	}
+	return errors.New("invalid channel action")
 }
 
 func (s *Store) MarkPoll(ctx context.Context, id string, now time.Time) error {

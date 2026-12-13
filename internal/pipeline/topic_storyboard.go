@@ -48,6 +48,10 @@ type GenerateResult struct {
 }
 
 func (e *Engine) generateTopicVideos(ctx context.Context, topicID string, count int) (GenerateResult, error) {
+	return e.generateStories(ctx, topicID, count, false)
+}
+
+func (e *Engine) generateStories(ctx context.Context, topicID string, count int, hold bool) (GenerateResult, error) {
 	var res GenerateResult
 	count = max(1, min(count, 5))
 	t, err := e.Store.GetTopic(ctx, topicID)
@@ -104,7 +108,7 @@ func (e *Engine) generateTopicVideos(ctx context.Context, topicID string, count 
 			sb.ShotIDs[k] = pool[sc.Shot-1].ID
 		}
 		raw, _ := json.Marshal(sb)
-		v, cErr := e.Store.CreateTopicVideo(ctx, t, brand.VoiceID, string(raw), e.now())
+		v, cErr := e.Store.CreateStoryboard(ctx, t, brand.VoiceID, string(raw), hold, e.now())
 		if cErr != nil {
 			return res, cErr
 		}

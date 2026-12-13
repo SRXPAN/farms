@@ -64,7 +64,7 @@ func (s *Server) startJob(kind string, dryRun bool, fn jobFunc) (runSnapshot, er
 	}
 	rs.running, rs.kind, rs.dryRun = true, kind, dryRun
 	rs.summary, rs.message, rs.lastErr = nil, "", ""
-	rs.startedAt, rs.finishedAt = time.Now().UTC().Format(time.RFC3339), ""
+	rs.startedAt, rs.finishedAt = time.Now().UTC().Format(time.RFC3339Nano), ""
 	rs.wg.Add(1)
 	rs.mu.Unlock()
 

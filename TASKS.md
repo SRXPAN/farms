@@ -1,6 +1,6 @@
 # TASKS.md — Дорожня карта та прогрес задач
 
-**Активна фаза:** 4 (0.4.0-phase4)
+**Активна фаза:** 5 (0.5.0-phase5)
 
 > Хвилі оркестратора -> фази: **Хвиля 1** = стабілізація Фази 2 + Gemini/LM Studio + документи (закрито); **Хвиля 2** = Фаза 2.5 Workbench UI (закрито, чекає живого тесту користувача); **Хвиля 3** = Фаза 2.7 Topic-First Autopilot (живий тест пройдено 2026-12-11). Рішення користувача: edge-tts — основний TTS (зовнішній сервіс), `topic_storyboard` і Vision -> Gemini (Vision без текстового fallback), `caption` -> LM Studio, ролики Topic Autopilot зараховуються у ворота MVP (20 відео).
 
@@ -104,9 +104,16 @@
 - [x] Опційний клієнт Instagram Reels / Threads та локальні чернетки відповідей. Команди й обмеження в CLAUDE.md §5.2.
 - [ ] Перевірка власником на реальних каналах і профілях. До ввімкнення циклу перевірити налаштування видимості та чергу SCHEDULED.
 
+## Фаза 5 — Workbench UI 2.0
+- [x] Dashboard керує поточним циклом. Topics показує квоти, чисті шоти та використані ракурси. Sources & Pipeline керує опитуванням каналів.
+- [x] Analytics об’єднує KPI, SVG, ролики, ручні кліки, Feedback Loop, Shield і локальні чернетки LM Studio.
+- [x] Міграція 0005 зберігає паузу чернетки та видимість Studio. Редактор перевіряє ревізію й пул теми та перерендерює один варіант без експорту.
+- [x] Семиденний календар показує інтервали Drip-Feed, статуси, вікна, видимість, останній скріншот проблемного акаунта та доступні дії.
+- [x] Gate 5 включає Go, Ruff і pytest адаптерів, збірку, карту проєкту, Doctor та ізольований headless-прогін шести вкладок з локальними Piper і FFmpeg. Інструкція в CLAUDE.md §5.3.
+
 ## Майбутні фази (орієнтир — не реалізувати до відкриття фази)
 Детальні специфікації — у [`docs/future_phases.md`](docs/future_phases.md); читати лише при відкритті відповідної фази.
 - Поза відкритим блоком залишаються Keep-Awake, LLM_MAX_RPM, B-roll, повний Triage, Visual Diversity Gate та спліт-скрін.
 - **Поза поточним обсягом:** viral_score, top_winners.json, clone_brand, рецепти short_clean_vertical та no_speech_visual, смарт-кроп.
-- **Фаза 5 (Visual UI & Scale to 10 Brands):** React `@xyflow/react` Live Pipeline & Farm UI (наступник Workbench), `remotion`, `whisperX`/`F5-TTS`, `stock_api`, `kenburns`.
+- Відкладено React `@xyflow/react`, Live Pipeline & Farm UI, `remotion`, `whisperX`/`F5-TTS`, `stock_api` та `kenburns`.
 - **Фаза 6 (Physical Android Farm):** `android-adb`, SIM/режим польоту або OpenWrt-роутер, керування живленням портів, телеметрія, `scrcpy`.

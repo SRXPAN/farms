@@ -181,7 +181,12 @@ func (c *Collector) Collect(ctx context.Context) (int, error) {
 	return count, nil
 }
 
-func (c *Collector) Poll(ctx context.Context) error {
+func (c *Collector) Poll(ctx context.Context) error { return c.poll(ctx, false) }
+
+// PollNow ignores the interval but preserves the inter-request delay and batch limit.
+func (c *Collector) PollNow(ctx context.Context) error { return c.poll(ctx, true) }
+
+func (c *Collector) poll(ctx context.Context, manual bool) error {
 	lock, err := c.guard(ctx)
 	if err != nil {
 		return err
@@ -198,7 +203,7 @@ func (c *Collector) Poll(ctx context.Context) error {
 			return ctx.Err()
 		}
 		last, _ := db.ParseTime(ch.Last)
-		if ch.Status != "ACTIVE" || time.Since(last) < time.Duration(ch.Minutes)*time.Minute {
+		if ch.Status != "ACTIVE" || !manual && time.Since(last) < time.Duration(ch.Minutes)*time.Minute {
 			continue
 		}
 		if checked >= 5 {

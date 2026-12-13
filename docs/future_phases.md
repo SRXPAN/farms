@@ -96,7 +96,10 @@ Instagram Graph API / Threads API для бізнес/креатор-акаун�
 
 ---
 
-## Фаза 5 — Візуальний UI та масштаб до 10 брендів (`V2`)
+## Фаза 5 — Workbench UI 2.0
+Погоджений обсяг охоплює керування автопілотом, темами та каналами, аналітику, редактор кадрівки й календар публікацій. Модулі HTML, CSS і vanilla JS вбудовані в Go-бінарник. Деталі в CLAUDE.md §5.3 та TASKS.md.
+
+### Відкладені ідеї масштабування
 - `ui/`: React + TypeScript + `@xyflow/react` (наступник Workbench Фази 2.5): топологія `source -> clips -> variants -> platform_accounts` через WebSocket `/ws/pipeline/{job_id}` (той самий процес, що й Go-ядро, + `pipeline_events`), Click-to-Inspect Drawer (`Retry`, `Approve`, `Skip`), вкладка «Ферма» з картками `platform_accounts` (проксі, IP, прогрів, перегляди/кліки, `Open Screen` для `scrcpy`). Перевірки: `biome check` + `tsc --noEmit`; `Zod` для контрактів.
 - `remotion` (застарілий `editly` не використовуємо), `whisperX` / `F5-TTS`.
 - `stock_api` (`Pexels` / `Pixabay` з логуванням ліцензій), `kenburns` (FFmpeg `zoompan` із зображень); LLM мапить візуал під кожні `3..5 с` сценарію.

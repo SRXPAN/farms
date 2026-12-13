@@ -6,6 +6,7 @@
   <title>Farm Workbench</title>
   <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%233b5bdb'/%3E%3Cpath d='M12 9l12 7-12 7z' fill='white'/%3E%3C/svg%3E">
   <link rel="stylesheet" href="style.css">
+  <link rel="stylesheet" href="workbench.css">
 </head>
 <body>
   <header class="topbar">
@@ -13,7 +14,7 @@
       <span class="logo" aria-hidden="true">▶</span>
       <div>
         <h1>Farm Workbench</h1>
-        <p class="muted small" id="version">Фаза 3B</p>
+        <p class="muted small" id="version">Workbench 2.0</p>
       </div>
     </div>
     <div class="topbar-meta">
@@ -21,17 +22,17 @@
       <span class="pill" id="run-pill">Конвеєр: idle</span>
     </div>
   </header>
-
   <nav class="tabs" role="tablist">
     <button role="tab" data-tab="dashboard">Dashboard</button>
     <button role="tab" data-tab="registry">Brands &amp; Accounts</button>
     <button role="tab" data-tab="pipeline">Sources &amp; Pipeline</button>
     <button role="tab" data-tab="outbox">Outbox &amp; Preview</button>
     <button role="tab" data-tab="topics">Topics</button>
+    <button role="tab" data-tab="analytics">Analytics</button>
   </nav>
-
   <main>
     <section id="tab-dashboard" class="tab-panel" hidden>
+      <article class="card" id="autopilot"></article>
       <article class="card">
         <div class="row wrap">
           <h2>Обслуговування</h2>
@@ -70,7 +71,6 @@
         <article class="card"><h2>Проблемні задачі</h2><div id="problems"></div></article>
       </div>
     </section>
-
     <section id="tab-registry" class="tab-panel" hidden>
       <div class="grid two">
         <article class="card">
@@ -85,8 +85,8 @@
       <article class="card"><h2>Бренди</h2><div id="brands-table"></div></article>
       <article class="card"><h2>Акаунти</h2><div id="accounts-table"></div></article>
     </section>
-
     <section id="tab-pipeline" class="tab-panel" hidden>
+      <article class="card" id="channels"></article>
       <article class="card">
         <form id="source-form" class="row wrap">
           <input id="source-url" type="url" placeholder="Вставити URL відео (YouTube, TikTok, Instagram, X)…" required>
@@ -109,8 +109,8 @@
         </article>
       </div>
     </section>
-
     <section id="tab-outbox" class="tab-panel" hidden>
+      <article class="card" id="calendar"></article>
       <div class="grid outbox-grid">
         <article class="card">
           <div class="card-head">
@@ -125,7 +125,6 @@
       </div>
       <article class="card"><h2>Публікації</h2><div id="publications-table"></div></article>
     </section>
-
     <section id="tab-topics" class="tab-panel" hidden>
       <div class="grid two">
         <article class="card">
@@ -137,7 +136,7 @@
           <ol class="steps">
             <li><strong>Scout Footage</strong> — пошук чистих вихідників, нарізка планів 2–5 с <em>без оригінального звуку</em>, без інтро/аутро.</li>
             <li>Gemini Vision тегує плани й відбраковує вебкамери, чужі субтитри, логотипи. Перевірте галерею й позначте погані шоти вручну.</li>
-            <li><strong>Generate Video</strong> — сценарій із новим кутом (пам'ять тем), озвучка edge-tts, монтаж під голос із караоке-субтитрами.</li>
+            <li><strong>Створити кадрівку</strong> залишає чернетку для редагування. <strong>Generate Video</strong> одразу запускає озвучення й монтаж.</li>
             <li>Готовий ролик — у вкладці «Outbox &amp; Preview»: Approve → Export → Publish Confirm (рахується у ворота MVP).</li>
           </ol>
         </article>
@@ -145,11 +144,32 @@
       <article class="card"><h2>Теми</h2><div id="topics-table"></div></article>
       <article class="card" id="topic-gallery" hidden></article>
     </section>
+    <section id="tab-analytics" class="tab-panel" hidden>
+      <div class="card-head">
+        <h2>Analytics · усі публікації</h2>
+        <button id="collect" class="btn primary">Оновити метрики</button>
+      </div>
+      <div id="metrics"></div>
+      <article class="card">
+        <div class="card-head"><h2>Чернетка відповіді</h2><span class="badge">LM Studio · локально</span></div>
+        <form class="row wrap" id="draft-form">
+          <textarea required maxlength="2000" aria-label="Коментар" placeholder="Вставте коментар…" rows="2"></textarea>
+          <button class="btn">Згенерувати відповідь</button>
+        </form>
+        <output id="draft" aria-live="polite">Відповідь залишиться тут. Нічого не надсилається автору.</output>
+      </article>
+    </section>
   </main>
+  <dialog id="story-editor" aria-labelledby="story-title"></dialog>
 
   <div class="toasts" id="toasts" aria-live="polite"></div>
 
   <script src="app.js"></script>
+  <script src="controls.js"></script>
+  <script src="charts.js"></script>
+  <script src="analytics.js"></script>
+  <script src="calendar.js"></script>
+  <script src="editor.js"></script>
   <script src="dashboard.js"></script>
   <script src="registry.js"></script>
   <script src="pipeline.js"></script>

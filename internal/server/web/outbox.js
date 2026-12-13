@@ -3,6 +3,15 @@
   const { el, api } = FW;
   let selectedId = null;
   let variants = [];
+  let previewSeq = 0;
+  let previewURL = '';
+
+  function clearPreview(message) {
+    previewSeq++;
+    if (previewURL) URL.revokeObjectURL(previewURL);
+    previewURL = '';
+    FW.mount('preview', el('p', { class: 'muted', text: message }));
+  }
 
   // parseASS extracts Dialogue cues (seconds) from the burned-in .ass, stripping karaoke tags.
   function parseASS(text) {
@@ -37,13 +46,31 @@
     return host;
   }
 
+  // Read a single local short in full. A player holding a Range request can lock
+  // the previous MP4 during a Windows rerender or reuse bytes from that version.
   async function renderPreview(v) {
+    clearPreview('Завантаження прев’ю…');
+    const seq = previewSeq;
+    try {
+      const response = await fetch('/media/variant/' + v.id + '/video');
+      if (!response.ok) throw new Error('Відео недоступне');
+      const data = await response.blob();
+      if (seq !== previewSeq) return;
+      previewURL = URL.createObjectURL(data);
+      await display(v, seq);
+    } catch (e) {
+      if (seq === previewSeq) clearPreview(e.message);
+    }
+  }
+
+  async function display(v, seq) {
     const panel = document.getElementById('preview');
     const sc = script(v);
     const video = el('video', {
-      controls: true, preload: 'metadata', src: '/media/variant/' + v.id + '/video', poster: '/media/variant/' + v.id + '/cover',
+      controls: true, preload: 'auto', src: previewURL,
+      poster: v.cover_path ? '/media/variant/' + v.id + '/cover' : null,
     });
-    const actions = el('div', { class: 'row wrap' });
+    const actions = el('div', { class: 'row wrap' }, FW.editButton(v));
     if (v.status === 'REVIEW_BUFFER') {
       actions.append(el('button', {
         class: 'btn primary', text: 'Approve',
@@ -88,7 +115,7 @@
       el('p', { class: 'muted small', text: 'Перевірка синхрону: репліка підсвічується в момент, коли мала б звучати — порівняйте з мовою у плеєрі.' }),
       await renderCues(v, video),
       actions, pubBlock);
-    panel.replaceChildren(el('div', { class: 'preview-body' }, video, info));
+    if (seq === previewSeq) panel.replaceChildren(el('div', { class: 'preview-body' }, video, info));
   }
 
   function renderList() {
@@ -104,21 +131,20 @@
   }
 
   function publish(p) {
-    if (p.publish_mode !== 'camoufox') return '';
-    if (p.status === 'ACTION_REQUIRED' || p.session_status === 'ACTION_REQUIRED') {
+    if (p.health_status && p.health_status !== 'HEALTHY' && ['SCHEDULED', 'EXPORTED'].includes(p.status)) return FW.badge(p.health_status);
+    if (p.status === 'ACTION_REQUIRED' || (p.publish_mode === 'camoufox' && p.session_status === 'ACTION_REQUIRED')) {
       const box = el('div', { text: 'Перевірте результат у Studio та сесію акаунта. ' });
       if (p.screenshot) box.append(el('a', { href: '/media/publisher/' + p.account_id, target: '_blank', rel: 'noopener', text: 'Останній скріншот акаунта' }));
       return box;
     }
-    if (!['EXPORTED', 'SCHEDULED'].includes(p.status)) return '';
+    if (p.publish_mode !== 'camoufox' || !['EXPORTED', 'SCHEDULED'].includes(p.status)) return '';
     if (p.session_status !== 'ACTIVE') return FW.badge(p.session_status);
     const modes = ['private', p.platform === 'youtube' ? 'unlisted' : 'draft', 'public'];
     const choice = el('select', {}, modes.map(v => el('option', { value: v, text: v, selected: v === p.default_visibility })));
     const btn = el('button', { class: 'btn small', text: 'Опублікувати (Camoufox)' });
     btn.onclick = () => FW.busy(btn, async () => {
       if (!confirm(p.handle + ' · ' + p.id + ' · ' + choice.value + ' — надіслати в Studio?')) return;
-      await api('POST', '/api/publications/' + p.id + '/publish', { visibility: choice.value });
-      FW.toast('Перевіряю розклад і ліміт. Результат у журналі.', 'ok');
+      FW.track(await api('POST', '/api/publications/' + p.id + '/publish', { visibility: choice.value }));
     });
     return el('div', {}, choice, btn);
   }
@@ -129,7 +155,9 @@
       variants = vs;
       renderList();
       const sel = variants.find((v) => v.id === selectedId);
-      if (sel) renderPreview(sel);
+      if (sel?.video_path) renderPreview(sel);
+      else if (selectedId) clearPreview('Очікування нового рендера…');
+      FW.calendar(vs, publish);
       FW.mount('publications-table', FW.table([
         { label: 'ID', render: (p) => el('span', { class: 'mono', text: p.id }) },
         { label: 'Бренд', render: (p) => p.brand_name },

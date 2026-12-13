@@ -31,6 +31,7 @@
         await api('POST', '/api/topics/' + t.id + '/scout');
         FW.toast('Scout запущено — прогрес у «Живих подіях» (Sources & Pipeline)', 'ok');
       }) }),
+      FW.action('Створити кадрівку', async () => FW.track(await api('POST', '/api/topics/' + t.id + '/generate', { count: 1, draft: true }))),
       count,
       el('button', { class: 'btn small primary', text: 'Generate Video', onclick: (e) => FW.busy(e.target, async () => {
         await api('POST', '/api/topics/' + t.id + '/generate', { count: Number(count.value) || 1 });
@@ -78,22 +79,57 @@
         }) })));
   }
 
+  function topicCard(t, name, drafts) {
+    const on = el('input', { type: 'checkbox', checked: t.autopilot_enabled });
+    const number = (value, max) => el('input', { type: 'number', min: 1, max, value, required: true });
+    const posts = number(t.posts_per_day, 20);
+    const shots = number(t.min_clean_shots, 500);
+    const form = el('form', { class: 'row wrap settings' },
+      el('label', {}, on, ' Автопілот'), el('label', {}, 'Роликів на добу ', posts),
+      el('label', {}, 'Мін. чистих шотів ', shots), el('button', { class: 'btn small', text: 'Зберегти' }));
+    form.onsubmit = e => {
+      e.preventDefault();
+      FW.busy(form.querySelector('button'), async () => {
+        await api('PUT', '/api/topics/' + t.id + '/autopilot', {
+          autopilot_enabled: on.checked, posts_per_day: Number(posts.value), min_clean_shots: Number(shots.value)
+        });
+        FW.toast('Налаштування збережено · ' + t.query, 'ok');
+      });
+    };
+    const list = el('ol', { class: 'steps' });
+    const history = el('details', {}, el('summary', { text: 'Використані кути · ' + t.angles_used }), list);
+    history.ontoggle = () => {
+      if (history.open && !list.childElementCount) FW.busy(null, async () => {
+        const angles = await api('GET', '/api/topics/' + t.id + '/angles');
+        list.replaceChildren(...angles.map(a => el('li', {}, el('strong', { text: a.angle_title }),
+          ' · ' + a.hook_summary, el('div', { class: 'muted small', text: a.variant_id + ' · ' + FW.fmtTime(a.used_at) }))));
+        if (!angles.length) list.append(el('li', { text: 'Поки немає сценаріїв' }));
+      });
+    };
+    return el('article', { class: 'topic-item' },
+      el('div', { class: 'row wrap' }, el('strong', { text: t.query }), FW.badge(t.status),
+        el('span', { class: 'muted', text: name + ' · ' + t.language }), el('span', { class: 'spacer' }),
+        'Чисті / відхилені / без тегів', shotCounts(t)),
+      t.error_reason && el('p', { class: 'err', text: t.error_reason }), form,
+      drafts.map(id => el('p', { class: 'row wrap' }, FW.badge('Чернетка'), id,
+        FW.action('Редагувати кадрівку', () => FW.openStory({ id, brand_name: name })))),
+      el('div', { class: 'row wrap' }, actions(t), history));
+  }
+
   async function show() {
     try {
       const [tp, b] = await Promise.all([api('GET', '/api/topics'), api('GET', '/api/brands')]);
       brands = b;
       defaults = tp.default_modifiers || [];
-      if (!document.querySelector('#topic-form [name=query]')) buildForm();
+      const field = document.querySelector('#topic-form [name=brand_id]');
+      if (!field) buildForm();
+      else if (brands.length) {
+        const current = field.value;
+        field.replaceChildren(...brands.map(x => el('option', { value: x.id, selected: x.id === current, text: x.name + ' (' + x.language + ')' })));
+      }
       const brandName = Object.fromEntries(b.map((x) => [x.id, x.name]));
-      FW.mount('topics-table', FW.table([
-        { label: 'Тема', render: (t) => el('strong', { text: t.query }) },
-        { label: 'Бренд', render: (t) => (brandName[t.brand_id] || t.brand_id) + ' · ' + t.language },
-        { label: 'Статус', render: (t) => FW.badge(t.status) },
-        { label: 'Плани', render: shotCounts },
-        { label: 'Кути', render: (t) => String(t.angles_used) },
-        { label: 'Помилка', cls: 'err', render: (t) => t.error_reason },
-        { label: '', render: actions },
-      ], tp.topics, 'Тем ще немає. Додайте першу, наприклад «GTA 6».'));
+      FW.mount('topics-table', tp.topics.length ? el('div', {}, tp.topics.map(t => topicCard(t, brandName[t.brand_id], tp.drafts[t.id] || [])))
+        : el('p', { class: 'empty', text: 'Тем ще немає. Додайте першу тему.' }));
       if (selected) loadGallery();
     } catch (e) { FW.toast(e.message, 'error'); }
   }

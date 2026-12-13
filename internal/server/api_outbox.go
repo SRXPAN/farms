@@ -41,6 +41,7 @@ func (s *Server) handlePublications(w http.ResponseWriter, r *http.Request) {
 	}
 	type row struct {
 		db.PublisherSettings
+		Health      string `json:"health_status"`
 		Session     string `json:"session_status"`
 		Screenshot  bool   `json:"screenshot"`
 		ID          string `json:"id"`
@@ -60,7 +61,7 @@ func (s *Server) handlePublications(w http.ResponseWriter, r *http.Request) {
 	for _, p := range pubs {
 		dir, _, _, _ := outbox.PackageDir(s.opts.Root, p)
 		a := byID[p.AccountID]
-		out = append(out, row{a.PublisherSettings, a.Session, a.Screenshot != "", p.ID, p.VariantID, p.AccountID, p.Platform, p.Handle, p.BrandName, p.Status,
+		out = append(out, row{a.PublisherSettings, a.HealthStatus, a.Session, a.Screenshot != "", p.ID, p.VariantID, p.AccountID, p.Platform, p.Handle, p.BrandName, p.Status,
 			p.ScheduledAt, deref(p.PostURL), dir, p.CaptionText, deref(p.ErrorReason)})
 	}
 	writeJSON(w, http.StatusOK, out)

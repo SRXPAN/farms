@@ -108,6 +108,10 @@ func TestPublish(t *testing.T) {
 			}
 			a, _ := s.Store.PublisherAccount(ctx, id)
 			p := rows[0].Publication
+			var visibility string
+			if err := s.Store.Reader().QueryRow("SELECT studio_visibility FROM publications WHERE id=?", p.ID).Scan(&visibility); err != nil || visibility != tc.vis {
+				t.Fatal("lost actual visibility", visibility, err)
+			}
 			p.CommitPointReached = 0
 			if s.allowed(ctx, a, p, 0) == nil {
 				t.Fatal("quota")

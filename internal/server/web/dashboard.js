@@ -2,7 +2,6 @@
 (function () {
   const { el, api } = FW;
   let doctorLoaded = false;
-
   function renderConfig(info) {
     const hybrid = info.llm_routing_mode === 'hybrid';
     const rows = [
@@ -89,6 +88,7 @@
   }
 
   async function show() {
+    FW.autopilot();
     maintenance();
     if (FW.info) renderConfig(FW.info);
     if (!doctorLoaded) { doctorLoaded = true; runDoctor(document.getElementById('doctor-btn')); }

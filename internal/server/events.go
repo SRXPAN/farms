@@ -75,23 +75,24 @@ func (s *Server) handleEventStream(w http.ResponseWriter, r *http.Request) {
 	}
 
 	ticker := time.NewTicker(time.Second)
+	guard := s.jsonGuard(w)
 	defer ticker.Stop()
 	for {
 		evs, err := s.opts.Store.ListRecentEvents(r.Context(), lastEventID, 100)
 		if err == nil {
 			for _, ev := range evs {
-				b, _ := json.Marshal(ev)
+				b, _ := json.Marshal(guard.clean(ev))
 				_, _ = fmt.Fprintf(w, "id: %d\nevent: pipeline\ndata: %s\n\n", ev.ID, b)
 				lastEventID = ev.ID
 			}
 		}
 		items, newest := s.feed.after(lastSeq)
 		for _, it := range items {
-			b, _ := json.Marshal(it)
+			b, _ := json.Marshal(guard.clean(it))
 			_, _ = fmt.Fprintf(w, "event: log\ndata: %s\n\n", b)
 		}
 		lastSeq = newest
-		b, _ := json.Marshal(s.run.snapshot())
+		b, _ := json.Marshal(guard.clean(s.run.snapshot()))
 		_, _ = fmt.Fprintf(w, "event: run\ndata: %s\n\n", b)
 		flusher.Flush()
 
