@@ -3,8 +3,6 @@ package doctor
 import (
 	"errors"
 	"fmt"
-	"os"
-	"path/filepath"
 	"strings"
 
 	"farms/internal/config"
@@ -60,14 +58,5 @@ func growthChecks(c config.Config) []Check {
 		syncCheck.Detail = "BACKUP_SYNC_CMD налаштовано (виконується після backup)"
 	}
 	out = append(out, syncCheck)
-	kokoroDir := filepath.Join("tools", "models", "kokoro")
-	kokoroCheck := Check{Name: "tts:kokoro", Status: StatusSKIP, Detail: "модель kokoro-v1.0.onnx не завантажена у tools/models/kokoro (опціонально, fallback на Edge/Piper)"}
-	if _, e1 := os.Stat(filepath.Join(kokoroDir, "kokoro-v1.0.onnx")); e1 == nil {
-		if _, e2 := os.Stat(filepath.Join(kokoroDir, "voices-v1.0.bin")); e2 == nil {
-			kokoroCheck.Status = StatusOK
-			kokoroCheck.Detail = "kokoro-onnx CPU готовий (tools/models/kokoro)"
-		}
-	}
-	out = append(out, kokoroCheck)
 	return out
 }

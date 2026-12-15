@@ -2,9 +2,9 @@
 
 provider (payload, from TTS_PROVIDER in .env):
   edge  — edge-tts (Microsoft service) with a per-language voice pool;
-  local — 100 % offline Piper on CPU (onnxruntime, voices in tools/models/piper);
-  auto  — edge-tts first, Piper when every edge voice fails (e.g. the service blocks the IP).
-stdin: AdapterRequest JSON {text, voice?, language?, rate?, provider?, local_models_dir?, local_voice?}.
+  local — English Kokoro when installed, otherwise Piper, entirely on CPU;
+  auto  — edge-tts first, then the local chain when the voice pool is exhausted.
+stdin: AdapterRequest JSON {text, voice?, language?, rate?, provider?, local_models_dir?, kokoro_models_dir?, local_voice?}.
 """
 
 from __future__ import annotations
@@ -102,8 +102,10 @@ def run_local(req: AdapterRequest, text: str, failures: list[str]) -> AdapterRes
     rate_pct = local_tts.rate_percent(str(p.get("rate") or "+0%"))
     part = Path(req.workdir) / "narration.part.wav"
 
-    # Prioritize open-source CPU kokoro-onnx for en-US when local weights exist (unless a Piper model was explicitly forced).
-    if lang == "en" and not local_override.startswith("en_"):
+    # The two engines have separate voice namespaces. Never pass af_heart to Piper.
+    kokoro_voice = lang == "en" and bool(kokoro_tts.KOKORO_VOICE_RE.fullmatch(local_override))
+    kokoro_failure = ""
+    if lang == "en" and (not local_override or kokoro_voice):
         kokoro_dir = Path(str(p.get("kokoro_models_dir") or Path(__file__).resolve().parents[3] / "tools/models/kokoro"))
         if files := kokoro_tts.model_files(kokoro_dir):
             kvoice = kokoro_tts.pick_voice(local_override)
@@ -120,14 +122,20 @@ def run_local(req: AdapterRequest, text: str, failures: list[str]) -> AdapterRes
                     on_sentence=lambda i, n: emit_step(req, "RUNNING", 50 + 45 * i / n, f"Kokoro: речення {i}/{n}"),
                 )
                 validate_words(words, dur)
-                return _finish(req, part, "narration.wav", words, dur, "kokoro", kvoice, failures)
             except Exception as exc:  # noqa: BLE001 — fall back to Piper CPU
                 part.unlink(missing_ok=True)
-                failures = [*failures, f"Kokoro: {exc}"]
+                kokoro_failure = type(exc).__name__
+            else:
+                return _finish(req, part, "narration.wav", words, dur, "kokoro", kvoice, failures)
+        elif kokoro_voice:
+            kokoro_failure = "missing model files"
+        if kokoro_failure:
+            failures = [*failures, f"Kokoro: {kokoro_failure}"]
+            emit_step(req, "RUNNING", 50, "WARN: Kokoro недоступний, пробую Piper на CPU")
 
     models_dir = Path(str(p.get("local_models_dir") or Path(__file__).resolve().parents[3] / "tools/models/piper"))
     try:
-        model = local_tts.model_path(models_dir, str(p.get("language") or "en"), local_override)
+        model = local_tts.model_path(models_dir, str(p.get("language") or "en"), "" if kokoro_voice else local_override)
     except FileNotFoundError as exc:
         return AdapterResult(
             ok=False, error_code="TRANSIENT_ERROR", error_reason="; ".join([str(exc), *failures])[:400]
@@ -148,7 +156,10 @@ def run_local(req: AdapterRequest, text: str, failures: list[str]) -> AdapterRes
         return AdapterResult(
             ok=False, error_code="TRANSIENT_ERROR", error_reason="; ".join([f"Piper: {exc}", *failures])[:400]
         )
-    return _finish(req, part, "narration.wav", words, dur, "piper", model.stem, failures)
+    result = _finish(req, part, "narration.wav", words, dur, "piper", model.stem, failures)
+    if kokoro_failure and result.data is not None:
+        result.data["kokoro_fallback"] = True
+    return result
 
 
 def process_request(req: AdapterRequest) -> AdapterResult:
@@ -197,7 +208,7 @@ def process_request(req: AdapterRequest) -> AdapterResult:
     except RuntimeError as exc:
         if provider == "edge":
             return AdapterResult(ok=False, error_code="TRANSIENT_ERROR", error_reason=str(exc)[:400])
-        emit_step(req, "RUNNING", 45, "WARN: edge-tts недоступний — перемикаюсь на локальний Piper (офлайн)")
+        emit_step(req, "RUNNING", 45, "WARN: edge-tts недоступний — перемикаюсь на локальну озвучку (CPU)")
         return run_local(req, text, [str(exc)[:300]])
     return _finish(req, part, "narration.mp3", words, duration, "edge-tts", voice, failures)
 

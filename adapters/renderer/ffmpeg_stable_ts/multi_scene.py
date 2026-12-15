@@ -15,7 +15,7 @@ from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
 
-from ass_builder import build_ass
+from ass_builder import HOOK_DURATION_MS, build_ass
 from smart_crop import detect_focus_x
 
 LOUDNORM = "loudnorm=I=-14:TP=-1.0:LRA=11"
@@ -63,7 +63,7 @@ def mix_audio(cmd: list[str], graph: list[str], n: int, music: str | None,
 
 def build_command(scenes: list[dict[str, Any]], audio: str, music: str | None, rel_ass: str,
                   enc: str, out: Path, sfx: str | None = None, meme: str | None = None,
-                  focus_xs: list[float] | None = None) -> list[str]:
+                  focus_xs: list[float] | None = None, has_hook: bool = False) -> list[str]:
     n = len(scenes)
     cmd = ["ffmpeg", "-y", "-hide_banner", "-loglevel", "error"]
     durs = [max(0.4, int(s["duration_ms"]) / 1000.0) for s in scenes]
@@ -84,11 +84,16 @@ def build_command(scenes: list[dict[str, Any]], audio: str, music: str | None, r
         meme_idx = n + 1 + int(bool(music)) + int(bool(sfx and cuts))
         cmd += ["-i", meme]
         start_at = min(2.0, total_sec * 0.25)
+        # Keep the sticker out of the lower karaoke band. On longer videos
+        # let the opening hook disappear before showing it above the subject.
+        after_hook = HOOK_DURATION_MS / 1000 + 0.1
+        if has_hook and total_sec >= after_hook + 2.5:
+            start_at = after_hook
         graph.append(
             f"[{meme_idx}:v]trim=duration=2.5,setpts=PTS-STARTPTS+{start_at:.2f}/TB,"
-            "colorkey=0x00ff00:0.28:0.12,scale=420:-1[meme]"
+            "colorkey=0x00ff00:0.28:0.12,scale=360:240:force_original_aspect_ratio=decrease:force_divisible_by=2[meme]"
         )
-        graph.append("[vcat][meme]overlay=x=W-w-40:y=H-h-340:eof_action=pass:shortest=0[vmeme]")
+        graph.append("[vcat][meme]overlay=x=W-w-170:y=520:eof_action=pass:shortest=0[vmeme]")
         video_in = "[vmeme]"
     graph.append(f"{video_in}{blend}ass=filename='{rel_ass}':fontsdir='data/assets/fonts'[vout]")
     enc_args = ["-c:v", enc, "-preset", "veryfast", "-crf", "21"] if enc == "libx264" else ["-c:v", enc, "-b:v", "5M"]
@@ -136,8 +141,9 @@ def render(req: Any, workdir: Path, project_root: Path, encoders: list[str], h: 
     total = sum(int(s["duration_ms"]) for s in scenes) / 1000.0
     ass = build_ass(words_transcript(words), 0, total, hook_text=str(p.get("hook_text") or ""),
                     font_family=str(p.get("font_family") or "Montserrat"))
-    subs = workdir / "subs.ass"
-    subs.write_text(ass, encoding="utf-8")
+    subs_part = workdir / "subs.part.ass"
+    subs_part.write_text(ass, encoding="utf-8")
+    subs = h.atomic_finalize(subs_part, workdir / "subs.ass")
     rel_ass = Path(os.path.relpath(subs.resolve(), project_root)).as_posix()
 
     h.emit_step(req, "RUNNING", 30, f"монтаж {len(scenes)} сцен під голос + караоке-субтитри")
@@ -150,7 +156,8 @@ def render(req: Any, workdir: Path, project_root: Path, encoders: list[str], h: 
         except (OSError, ValueError):
             return h.AdapterResult(ok=False, error_code="INVALID_MEDIA", error_reason="змінився дозволений медіафайл")
         for enc in encoders:
-            cmd = build_command(scenes, audio, music, rel_ass, enc, part, sfx, meme, focus_xs)
+            cmd = build_command(scenes, audio, music, rel_ass, enc, part, sfx, meme, focus_xs,
+                                has_hook=bool(str(p.get("hook_text") or "").strip()))
             proc = subprocess.run(cmd, cwd=str(project_root), capture_output=True, text=True,
                                   encoding="utf-8", errors="replace", check=False)
             if proc.returncode == 0 and part.exists() and part.stat().st_size > 0:

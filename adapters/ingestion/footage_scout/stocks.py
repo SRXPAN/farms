@@ -5,11 +5,14 @@ If PEXELS_API_KEY / PIXABAY_API_KEY are empty, all functions return immediately 
 
 from __future__ import annotations
 
+import http.client
 import json
 import os
+import tempfile
 import urllib.error
 import urllib.parse
 import urllib.request
+from contextlib import suppress
 from pathlib import Path
 from typing import Any
 
@@ -18,11 +21,16 @@ MAX_STOCK_BYTES = 150 << 20
 
 
 def _fetch_json(url: str, headers: dict[str, str] | None = None, timeout: int = 15) -> dict[str, Any]:
-    req = urllib.request.Request(url, headers={"User-Agent": USER_AGENT, **(headers or {})})
+    req = urllib.request.Request(url, headers={"User-Agent": USER_AGENT})
+    for name, value in (headers or {}).items():
+        req.add_unredirected_header(name, value)
     with urllib.request.urlopen(req, timeout=timeout) as resp:
         if resp.status != 200:
             raise RuntimeError(f"HTTP {resp.status}")
-        return json.loads(resp.read(4 << 20).decode("utf-8", errors="replace"))
+        data = json.loads(resp.read(4 << 20).decode("utf-8", errors="replace"))
+        if not isinstance(data, dict):
+            raise TypeError("invalid stock response")
+        return data
 
 
 def _pick_pexels_file(files: list[dict[str, Any]], max_height: int) -> str:
@@ -134,40 +142,52 @@ def search_stock_candidates(
 ) -> tuple[list[dict[str, Any]], list[str]]:
     candidates: list[dict[str, Any]] = []
     warnings: list[str] = []
-    if pexels_key.strip():
+    for source, key, search in (("pexels", pexels_key, search_pexels), ("pixabay", pixabay_key, search_pixabay)):
+        if not key.strip():
+            continue
         try:
-            candidates.extend(search_pexels(query, pexels_key, per_source, max_height, exclude_urls))
-        except (urllib.error.URLError, OSError, ValueError, RuntimeError) as exc:
-            warnings.append(f"pexels: {exc}")
-    if pixabay_key.strip():
-        try:
-            candidates.extend(search_pixabay(query, pixabay_key, per_source, max_height, exclude_urls))
-        except (urllib.error.URLError, OSError, ValueError, RuntimeError) as exc:
-            warnings.append(f"pixabay: {exc}")
+            candidates.extend(search(query, key, per_source, max_height, exclude_urls))
+        except urllib.error.HTTPError as exc:
+            warnings.append(f"{source}: HTTP {exc.code}")
+            exc.close()
+        except (http.client.HTTPException, OSError, ValueError, RuntimeError, TypeError, AttributeError, OverflowError) as exc:
+            # Exceptions can include the full Pixabay key or raw Pexels headers.
+            warnings.append(f"{source}: {type(exc).__name__}")
     return candidates, warnings
 
 
 def download_stock_video(download_url: str, dest: Path, timeout: int = 60) -> bool:
     if not download_url.startswith("https://"):
         return False
-    req = urllib.request.Request(download_url, headers={"User-Agent": USER_AGENT})
-    part = dest.with_suffix(".mp4.part")
+    part = None
     total = 0
     try:
-        with urllib.request.urlopen(req, timeout=timeout) as resp, part.open("wb") as out:
-            if resp.status != 200:
+        req = urllib.request.Request(download_url, headers={"User-Agent": USER_AGENT})
+        with urllib.request.urlopen(req, timeout=timeout) as resp:
+            if resp.status != 200 or not resp.geturl().startswith("https://"):
                 return False
-            while chunk := resp.read(262144):
-                total += len(chunk)
-                if total > MAX_STOCK_BYTES:
-                    part.unlink(missing_ok=True)
-                    return False
-                out.write(chunk)
-        if total == 0:
-            part.unlink(missing_ok=True)
+            size = resp.headers.get("Content-Length")
+            expected = int(size) if size is not None else None
+            if expected is not None and not 0 < expected <= MAX_STOCK_BYTES:
+                return False
+            with tempfile.NamedTemporaryFile(dir=dest.parent, prefix=dest.name + ".", suffix=".part", delete=False) as out:
+                part = Path(out.name)
+                while chunk := resp.read(262144):
+                    total += len(chunk)
+                    if total > MAX_STOCK_BYTES:
+                        return False
+                    out.write(chunk)
+        if total == 0 or (expected is not None and total != expected):
             return False
         os.replace(part, dest)
         return True
-    except (urllib.error.URLError, OSError, TimeoutError):
-        part.unlink(missing_ok=True)
+    except urllib.error.HTTPError as exc:
+        exc.close()
         return False
+    except (http.client.HTTPException, OSError, ValueError):
+        return False
+    finally:
+        # Windows won't remove an open file. Leave the last complete video alone.
+        if part is not None:
+            with suppress(OSError):
+                part.unlink(missing_ok=True)

@@ -137,7 +137,9 @@ def process_request(req: AdapterRequest) -> AdapterResult:
         raw.unlink(missing_ok=True)  # the long download is not kept, only the short silent shots
         next_n += len(cut)
         all_shots.extend(cut)
-        videos.append({**video, "shots": len(cut)})
+        # The CDN link may contain a temporary signature. Only expose the source page.
+        public = {k: v for k, v in video.items() if k != "download_url"}
+        videos.append({**public, "shots": len(cut)})
 
     if not all_shots:
         # The core remembers these videos, so the next search does not download them again.

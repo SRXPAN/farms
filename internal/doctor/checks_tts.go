@@ -48,6 +48,44 @@ func checkTTS(ctx context.Context, d Deps, root, mode string) []Check {
 	return checks
 }
 
+// Check the optional model independently: a successful Piper fallback is not
+// evidence that Kokoro works, and vice versa.
+func checkKokoro(ctx context.Context, d Deps, root, mode string) Check {
+	c := Check{Name: "tts:kokoro", Status: StatusSKIP, Detail: "опційні ваги не встановлено у tools/models/kokoro"}
+	if mode == "edge" {
+		c.Detail = "TTS_PROVIDER=edge, локальні голоси вимкнено"
+		return c
+	}
+	missing := 0
+	for _, file := range []string{"kokoro-v1.0.onnx", "voices-v1.0.bin"} {
+		info, err := os.Stat(filepath.Join(root, "tools", "models", "kokoro", file))
+		if os.IsNotExist(err) {
+			missing++
+		} else if err != nil || !info.Mode().IsRegular() || info.Size() == 0 {
+			c.Status, c.Detail = StatusWARN, "перевірте файл "+file
+			return c
+		}
+	}
+	if missing == 2 {
+		return c
+	}
+	if missing != 0 {
+		c.Status, c.Detail = StatusWARN, "потрібні обидва файли kokoro-v1.0.onnx та voices-v1.0.bin"
+		return c
+	}
+	if d.ProbeTTS == nil {
+		c.Detail = "синтез Kokoro не перевірено"
+		return c
+	}
+	detail, err := d.ProbeTTS(ctx, root, "kokoro", "en-US")
+	if err != nil {
+		c.Status, c.Detail = StatusWARN, "не вдалося підтвердити синтез Kokoro на CPU"
+		return c
+	}
+	c.Status, c.Detail = StatusOK, detail
+	return c
+}
+
 // probeTTS exercises the actual adapter, without processing a queue or using brand text.
 func probeTTS(ctx context.Context, root, provider, lang string) (string, error) {
 	root, err := filepath.Abs(root)
@@ -72,14 +110,27 @@ func probeTTS(ctx context.Context, root, provider, lang string) (string, error) 
 	defer cancel()
 	r := runner.New(orchestrator.NewPools(1, 1, 1), nil, nil, nil).WithToolchain(toolchain.Resolve(root))
 	first, rest, _ := strings.Cut(samples[lang], " ")
+	payload := map[string]any{
+		"text": samples[lang], "scenes": []string{first, rest}, "language": lang, "provider": provider,
+		"local_models_dir":  filepath.Join(root, "tools", "models", "piper"),
+		"kokoro_models_dir": filepath.Join(root, "tools", "models", "kokoro"),
+	}
+	if provider == "kokoro" {
+		payload["provider"], payload["local_voice"] = "local", "af_heart"
+	} else if provider == "local" && lang == "en-US" {
+		payload["local_voice"] = "en_US-lessac-medium"
+	}
 	out, err := r.Execute(ctx, runner.Call{Manifest: m, AdapterDir: dir, Request: models.AdapterRequest{
 		JobID: "tts_check", Stage: models.StageMutator, SchemaVersion: "1.1", Workdir: wd,
-		Payload: map[string]any{"text": samples[lang], "scenes": []string{first, rest}, "language": lang, "provider": provider},
+		Payload: payload,
 	}})
 	if err != nil {
 		return "", fmt.Errorf("%w: %.350s %.200s", err, out.ErrorReason, out.Stderr)
 	}
 	data := out.Result.Data
+	if (provider == "kokoro" && data["engine"] != "kokoro") || (provider == "local" && data["engine"] != "piper") {
+		return "", fmt.Errorf("не вдалося підтвердити вибраний локальний рушій")
+	}
 	audio, _ := data["audio_path"].(string)
 	words, _ := data["words_path"].(string)
 	duration, _ := data["duration_ms"].(float64)

@@ -14,6 +14,7 @@ from devices_smoke_helper import check_devices_tab, seed_devices
 from playwright.sync_api import expect, sync_playwright
 
 BASE = Path(__file__).resolve().parents[1]
+KOKORO_DIR = os.getenv("FARMS_KOKORO_DIR")
 
 
 def stamp(dt):
@@ -298,8 +299,9 @@ def exercise(page, url, root):
             assert db.execute("SELECT count(*) FROM publications").fetchone() == (4,)
             manifest, qc = db.execute("SELECT render_manifest,qc_status FROM variants WHERE id='var_4'").fetchone()
             edit = json.loads(manifest)
-            assert edit["tts_engine"] == "piper" and edit["voice"] and len(edit["cuts"]) >= 6
-            print("Local Piper + FFmpeg ·", qc, "· cuts", len(edit["cuts"]), flush=True)
+            expected = "kokoro" if KOKORO_DIR else "piper"
+            assert edit["tts_engine"] == expected and edit["voice"] and len(edit["cuts"]) >= 6
+            print("Local", expected, edit["voice"], "+ FFmpeg ·", qc, "· cuts", len(edit["cuts"]), flush=True)
             assert qc == "PASSED" and edit["cuts"][0]["shot_id"] == "shot_6"
             file = db.execute("SELECT video_path FROM variants WHERE id='var_4'").fetchone()[0]
             frames = subprocess.check_output([
@@ -320,15 +322,17 @@ def main(root):
     shutil.copytree(BASE / "config", root / "config")
     shutil.copytree(BASE / "data/assets/fonts", root / "data/assets/fonts")
     shutil.copytree(BASE / "tools/models/piper", root / "tools/models/piper", copy_function=os.link)
+    if KOKORO_DIR:
+        models = root / "tools/models/kokoro"
+        models.mkdir()
+        for name in ("kokoro-v1.0.onnx", "voices-v1.0.bin"):
+            shutil.copyfile(Path(KOKORO_DIR) / name, models / name)
     for folder in ["mutator/tts", "renderer/ffmpeg_stable_ts"]:
         src = BASE / "adapters" / folder
         target = root / "adapters" / folder
         target.mkdir(parents=True)
         manifest = json.loads((src / "adapter.json").read_text(encoding="utf8"))
-        manifest["entry_command"] = [
-            str(src / ".venv/Scripts/python.exe"),
-            str(src / "main.py"),
-        ]
+        manifest["entry_command"] = [str(src / ".venv/Scripts/python.exe"), str(src / "main.py")]
         (target / "adapter.json").write_text(json.dumps(manifest), encoding="utf8")
     shutil.copyfile(BASE / ".env.example", root / ".env")
     env = dict(

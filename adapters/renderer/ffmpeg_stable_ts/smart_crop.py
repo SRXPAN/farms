@@ -6,6 +6,7 @@ Runs strictly on CPU (~5–15 ms per shot) with zero GPU/CUDA requirements and g
 
 from __future__ import annotations
 
+from contextlib import suppress
 from pathlib import Path
 
 _CASCADE = None
@@ -32,16 +33,14 @@ def _face_cascade():
 
 def detect_focus_x(shot_path: Path) -> float:
     """Return normalized horizontal subject center in [0.15, 0.85] (0.5 = center)."""
+    cap = None
     try:
         import cv2
         import numpy as np
-    except ImportError:
-        return 0.5
 
-    cap = cv2.VideoCapture(str(shot_path))
-    if not cap.isOpened():
-        return 0.5
-    try:
+        cap = cv2.VideoCapture(str(shot_path))
+        if not cap.isOpened():
+            return 0.5
         total = int(cap.get(cv2.CAP_PROP_FRAME_COUNT) or 0)
         if total > 4:
             cap.set(cv2.CAP_PROP_POS_FRAMES, total // 2)
@@ -68,18 +67,20 @@ def detect_focus_x(shot_path: Path) -> float:
                 cx = (float(x) + float(fw) / 2.0) / float(gw)
                 return round(min(0.85, max(0.15, cx)), 3)
 
-        # 2. Lightweight Sobel horizontal salience center-of-mass fallback.
+        # 2. Squared gradient energy keeps many faint background edges (e.g.
+        # a grid) from pulling the crop away from a high-contrast subject.
         gx = cv2.Sobel(gray, cv2.CV_32F, 1, 0, ksize=3)
         gy = cv2.Sobel(gray, cv2.CV_32F, 0, 1, ksize=3)
-        mag = cv2.magnitude(gx, gy)
-        col_energy = mag.mean(axis=0)
+        col_energy = (gx * gx + gy * gy).mean(axis=0)
         total_e = float(col_energy.sum())
         if total_e <= 1e-3:
             return 0.5
-        xs = np.arange(gw, dtype=np.float32) / float(gw)
+        xs = (np.arange(gw, dtype=np.float32) + 0.5) / float(gw)
         cx = float((col_energy * xs).sum() / total_e)
-        return round(min(0.75, max(0.25, cx)), 3)
+        return round(min(0.85, max(0.15, cx)), 3)
     except Exception:  # noqa: BLE001 — never fail a render over smart-crop heuristics
         return 0.5
     finally:
-        cap.release()
+        if cap is not None:
+            with suppress(cv2.error, OSError):
+                cap.release()

@@ -159,9 +159,13 @@
 ## M2+ · Авто-інфоприводи ($0) і продакшн-якість
 - [x] Міграція `0013_feeds.sql` та `internal/feeds/` (stdlib Go): 5 безкоштовних джерел (`gamerpower`, `steam_news`, `hackernews`, `reddit_json`, `google_trends_rss`), дедуплікація, створення чернеток тем, UI-картка у вкладці **Topics** (`feeds.js`, `/api/feeds`) і підключення в планувальник.
 - [x] Опційні офіційні B-roll стоки **Pexels** і **Pixabay** у `adapters/ingestion/footage_scout/stocks.py` (`PEXELS_API_KEY`, `PIXABAY_API_KEY` у `.env.example`, `SKIP` у `factory doctor`).
-- [x] Open-source **`kokoro-onnx`** (CPU, без CUDA) у `adapters/mutator/tts/` для `en-US` із fallback на `edge-tts`/`piper` (`tts:kokoro` = `SKIP` без ваг у `tools/models/kokoro/`).
+- [x] Локальний **`kokoro-onnx`** на CPU для `en-US` із резервним Piper. Режим `auto` починає з Edge. Діагностика `tts:kokoro` перевіряє фактичний рушій під `--root`, пропускає відсутні ваги й попереджає про пошкоджені.
 - [x] Опційні green-screen меми (`data/assets/memes/` + FFmpeg `colorkey`) і легкий CPU smart 9:16 кроп (`smart_crop.py` на `opencv-python-headless`) у `adapters/renderer/ffmpeg_stable_ts/multi_scene.py`.
-- [ ] За бажанням завантажити ваги `kokoro-v1.0.onnx` + `voices-v1.0.bin` у `tools/models/kokoro/`, додати ключі Pexels/Pixabay та перевірити живий рендер із green-screen мемом.
+- [x] Перевірено реальний офлайн-монтаж у `TestM2OfflineRender` на синтетичних кадрах через `h264_amf` та `libx264`. Дві сцени, 13 слів Kokoro, ASS, кроп обох об’єктів, поява й зникнення накладки, різниця тривалості доріжок 16 мс. Пошкоджена модель перемикається на Piper.
+- [x] Тест декодує кожен кадр, перевіряє обидві грані об’єкта після кропу, появу накладки та видимість субтитрів. Накладка обмежена за висотою та винесена із зони караоке. Підсвітка враховує паузи між словами, а п’ятислівний залишок ділиться на 3+2.
+- [x] Workbench пройшов окремі прогони з Piper і Kokoro на тимчасових БД. Перевірено повторний монтаж, рушій у маніфесті, точну кількість кадрів, QC та відтворення в плеєрі.
+- [x] Тести Pexels/Pixabay перевіряють редиректи, приховування ключів і підписаних URL, атомарне завантаження та збереження чужих `.part`.
+- [ ] За потреби підключити ваги Kokoro в робочому `tools/models/kokoro/` та перевірити Pexels/Pixabay із власними ключами й матеріалами бренду. Для локальної перевірки без активації див. [§ 5.10](CLAUDE.md#510-m2--авто-інфоприводи-0-стоки-b-roll-kokoro-cpu-та-монтаж).
 
 ## Майбутні фази (орієнтир — не реалізувати до відкриття фази)
 Детальні специфікації — у [`docs/future_phases.md`](docs/future_phases.md); читати лише при відкритті відповідної фази.

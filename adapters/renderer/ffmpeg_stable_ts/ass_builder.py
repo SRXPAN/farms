@@ -2,6 +2,8 @@ from __future__ import annotations
 
 from typing import Any
 
+HOOK_DURATION_MS = 3500
+
 
 def _fmt_ass_time(ms: int) -> str:
     ms = max(0, ms)
@@ -57,17 +59,20 @@ def _extract_words(transcript: dict[str, Any], offset_ms: int, limit_ms: int) ->
 
 
 def _caption_chunks(words: list[tuple[int, int, str]], breaks: set[int]):
-    chunk = []
-    for word in words:
-        if chunk and word[0] in breaks:
-            yield chunk
-            chunk = []
-        chunk.append(word)
-        if len(chunk) == 4 or word[2].rstrip('"”’»)').endswith((".", "!", "?", "…")):
-            yield chunk
-            chunk = []
-    if chunk:
-        yield chunk
+    """Keep sentence and scene boundaries, avoiding a final one-word flash."""
+    start = 0
+    for stop, (_, end_ms, text) in enumerate(words, 1):
+        terminal = text.rstrip('"”’»)').endswith((".", "!", "?", "…"))
+        if stop < len(words) and not terminal:
+            next_ms = words[stop][0]
+            if next_ms not in breaks and next_ms - end_ms < 500:
+                continue
+        while start < stop:
+            # A five-word tail reads better as 3+2 than 4+1.
+            size = 3 if stop - start == 5 else 4
+            cut = min(stop, start + size)
+            yield words[start:cut]
+            start = cut
 
 
 def build_ass(
@@ -108,7 +113,7 @@ def build_ass(
     events: list[str] = []
     clean_hook = _escape_ass_text(hook_text)
     if clean_hook:
-        hook_end = min(limit_ms, 3500)
+        hook_end = min(limit_ms, HOOK_DURATION_MS)
         events.append(f"Dialogue: 1,{_fmt_ass_time(0)},{_fmt_ass_time(hook_end)},Hook,,0,0,0,,{clean_hook}")
 
     words = _extract_words(transcript, clip_offset_ms, limit_ms)
@@ -121,8 +126,11 @@ def build_ass(
         start_ms = chunk[0][0]
         end_ms = max(start_ms + 150, chunk[-1][1])
         parts = []
-        for ws, we, tok in chunk:
-            cs = max(5, round((we - ws) / 10))
+        for i, (ws, we, tok) in enumerate(chunk):
+            # ASS karaoke durations accumulate. Include short inter-word
+            # gaps and quantize absolute boundaries exactly as _fmt_ass_time.
+            until = chunk[i + 1][0] if i + 1 < len(chunk) else we
+            cs = max(1, until // 10 - ws // 10)
             parts.append(f"{{\\kf{cs}}}{tok}")
         line_text = " ".join(parts)
         events.append(f"Dialogue: 0,{_fmt_ass_time(start_ms)},{_fmt_ass_time(end_ms)},Default,,0,0,0,,{line_text}")

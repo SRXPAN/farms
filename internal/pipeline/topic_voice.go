@@ -58,7 +58,9 @@ func (e *Engine) voiceStory(ctx context.Context, v db.Variant, sb topicStoryboar
 		tts, err := e.Runner.Execute(ctx, runner.Call{Manifest: manifest, AdapterDir: dir, Request: models.AdapterRequest{
 			JobID: db.TopicSourceID(sb.TopicID), Stage: models.StageMutator, SchemaVersion: "1.1", Workdir: workdir, BrandID: &brand,
 			Payload: map[string]any{"text": strings.Join(narration, " "), "language": v.Language, "voice": v.VoiceID, "rate": fmt.Sprintf("%+d%%", rate),
-				"provider": e.Config.TTSProvider, "scenes": narration, "local_models_dir": filepath.Join(e.Root, "tools", "models", "piper")},
+				"provider": e.Config.TTSProvider, "scenes": narration,
+				"local_models_dir":  filepath.Join(e.Root, "tools", "models", "piper"),
+				"kokoro_models_dir": filepath.Join(e.Root, "tools", "models", "kokoro")},
 		}})
 		if err != nil {
 			return out, coreOr(tts.CoreErr), "TTS: " + tts.ErrorReason
@@ -73,12 +75,7 @@ func (e *Engine) voiceStory(ctx context.Context, v db.Variant, sb topicStoryboar
 			return out, models.CoreErrContentRejected, fmt.Sprintf("озвучка %.1f с поза межами %.1f–%.1f с (%s)", out.seconds, p.MinVoiceSec, p.MaxVoiceSec, p.ID)
 		}
 	}
-	if strVal(data, "engine") == "piper" && e.Config.TTSProvider != "local" {
-		if e.alert != nil {
-			e.alert(ctx, "tts", "TTS fallback: Edge → Piper CPU")
-		}
-		e.warn(sum, "Edge TTS недоступний, озвучено локально через Piper", "variant_id", v.ID)
-	}
+	e.reportVoiceFallback(ctx, v.ID, data, sum)
 	out.audioPath, out.wordsPath = strVal(data, "audio_path"), strVal(data, "words_path")
 	var words []ttsWord
 	raw, err := os.ReadFile(out.wordsPath)
@@ -91,6 +88,32 @@ func (e *Engine) voiceStory(ctx context.Context, v db.Variant, sb topicStoryboar
 	}
 	out.spans = sceneSpans(counts, words, int64(math.Round(out.seconds*1000)))
 	return out, "", ""
+}
+
+func (e *Engine) reportVoiceFallback(ctx context.Context, variant string, data map[string]any, sum *RunSummary) {
+	var path []string
+	if e.Config.TTSProvider != "local" {
+		path = append(path, "Edge")
+	}
+	if data["kokoro_fallback"] == true {
+		path = append(path, "Kokoro")
+	}
+	if len(path) == 0 {
+		return
+	}
+	switch data["engine"] {
+	case "kokoro":
+		path = append(path, "Kokoro CPU")
+	case "piper":
+		path = append(path, "Piper CPU")
+	default:
+		return
+	}
+	msg := "TTS fallback: " + strings.Join(path, " → ")
+	if e.alert != nil {
+		e.alert(ctx, "tts", msg)
+	}
+	e.warn(sum, msg, "variant_id", variant)
 }
 
 // fitRate returns the tempo change in percent that moves a narration inside the preset, or 0 when

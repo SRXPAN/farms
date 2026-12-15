@@ -2,7 +2,10 @@ package doctor
 
 import (
 	"context"
+	"errors"
 	"os"
+	"path/filepath"
+	"strings"
 	"testing"
 )
 
@@ -34,4 +37,45 @@ func TestTTSModes(t *testing.T) {
 			t.Fatal("edge outage must warn in auto")
 		}
 	}
+}
+
+func TestOptionalKokoroChecksProjectRootAndProbesEngine(t *testing.T) {
+	root := t.TempDir()
+	dir := filepath.Join(root, "tools", "models", "kokoro")
+	write := func(name, contents string) {
+		t.Helper()
+		if err := os.MkdirAll(dir, 0755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(dir, name), []byte(contents), 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	calls := 0
+	var probeErr error
+	d := Deps{ProbeTTS: func(_ context.Context, gotRoot, engine, lang string) (string, error) {
+		calls++
+		if gotRoot != root || engine != "kokoro" || lang != "en-US" {
+			t.Fatalf("unexpected probe %s %s %s", gotRoot, engine, lang)
+		}
+		return "kokoro/af_heart", probeErr
+	}}
+	verify := func(mode string, want Status, probes int) {
+		t.Helper()
+		c := checkKokoro(context.Background(), d, root, mode)
+		if c.Required || c.Name != "tts:kokoro" || c.Status != want || calls != probes ||
+			strings.Contains(c.Detail, "private diagnostic") {
+			t.Fatalf("mode %s: %+v, %d probes", mode, c, calls)
+		}
+	}
+	verify("auto", StatusSKIP, 0)
+	write("kokoro-v1.0.onnx", "stub")
+	verify("auto", StatusWARN, 0)
+	write("voices-v1.0.bin", "")
+	verify("local", StatusWARN, 0)
+	write("voices-v1.0.bin", "stub")
+	verify("edge", StatusSKIP, 0)
+	verify("auto", StatusOK, 1)
+	probeErr = errors.New("private diagnostic")
+	verify("local", StatusWARN, 2)
 }
