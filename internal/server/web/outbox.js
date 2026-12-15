@@ -134,18 +134,19 @@
 
   function publish(p) {
     if (p.health_status && p.health_status !== 'HEALTHY' && ['SCHEDULED', 'EXPORTED'].includes(p.status)) return FW.badge(p.health_status);
-    if (p.status === 'ACTION_REQUIRED' || (p.publish_mode === 'camoufox' && p.session_status === 'ACTION_REQUIRED')) {
-      const box = el('div', { text: 'Перевірте результат у Studio та сесію акаунта. ' });
+    if (p.status === 'ACTION_REQUIRED' || ((p.publish_mode === 'camoufox' || p.publish_mode === 'adb_android') && p.session_status === 'ACTION_REQUIRED')) {
+      const box = el('div', { text: 'Перевірте результат у Studio / на пристрої та сесію акаунта. ' });
       if (p.screenshot) box.append(el('a', { href: '/media/publisher/' + p.account_id, target: '_blank', rel: 'noopener', text: 'Останній скріншот акаунта' }));
       return box;
     }
-    if (p.publish_mode !== 'camoufox' || !['EXPORTED', 'SCHEDULED'].includes(p.status)) return '';
+    if ((p.publish_mode !== 'camoufox' && p.publish_mode !== 'adb_android') || !['EXPORTED', 'SCHEDULED'].includes(p.status)) return '';
     if (p.session_status !== 'ACTIVE') return FW.badge(p.session_status);
     const modes = ['private', p.platform === 'youtube' ? 'unlisted' : 'draft', 'public'];
     const choice = el('select', {}, modes.map(v => el('option', { value: v, text: v, selected: v === p.default_visibility })));
-    const btn = el('button', { class: 'btn small', text: 'Опублікувати (Camoufox)' });
+    const label = p.publish_mode === 'adb_android' ? 'Опублікувати (ADB)' : 'Опублікувати (Camoufox)';
+    const btn = el('button', { class: 'btn small', text: label });
     btn.onclick = () => FW.busy(btn, async () => {
-      if (!confirm(p.handle + ' · ' + p.id + ' · ' + choice.value + ' — надіслати в Studio?')) return;
+      if (!confirm(p.handle + ' · ' + p.id + ' · ' + choice.value + ' — запустити публікацію?')) return;
       FW.track(await api('POST', '/api/publications/' + p.id + '/publish', { visibility: choice.value }));
     });
     return el('div', {}, choice, btn);

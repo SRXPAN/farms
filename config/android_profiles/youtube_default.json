@@ -1,0 +1,106 @@
+{
+  "schema_version": "1.0",
+  "platform": "youtube",
+  "app_package": "com.google.android.youtube",
+  "steps": [
+    {
+      "action": "wake_device",
+      "name": "wake_screen",
+      "delay_ms": [350, 700]
+    },
+    {
+      "action": "share_video",
+      "name": "open_youtube_share",
+      "delay_ms": [1800, 3200]
+    },
+    {
+      "action": "tap",
+      "name": "shorts_next",
+      "optional": true,
+      "timeout_sec": 12,
+      "selector": {
+        "any_of": [
+          {"resource_id_regex": "next_button|shorts_next|edit_done"},
+          {"text_regex": "(?i)^(next|далі|далее)$"},
+          {"content_desc_regex": "(?i)^(next|далі)$"}
+        ],
+        "fallback_pct": {"x_pct": 85, "y_pct": 93}
+      },
+      "delay_ms": [900, 1600]
+    },
+    {
+      "action": "input_text",
+      "name": "shorts_title_caption",
+      "text_field": "title",
+      "timeout_sec": 10,
+      "selector": {
+        "any_of": [
+          {"resource_id_regex": "caption|title_edit|short_caption"},
+          {"text_regex": "(?i)(caption your short|create a title|додайте підпис|назва)"},
+          {"content_desc_regex": "(?i)(title|caption)"}
+        ],
+        "fallback_pct": {"x_pct": 42, "y_pct": 22}
+      },
+      "delay_ms": [500, 1100]
+    },
+    {
+      "action": "select_visibility",
+      "name": "youtube_visibility",
+      "open_menu_selector": {
+        "any_of": [
+          {"resource_id_regex": "visibility|privacy"},
+          {"text_regex": "(?i)(visibility|видимість|доступ)"}
+        ]
+      },
+      "selectors": {
+        "private": {
+          "any_of": [
+            {"text_regex": "(?i)^(private|приватне|обмежений доступ)$"}
+          ]
+        },
+        "unlisted": {
+          "any_of": [
+            {"text_regex": "(?i)^(unlisted|не для всіх|за посиланням)$"}
+          ]
+        },
+        "public": {
+          "any_of": [
+            {"text_regex": "(?i)^(public|відкритий доступ|публічне)$"}
+          ]
+        }
+      },
+      "delay_ms": [500, 950]
+    },
+    {
+      "action": "commit_point",
+      "name": "publish_commit"
+    },
+    {
+      "action": "tap",
+      "name": "submit_youtube",
+      "timeout_sec": 15,
+      "for_visibility": {
+        "default": {
+          "any_of": [
+            {"resource_id_regex": "upload_button|upload_short"},
+            {"text_regex": "(?i)^(upload short|upload|завантажити)$"},
+            {"content_desc_regex": "(?i)(upload short|upload)"}
+          ],
+          "fallback_pct": {"x_pct": 50, "y_pct": 93}
+        }
+      },
+      "delay_ms": [1500, 2600]
+    },
+    {
+      "action": "wait_for",
+      "name": "confirm_upload",
+      "optional": true,
+      "timeout_sec": 10,
+      "selector": {
+        "any_of": [
+          {"text_regex": "(?i)(uploading to your videos|uploaded|завантаження)"}
+        ]
+      }
+    }
+  ]
+}

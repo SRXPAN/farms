@@ -1,0 +1,18 @@
+[project]
+name = "farms-adapter-adb-android"
+version = "0.1.0"
+description = "Physical Android Farm ADB + UIAutomator XML publisher adapter"
+requires-python = ">=3.11,<3.12"
+dependencies = [
+  "pydantic>=2.7",
+]
+
+[dependency-groups]
+dev = [
+  "pytest>=8.0",
+  "ruff>=0.8",
+]
+
+[tool.ruff]
+line-length = 110
+target-version = "py311"

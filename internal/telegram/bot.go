@@ -19,7 +19,7 @@ import (
 
 // critical alerts are delivered at once even in quiet mode: disk space, a suspected shadowban,
 // ACTION_REQUIRED in a studio and failed quality control.
-var critical = []string{"disk", "shield:", "publisher:", "qc:"}
+var critical = []string{"disk", "shield:", "publisher:", "qc:", "device:"}
 
 type Bot struct {
 	quiet       bool

@@ -7,12 +7,14 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 
 	"strings"
 	"time"
 
 	"farms/internal/config"
 	"farms/internal/db"
+	"farms/internal/devices"
 	"farms/internal/diskguard"
 	"farms/internal/models"
 )
@@ -24,8 +26,9 @@ type Service struct {
 	Bot            interface {
 		Notify(context.Context, string, string, string)
 	}
-	execute func(context.Context, string, request) (outcome, error)
-	now     func() time.Time
+	execute    func(context.Context, string, request) (outcome, error)
+	executeADB devices.ExecuteFunc
+	now        func() time.Time
 }
 type Options struct {
 	Account, Publication, Visibility string
@@ -144,8 +147,8 @@ func (s Service) Run(ctx context.Context, o Options) (Report, error) {
 	defer lock.Release()
 	if o.Account != "" {
 		a, err := s.Store.PublisherAccount(ctx, o.Account)
-		if err != nil || a.Mode != "camoufox" {
-			return r, errors.New("акаунт Camoufox не знайдено")
+		if err != nil || (a.Mode != "camoufox" && a.Mode != "adb_android") {
+			return r, errors.New("акаунт автопублікації не знайдено")
 		}
 		if o.Visibility != "" && !db.ValidVisibility(a.Platform, o.Visibility) {
 			return r, errors.New("несумісна видимість")
@@ -155,13 +158,27 @@ func (s Service) Run(ctx context.Context, o Options) (Report, error) {
 		if err = s.Store.RecoverBrowser(ctx, s.now()); err != nil {
 			return r, err
 		}
+		if err = s.Store.RecoverAndroid(ctx, s.now()); err != nil {
+			return r, err
+		}
 	}
 	pubs, err := s.Store.ListBrowserPublications(ctx, "")
 	if err != nil {
 		return r, err
 	}
+	androidPubs, err := s.Store.ListAndroidPublications(ctx, "")
+	if err != nil {
+		return r, err
+	}
+	pubs = append(pubs, androidPubs...)
+	slices.SortFunc(pubs, func(a, b db.PublicationDetail) int {
+		if c := strings.Compare(a.ScheduledAt, b.ScheduledAt); c != 0 {
+			return c
+		}
+		return strings.Compare(a.ID, b.ID)
+	})
 	if o.Visibility != "" {
-		if !db.ValidVisibility("youtube", o.Visibility) && !db.ValidVisibility("tiktok", o.Visibility) {
+		if !db.ValidVisibility("youtube", o.Visibility) && !db.ValidVisibility("tiktok", o.Visibility) && !db.ValidVisibility("instagram", o.Visibility) {
 			return r, errors.New("невідома видимість")
 		}
 		for _, p := range pubs {
@@ -204,8 +221,18 @@ func (s Service) Run(ctx context.Context, o Options) (Report, error) {
 			}
 			continue
 		}
-		if _, err = proxy(s.Config, a); err != nil {
-			return r, err
+		if a.Mode == "adb_android" {
+			if err = s.deviceReady(ctx, a); err != nil {
+				r.Blocked++
+				if o.Publication != "" {
+					return r, err
+				}
+				continue
+			}
+		} else {
+			if _, err = proxy(s.Config, a); err != nil {
+				return r, err
+			}
 		}
 		r.Due++
 		if o.DryRun {
@@ -215,7 +242,12 @@ func (s Service) Run(ctx context.Context, o Options) (Report, error) {
 		if err = s.space(ctx); err != nil {
 			return r, err
 		}
-		state, err := s.publish(ctx, a, p, vis)
+		var state string
+		if a.Mode == "adb_android" {
+			state, err = s.publishADB(ctx, a, p, vis)
+		} else {
+			state, err = s.publish(ctx, a, p, vis)
+		}
 		if err != nil {
 			r.Blocked++
 			problems = append(problems, err)
@@ -246,8 +278,8 @@ func (s Service) allowed(ctx context.Context, a db.PublisherAccount, p db.Public
 	if a.HealthStatus != "HEALTHY" {
 		return errors.New("Shadowban Shield: автоматичну публікацію призупинено")
 	}
-	if a.Mode != "camoufox" || a.Session != "ACTIVE" || a.AccountStatus != "ACTIVE" || a.BrandStatus != "ACTIVE" || p.Platform != a.Platform || p.AccountID != a.ID {
-		return errors.New("потрібна активна сесія Camoufox")
+	if (a.Mode != "camoufox" && a.Mode != "adb_android") || a.Session != "ACTIVE" || a.AccountStatus != "ACTIVE" || a.BrandStatus != "ACTIVE" || p.Platform != a.Platform || p.AccountID != a.ID {
+		return errors.New("потрібна активна сесія автопублікації")
 	}
 	clock := now.Format("15:04")
 	if clock < a.PostingWindowStart || clock >= a.PostingWindowEnd {

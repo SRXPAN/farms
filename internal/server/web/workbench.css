@@ -22,6 +22,8 @@ td .policy label { display: grid; grid-template-columns: 80px auto; }
 .policy select { padding: 4px 6px; font-size: 13px; max-width: 100%; }
 .badge[title] { cursor: help; }
 .zero-touch { margin: 10px 0 0; }
+.hint-banner { background: var(--warn-bg); color: var(--warn); padding: 8px 12px; border-radius: 8px; margin: 8px 0 0; }
+.device-shot { max-width: min(360px, 100%); height: auto; border-radius: 8px; border: 1px solid var(--border); background: #000; }
 .offer { overflow-wrap: anywhere; }
 .topic-item { padding: 16px; border: 1px solid var(--border); border-radius: 8px; }
 .topic-item + .topic-item { margin-top: 12px; }

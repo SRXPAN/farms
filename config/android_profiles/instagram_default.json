@@ -1,0 +1,109 @@
+{
+  "schema_version": "1.0",
+  "platform": "instagram",
+  "app_package": "com.instagram.android",
+  "steps": [
+    {
+      "action": "wake_device",
+      "name": "wake_screen",
+      "delay_ms": [350, 700]
+    },
+    {
+      "action": "share_video",
+      "name": "open_instagram_share",
+      "delay_ms": [1800, 3200]
+    },
+    {
+      "action": "tap",
+      "name": "reels_next",
+      "optional": true,
+      "timeout_sec": 12,
+      "selector": {
+        "any_of": [
+          {"resource_id_regex": "next_button|clips_right_action_button|next_story_button"},
+          {"text_regex": "(?i)^(next|далі|далее)$"},
+          {"content_desc_regex": "(?i)^(next|далі)$"}
+        ],
+        "fallback_pct": {"x_pct": 85, "y_pct": 93}
+      },
+      "delay_ms": [900, 1600]
+    },
+    {
+      "action": "input_text",
+      "name": "reels_caption",
+      "text_field": "caption",
+      "timeout_sec": 10,
+      "selector": {
+        "any_of": [
+          {"resource_id_regex": "caption_text_view|caption_input_text_view"},
+          {"text_regex": "(?i)(write a caption|додайте підпис|напишіть підпис)"},
+          {"content_desc_regex": "(?i)(write a caption|caption)"}
+        ],
+        "fallback_pct": {"x_pct": 38, "y_pct": 25}
+      },
+      "delay_ms": [500, 1100]
+    },
+    {
+      "action": "select_visibility",
+      "name": "instagram_visibility",
+      "open_menu_selector": {
+        "any_of": [
+          {"resource_id_regex": "audience|share_to_audience"},
+          {"text_regex": "(?i)(audience|share to|аудиторія)"}
+        ]
+      },
+      "selectors": {
+        "public": {
+          "any_of": [
+            {"text_regex": "(?i)^(everyone|public|усі)$"}
+          ]
+        },
+        "private": {
+          "any_of": [
+            {"text_regex": "(?i)^(close friends|only me|близькі друзі|лише я)$"}
+          ]
+        },
+        "draft": null
+      },
+      "delay_ms": [500, 950]
+    },
+    {
+      "action": "commit_point",
+      "name": "publish_commit"
+    },
+    {
+      "action": "tap",
+      "name": "submit_instagram",
+      "timeout_sec": 15,
+      "for_visibility": {
+        "draft": {
+          "any_of": [
+            {"resource_id_regex": "save_draft_button"},
+            {"text_regex": "(?i)^(save draft|зберегти чернетку)$"}
+          ],
+          "fallback_pct": {"x_pct": 28, "y_pct": 93}
+        },
+        "default": {
+          "any_of": [
+            {"resource_id_regex": "share_button|next_button"},
+            {"text_regex": "(?i)^(share|поділитися)$"},
+            {"content_desc_regex": "(?i)^(share|поділитися)$"}
+          ],
+          "fallback_pct": {"x_pct": 74, "y_pct": 93}
+        }
+      },
+      "delay_ms": [1500, 2600]
+    },
+    {
+      "action": "wait_for",
+      "name": "confirm_upload",
+      "optional": true,
+      "timeout_sec": 10,
+      "selector": {
+        "any_of": [
+          {"text_regex": "(?i)(sharing to reels|saved to drafts|опубліковано|поширення)"}
+        ]
+      }
+    }
+  ]
+}

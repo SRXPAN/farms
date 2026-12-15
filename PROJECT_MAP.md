@@ -18,14 +18,15 @@
 
 | Пакет | Опис | Файли | Тести |
 |---|---|---|---|
-| `farms/cmd/factory` | Command factory is the Fast-Core Frankenstein Content Factory CLI entrypoint. | `cli_growth.go`, `cli_maintenance.go`, `cli_ops.go`, `cli_outbox.go`, `cli_publisher.go`, `cli_registry.go`, `cli_run.go`, `cli_source.go`, `cli_ui.go`, `main.go`, `ui_other.go`, `ui_start.go`, `ui_windows.go` | так |
+| `farms/cmd/factory` | Command factory is the Fast-Core Frankenstein Content Factory CLI entrypoint. | `cli_devices.go`, `cli_growth.go`, `cli_maintenance.go`, `cli_ops.go`, `cli_outbox.go`, `cli_publisher.go`, `cli_registry.go`, `cli_run.go`, `cli_source.go`, `cli_ui.go`, `main.go`, `ui_other.go`, `ui_start.go`, `ui_windows.go` | так |
 | `farms/internal/analytics` | Package analytics collects bounded public snapshots via the managed ingestion adapter. | `collect.go` | так |
 | `farms/internal/backup` | Package backup creates standalone SQLite snapshots from a live WAL database. | `backup.go` | так |
-| `farms/internal/config` | Package config loads, validates, and redacts runtime configuration from .env files and process environment variables. | `config.go`, `digest.go`, `dotenv.go`, `growth.go`, `llm.go` | так |
-| `farms/internal/db` | Package db manages SQLite writer/reader pools, migrations, daemon locking, and atomic CAS state transitions. | `calendar.go`, `claim.go`, `db.go`, `digest.go`, `footage_memory.go`, `growth.go`, `health.go`, `insights.go`, `lock_other.go`, `lock_windows.go`, `metrics.go`, `migrate.go`, `monetization.go`, `ops.go`, `outbox.go`, `pipeline.go`, `pipeline_ops.go`, `publisher.go`, `quality.go`, `registry.go`, `review.go`, `sources.go`, `startup.go`, `storyboard.go`, `topic_shots.go`, `topic_videos.go`, `topics.go`, `variants.go`, `views.go` | так |
+| `farms/internal/config` | Package config loads, validates, and redacts runtime configuration from .env files and process environment variables. | `android.go`, `config.go`, `digest.go`, `dotenv.go`, `growth.go`, `llm.go` | так |
+| `farms/internal/db` | Package db manages SQLite writer/reader pools, migrations, daemon locking, and atomic CAS state transitions. | `calendar.go`, `claim.go`, `db.go`, `devices.go`, `devices_state.go`, `digest.go`, `footage_memory.go`, `growth.go`, `health.go`, `insights.go`, `lock_other.go`, `lock_windows.go`, `metrics.go`, `migrate.go`, `monetization.go`, `ops.go`, `outbox.go`, `pipeline.go`, `pipeline_ops.go`, `publisher.go`, `quality.go`, `registry.go`, `review.go`, `sources.go`, `startup.go`, `storyboard.go`, `topic_shots.go`, `topic_videos.go`, `topics.go`, `variants.go`, `views.go` | так |
+| `farms/internal/devices` | Package devices manages physical Android devices via ADB, exclusivity locks, and scrcpy. | `runner.go`, `scrcpy.go`, `service.go` | так |
 | `farms/internal/digest` | Package digest builds the daily farm report and delivers it once per local day. | `digest.go` | так |
 | `farms/internal/diskguard` | Package diskguard enforces free space and removes expired factory artifacts. | `disk_other.go`, `disk_windows.go`, `guard.go` | так |
-| `farms/internal/doctor` | Package doctor probes system binaries, environment configuration, GPU, LLM, disk space, and runtime directories before starting the factory. | `checks_bin.go`, `checks_ct2.go`, `checks_env.go`, `checks_llm.go`, `checks_tts.go`, `doctor.go`, `growth.go`, `report.go`, `telegram.go` | так |
+| `farms/internal/doctor` | Package doctor probes system binaries, environment configuration, GPU, LLM, disk space, and runtime directories before starting the factory. | `checks_adb.go`, `checks_bin.go`, `checks_ct2.go`, `checks_env.go`, `checks_llm.go`, `checks_tts.go`, `doctor.go`, `growth.go`, `report.go`, `telegram.go` | так |
 | `farms/internal/events` | Package events provides secret redaction, rotating structured logging, and the SQLite-backed PipelineEvent bus. | `bus.go`, `logger.go`, `redactor.go` | так |
 | `farms/internal/llm` | Package llm provides a strict placeholder prompt renderer, rate-limit-aware OpenAI/Ollama JSON client, and Sanity-gated disk caching. | `cache.go`, `client.go`, `prompts.go`, `provider.go`, `reply.go`, `router.go`, `sanitize.go`, `transport.go`, `vision.go` | так |
 | `farms/internal/mapgen` | Package mapgen scans the repository and deterministically generates the auto-managed section of PROJECT_MAP.md between AUTO markers. | `mapgen.go`, `scan.go` | так |
@@ -35,13 +36,13 @@
 | `farms/internal/orchestrator` | Package orchestrator manages resource semaphore pools and lock ordering rules to prevent VRAM OOMs and deadlocks across concurrent workers. | `locks.go`, `schedule.go` | так |
 | `farms/internal/outbox` | Package outbox exports validated video variants into manual_outbox packages with strict secret-free metadata. | `export_due.go`, `outbox.go` | так |
 | `farms/internal/pipeline` | Package pipeline coordinates Phase 2 end-to-end execution across ingestion, triage, transcription, LLM mutation, 9:16 rendering, validation, and manual_outbox export. | `autopilot.go`, `bootstrap.go`, `editor.go`, `engine.go`, `footage_search.go`, `helpers.go`, `ingest_media.go`, `scope.go`, `stage_qc.go`, `stages_fanout.go`, `stages_ingest.go`, `stages_publish.go`, `stages_render.go`, `timeline.go`, `topic_render.go`, `topic_scout.go`, `topic_storyboard.go`, `topic_voice.go`, `video_plan.go` | так |
-| `farms/internal/publisher` | Package publisher drives isolated, explicitly requested Studio uploads. | `adapter.go`, `publish.go`, `service.go` | так |
+| `farms/internal/publisher` | Package publisher drives isolated, explicitly requested Studio uploads. | `adapter.go`, `adb.go`, `publish.go`, `service.go` | так |
 | `farms/internal/qc` | Package qc decides whether a rendered video may be published without a human looking at it. | `qc.go` | так |
 | `farms/internal/recipes` | Package recipes loads declarative JSON processing recipes and computes brand re-fanout assignments. | `recipes.go` | так |
 | `farms/internal/runner` | Package runner executes isolated external adapters inside OS process trees with watchdogs, 16 MB JSONL streaming, secret guards, and batch isolation. | `env.go`, `manifest.go`, `proc_other.go`, `proc_windows.go`, `runner.go`, `whisper.go` | так |
 | `farms/internal/sanity` | Package sanity enforces the Content Sanity Gate for language matching, LLM refusal detection, stopword euphemisms, and speaking-rate duration bounds. | `loader.go`, `sanity.go` | так |
 | `farms/internal/scheduler` | Package scheduler runs one bounded sequence at a time for the UI or headless daemon. | `scheduler.go` | так |
-| `farms/internal/server` | Package server hosts the Workbench UI 2.0: an embedded, loopback-only web UI over the Go core (doctor, brands/accounts, pipeline runs, outbox preview) with Server-Sent Events logs. | `api_dashboard.go`, `api_outbox.go`, `api_pipeline.go`, `api_policy.go`, `api_publisher.go`, `api_registry.go`, `api_topics.go`, `api_workbench.go`, `commands.go`, `events.go`, `growth.go`, `jobs.go`, `json_guard.go`, `maintenance.go`, `server.go` | так |
+| `farms/internal/server` | Package server hosts the Workbench UI 2.0: an embedded, loopback-only web UI over the Go core (doctor, brands/accounts, pipeline runs, outbox preview) with Server-Sent Events logs. | `api_dashboard.go`, `api_devices.go`, `api_outbox.go`, `api_pipeline.go`, `api_policy.go`, `api_publisher.go`, `api_registry.go`, `api_topics.go`, `api_workbench.go`, `commands.go`, `events.go`, `growth.go`, `jobs.go`, `json_guard.go`, `maintenance.go`, `server.go` | так |
 | `farms/internal/shield` | Package shield pauses publishing on consecutive low reach, without inferring the cause. | `shield.go` | ні |
 | `farms/internal/telegram` | Package telegram provides a single-chat Telegram Bot API client. | `alerts.go`, `bot.go` | так |
 | `farms/internal/toolchain` | Package toolchain resolves bundled portable binaries under tools/, configures isolated subprocess environments, and auto-detects host hardware capabilities. | `detect.go`, `toolchain.go` | так |
@@ -67,6 +68,7 @@
 | `migrations/0004_phase4_growth.sql` | Phase 4: optional topic generation, channel discovery, analytics and account health. |
 | `migrations/0005_workbench.sql` | Phase 5 Workbench stores Studio visibility and explicit storyboard drafts. |
 | `migrations/0006_passive_monetization.sql` | Phase 6A: duration presets, CTA rotation, automated QC and unattended operation. |
+| `migrations/0007_android_farm.sql` | Phase 6B: physical Android farm via ADB, account-device bindings and telemetry. |
 
 ## Рецепти обробки (`config/recipes/*.json`)
 
@@ -83,6 +85,7 @@
 | `footage-scout` | `ingestion` | `uv-python` | false | 2400 / 600 | false | `adapters/ingestion/footage_scout/adapter.json` |
 | `yt-dlp` | `ingestion` | `uv-python` | false | 600 / 120 | false | `adapters/ingestion/yt_dlp/adapter.json` |
 | `edge-tts` | `mutator` | `uv-python` | false | 300 / 120 | false | `adapters/mutator/tts/adapter.json` |
+| `adb-android` | `publisher` | `uv-python` | false | 600 / 120 | false | `adapters/publisher/adb_android/adapter.json` |
 | `camoufox-browser` | `publisher` | `uv-python` | false | 1800 / 120 | false | `adapters/publisher/camoufox_browser/adapter.json` |
 | `ffmpeg-stable-ts` | `renderer` | `uv-python` | false | 600 / 120 | false | `adapters/renderer/ffmpeg_stable_ts/adapter.json` |
 <!-- AUTO:END -->

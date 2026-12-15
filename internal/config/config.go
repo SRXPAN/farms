@@ -180,6 +180,9 @@ func (c Config) Validate() []error {
 	}
 
 	errs = append(errs, c.validateLLM()...)
+	if _, err := c.Android(); err != nil {
+		errs = append(errs, err)
+	}
 
 	if c.OutboxRetentionDays > 36500 {
 		errs = append(errs, errors.New("OUTBOX_RETENTION_DAYS має бути <= 36500"))
@@ -331,6 +334,7 @@ func (c Config) Redacted() map[string]string {
 			m[k] = maskSecret(v)
 		}
 	}
+	c.redactedAndroid(m)
 	return m
 }
 

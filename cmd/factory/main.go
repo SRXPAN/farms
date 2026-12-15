@@ -19,7 +19,7 @@ import (
 )
 
 // Version identifies the current build of the factory CLI.
-const Version = "0.6.0-phase6a"
+const Version = "1.0.0-rc1"
 
 func main() {
 	_ = toolchain.Resolve(".").ActivateProcess()
@@ -50,6 +50,8 @@ func run(args []string, stdout, stderr io.Writer, logger *slog.Logger) int {
 		return runSource(args[1:], stdout, stderr, logger)
 	case "outbox":
 		return runOutbox(args[1:], stdout, stderr, logger)
+	case "devices":
+		return runDevices(args[1:], stdout, stderr, logger)
 	case "publish":
 		return runPublish(args[1:], stdout, stderr, logger)
 	case "approve":
@@ -213,6 +215,7 @@ func printUsage(w io.Writer) {
   reply "comment"    Локальна чернетка
   meta create|status|publish instagram|threads [CONTAINER_ID]
   account login <account_id>
+  devices   scan | list | dump <serial> | screen <serial>
   publish --due [--dry-run] [--account ID] [--visibility MODE]
   publish   Підтвердження публікації: publish confirm <publication_id> --url <post_url>
   approve   Схвалення варіанта в REVIEW_BUFFER: approve <variant_id>

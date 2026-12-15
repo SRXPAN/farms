@@ -37,6 +37,8 @@ func (s *Server) command(ctx context.Context, cmd string, args []string) string 
 		return "Перевіряю заплановані публікації Camoufox"
 	case "/status":
 		return s.summary(ctx)
+	case "/devices":
+		return s.devicesSummary(ctx)
 	case "/topics", "/generate":
 		topics, err := s.opts.Store.ListTopics(ctx)
 		if err != nil {
@@ -117,7 +119,34 @@ func (s *Server) command(ctx context.Context, cmd string, args []string) string 
 		}
 		return msg
 	}
-	return "/status /topics /generate /approve /backup /cleanup /publish /stats /digest /autopilot /reset"
+	return "/status /devices /topics /generate /approve /backup /cleanup /publish /stats /digest /autopilot /reset"
+}
+
+func (s *Server) devicesSummary(ctx context.Context) string {
+	devs, err := s.opts.Store.ListDevices(ctx)
+	if err != nil {
+		return "БД недоступна"
+	}
+	if len(devs) == 0 {
+		return "Android-пристроїв ще немає. Запустіть Scan у вкладці Devices або factory devices scan"
+	}
+	lines := make([]string, 0, len(devs))
+	for _, d := range devs {
+		bat := "—"
+		if d.BatteryPct != nil {
+			bat = fmt.Sprintf("%d%%", *d.BatteryPct)
+		}
+		temp := "—"
+		if d.TemperatureC != nil {
+			temp = fmt.Sprintf("%.1f°C", *d.TemperatureC)
+		}
+		line := fmt.Sprintf("%s (%s) · %s · %s · %s", d.Label, d.Serial, d.Status, bat, temp)
+		if d.LastError != "" {
+			line += " · " + d.LastError
+		}
+		lines = append(lines, line)
+	}
+	return strings.Join(lines, "\n")
 }
 
 func (s *Server) startGenerate(opts pipeline.PassOptions, t db.Topic, count int) (runSnapshot, error) {

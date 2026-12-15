@@ -8,6 +8,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strings"
 	"time"
 
@@ -30,6 +31,18 @@ func (s *Server) handlePublications(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	pubs = append(pubs, browser...)
+	androidPubs, err := s.opts.Store.ListAndroidPublications(r.Context(), r.URL.Query().Get("status"))
+	if err != nil {
+		writeErr(w, 500, err)
+		return
+	}
+	pubs = append(pubs, androidPubs...)
+	slices.SortFunc(pubs, func(a, b db.PublicationDetail) int {
+		if c := strings.Compare(a.ScheduledAt, b.ScheduledAt); c != 0 {
+			return c
+		}
+		return strings.Compare(a.ID, b.ID)
+	})
 	accounts, err := s.opts.Store.PublisherAccounts(r.Context(), "")
 	if err != nil {
 		writeErr(w, 500, err)

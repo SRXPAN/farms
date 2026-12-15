@@ -159,6 +159,11 @@ func (s *Store) ListBrowserPublications(ctx context.Context, status string) ([]P
 	return s.listPublications(ctx, status, "camoufox")
 }
 
+// ListAndroidPublications returns publications routed through adb_android.
+func (s *Store) ListAndroidPublications(ctx context.Context, status string) ([]PublicationDetail, error) {
+	return s.listPublications(ctx, status, "adb_android")
+}
+
 func (s *Store) listPublications(ctx context.Context, statusFilter, mode string) ([]PublicationDetail, error) {
 	q := `
 SELECT p.id, p.variant_id, p.account_id, p.platform, p.caption_text, p.commit_point_reached,
@@ -173,7 +178,9 @@ FROM publications p
 JOIN variants v ON v.id = p.variant_id
 JOIN brands b ON b.id = v.brand_id
 JOIN platform_accounts pa ON pa.id = p.account_id
-WHERE pa.publish_mode=? AND (pa.execution_mode='manual_outbox' OR pa.publish_mode='camoufox')`
+LEFT JOIN account_device_bindings adb ON adb.account_id = pa.id
+WHERE (CASE WHEN adb.device_id IS NOT NULL THEN 'adb_android' ELSE pa.publish_mode END) = ?
+  AND (adb.device_id IS NOT NULL OR pa.execution_mode='manual_outbox' OR pa.publish_mode='camoufox')`
 	args := []any{mode}
 	if strings.TrimSpace(statusFilter) != "" {
 		q += " AND p.status = ?"

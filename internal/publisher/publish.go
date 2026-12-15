@@ -17,46 +17,61 @@ var links = map[string]*regexp.Regexp{
 	"tiktok":  regexp.MustCompile("^https://www[.]tiktok[.]com/@[A-Za-z0-9_.]+/video/[0-9]+$"),
 }
 
-func (s Service) publish(ctx context.Context, a db.PublisherAccount, p db.PublicationDetail, vis string) (string, error) {
-	q, err := s.makeRequest(a, p.ID, "publish")
-	if err != nil {
-		return "", err
-	}
+type uploadContent struct {
+	video, title, description string
+}
+
+func (s Service) prepareContent(ctx context.Context, a db.PublisherAccount, p db.PublicationDetail) (uploadContent, error) {
 	variant, err := s.Store.GetVariantView(ctx, p.VariantID)
 	if err != nil || variant.Status != "READY" || variant.BrandID != a.BrandID {
-		return "", errors.New("варіант не готовий")
+		return uploadContent{}, errors.New("варіант не готовий")
 	}
-	q.visibility = vis
-	q.video = p.VideoPath
+	video := p.VideoPath
 	if p.Status == "EXPORTED" {
 		dir, _, _, err := outbox.PackageDir(s.Root, p)
 		if err != nil {
-			return "", err
+			return uploadContent{}, err
 		}
-		q.video = filepath.Join(dir, "video.mp4")
+		video = filepath.Join(dir, "video.mp4")
 	}
-	if !filepath.IsAbs(q.video) {
-		q.video = filepath.Join(s.Root, q.video)
+	if !filepath.IsAbs(video) {
+		video = filepath.Join(s.Root, video)
 	}
-	if !validVideo(s.Root, q.video) {
-		return "", errors.New("перевірте mp4 у temp або outbox")
+	if !validVideo(s.Root, video) {
+		return uploadContent{}, errors.New("перевірте mp4 у temp або outbox")
 	}
 	var script struct {
 		Hook string   `json:"hook_text"`
 		Tags []string `json:"hashtags"`
 	}
 	_ = json.Unmarshal([]byte(variant.ScriptJSON), &script)
-	q.title = strings.TrimSpace(script.Hook)
-	if q.title == "" {
-		q.title = strings.TrimSpace(p.CaptionText)
+	title := strings.TrimSpace(script.Hook)
+	if title == "" {
+		title = strings.TrimSpace(p.CaptionText)
 	}
-	if q.title == "" {
-		q.title = p.BrandName
+	if title == "" {
+		title = p.BrandName
 	}
-	q.description = strings.TrimSpace(p.CaptionText + " " + strings.Join(script.Tags, " "))
-	if p.Platform == "tiktok" && !strings.HasPrefix(q.description, q.title) {
-		q.description = strings.TrimSpace(q.title + " " + q.description)
+	description := strings.TrimSpace(p.CaptionText + " " + strings.Join(script.Tags, " "))
+	if p.Platform == "tiktok" && !strings.HasPrefix(description, title) {
+		description = strings.TrimSpace(title + " " + description)
 	}
+	return uploadContent{video: video, title: title, description: description}, nil
+}
+
+func (s Service) publish(ctx context.Context, a db.PublisherAccount, p db.PublicationDetail, vis string) (string, error) {
+	q, err := s.makeRequest(a, p.ID, "publish")
+	if err != nil {
+		return "", err
+	}
+	content, err := s.prepareContent(ctx, a, p)
+	if err != nil {
+		return "", err
+	}
+	q.visibility = vis
+	q.video = content.video
+	q.title = content.title
+	q.description = content.description
 	claimed, err := s.Store.ClaimJob(ctx, db.TablePublications, p.ID, p.Status, "PUBLISHING", "browser-"+p.ID, s.now())
 	if err != nil || !claimed {
 		return "", errors.New("публікація вже зайнята або чекає повтору")

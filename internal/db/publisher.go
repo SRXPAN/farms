@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"regexp"
+	"strings"
 	"time"
 
 	"farms/internal/models"
@@ -15,6 +16,8 @@ type PublisherSettings struct {
 	Mode       string `json:"publish_mode"`
 	ProxyKey   string `json:"proxy_env_key"`
 	Visibility string `json:"default_visibility"`
+	DeviceID   string `json:"device_id,omitempty"`
+	AppPackage string `json:"app_package,omitempty"`
 }
 
 type PublisherAccount struct {
@@ -35,11 +38,18 @@ func ValidVisibility(platform, value string) bool {
 		return value == "private" || value == "unlisted" || value == "public"
 	case "tiktok":
 		return value == "private" || value == "draft" || value == "public"
+	case "instagram":
+		return value == "private" || value == "draft" || value == "public"
 	}
 	return false
 }
 
 func (p *PublisherSettings) Validate(platform string) error {
+	p.Mode = strings.TrimSpace(p.Mode)
+	p.ProxyKey = strings.TrimSpace(p.ProxyKey)
+	p.Visibility = strings.TrimSpace(p.Visibility)
+	p.DeviceID = strings.TrimSpace(p.DeviceID)
+	p.AppPackage = strings.TrimSpace(p.AppPackage)
 	if p.Mode == "" {
 		p.Mode = "manual_outbox"
 	}
@@ -49,16 +59,37 @@ func (p *PublisherSettings) Validate(platform string) error {
 	if p.ProxyKey != "" && !proxyKey.MatchString(p.ProxyKey) {
 		return errors.New("очікується назва PROXY_… без URL або пароля")
 	}
-	if p.Mode == "manual_outbox" {
-		if p.Visibility != "private" || p.ProxyKey != "" {
-			return errors.New("налаштування браузера доступні лише в режимі camoufox")
+	switch p.Mode {
+	case "manual_outbox":
+		if p.Visibility != "private" || p.ProxyKey != "" || p.DeviceID != "" || p.AppPackage != "" {
+			return errors.New("налаштування браузера або Android доступні лише в режимах camoufox/adb_android")
 		}
 		return nil
+	case "camoufox":
+		if (platform != "youtube" && platform != "tiktok") || !ValidVisibility(platform, p.Visibility) || p.DeviceID != "" || p.AppPackage != "" {
+			return errors.New("несумісні платформа, режим або видимість")
+		}
+		return nil
+	case "adb_android":
+		if p.ProxyKey != "" {
+			return errors.New("проксі .env доступний лише в режимі camoufox")
+		}
+		if (platform != "youtube" && platform != "tiktok" && platform != "instagram") || !ValidVisibility(platform, p.Visibility) {
+			return errors.New("adb_android підтримує лише youtube, tiktok, instagram із валідною видимістю")
+		}
+		if !models.IsValidSafeID(p.DeviceID) {
+			return errors.New("оберіть коректний device_id для режиму adb_android")
+		}
+		if p.AppPackage == "" {
+			p.AppPackage = DefaultAppPackage(platform)
+		}
+		if !androidPackagePattern.MatchString(p.AppPackage) {
+			return errors.New("некоректний Android app_package (напр. com.zhiliaoapp.musically)")
+		}
+		return nil
+	default:
+		return errors.New("невідомий режим публікації")
 	}
-	if p.Mode != "camoufox" || !ValidVisibility(platform, p.Visibility) {
-		return errors.New("несумісні платформа, режим або видимість")
-	}
-	return nil
 }
 
 func (s *Store) PublisherAccounts(ctx context.Context, brandID string) ([]PublisherAccount, error) {
@@ -69,9 +100,17 @@ func (s *Store) PublisherAccounts(ctx context.Context, brandID string) ([]Publis
 	items := make([]PublisherAccount, 0, len(base))
 	for _, a := range base {
 		p := PublisherAccount{PlatformAccount: a}
-		err = s.reader.QueryRowContext(ctx, `SELECT a.publish_mode,a.proxy_env_key,a.default_visibility,a.session_status,
- a.health_status,a.last_error_screenshot,b.target_timezone,b.status FROM platform_accounts a JOIN brands b ON b.id=a.brand_id WHERE a.id=?`, a.ID).
-			Scan(&p.Mode, &p.ProxyKey, &p.Visibility, &p.Session, &p.HealthStatus, &p.Screenshot, &p.Timezone, &p.BrandStatus)
+		err = s.reader.QueryRowContext(ctx, `
+SELECT CASE WHEN adb.device_id IS NOT NULL THEN 'adb_android' ELSE a.publish_mode END,
+       COALESCE(adb.device_id, ''),
+       COALESCE(adb.app_package, ''),
+       a.proxy_env_key, a.default_visibility, a.session_status,
+       a.health_status, a.last_error_screenshot, b.target_timezone, b.status
+FROM platform_accounts a
+JOIN brands b ON b.id=a.brand_id
+LEFT JOIN account_device_bindings adb ON adb.account_id=a.id
+WHERE a.id=?`, a.ID).
+			Scan(&p.Mode, &p.DeviceID, &p.AppPackage, &p.ProxyKey, &p.Visibility, &p.Session, &p.HealthStatus, &p.Screenshot, &p.Timezone, &p.BrandStatus)
 		if err != nil {
 			return nil, err
 		}
@@ -105,11 +144,41 @@ func (s *Store) ConfigurePublisher(ctx context.Context, id string, p PublisherSe
 		if err := p.Validate(platform); err != nil {
 			return err
 		}
+		nowStr := FormatTime(time.Now())
+		if p.Mode == "adb_android" {
+			var devSerial string
+			err := c.QueryRowContext(ctx, "SELECT serial FROM android_devices WHERE id=?", p.DeviceID).Scan(&devSerial)
+			if errors.Is(err, sql.ErrNoRows) {
+				return fmt.Errorf("пристрій %q не знайдено", p.DeviceID)
+			}
+			if err != nil {
+				return err
+			}
+			if _, err := c.ExecContext(ctx, `
+INSERT INTO account_device_bindings(account_id, device_id, app_package, created_at, updated_at)
+VALUES(?, ?, ?, ?, ?)
+ON CONFLICT(account_id) DO UPDATE SET
+	device_id=excluded.device_id,
+	app_package=excluded.app_package,
+	updated_at=excluded.updated_at`,
+				id, p.DeviceID, p.AppPackage, nowStr, nowStr); err != nil {
+				return err
+			}
+			_, err = c.ExecContext(ctx, `
+UPDATE platform_accounts SET
+	session_status=CASE WHEN account_status IN ('BANNED','COOLDOWN') THEN 'PAUSED' ELSE 'ACTIVE' END,
+	publish_mode='manual_outbox', proxy_env_key='', default_visibility=?, adb_serial=?, updated_at=?
+WHERE id=?`, p.Visibility, devSerial, nowStr, id)
+			return err
+		}
+		if _, err := c.ExecContext(ctx, "DELETE FROM account_device_bindings WHERE account_id=?", id); err != nil {
+			return err
+		}
 		_, err := c.ExecContext(ctx, `UPDATE platform_accounts SET
  session_status=CASE WHEN account_status IN ('BANNED','COOLDOWN') THEN 'PAUSED'
  WHEN publish_mode!=? OR proxy_env_key!=? THEN 'NEEDS_LOGIN' ELSE session_status END,
- publish_mode=?,proxy_env_key=?,default_visibility=?,profile_dir='data/profiles/'||id,updated_at=?
- WHERE id=?`, p.Mode, p.ProxyKey, p.Mode, p.ProxyKey, p.Visibility, FormatTime(time.Now()), id)
+ publish_mode=?,proxy_env_key=?,default_visibility=?,adb_serial=NULL,profile_dir='data/profiles/'||id,updated_at=?
+ WHERE id=?`, p.Mode, p.ProxyKey, p.Mode, p.ProxyKey, p.Visibility, nowStr, id)
 		return err
 	})
 }

@@ -10,6 +10,7 @@ from contextlib import closing
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
+from devices_smoke_helper import check_devices_tab, seed_devices
 from playwright.sync_api import expect, sync_playwright
 
 BASE = Path(__file__).resolve().parents[1]
@@ -136,6 +137,7 @@ def seed(root, client, url):
                 (123 * (i + 1), stamp(now - timedelta(days=9 - i))),
             )
         db.execute("UPDATE platform_accounts SET health_status='COOLDOWN',zero_view_streak=3")
+    seed_devices(root, ts)
 
 
 def check_policies(page, tabs, root):
@@ -204,7 +206,7 @@ def exercise(page, url, root):
         page.goto(url)
         page.wait_for_selector("#doctor-list .dot", timeout=70000)
         tabs = page.locator(".tabs button").all()
-        assert len(tabs) == 6
+        assert len(tabs) == 7
         for tab, selector in zip(
             tabs,
             [
@@ -214,6 +216,7 @@ def exercise(page, url, root):
                 "#calendar .slot",
                 ".topic-item",
                 "#metrics svg",
+                "#devices-table table",
             ],
         ):
             tab.click()
@@ -289,6 +292,7 @@ def exercise(page, url, root):
             assert db.execute("SELECT status FROM variants WHERE id='var_5'").fetchone() == ("MUTATED",)
             assert db.execute("SELECT count(*) FROM publications").fetchone() == (4,)
         print("Review rerender and preview OK", flush=True)
+        check_devices_tab(page, tabs, root)
     finally:
         print("Browser errors and failed requests:", errors, flush=True)
     assert not errors

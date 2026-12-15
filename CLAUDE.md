@@ -1,6 +1,6 @@
 # CLAUDE.md — FAST-CORE FRANKENSTEIN CONTENT FACTORY CONSTITUTION
 
-Версія 0.6.0-phase6a. Активна Фаза 6, Блок 6A — пасивний режим і монетизація.
+Версія 1.0.0-rc1. Усі Фази 0–6 (включно з Блоком 6B — Фізична Android-ферма) реалізовано.
 
 Ти — Senior Solution Architect та Lead Systems/AI Engineer. Будуємо локальну систему: донор -> нарізка або ремікс -> до 10 брендів -> короткі вертикальні відео (YouTube Shorts, TikTok, Reels, Threads, X).
 
@@ -174,6 +174,13 @@
 - **Telegram:** `TELEGRAM_QUIET_MODE=true` залишає миттєві сповіщення лише для ACTION_REQUIRED, Shield, Disk Guard і провалу QC та надсилає один звіт на добу о `TELEGRAM_DIGEST_HOUR` (місцевий час ПК). Пропущений через вимкнений ПК звіт надходить після запуску того ж дня. `/digest` працює завжди.
 - **Автозапуск Windows:** `powershell -ExecutionPolicy Bypass -File scripts\install_autostart.ps1` (`-WhatIf` — перегляд без змін) реєструє завдання `Farm Workbench` для поточного користувача. Workbench стартує через 30 с після входу у фоні, без браузера. `scripts/autostart_loop.ps1` перезапускає його після збою з паузою 5–300 с і пише `logs/autostart.log`. Видалення — `scripts\uninstall_autostart.ps1`, з `-Stop` також зупиняється фоновий процес. Запускає скрипти лише власник ПК.
 - Для роботи без ручних кліків потрібні `AUTOPILOT_ENABLED=true`, автопілот теми, `qc_pass` і акаунт Camoufox із чинним входом. Для `manual_outbox` останнім кроком залишається ручне завантаження.
+
+### 5.5. Фізична Android-ферма (Фаза 6, Блок 6B)
+
+- **БД та прив'язка:** міграція `migrations/0007_android_farm.sql` додає таблиці `android_devices` і `account_device_bindings` (не змінюючи `internal/db/registry.go`). Ефективний `publish_mode = "adb_android"` поєднує акаунти TikTok (`com.zhiliaoapp.musically`), YouTube (`com.google.android.youtube`) та Instagram (`com.instagram.android`) із `device_id` та `app_package`.
+- **Адаптер `adapters/publisher/adb_android/`:** ізольований `uv`-адаптер (`main.py`, `adb_client.py`, `ui_tree.py`, `flow_runner.py`), дії `scan`, `health`, `dump_ui`, `publish` та редаговані JSON-профілі кроків `config/android_profiles/{tiktok,youtube,instagram}_default.json`.
+- **Захист заліза та Circuit Breaker:** до копіювання відео перевіряються заряд (`ANDROID_MIN_BATTERY_PCT=15`) та температура (`ANDROID_MAX_TEMP_C=43`) — при порушенні публікація безпечно відкладається без ретраїв із алертом Telegram. Тимчасовий `.mp4` у `/sdcard/Movies/Farm/` (+ `MEDIA_SCANNER_SCAN_FILE`) видаляється у `finally`. При капчі, виході з акаунта чи таймауті UI зберігаються скріншот + XML у `logs/devices/<serial>_<ts>.png/.xml`, фіксується `ACTION_REQUIRED` і надсилається сповіщення Telegram.
+- **Оркестрація, `scrcpy` та UI:** ексклюзивність на `serial` забезпечують `ADB_DEVICE_LOCKS[serial]` і CAS-статус `BUSY`; роутер `internal/publisher` розводить `manual_outbox`, `camoufox` і `adb_android`. CLI: `factory devices scan|list|dump|screen`; Workbench: вкладка **Devices**, прив'язка пристрою в **Brands & Accounts**, Telegram `/devices`. Якщо `adb` або `scrcpy` відсутні, `factory doctor` віддає `SKIP`, а UI показує підказку без збою.
 
 ## 6. ОБОВ'ЯЗКОВІ ТЕСТИ
 - **Go Core:** переходи 5 машин станів; ідемпотентність унікальних ключів; конкурентний CAS (2 горутини -> рівно один переможець без `database is locked`); `recover_stuck_jobs()`; `AcquireOrdered`; **`proc_windows.go`** (tree kill + закриття pipe-хендлів); watchdog; батч `items[]` + ізоляція часткового збою; абсолютний `workdir`; Re-fanout і мовний фільтр брендів; суворий рендерер промптів; кеш `data/cache/`; Sanity Gate; `ffprobe` валідатор; Drip-Feed по `source_id` + Jitter; ізоляція битого пакета outbox; межі кліпів `<= 60 с`; провайдери LLM (`GPU_LOCK` лише локально, JSON-mode fallback); doctor по обраному провайдеру; захист і медіа Workbench; міграція копії бекапу; пресети тривалості та `>= 61 с`; ротація CTA 80/20 і UTM; QC на реальних файлах (придатний, короткий, тихий, без звуку); відновлення при старті; звіт Telegram і режим тиші.

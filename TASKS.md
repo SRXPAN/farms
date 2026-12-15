@@ -1,6 +1,6 @@
 # TASKS.md — Дорожня карта та прогрес задач
 
-**Активна фаза:** 6, Блок 6A (0.6.0-phase6a)
+**Активна фаза:** 6, Блок 6B завершено — реліз-кандидат 1.0.0-rc1 (усі 6 фаз дорожньої карти реалізовано)
 
 > Хвилі оркестратора -> фази: **Хвиля 1** = стабілізація Фази 2 + Gemini/LM Studio + документи (закрито); **Хвиля 2** = Фаза 2.5 Workbench UI (закрито, чекає живого тесту користувача); **Хвиля 3** = Фаза 2.7 Topic-First Autopilot (живий тест пройдено 2026-12-11). Рішення користувача: edge-tts — основний TTS (зовнішній сервіс), `topic_storyboard` і Vision -> Gemini (Vision без текстового fallback), `caption` -> LM Studio, ролики Topic Autopilot зараховуються у ворота MVP (20 відео).
 
@@ -121,9 +121,17 @@
 - [x] Workbench показує правила брендів і тем, бейджі QC та CTA, рядок Zero-Touch. Smoke-тест охоплює нові елементи.
 - [ ] Живий тест власника: ролик `rewards_70s` на реальній темі, публікація п'ятого ролика з CTA, вечірній звіт, встановлення автозапуску. Інструкція в CLAUDE.md §5.4.
 
+## Фаза 6 — Блок 6B. Фізична Android-ферма (ADB + scrcpy)
+- [x] Міграція `0007_android_farm.sql` (номер `0006` зайнято Блоком 6A): таблиці `android_devices`, `account_device_bindings` і репозиторій `internal/db/devices.go` (+ `devices_state.go`) без змін у `registry.go`.
+- [x] Адаптер `adapters/publisher/adb_android/` (`main.py`, `adb_client.py`, `ui_tree.py`, `flow_runner.py`) та редаговані профілі кроків `config/android_profiles/{tiktok,youtube,instagram}_default.json`.
+- [x] Захист батареї й температури (`ANDROID_MIN_BATTERY_PCT=15`, `ANDROID_MAX_TEMP_C=43`), очищення `/sdcard/Movies/Farm/` + `MEDIA_SCANNER_SCAN_FILE`, Circuit Breaker (`logs/devices/*.png/.xml`, `ACTION_REQUIRED`) і калібрувальна дія `dump_ui`.
+- [x] Go-оркестрація (`internal/devices/`), роутер публікацій (`manual_outbox` / `camoufox` / `adb_android`), `ADB_DEVICE_LOCKS[serial]`, опційний `scrcpy`, Telegram-алерти й `/devices`, CLI `factory devices scan|list|dump|screen` та `SKIP` у `factory doctor`.
+- [x] Workbench вкладка **Devices**, вибір `adb_android` + пристрою + пакета в **Brands & Accounts**, smoke-тест усіх 7 вкладок у headless-браузері, `.env.example`, Gate 6B та версія `1.0.0-rc1`.
+- [ ] Живий тест власника на фізичному Android-пристрої (USB Debugging, калібрування `factory devices dump`, перевірка `scrcpy` та першої публікації `draft`/`private`).
+
 ## Майбутні фази (орієнтир — не реалізувати до відкриття фази)
 Детальні специфікації — у [`docs/future_phases.md`](docs/future_phases.md); читати лише при відкритті відповідної фази.
 - Поза відкритим блоком залишаються Keep-Awake, LLM_MAX_RPM, B-roll, повний Triage, Visual Diversity Gate та спліт-скрін.
 - **Поза поточним обсягом:** viral_score, top_winners.json, clone_brand, рецепти short_clean_vertical та no_speech_visual, смарт-кроп.
 - Відкладено React `@xyflow/react`, Live Pipeline & Farm UI, `remotion`, `whisperX`/`F5-TTS`, `stock_api` та `kenburns`.
-- **Фаза 6, Блок 6B (Physical Android Farm)** — відкривається після підтвердження 6A власником: `android-adb`, SIM/режим польоту або OpenWrt-роутер, керування живленням портів, телеметрія, `scrcpy`.
+- **Опційні апаратні доповнення поза V2 (опціонально):** керування живленням USB-хаба (`uhubctl`), розумні розетки, OpenWrt-роутер із `sing-box`/`Clash`.

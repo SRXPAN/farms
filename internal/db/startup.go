@@ -18,12 +18,16 @@ type StartupReport struct {
 func (s *Store) RecoverStartup(ctx context.Context, bootID string, now time.Time, scanDirs ...string) (StartupReport, error) {
 	var r StartupReport
 	err := s.reader.QueryRowContext(ctx, `SELECT count(*) FROM publications p JOIN platform_accounts a ON a.id=p.account_id
- WHERE p.status='PUBLISHING' AND (p.commit_point_reached=1 OR a.publish_mode='camoufox')`).Scan(&r.Check)
+ LEFT JOIN account_device_bindings adb ON adb.account_id=a.id
+ WHERE p.status='PUBLISHING' AND (p.commit_point_reached=1 OR a.publish_mode='camoufox' OR adb.device_id IS NOT NULL)`).Scan(&r.Check)
 	if err != nil {
 		return r, err
 	}
-	// Browser submissions first: the generic step would reschedule those before the commit point.
+	// Browser and ADB submissions first: the generic step would reschedule those before the commit point.
 	if err = s.RecoverBrowser(ctx, now); err != nil {
+		return r, err
+	}
+	if err = s.RecoverAndroid(ctx, now); err != nil {
 		return r, err
 	}
 	jobs, err := s.RecoverStuckJobs(ctx, bootID, now, 30*time.Minute, scanDirs...)

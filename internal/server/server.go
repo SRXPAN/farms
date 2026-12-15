@@ -20,6 +20,7 @@ import (
 
 	"farms/internal/config"
 	"farms/internal/db"
+	"farms/internal/devices"
 	"farms/internal/digest"
 	"farms/internal/scheduler"
 	"farms/internal/telegram"
@@ -41,12 +42,13 @@ type Options struct {
 
 // Server is the Workbench HTTP handler with in-process pipeline run state.
 type Server struct {
-	loop *scheduler.Loop
-	bot  *telegram.Bot
-	opts Options
-	mux  *http.ServeMux
-	feed *feed
-	run  *runState
+	loop    *scheduler.Loop
+	bot     *telegram.Bot
+	opts    Options
+	mux     *http.ServeMux
+	feed    *feed
+	run     *runState
+	devExec devices.ExecuteFunc
 
 	digest digest.Loop
 }
@@ -114,6 +116,7 @@ func (s *Server) routes() error {
 	s.topicRoutes()
 	s.policyRoutes()
 	s.maintenanceRoutes()
+	s.deviceRoutes()
 	return nil
 }
 

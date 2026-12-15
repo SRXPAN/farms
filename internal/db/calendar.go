@@ -33,7 +33,8 @@ func (s *Store) Calendar(ctx context.Context, start, end time.Time) ([]Slot, err
  WHERE p.status!='SUPERSEDED' AND p.scheduled_at<?)
  SELECT p.id,v.id,a.id,b.name,b.id,p.platform,a.handle,p.status,p.scheduled_at,coalesce(t.previous,''),
  coalesce(p.published_at,''),coalesce(p.studio_visibility,CASE WHEN p.status IN ('SCHEDULED','EXPORTED') THEN a.default_visibility ELSE '' END),
- a.publish_mode,a.session_status,a.last_error_screenshot!='',a.health_status,
+ COALESCE((SELECT 'adb_android' FROM account_device_bindings adb WHERE adb.account_id=a.id), a.publish_mode),
+ a.session_status,a.last_error_screenshot!='',a.health_status,
  a.posting_window_start||'–'||a.posting_window_end||' '||b.target_timezone
  FROM timeline t JOIN publications p ON p.id=t.id JOIN variants v ON v.id=p.variant_id JOIN brands b ON b.id=v.brand_id
  JOIN platform_accounts a ON a.id=p.account_id

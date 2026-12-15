@@ -4,7 +4,13 @@
   const LANGS = ['en-US', 'uk-UA', 'pl-PL', 'es-ES', 'de-DE', 'pt-BR'];
   const PLATFORMS = ['youtube', 'tiktok', 'instagram', 'facebook', 'threads', 'x'];
   const CTA = ['bio_link', 'search_phrase', 'dm_keyword', 'pinned_comment', 'link_sticker', 'none'];
+  const DEFAULT_PACKAGES = {
+    tiktok: 'com.zhiliaoapp.musically',
+    youtube: 'com.google.android.youtube',
+    instagram: 'com.instagram.android',
+  };
   let brands = [];
+  let devices = [];
 
   const field = (label, input, full) => el('label', { class: full ? 'full' : '' }, label, input);
   const select = (name, values, value) =>
@@ -28,30 +34,47 @@
   }
 
   function settings(x = {}) {
-    const mode = select('publish_mode', ['manual_outbox', 'camoufox'], x.publish_mode || 'manual_outbox');
+    const mode = select('publish_mode', ['manual_outbox', 'camoufox', 'adb_android'], x.publish_mode || 'manual_outbox');
     const key = el('input', { name: 'proxy_env_key', value: x.proxy_env_key || '', placeholder: 'PROXY_YT_1',
       pattern: 'PROXY_[A-Z0-9_]{1,80}', autocomplete: 'off' });
+    const devOpts = [el('option', { value: '', text: devices.length ? '— оберіть пристрій —' : 'Немає пристроїв (вкладка Devices)' }),
+      ...devices.map((d) => el('option', { value: d.id, selected: d.id === x.device_id, text: (d.label || d.serial) + ' (' + d.status + ')' }))];
+    const deviceSel = el('select', { name: 'device_id' }, devOpts);
+    const pkgInput = el('input', { name: 'app_package', value: x.app_package || '', placeholder: 'com.zhiliaoapp.musically' });
     const visibility = select('default_visibility', ['private', 'unlisted', 'draft', 'public'], x.default_visibility || 'private');
     function sync() {
-      const manual = mode.value === 'manual_outbox';
+      const val = mode.value;
       const platform = x.platform || mode.form?.elements.platform.value;
-      key.disabled = visibility.disabled = manual;
+      key.disabled = val !== 'camoufox';
+      deviceSel.disabled = pkgInput.disabled = val !== 'adb_android';
+      visibility.disabled = val === 'manual_outbox';
       for (const opt of visibility.options) {
-        opt.disabled = (opt.value === 'draft' && platform !== 'tiktok') || (opt.value === 'unlisted' && platform !== 'youtube');
+        opt.disabled = (opt.value === 'draft' && !['tiktok', 'instagram'].includes(platform)) || (opt.value === 'unlisted' && platform !== 'youtube');
       }
-      if (manual || visibility.selectedOptions[0]?.disabled) visibility.value = 'private';
-      if (manual) key.value = '';
+      if (val === 'manual_outbox' || visibility.selectedOptions[0]?.disabled) visibility.value = 'private';
+      if (val !== 'camoufox') key.value = '';
+      if (val === 'adb_android' && !pkgInput.value && DEFAULT_PACKAGES[platform]) pkgInput.value = DEFAULT_PACKAGES[platform];
+      if (val !== 'adb_android') {
+        deviceSel.value = '';
+        pkgInput.value = '';
+      }
     }
     mode.onchange = sync;
     queueMicrotask(() => {
       if (mode.form?.elements.platform) mode.form.elements.platform.onchange = sync;
       sync();
     });
-    return [field('Режим', mode), field('Ключ проксі з .env', key), field('Видимість', visibility)];
+    return [
+      field('Режим', mode),
+      field('Ключ проксі з .env', key),
+      field('Android пристрій', deviceSel),
+      field('Android пакет', pkgInput),
+      field('Видимість', visibility),
+    ];
   }
 
   function accountSettings(x) {
-    if (!['youtube', 'tiktok'].includes(x.platform)) return x.publish_mode;
+    if (!['youtube', 'tiktok', 'instagram'].includes(x.platform)) return x.publish_mode;
     const url = '/api/accounts/' + x.id;
     const f = el('form', {}, ...settings(x), el('button', { type: 'submit', class: 'btn small', text: 'Зберегти' }));
     f.onsubmit = (e) => {
@@ -62,9 +85,13 @@
       });
     };
     const box = el('div', {}, el('details', {}, el('summary', { text: x.publish_mode }), f));
-    if (x.publish_mode === 'camoufox') {
+    if (x.publish_mode === 'camoufox' || x.publish_mode === 'adb_android') {
       box.append(FW.badge(x.session_status));
-      if (x.account_status === 'ACTIVE') box.append(actionBtn('Увійти (Camoufox)', async () => {
+      if (x.publish_mode === 'adb_android' && x.device_id) {
+        const dev = devices.find((d) => d.id === x.device_id);
+        box.append(el('div', { class: 'small muted', text: (dev ? dev.label : x.device_id) + ' · ' + x.app_package }));
+      }
+      if (x.publish_mode === 'camoufox' && x.account_status === 'ACTIVE') box.append(actionBtn('Увійти (Camoufox)', async () => {
         await api('POST', url + '/login', {});
         FW.toast('Увійдіть вручну у вікні Studio на ПК', 'ok');
       }));
@@ -109,8 +136,9 @@
 
   async function show() {
     try {
-      const [b, a] = await Promise.all([api('GET', '/api/brands'), api('GET', '/api/accounts')]);
+      const [b, a, d] = await Promise.all([api('GET', '/api/brands'), api('GET', '/api/accounts'), api('GET', '/api/devices')]);
       brands = b;
+      devices = d.devices || [];
       const brandName = Object.fromEntries(b.map((x) => [x.id, x.name]));
       FW.mount('brands-table', FW.table([
         { label: 'Slug', render: (x) => el('span', { class: 'mono', text: x.slug }) },

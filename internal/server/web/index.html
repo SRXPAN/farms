@@ -1,4 +1,4 @@
-﻿<!doctype html>
+<!doctype html>
 <html lang="uk">
 <head>
   <meta charset="utf-8">
@@ -29,6 +29,7 @@
     <button role="tab" data-tab="outbox">Outbox &amp; Preview</button>
     <button role="tab" data-tab="topics">Topics</button>
     <button role="tab" data-tab="analytics">Analytics</button>
+    <button role="tab" data-tab="devices">Devices</button>
   </nav>
   <main>
     <section id="tab-dashboard" class="tab-panel" hidden>
@@ -78,7 +79,7 @@
           <form id="brand-form" class="form" autocomplete="off"></form>
         </article>
         <article class="card">
-          <h2>Новий акаунт <span class="muted small">(manual_outbox / Camoufox)</span></h2>
+          <h2>Новий акаунт <span class="muted small">(manual_outbox / Camoufox / ADB)</span></h2>
           <form id="account-form" class="form" autocomplete="off"></form>
         </article>
       </div>
@@ -159,6 +160,20 @@
         <output id="draft" aria-live="polite">Відповідь залишиться тут. Нічого не надсилається автору.</output>
       </article>
     </section>
+    <section id="tab-devices" class="tab-panel" hidden>
+      <article class="card">
+        <div class="card-head">
+          <h2>Фізична Android-ферма <span class="muted small">(ADB + scrcpy)</span></h2>
+          <button class="btn primary" id="devices-scan-btn">Сканувати ADB</button>
+        </div>
+        <p class="hint-banner muted small" id="devices-hint" hidden></p>
+      </article>
+      <article class="card">
+        <h2>Підключені пристрої</h2>
+        <div id="devices-table"></div>
+      </article>
+      <article class="card" id="device-preview" hidden></article>
+    </section>
   </main>
   <dialog id="story-editor" aria-labelledby="story-title"></dialog>
 
@@ -176,5 +191,6 @@
   <script src="pipeline.js"></script>
   <script src="outbox.js"></script>
   <script src="topics.js"></script>
+  <script src="devices.js"></script>
 </body>
 </html>

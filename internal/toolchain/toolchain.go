@@ -30,7 +30,7 @@ type Layout struct {
 	FontsDir         string
 }
 
-var bundledSubdirs = []string{"bin", "ffmpeg", filepath.Join("ffmpeg", "bin"), "yt-dlp", "exiftool", "uv", "ruff", "."}
+var bundledSubdirs = []string{"bin", "ffmpeg", filepath.Join("ffmpeg", "bin"), "yt-dlp", "exiftool", "uv", "ruff", "adb", "platform-tools", "scrcpy", "."}
 
 func absOrClean(p string) string {
 	if abs, err := filepath.Abs(p); err == nil {

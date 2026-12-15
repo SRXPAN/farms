@@ -82,9 +82,12 @@ func (s *Server) handleScreenshot(w http.ResponseWriter, r *http.Request) {
 		http.NotFound(w, r)
 		return
 	}
-	dir, err := filepath.Abs(filepath.Join(s.opts.Root, "logs", "publisher"))
+	pubDir, err1 := filepath.Abs(filepath.Join(s.opts.Root, "logs", "publisher"))
+	devDir, err2 := filepath.Abs(filepath.Join(s.opts.Root, "logs", "devices"))
 	path, e := filepath.EvalSymlinks(a.Screenshot)
-	if err != nil || e != nil || !strings.EqualFold(filepath.Dir(path), dir) || filepath.Ext(path) != ".png" {
+	parent := filepath.Dir(path)
+	allowed := (err1 == nil && strings.EqualFold(parent, pubDir)) || (err2 == nil && strings.EqualFold(parent, devDir))
+	if e != nil || !allowed || !strings.EqualFold(filepath.Ext(path), ".png") {
 		http.NotFound(w, r)
 		return
 	}

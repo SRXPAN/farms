@@ -77,7 +77,7 @@ func (e *Engine) scheduleVariant(ctx context.Context, v db.Variant, cache map[st
 	rank := -1
 	platIdx := 0
 	for _, acc := range accounts {
-		if (acc.ExecutionMode != "manual_outbox" && acc.Mode != "camoufox") || acc.AccountStatus != string(models.AccountActive) {
+		if (acc.ExecutionMode != "manual_outbox" && acc.Mode != "camoufox" && acc.Mode != "adb_android") || acc.AccountStatus != string(models.AccountActive) {
 			continue
 		}
 		queued, qErr := e.Store.HasActivePublication(ctx, v.ID, acc.Platform)

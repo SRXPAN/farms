@@ -1,0 +1,91 @@
+package doctor
+
+import (
+	"context"
+	"fmt"
+	"os"
+	"time"
+
+	"farms/internal/config"
+	"farms/internal/toolchain"
+)
+
+func checkAndroidTools(ctx context.Context, deps Deps, layout toolchain.Layout, cfg config.Config) []Check {
+	androidCfg, _ := cfg.Android()
+	specs := []struct {
+		name     string
+		override string
+		args     []string
+	}{
+		{name: "adb", override: androidCfg.ADBPath, args: []string{"version"}},
+		{name: "scrcpy", override: androidCfg.ScrcpyPath, args: []string{"--version"}},
+	}
+
+	checks := make([]Check, 0, len(specs))
+	for _, spec := range specs {
+		checks = append(checks, probeOptionalAndroidTool(ctx, deps, layout, spec.name, spec.override, spec.args...))
+	}
+	return checks
+}
+
+func probeOptionalAndroidTool(ctx context.Context, deps Deps, layout toolchain.Layout, name, override string, args ...string) Check {
+	resolved := ""
+	if override != "" {
+		if st, err := os.Stat(override); err == nil && !st.IsDir() {
+			resolved = override
+		} else if p, lErr := deps.LookPath(override); lErr == nil {
+			resolved = p
+		} else {
+			return Check{
+				Name:     name,
+				Status:   StatusWARN,
+				Detail:   fmt.Sprintf("%s: виконуваний файл не знайдено", override),
+				Required: false,
+			}
+		}
+	} else {
+		p, err := deps.LookPath(name)
+		if err != nil {
+			return Check{
+				Name:     name,
+				Status:   StatusSKIP,
+				Detail:   "не встановлено (опціонально для Блоку 6B)",
+				Required: false,
+			}
+		}
+		resolved = p
+	}
+
+	runCtx, cancel := context.WithTimeout(ctx, 10*time.Second)
+	defer cancel()
+
+	target := name
+	if override != "" {
+		target = resolved
+	}
+	out, err := deps.Run(runCtx, target, args...)
+	if err != nil {
+		return Check{
+			Name:     name,
+			Status:   StatusWARN,
+			Detail:   fmt.Sprintf("%s (помилка запуску: %s)", resolved, formatRunErr(err, out)),
+			Required: false,
+		}
+	}
+
+	tag := ""
+	if layout.IsBundledPath(resolved) {
+		tag = " [bundled]"
+	}
+	ver := firstLine(out)
+	detail := resolved + tag
+	if ver != "" {
+		detail = fmt.Sprintf("%s%s (%s)", resolved, tag, ver)
+	}
+	return Check{
+		Name:     name,
+		Status:   StatusOK,
+		Detail:   detail,
+		Required: false,
+	}
+}

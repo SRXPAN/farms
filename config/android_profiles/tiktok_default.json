@@ -1,0 +1,112 @@
+{
+  "schema_version": "1.0",
+  "platform": "tiktok",
+  "app_package": "com.zhiliaoapp.musically",
+  "steps": [
+    {
+      "action": "wake_device",
+      "name": "wake_screen",
+      "delay_ms": [350, 700]
+    },
+    {
+      "action": "share_video",
+      "name": "open_tiktok_share",
+      "delay_ms": [1800, 3200]
+    },
+    {
+      "action": "tap",
+      "name": "editor_next",
+      "optional": true,
+      "timeout_sec": 12,
+      "selector": {
+        "any_of": [
+          {"resource_id_regex": "next|btn_next|tv_next"},
+          {"content_desc_regex": "^(Next|Далі|Далее)$"},
+          {"text_regex": "^(Next|Далі|Далее)$"}
+        ],
+        "fallback_pct": {"x_pct": 84, "y_pct": 92}
+      },
+      "delay_ms": [900, 1600]
+    },
+    {
+      "action": "input_text",
+      "name": "caption_input",
+      "text_field": "caption",
+      "timeout_sec": 10,
+      "selector": {
+        "any_of": [
+          {"resource_id_regex": "desc|caption|edit_text|et_desc"},
+          {"text_regex": "(?i)(describe your post|add description|опис|додати опис)"},
+          {"content_desc_regex": "(?i)(description|caption|опис)"}
+        ],
+        "fallback_pct": {"x_pct": 38, "y_pct": 24}
+      },
+      "delay_ms": [500, 1100]
+    },
+    {
+      "action": "select_visibility",
+      "name": "tiktok_visibility",
+      "open_menu_selector": {
+        "any_of": [
+          {"resource_id_regex": "privacy|permission"},
+          {"text_regex": "(?i)(everyone can view|who can watch|приватність|хто може)"}
+        ]
+      },
+      "selectors": {
+        "public": {
+          "any_of": [
+            {"text_regex": "(?i)^(everyone|public|усі|всі)$"},
+            {"content_desc_regex": "(?i)(everyone|public)"}
+          ]
+        },
+        "private": {
+          "any_of": [
+            {"text_regex": "(?i)^(only me|only you|private|лише я|приватне)$"},
+            {"content_desc_regex": "(?i)(only me|private)"}
+          ]
+        },
+        "draft": null
+      },
+      "delay_ms": [500, 950]
+    },
+    {
+      "action": "commit_point",
+      "name": "publish_commit"
+    },
+    {
+      "action": "tap",
+      "name": "submit_tiktok",
+      "timeout_sec": 15,
+      "for_visibility": {
+        "draft": {
+          "any_of": [
+            {"resource_id_regex": "draft|btn_draft"},
+            {"text_regex": "(?i)^(drafts|save as draft|чернетки|зберегти чернетку)$"},
+            {"content_desc_regex": "(?i)(drafts|чернетки)"}
+          ],
+          "fallback_pct": {"x_pct": 28, "y_pct": 92}
+        },
+        "default": {
+          "any_of": [
+            {"resource_id_regex": "publish|post|btn_post"},
+            {"text_regex": "(?i)^(post|publish|опублікувати)$"},
+            {"content_desc_regex": "(?i)^(post|publish)$"}
+          ],
+          "fallback_pct": {"x_pct": 74, "y_pct": 92}
+        }
+      },
+      "delay_ms": [1500, 2600]
+    },
+    {
+      "action": "wait_for",
+      "name": "confirm_upload",
+      "optional": true,
+      "timeout_sec": 10,
+      "selector": {
+        "any_of": [
+          {"text_regex": "(?i)(uploaded|saved to drafts|posting|опубліковано|чернетк)"}
+        ]
+      }
+    }
+  ]
+}
