@@ -76,18 +76,23 @@ func androidFixture(t *testing.T, platform string) (Service, string, string, str
 		Root:     root,
 		Store:    s,
 		LockPath: filepath.Join(root, "data", "factory.lock"),
-		Config: config.Config{DiskMinFreeGB: 1,Extras:map[string]string{"ALLOW_EXPERIMENTAL_ADB":"true"}},
+		Config:   config.Config{DiskMinFreeGB: 1, Extras: map[string]string{"ALLOW_EXPERIMENTAL_ADB": "true"}},
 		now:      func() time.Time { return now },
 	}, a.ID, pub.ID, devID
 }
 
-func TestADBFailsClosed(t *testing.T){
- svc,id,_,_:=androidFixture(t,"instagram")
- svc.Config.Extras=nil
- t.Setenv("ALLOW_EXPERIMENTAL_ADB","")
- svc.executeADB=func(context.Context,string,string,[]orchestrator.LockKey,func(context.Context)error,string,map[string]any)(map[string]any,error){t.Fatal("ADB executed without opt-in");return nil,nil}
- r,err:=svc.Run(context.Background(),Options{Account:id})
- if err!=nil||r.Blocked!=1||r.Due!=0{t.Fatal(r,err)}
+func TestADBFailsClosed(t *testing.T) {
+	svc, id, _, _ := androidFixture(t, "instagram")
+	svc.Config.Extras = nil
+	t.Setenv("ALLOW_EXPERIMENTAL_ADB", "")
+	svc.executeADB = func(context.Context, string, string, []orchestrator.LockKey, func(context.Context) error, string, map[string]any) (map[string]any, error) {
+		t.Fatal("ADB executed without opt-in")
+		return nil, nil
+	}
+	r, err := svc.Run(context.Background(), Options{Account: id})
+	if err != nil || r.Blocked != 1 || r.Due != 0 {
+		t.Fatal(r, err)
+	}
 }
 
 func TestRouterDispatchesADBAndroid(t *testing.T) {
@@ -101,7 +106,7 @@ func TestRouterDispatchesADBAndroid(t *testing.T) {
 		if err := beforePublish(ctx); err != nil {
 			return nil, err
 		}
-		return map[string]any{"status": "PUBLISHED","published_url":"https://instagram.com/reel/demo", "battery_pct": 78.0, "temperature_c": 34.0}, nil
+		return map[string]any{"status": "PUBLISHED", "published_url": "https://instagram.com/reel/demo", "battery_pct": 78.0, "temperature_c": 34.0}, nil
 	}
 
 	rep, err := svc.Run(ctx, Options{Account: accID, DryRun: true})

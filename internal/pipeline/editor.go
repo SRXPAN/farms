@@ -54,7 +54,7 @@ type StoryEditor struct {
 	before  db.Variant
 	story   topicStoryboard
 	preset  monetize.Preset
- policy videoPlan
+	policy  videoPlan
 }
 
 func OpenStory(ctx context.Context, s *db.Store, id string) (StoryEditor, error) {
@@ -75,13 +75,17 @@ func OpenStory(ctx context.Context, s *db.Store, id string) (StoryEditor, error)
 	if err != nil {
 		return e, err
 	}
-	brand,err:=s.GetBrandByID(ctx,v.BrandID)
- if err!=nil{return e,err}
- accounts,err:=s.ListAccounts(ctx,v.BrandID)
- if err!=nil{return e,err}
- e.policy.mode,e.policy.text=resolveBrandCTA(brand,accounts)
- e.policy.cta.Applied=v.CTAApplied
- e.before, e.preset = v.Variant, monetize.PresetFor(v.DurationPreset)
+	brand, err := s.GetBrandByID(ctx, v.BrandID)
+	if err != nil {
+		return e, err
+	}
+	accounts, err := s.ListAccounts(ctx, v.BrandID)
+	if err != nil {
+		return e, err
+	}
+	e.policy.mode, e.policy.text = resolveBrandCTA(brand, accounts)
+	e.policy.cta.Applied = v.CTAApplied
+	e.before, e.preset = v.Variant, monetize.PresetFor(v.DurationPreset)
 	e.Angle = b.AngleTitle
 	e.Edit.Revision = fmt.Sprintf("%x", sha256.Sum256([]byte(v.ID+v.UpdatedAt+v.Status+v.ScriptJSON)))
 	e.Edit.Hook = b.HookText
@@ -140,8 +144,10 @@ func (e StoryEditor) Prepare(root string, edit StoryEdit) (RenderPlan, error) {
 	if err != nil {
 		return plan, err
 	}
-	if err=e.policy.check(append(b.narration(),b.HookText,b.CaptionText)...);err!=nil{return plan,err}
- if b.HookText != e.story.HookText {
+	if err = e.policy.check(append(b.narration(), b.HookText, b.CaptionText)...); err != nil {
+		return plan, err
+	}
+	if b.HookText != e.story.HookText {
 		b.HookSummary = strings.Join(strings.Fields(b.HookText), " ")
 	}
 	raw, err := json.Marshal(b)

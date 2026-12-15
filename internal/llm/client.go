@@ -23,8 +23,8 @@ import (
 // GenerateRequest configures a strict prompt-driven JSON completion with optional disk cache.
 // Prompt.ID also selects the task class (see TaskClassOf) and therefore the hybrid route.
 type GenerateRequest struct {
- // ModelUsed receives the successful endpoint model, including fallback. Cache hits make no call.
- ModelUsed *string
+	// ModelUsed receives the successful endpoint model, including fallback. Cache hits make no call.
+	ModelUsed          *string
 	SourceID           string
 	Prompt             LoadedPrompt
 	Vars               map[string]string
@@ -167,8 +167,10 @@ func CompleteJSON[T any](
 			return zero, false, httpErr
 		}
 
-		if req.ModelUsed!=nil{*req.ModelUsed=model}
- var parsed T
+		if req.ModelUsed != nil {
+			*req.ModelUsed = model
+		}
+		var parsed T
 		if uErr := json.Unmarshal([]byte(cleanModelJSON(rawContent)), &parsed); uErr != nil {
 			lastErr = fmt.Errorf("%w: некоректний JSON від LLM (%v)", sanity.ErrContentRejected, uErr)
 			vars["correction_feedback"] = fmt.Sprintf("Previous output rejected (%s). Fix all issues and return ONLY valid JSON.", lastErr.Error())

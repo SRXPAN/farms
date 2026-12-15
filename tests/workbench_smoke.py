@@ -300,7 +300,7 @@ def exercise(page, url, root):
             edit = json.loads(manifest)
             assert edit["tts_engine"] == "piper" and edit["voice"] and len(edit["cuts"]) >= 6
             print("Local Piper + FFmpeg ·", qc, "· cuts", len(edit["cuts"]), flush=True)
-        assert qc == "PASSED" and edit["cuts"][0]["shot_id"] == "shot_6"
+            assert qc == "PASSED" and edit["cuts"][0]["shot_id"] == "shot_6"
             file = db.execute("SELECT video_path FROM variants WHERE id='var_4'").fetchone()[0]
             frames = subprocess.check_output([
                 BASE / "tools/ffmpeg/ffprobe.exe", "-v", "error", "-select_streams", "v:0",

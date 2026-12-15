@@ -41,7 +41,7 @@ func farm(t *testing.T, now time.Time) (*db.Store, string) {
  ('p1','v1','acc_ok','youtube','PUBLISHED',?2,?2,?2,?2),('p2','v2','acc_ok','youtube','PUBLISHED',?1,?1,?1,?1),
  ('p3','v2','acc_low','tiktok','SCHEDULED',?1,NULL,?1,?1),('p4','v1','acc_low','tiktok','ACTION_REQUIRED',?2,NULL,?2,?2)`,
 		`UPDATE publications SET studio_visibility='public' WHERE status='PUBLISHED' AND published_at IN (?1,?2)`,
- `INSERT INTO publication_metrics(publication_id,views,clicks,collected_at) VALUES('p1',1000,3,?2),('p1',1500,5,?1),('p2',40,0,?1)`,
+		`INSERT INTO publication_metrics(publication_id,views,clicks,collected_at) VALUES('p1',1000,3,?2),('p1',1500,5,?1),('p2',40,0,?1)`,
 	} {
 		if _, err = s.Writer().Exec(q, fresh, old); err != nil {
 			t.Fatal(err, q)

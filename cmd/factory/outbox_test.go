@@ -117,7 +117,7 @@ func TestCLIOutboxConfirmApproveAndRunDryRun(t *testing.T) {
 	// 4. factory publish confirm <pub_id> --url ...
 	out.Reset()
 	errBuf.Reset()
-	if code := run([]string{"publish", "confirm", "--root", root, pub.ID, "--url", "https://youtube.com/shorts/abc12345678", "--visibility","public"}, &out, &errBuf, log); code != 0 {
+	if code := run([]string{"publish", "confirm", "--root", root, pub.ID, "--url", "https://youtube.com/shorts/abc12345678", "--visibility", "public"}, &out, &errBuf, log); code != 0 {
 		t.Fatalf("publish confirm failed (%d): %s", code, errBuf.String())
 	}
 	if !strings.Contains(out.String(), "PUBLISHED") {

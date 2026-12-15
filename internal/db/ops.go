@@ -230,18 +230,26 @@ WHERE id = ?`, table)
 }
 
 // ResolvePublication reconciles one uncertain delivery. Reauthorizing an account is a separate action.
-func (s *Store) ResolvePublication(ctx context.Context,id,action,link,visibility string,now time.Time) error {
- if action=="confirm" {return s.confirmPost(ctx,id,link,visibility,"ACTION_REQUIRED",now)}
- if link!="" || visibility!="" || (action!="retry" && action!="cancel"){return errors.New("некоректна дія зі слотом")}
- target:="CANCELLED"
- if action=="retry"{target="SCHEDULED"}
- return s.WithWriteTx(ctx,func(c *sql.Conn)error{
- err:=c.QueryRowContext(ctx,`UPDATE publications SET status=?,commit_point_reached=CASE WHEN ?='SCHEDULED' THEN 0 ELSE commit_point_reached END,
+func (s *Store) ResolvePublication(ctx context.Context, id, action, link, visibility string, now time.Time) error {
+	if action == "confirm" {
+		return s.confirmPost(ctx, id, link, visibility, "ACTION_REQUIRED", now)
+	}
+	if link != "" || visibility != "" || (action != "retry" && action != "cancel") {
+		return errors.New("некоректна дія зі слотом")
+	}
+	target := "CANCELLED"
+	if action == "retry" {
+		target = "SCHEDULED"
+	}
+	return s.WithWriteTx(ctx, func(c *sql.Conn) error {
+		err := c.QueryRowContext(ctx, `UPDATE publications SET status=?,commit_point_reached=CASE WHEN ?='SCHEDULED' THEN 0 ELSE commit_point_reached END,
  retry_count=0, next_retry_at=NULL,worker_boot_id=NULL,locked_at=NULL,error_code=NULL,error_reason=NULL,updated_at=?
- WHERE id=? AND status='ACTION_REQUIRED' RETURNING id`,target,target,FormatTime(now),id).Scan(&id)
- if errors.Is(err,sql.ErrNoRows){return errors.New("слот не в ACTION_REQUIRED, оновіть список")}
- return err
- })
+ WHERE id=? AND status='ACTION_REQUIRED' RETURNING id`, target, target, FormatTime(now), id).Scan(&id)
+		if errors.Is(err, sql.ErrNoRows) {
+			return errors.New("слот не в ACTION_REQUIRED, оновіть список")
+		}
+		return err
+	})
 }
 
 func isRetryEligible(status string) bool {

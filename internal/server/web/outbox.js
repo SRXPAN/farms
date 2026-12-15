@@ -5,9 +5,12 @@
   let variants = [];
   let previewSeq = 0;
   let previewURL = '';
+  let previewVersion = '';
+  let loadSeq = 0;
 
   function clearPreview(message) {
     previewSeq++;
+    previewVersion = '';
     if (previewURL) URL.revokeObjectURL(previewURL);
     previewURL = '';
     FW.mount('preview', el('p', { class: 'muted', text: message }));
@@ -49,7 +52,10 @@
   // Read a single local short in full. A player holding a Range request can lock
   // the previous MP4 during a Windows rerender or reuse bytes from that version.
   async function renderPreview(v) {
+    const version = JSON.stringify([v.id, v.updated_at, v.status, v.publication_id, v.publication_status, v.post_url, v.script_json]);
+    if (previewVersion === version) return;
     clearPreview('Завантаження прев’ю…');
+    previewVersion = version;
     const seq = previewSeq;
     try {
       const response = await fetch('/media/variant/' + v.id + '/video');
@@ -194,8 +200,10 @@
   }
 
   async function show() {
+    const seq = ++loadSeq;
     try {
       const [vs, pubs] = await Promise.all([api('GET', '/api/variants'), api('GET', '/api/publications')]);
+      if (seq !== loadSeq) return;
       variants = vs;
       renderList();
       const sel = variants.find((v) => v.id === selectedId);

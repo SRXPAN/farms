@@ -13,7 +13,7 @@ import (
 	"runtime"
 	"strconv"
 	"strings"
- "sync"
+	"sync"
 	"time"
 
 	"farms/internal/server"
@@ -36,15 +36,21 @@ func uiRoot(cwd, exe string) string {
 }
 
 // Distinguish two different local builds even when both share a dirty Git revision.
-var executableDigest=sync.OnceValue(func()string{
- path,err:=os.Executable()
- if err!=nil{return ""}
- f,err:=os.Open(path)
- if err!=nil{return ""}
- defer f.Close()
- h:=sha256.New()
- if _,err=io.Copy(h,f);err!=nil{return ""}
- return fmt.Sprintf("%x",h.Sum(nil))
+var executableDigest = sync.OnceValue(func() string {
+	path, err := os.Executable()
+	if err != nil {
+		return ""
+	}
+	f, err := os.Open(path)
+	if err != nil {
+		return ""
+	}
+	defer f.Close()
+	h := sha256.New()
+	if _, err = io.Copy(h, f); err != nil {
+		return ""
+	}
+	return fmt.Sprintf("%x", h.Sum(nil))
 })
 
 func uiInstance(root, env, db string, explicitDB bool) string {
@@ -75,12 +81,12 @@ func sameUI(url, id string) bool {
 	}
 	defer resp.Body.Close()
 	var info struct {
- server.BuildInfo
+		server.BuildInfo
 		Version  string `json:"version"`
 		Instance string `json:"workbench_instance"`
 	}
 	return resp.StatusCode == http.StatusOK && json.NewDecoder(io.LimitReader(resp.Body, 64<<10)).Decode(&info) == nil &&
-info.Instance==id && info.Version==Version && info.Commit==server.Build().Commit && executableDigest()!=""
+		info.Instance == id && info.Version == Version && info.Commit == server.Build().Commit && executableDigest() != ""
 }
 
 func bindUI(addr, id string, allowFallback bool) (net.Listener, string, error) {

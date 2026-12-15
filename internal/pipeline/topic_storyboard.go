@@ -25,7 +25,7 @@ type storyScene struct {
 // topicStoryboard is the LLM output; the core adds ShotIDs (per scene) before storing it as the
 // variant script_json, which also feeds the Outbox preview and the caption of the publication.
 type topicStoryboard struct {
- ScriptModel string `json:"script_model,omitempty"`
+	ScriptModel string       `json:"script_model,omitempty"`
 	AngleTitle  string       `json:"angle_title"`
 	HookSummary string       `json:"hook_summary"`
 	HookText    string       `json:"hook_text"`
@@ -98,7 +98,7 @@ func (e *Engine) generateStories(ctx context.Context, topicID string, count int,
 			"max_scenes": fmt.Sprint(min(preset.MaxScenes, len(pool))), "cta_rule": plan.rule(),
 		}
 		var model string
- sb, _, gErr := llm.CompleteJSON(ctx, e.LLM, llm.GenerateRequest{ModelUsed:&model,Prompt: prompt, Vars: vars},
+		sb, _, gErr := llm.CompleteJSON(ctx, e.LLM, llm.GenerateRequest{ModelUsed: &model, Prompt: prompt, Vars: vars},
 			func(s topicStoryboard) (topicStoryboard, error) {
 				if err := plan.check(append(s.narration(), s.HookText, s.CaptionText)...); err != nil {
 					return s, err
@@ -110,7 +110,7 @@ func (e *Engine) generateStories(ctx context.Context, topicID string, count int,
 			return res, fmt.Errorf("сценарій %d/%d: %w", i+1, count, gErr)
 		}
 		sb.TopicID = t.ID
- sb.ScriptModel=model
+		sb.ScriptModel = model
 		sb.ShotIDs = make([]string, len(sb.Scenes))
 		for k, sc := range sb.Scenes {
 			sb.ShotIDs[k] = pool[sc.Shot-1].ID

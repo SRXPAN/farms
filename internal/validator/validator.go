@@ -37,15 +37,15 @@ func (o Options) WithDefaults() Options {
 // Media holds the measured properties of one file. Problem is set when the file is missing or
 // cannot be decoded, the remaining fields are then incomplete.
 type Media struct {
-	SizeBytes   int64
-	Width       int
-	Height      int
-	DurationSec float64
-	VideoSec    float64 // video stream length, 0 when the container does not report it
+	SizeBytes                        int64
+	Width                            int
+	Height                           int
+	DurationSec                      float64
+	VideoSec                         float64 // video stream length, 0 when the container does not report it
 	AudioSec, VideoStart, AudioStart float64
- OpeningBlackSec float64
- Frozen bool
- HasAudio    bool
+	OpeningBlackSec                  float64
+	Frozen                           bool
+	HasAudio                         bool
 	// Loudness is nil when no samples were measured, for example in a digitally silent track.
 	PeakDB, MeanDB *float64
 	BlackSec       float64
@@ -53,10 +53,10 @@ type Media struct {
 }
 
 var (
-	peakRe  = regexp.MustCompile(`max_volume:\s*(-?\d+(?:\.\d+)?) dB`)
-	meanRe  = regexp.MustCompile(`mean_volume:\s*(-?\d+(?:\.\d+)?) dB`)
-	openingRe=regexp.MustCompile(`black_start:\s*(-?[\d.]+)\s+black_end:\s*([\d.]+)\s+black_duration:\s*([\d.]+)`)
- blackRe = regexp.MustCompile(`black_duration:\s*(\d+(?:\.\d+)?)`)
+	peakRe    = regexp.MustCompile(`max_volume:\s*(-?\d+(?:\.\d+)?) dB`)
+	meanRe    = regexp.MustCompile(`mean_volume:\s*(-?\d+(?:\.\d+)?) dB`)
+	openingRe = regexp.MustCompile(`black_start:\s*(-?[\d.]+)\s+black_end:\s*([\d.]+)\s+black_duration:\s*([\d.]+)`)
+	blackRe   = regexp.MustCompile(`black_duration:\s*(\d+(?:\.\d+)?)`)
 )
 
 // Probe measures a finished video. An error means the tools could not run at all (missing binary,
@@ -83,7 +83,7 @@ func Probe(ctx context.Context, run RunFunc, path string) (Media, error) {
 		return m, nil
 	}
 	// Decode both streams completely: a truncated or corrupt file fails here, not in the app.
-	args := []string{"-hide_banner", "-nostats","-xerror", "-i", path, "-map", "0:v:0", "-vf", "blackdetect=d=0.25,freezedetect=n=-50dB:d=1"}
+	args := []string{"-hide_banner", "-nostats", "-xerror", "-i", path, "-map", "0:v:0", "-vf", "blackdetect=d=0.25,freezedetect=n=-50dB:d=1"}
 	if m.HasAudio {
 		args = append(args, "-map", "0:a:0", "-af", "volumedetect")
 	}
@@ -94,13 +94,15 @@ func Probe(ctx context.Context, run RunFunc, path string) (Media, error) {
 		m.Problem = "відео не декодується повністю"
 		return m, nil
 	}
-	m.Frozen=strings.Contains(out,"freeze_start:")
- for _,hit:=range openingRe.FindAllStringSubmatch(out,-1){
- start,_:=strconv.ParseFloat(hit[1],64)
- length,_:=strconv.ParseFloat(hit[3],64)
- if start<2 {m.OpeningBlackSec+=length}
- }
- m.PeakDB, m.MeanDB = level(peakRe, out), level(meanRe, out)
+	m.Frozen = strings.Contains(out, "freeze_start:")
+	for _, hit := range openingRe.FindAllStringSubmatch(out, -1) {
+		start, _ := strconv.ParseFloat(hit[1], 64)
+		length, _ := strconv.ParseFloat(hit[3], 64)
+		if start < 2 {
+			m.OpeningBlackSec += length
+		}
+	}
+	m.PeakDB, m.MeanDB = level(peakRe, out), level(meanRe, out)
 	for _, hit := range blackRe.FindAllStringSubmatch(out, -1) {
 		sec, _ := strconv.ParseFloat(hit[1], 64)
 		m.BlackSec += sec
@@ -138,8 +140,8 @@ func level(re *regexp.Regexp, out string) *float64 {
 func (m *Media) parse(raw string) error {
 	var doc struct {
 		Streams []struct {
-			Start string `json:"start_time"`
- Type     string `json:"codec_type"`
+			Start    string `json:"start_time"`
+			Type     string `json:"codec_type"`
 			Width    int    `json:"width"`
 			Height   int    `json:"height"`
 			Duration string `json:"duration"`
@@ -153,13 +155,13 @@ func (m *Media) parse(raw string) error {
 	}
 	for _, st := range doc.Streams {
 		switch {
-		case st.Type=="audio" && !m.HasAudio:
- m.AudioStart,_=strconv.ParseFloat(st.Start,64)
- m.AudioSec,_=strconv.ParseFloat(st.Duration,64)
+		case st.Type == "audio" && !m.HasAudio:
+			m.AudioStart, _ = strconv.ParseFloat(st.Start, 64)
+			m.AudioSec, _ = strconv.ParseFloat(st.Duration, 64)
 			m.HasAudio = true
 		case st.Type == "video" && m.Width == 0 && st.Width > 0 && st.Height > 0:
-			m.VideoStart,_=strconv.ParseFloat(st.Start,64)
- m.Width, m.Height = st.Width, st.Height
+			m.VideoStart, _ = strconv.ParseFloat(st.Start, 64)
+			m.Width, m.Height = st.Width, st.Height
 			m.VideoSec, _ = strconv.ParseFloat(strings.TrimSpace(st.Duration), 64)
 		}
 	}

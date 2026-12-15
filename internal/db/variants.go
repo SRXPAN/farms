@@ -13,7 +13,7 @@ import (
 
 // Variant mirrors one row in variants.
 type Variant struct {
- RenderManifest string `json:"render_manifest"`
+	RenderManifest string   `json:"render_manifest"`
 	ID             string   `json:"id"`
 	ClipID         string   `json:"clip_id"`
 	BrandID        string   `json:"brand_id"`
@@ -126,11 +126,11 @@ WHERE id = ? AND status = 'MUTATING' RETURNING brand_id`, hookType, scriptJSON, 
 // SaveVariantRender persists rendered video/cover paths and transitions RENDERING -> RENDERED.
 // A new file always needs a new quality check.
 func (s *Store) SaveVariantRender(ctx context.Context, id, videoPath, coverPath string, durationSec float64, now time.Time) error {
-	return s.SaveRenderManifest(ctx,id,videoPath,coverPath,durationSec,"{}",now)
+	return s.SaveRenderManifest(ctx, id, videoPath, coverPath, durationSec, "{}", now)
 }
 
-func (s *Store) SaveRenderManifest(ctx context.Context,id,videoPath,coverPath string,durationSec float64,manifest string,now time.Time)error{
- var cov any
+func (s *Store) SaveRenderManifest(ctx context.Context, id, videoPath, coverPath string, durationSec float64, manifest string, now time.Time) error {
+	var cov any
 	if strings.TrimSpace(coverPath) != "" {
 		cov = coverPath
 	}
@@ -138,22 +138,22 @@ func (s *Store) SaveRenderManifest(ctx context.Context,id,videoPath,coverPath st
 UPDATE variants
 SET render_manifest=?,tts_duration_sec=json_extract(?,'$.tts_seconds'),video_path = ?, cover_path = ?, duration_sec = ?, status = 'RENDERED', qc_status = 'PENDING', qc_report = '{}',
     worker_boot_id = NULL, locked_at = NULL, error_code = NULL, error_reason = NULL, updated_at = ?
-WHERE id = ? AND status = 'RENDERING' RETURNING id`,manifest,manifest, videoPath, cov, durationSec, FormatTime(now), id)
+WHERE id = ? AND status = 'RENDERING' RETURNING id`, manifest, manifest, videoPath, cov, durationSec, FormatTime(now), id)
 }
 
 // ApproveVariant transitions a variant from REVIEW_BUFFER -> READY.
 func (s *Store) ApproveVariant(ctx context.Context, id string, now time.Time) error {
- return s.ApproveVariantWithForce(ctx,id,now,false)
+	return s.ApproveVariantWithForce(ctx, id, now, false)
 }
 
-func (s *Store) ApproveVariantWithForce(ctx context.Context,id string,now time.Time,force bool)error{
- err:=s.updateVariantStep(ctx, `
+func (s *Store) ApproveVariantWithForce(ctx context.Context, id string, now time.Time, force bool) error {
+	err := s.updateVariantStep(ctx, `
 UPDATE variants SET status = 'READY', updated_at = ?
-WHERE id = ? AND status = 'REVIEW_BUFFER' AND (qc_status!='FAILED' OR ?) RETURNING id`, FormatTime(now), id,force)
- if !force && errors.Is(err,errVariantState){
- return errors.New("потрібен REVIEW_BUFFER. Для QC FAILED перегляньте причини і явно підтвердьте force=true")
- }
- return err
+WHERE id = ? AND status = 'REVIEW_BUFFER' AND (qc_status!='FAILED' OR ?) RETURNING id`, FormatTime(now), id, force)
+	if !force && errors.Is(err, errVariantState) {
+		return errors.New("потрібен REVIEW_BUFFER. Для QC FAILED перегляньте причини і явно підтвердьте force=true")
+	}
+	return err
 }
 
 var errVariantState = errors.New("варіант у потрібному статусі не знайдено")
@@ -190,6 +190,6 @@ func scanVariant(r rowScanner) (Variant, error) {
 	var v Variant
 	err := r.Scan(&v.ID, &v.ClipID, &v.BrandID, &v.RecipeID, &v.Language, &v.HookType, &v.VoiceID,
 		&v.TemplateID, &v.ScriptJSON, &v.TTSDurationSec, &v.VideoPath, &v.CoverPath,
-		&v.DurationSec, &v.Status, &v.RetryCount, &v.CreatedAt, &v.UpdatedAt,&v.RenderManifest)
+		&v.DurationSec, &v.Status, &v.RetryCount, &v.CreatedAt, &v.UpdatedAt, &v.RenderManifest)
 	return v, err
 }

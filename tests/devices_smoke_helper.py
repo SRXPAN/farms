@@ -49,7 +49,8 @@ def check_devices_tab(page, tabs, root: Path) -> None:
         assert db.execute("SELECT label FROM android_devices WHERE id='dev_smoke01'").fetchone() == ("Pixel-Calibrated",)
 
     # Verify Brands & Accounts offers adb_android and saves device binding
-    tabs[1].click()
+    with page.expect_response(lambda r: r.url.endswith("/api/accounts") and r.request.method == "GET"):
+        tabs[1].click()
     page.locator("#accounts-table summary").first.click()
     mode_sel = page.locator("#accounts-table select[name=publish_mode]").first
     mode_sel.select_option("adb_android")

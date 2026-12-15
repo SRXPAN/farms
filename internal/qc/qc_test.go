@@ -54,11 +54,11 @@ func TestInspect(t *testing.T) {
 		{name: "digital silence", sec: 38, log: "max_volume: -inf dB", reason: "німа"},
 		{name: "quiet", sec: 38, log: "mean_volume: -61.0 dB\nmax_volume: -44.0 dB", reason: "тихий"},
 		{name: "black screen", sec: 38, log: "black_duration:20.5\nmax_volume: -1.0 dB", reason: "чорний екран"},
-		{name:"half-second opening",sec:38,log:"black_start:0 black_end:0.5 black_duration:0.5\nmax_volume: -1.0 dB",reason:"на старті"},
- {name:"late black",sec:38,log:"black_start:2.5 black_end:3 black_duration:0.5\nmax_volume: -1.0 dB"},
- {name:"freeze at end",sec:38,log:"lavfi.freezedetect.freeze_start: 36.0\nmax_volume: -1.0 dB",reason:"зависання"},
- {name:"clipped cue",sec:38,ass:strings.Replace(subs,"01.00","38.50",1),reason:"фінал"},
- {name: "hook without captions", sec: 38, ass: strings.Split(subs, "\r\n")[0], reason: "субтитрах: 0"},
+		{name: "half-second opening", sec: 38, log: "black_start:0 black_end:0.5 black_duration:0.5\nmax_volume: -1.0 dB", reason: "на старті"},
+		{name: "late black", sec: 38, log: "black_start:2.5 black_end:3 black_duration:0.5\nmax_volume: -1.0 dB"},
+		{name: "freeze at end", sec: 38, log: "lavfi.freezedetect.freeze_start: 36.0\nmax_volume: -1.0 dB", reason: "зависання"},
+		{name: "clipped cue", sec: 38, ass: strings.Replace(subs, "01.00", "38.50", 1), reason: "фінал"},
+		{name: "hook without captions", sec: 38, ass: strings.Split(subs, "\r\n")[0], reason: "субтитрах: 0"},
 		{name: "empty file", sec: 38, bytes: -1, reason: "порожній"},
 		{name: "tiny file", sec: 38, bytes: 1000, reason: "файл 0 КБ"},
 	} {
@@ -73,8 +73,10 @@ func TestInspect(t *testing.T) {
 			if a := pick(tc.audio, stereo); a != "" {
 				streams = append(streams, a)
 			}
-			for i:=range streams {streams[i]=strings.TrimSuffix(streams[i],"}")+fmt.Sprintf(`,"duration":"%.2f"}`,tc.sec)}
- probe := fmt.Sprintf(`{"streams":[%s],"format":{"duration":"%.2f"}}`, strings.Join(streams, ","), tc.sec)
+			for i := range streams {
+				streams[i] = strings.TrimSuffix(streams[i], "}") + fmt.Sprintf(`,"duration":"%.2f"}`, tc.sec)
+			}
+			probe := fmt.Sprintf(`{"streams":[%s],"format":{"duration":"%.2f"}}`, strings.Join(streams, ","), tc.sec)
 			size := tc.bytes
 			if size == 0 {
 				size = 600 * 1024
@@ -127,22 +129,25 @@ func TestInspectRealMedia(t *testing.T) {
 	}{
 		{"good", "sine=frequency=300", "21", ""},
 		{"black", "sine=frequency=300", "21", "на старті"},
- {"freeze", "sine=frequency=300", "21", "зависання"},
- {"short audio", "sine=frequency=300:duration=20", "21", "A/V"},
- {"short video", "sine=frequency=300", "21", "A/V"},
- {"short", "sine=frequency=300", "6", "тривалість"},
+		{"freeze", "sine=frequency=300", "21", "зависання"},
+		{"short audio", "sine=frequency=300:duration=20", "21", "A/V"},
+		{"short video", "sine=frequency=300", "21", "A/V"},
+		{"short", "sine=frequency=300", "6", "тривалість"},
 		{"silent", "anullsrc=r=48000:cl=stereo", "21", "аудіо|звук"},
 		{"no audio", "", "21", "немає аудіодоріжки"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			path := filepath.Join(t.TempDir(), "video.mp4")
 			args := []string{"-y", "-loglevel", "error", "-f", "lavfi", "-i", "testsrc2=s=1080x1920:r=30"}
-			switch tc.name{
- case "black":args[len(args)-1]+=",drawbox=color=black:t=fill:enable='lt(t,0.5)'"
- case "freeze":args[len(args)-1]+=",trim=duration=19,tpad=stop_mode=clone:stop_duration=2"
- case "short video":args[len(args)-1]+=":duration=20"
- }
- if tc.sound != "" {
+			switch tc.name {
+			case "black":
+				args[len(args)-1] += ",drawbox=color=black:t=fill:enable='lt(t,0.5)'"
+			case "freeze":
+				args[len(args)-1] += ",trim=duration=19,tpad=stop_mode=clone:stop_duration=2"
+			case "short video":
+				args[len(args)-1] += ":duration=20"
+			}
+			if tc.sound != "" {
 				args = append(args, "-f", "lavfi", "-i", tc.sound, "-c:a", "aac")
 			}
 			args = append(args, "-t", tc.sec, "-c:v", "libx264", "-preset", "ultrafast", "-pix_fmt", "yuv420p", path)
@@ -157,7 +162,7 @@ func TestInspectRealMedia(t *testing.T) {
 			for _, want := range strings.Split(tc.reason, "|") {
 				found = found || want != "" && strings.Contains(strings.Join(r.Reasons, ";"), want)
 			}
-			if !found || len(r.Reasons)>1 && tc.reason!="A/V" {
+			if !found || len(r.Reasons) > 1 && tc.reason != "A/V" {
 				t.Fatalf("reasons %q, expected %q", r.Reasons, tc.reason)
 			}
 		})

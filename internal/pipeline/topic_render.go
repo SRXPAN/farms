@@ -16,8 +16,8 @@ type segment struct {
 	ShotID     string
 	ShotPath   string
 	DurationMs int64
- SourceMs int64
- Scene int
+	SourceMs   int64
+	Scene      int
 }
 
 // renderTopicVariant voices a MUTATED topic storyboard with the configured TTS provider, cuts scenes on spoken word
@@ -53,7 +53,7 @@ func (e *Engine) renderTopicVariant(ctx context.Context, bootID string, v db.Var
 		return
 	}
 
-edit,scenes:=montage(segments,voice,sb.ScriptModel)
+	edit, scenes := montage(segments, voice, sb.ScriptModel)
 	renderDir := filepath.Join(e.Root, "adapters", "renderer", "ffmpeg_stable_ts")
 	renderManifest, err := runner.LoadManifest(filepath.Join(renderDir, "adapter.json"))
 	if err != nil {
@@ -77,9 +77,9 @@ edit,scenes:=montage(segments,voice,sb.ScriptModel)
 	if rendered <= 0 {
 		rendered = voice.seconds
 	}
-	edit.Encoder=strVal(out.Result.Data,"encoder_used")
- if sErr := e.Store.SaveRenderManifest(ctx, v.ID, strVal(out.Result.Data, "video_path"),
-		strVal(out.Result.Data, "cover_path"), rendered, edit.encode(),e.now()); sErr != nil {
+	edit.Encoder = strVal(out.Result.Data, "encoder_used")
+	if sErr := e.Store.SaveRenderManifest(ctx, v.ID, strVal(out.Result.Data, "video_path"),
+		strVal(out.Result.Data, "cover_path"), rendered, edit.encode(), e.now()); sErr != nil {
 		e.warn(sum, "не вдалося зберегти рендер теми", "variant_id", v.ID, "err", sErr)
 		return
 	}
@@ -110,8 +110,8 @@ func (e *Engine) topicSegments(ctx context.Context, sb topicStoryboard, spans []
 	}
 	var segs []segment
 	var used []string
-	take := func(sh db.TopicShot, ms int64,scene int) {
-		segs = append(segs, segment{Scene:scene,SourceMs:sh.DurationMs, ShotID: sh.ID, ShotPath: sh.FilePath, DurationMs: ms})
+	take := func(sh db.TopicShot, ms int64, scene int) {
+		segs = append(segs, segment{Scene: scene, SourceMs: sh.DurationMs, ShotID: sh.ID, ShotPath: sh.FilePath, DurationMs: ms})
 		used = append(used, sh.ID)
 	}
 	for i, sp := range spans {
@@ -128,7 +128,7 @@ func (e *Engine) topicSegments(ctx context.Context, sb topicStoryboard, spans []
 			if remaining-chunk < minSegmentMs || len(spare) == 0 {
 				chunk = remaining // short tail or no spare shots: let the renderer loop this shot
 			}
-			take(sh, chunk,i+1)
+			take(sh, chunk, i+1)
 			remaining -= chunk
 			if remaining > 0 {
 				sh, spare = spare[0], spare[1:]

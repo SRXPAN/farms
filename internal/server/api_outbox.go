@@ -68,25 +68,32 @@ func (s *Server) handlePublications(w http.ResponseWriter, r *http.Request) {
 		PostURL     string `json:"post_url"`
 		Dir         string `json:"dir"`
 		Caption     string `json:"caption_text"`
-		ErrorCode string `json:"error_code"`
- Visibility string `json:"studio_visibility"`
- ErrorReason string `json:"error_reason"`
+		ErrorCode   string `json:"error_code"`
+		Visibility  string `json:"studio_visibility"`
+		ErrorReason string `json:"error_reason"`
 	}
 	out := make([]row, 0, len(pubs))
 	for _, p := range pubs {
 		dir, _, _, _ := outbox.PackageDir(s.opts.Root, p)
 		a := byID[p.AccountID]
 		out = append(out, row{a.PublisherSettings, a.HealthStatus, a.Session, a.Screenshot != "", p.ID, p.VariantID, p.AccountID, p.Platform, p.Handle, p.BrandName, p.Status,
-			p.ScheduledAt, deref(p.PostURL), dir, p.CaptionText, deref(p.ErrorCode),p.Visibility,deref(p.ErrorReason)})
+			p.ScheduledAt, deref(p.PostURL), dir, p.CaptionText, deref(p.ErrorCode), p.Visibility, deref(p.ErrorReason)})
 	}
 	writeJSON(w, http.StatusOK, out)
 }
 
 func (s *Server) handleApprove(w http.ResponseWriter, r *http.Request) {
 	id := r.PathValue("id")
-	var body struct {Force bool `json:"force"`}
- if r.ContentLength!=0 {if err:=decodeJSON(r,&body);err!=nil {writeErr(w,400,err);return}}
- if err := s.opts.Store.ApproveVariantWithForce(r.Context(), id, time.Now(),body.Force); err != nil {
+	var body struct {
+		Force bool `json:"force"`
+	}
+	if r.ContentLength != 0 {
+		if err := decodeJSON(r, &body); err != nil {
+			writeErr(w, 400, err)
+			return
+		}
+	}
+	if err := s.opts.Store.ApproveVariantWithForce(r.Context(), id, time.Now(), body.Force); err != nil {
 		writeErr(w, http.StatusBadRequest, err)
 		return
 	}
@@ -132,8 +139,8 @@ func (s *Server) handleExport(w http.ResponseWriter, r *http.Request) {
 // handleConfirm mirrors `factory publish confirm <id> --url <post_url>`.
 func (s *Server) handleConfirm(w http.ResponseWriter, r *http.Request) {
 	var body struct {
-		URL string `json:"url"`
- Visibility string `json:"visibility"`
+		URL        string `json:"url"`
+		Visibility string `json:"visibility"`
 	}
 	if err := decodeJSON(r, &body); err != nil {
 		writeErr(w, http.StatusBadRequest, err)
@@ -145,7 +152,7 @@ func (s *Server) handleConfirm(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	id := r.PathValue("id")
-	if err := s.opts.Store.ConfirmExport(r.Context(), id, u,body.Visibility,time.Now()); err != nil {
+	if err := s.opts.Store.ConfirmExport(r.Context(), id, u, body.Visibility, time.Now()); err != nil {
 		writeErr(w, http.StatusBadRequest, err)
 		return
 	}
@@ -153,16 +160,22 @@ func (s *Server) handleConfirm(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]string{"status": "PUBLISHED"})
 }
 
-func (s *Server) handleResolve(w http.ResponseWriter,r *http.Request){
- var b struct{
- Action string `json:"action"`
- Verified bool `json:"verified"`
- URL string `json:"url"`
- Visibility string `json:"visibility"`
- }
- if err:=decodeJSON(r,&b);err!=nil || !b.Verified {writeErr(w,400,errors.New("підтвердьте перевірку слота на платформі"));return}
- if err:=s.opts.Store.ResolvePublication(r.Context(),r.PathValue("id"),b.Action,b.URL,b.Visibility,time.Now());err!=nil{writeErr(w,400,err);return}
- writeJSON(w,200,map[string]bool{"ok":true})
+func (s *Server) handleResolve(w http.ResponseWriter, r *http.Request) {
+	var b struct {
+		Action     string `json:"action"`
+		Verified   bool   `json:"verified"`
+		URL        string `json:"url"`
+		Visibility string `json:"visibility"`
+	}
+	if err := decodeJSON(r, &b); err != nil || !b.Verified {
+		writeErr(w, 400, errors.New("підтвердьте перевірку слота на платформі"))
+		return
+	}
+	if err := s.opts.Store.ResolvePublication(r.Context(), r.PathValue("id"), b.Action, b.URL, b.Visibility, time.Now()); err != nil {
+		writeErr(w, 400, err)
+		return
+	}
+	writeJSON(w, 200, map[string]bool{"ok": true})
 }
 
 // handleOpenFolder opens an exported package folder in Windows Explorer for manual upload.

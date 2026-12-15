@@ -47,8 +47,10 @@ func (e *Engine) checkQuality(ctx context.Context, v db.Variant) error {
 		subs = filepath.Join(filepath.Dir(video), "subs.ass")
 	}
 	var manifest renderManifest
- if json.Unmarshal([]byte(v.RenderManifest),&manifest)==nil {limits.ExpectedSec=float64(manifest.ExpectedMs)/1000}
- rep, err := qc.Inspect(ctx, e.runCmd, video, subs, limits, e.now())
+	if json.Unmarshal([]byte(v.RenderManifest), &manifest) == nil {
+		limits.ExpectedSec = float64(manifest.ExpectedMs) / 1000
+	}
+	rep, err := qc.Inspect(ctx, e.runCmd, video, subs, limits, e.now())
 	if ctx.Err() != nil {
 		return ctx.Err() // interrupted, recovery repeats the check
 	}

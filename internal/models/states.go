@@ -59,8 +59,8 @@ const (
 type PublicationStatus string
 
 const (
-	PubCancelled PublicationStatus = "CANCELLED"
- PubDraft          PublicationStatus = "DRAFT_UPLOADED"
+	PubCancelled      PublicationStatus = "CANCELLED"
+	PubDraft          PublicationStatus = "DRAFT_UPLOADED"
 	PubActionRequired PublicationStatus = "ACTION_REQUIRED"
 	PubScheduled      PublicationStatus = "SCHEDULED"
 	PubPublishing     PublicationStatus = "PUBLISHING"
@@ -110,14 +110,14 @@ var variantTransitions = map[VariantStatus][]VariantStatus{
 }
 
 var publicationTransitions = map[PublicationStatus][]PublicationStatus{
-	PubActionRequired: {PubPublished,PubScheduled,PubCancelled},
- PubScheduled:  {PubPublishing, PubExported, PubFailed, PubNeedsHuman, PubSuperseded},
-	PubPublishing: {PubDraft, PubActionRequired, PubPublished, PubScheduled, PubFailed, PubNeedsHuman, PubQuarantine},
-	PubExported:   {PubPublishing, PubPublished, PubSuperseded},
-	PubPublished:  {PubSuperseded},
-	PubFailed:     {PubSuperseded},
-	PubNeedsHuman: {PubScheduled, PubPublished, PubSuperseded},
-	PubQuarantine: {PubScheduled, PubSuperseded},
+	PubActionRequired: {PubPublished, PubScheduled, PubCancelled},
+	PubScheduled:      {PubPublishing, PubExported, PubFailed, PubNeedsHuman, PubSuperseded},
+	PubPublishing:     {PubDraft, PubActionRequired, PubPublished, PubScheduled, PubFailed, PubNeedsHuman, PubQuarantine},
+	PubExported:       {PubPublishing, PubPublished, PubSuperseded},
+	PubPublished:      {PubSuperseded},
+	PubFailed:         {PubSuperseded},
+	PubNeedsHuman:     {PubScheduled, PubPublished, PubSuperseded},
+	PubQuarantine:     {PubScheduled, PubSuperseded},
 }
 
 var accountTransitions = map[AccountStatus][]AccountStatus{

@@ -134,9 +134,14 @@
     onclick: (e) => FW.busy(e.target, async () => { await fn(); FW.emit('refresh'); }),
   });
 
+  let loadSeq = 0;
   async function show() {
+    const seq = ++loadSeq;
+    // Do not leave stale account controls actionable during refresh.
+    FW.mount('accounts-table', el('p', { class: 'muted', text: 'Оновлення акаунтів…' }));
     try {
       const [b, a, d] = await Promise.all([api('GET', '/api/brands'), api('GET', '/api/accounts'), api('GET', '/api/devices')]);
+      if (seq !== loadSeq) return;
       brands = b;
       devices = d.devices || [];
       const brandName = Object.fromEntries(b.map((x) => [x.id, x.name]));

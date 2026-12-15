@@ -33,8 +33,8 @@ type span struct{ StartMs, EndMs int64 }
 // storyVoice is the finished narration with scene bounds on its timeline.
 type storyVoice struct {
 	audioPath, wordsPath string
- engine,model string
- rate int
+	engine, model        string
+	rate                 int
 	seconds              float64
 	spans                []span
 }
@@ -61,8 +61,8 @@ func (e *Engine) voiceStory(ctx context.Context, v db.Variant, sb topicStoryboar
 			return out, coreOr(tts.CoreErr), "TTS: " + tts.ErrorReason
 		}
 		data = tts.Result.Data
-		out.engine,out.model,out.rate=strVal(data,"engine"),strVal(data,"voice"),rate
- out.seconds = floatVal(data, "duration_ms") / 1000
+		out.engine, out.model, out.rate = strVal(data, "engine"), strVal(data, "voice"), rate
+		out.seconds = floatVal(data, "duration_ms") / 1000
 		if out.seconds >= p.MinVoiceSec && out.seconds <= p.MaxVoiceSec {
 			break
 		}

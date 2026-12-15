@@ -47,7 +47,7 @@ func TestDevicesServiceScanDumpPublishAndExclusivity(t *testing.T) {
 	svc := devices.Service{
 		Root:   root,
 		Store:  store,
-		Config: config.Config{Extras:map[string]string{"ALLOW_EXPERIMENTAL_ADB":"true"}},
+		Config: config.Config{Extras: map[string]string{"ALLOW_EXPERIMENTAL_ADB": "true"}},
 		Pools:  orchestrator.NewPools(1, 2, 2),
 		Bot:    bot,
 		Now:    func() time.Time { return now },
@@ -86,7 +86,7 @@ func TestDevicesServiceScanDumpPublishAndExclusivity(t *testing.T) {
 						return nil, err
 					}
 				}
-				return map[string]any{"status": "PUBLISHED","published_url":"https://tiktok.com/@pixel/video/1234", "battery_pct": 86.0, "temperature_c": 34.0}, nil
+				return map[string]any{"status": "PUBLISHED", "published_url": "https://tiktok.com/@pixel/video/1234", "battery_pct": 86.0, "temperature_c": 34.0}, nil
 			}
 			return nil, nil
 		},

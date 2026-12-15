@@ -72,7 +72,7 @@ func (s Service) publish(ctx context.Context, a db.PublisherAccount, p db.Public
 	q.video = content.video
 	q.title = content.title
 	q.description = content.description
-	claimed, err := s.Store.ClaimDelivery(ctx,p.Publication,vis, "browser-"+p.ID, s.now())
+	claimed, err := s.Store.ClaimDelivery(ctx, p.Publication, vis, "browser-"+p.ID, s.now())
 	if err != nil || !claimed {
 		return "", errors.New("публікація вже зайнята або чекає повтору")
 	}
@@ -87,17 +87,17 @@ func (s Service) publish(ctx context.Context, a db.PublisherAccount, p db.Public
 		return s.Store.MarkPublicationCommitPoint(ctx, p.ID, s.now())
 	}
 	result, runErr := s.execute(ctx, s.Root, q)
-	_,urlErr:=db.PostURL(p.Platform,a.Handle,result.link)
- ok := urlErr==nil && result.state == "PUBLISHED" && vis != "draft" && links[p.Platform].MatchString(result.link)
+	_, urlErr := db.PostURL(p.Platform, a.Handle, result.link)
+	ok := urlErr == nil && result.state == "PUBLISHED" && vis != "draft" && links[p.Platform].MatchString(result.link)
 	if runErr != nil || (!ok && !(vis == "draft" && result.state == "DRAFT_UPLOADED" && result.link == "")) {
 		result.state = "ACTION_REQUIRED"
 		result.link = ""
 	}
-	if err = s.Store.FinishBrowser(context.WithoutCancel(ctx), p.ID, a.ID, result.state, result.link, result.shot, vis,browserCode(result.code), s.now()); err != nil {
+	if err = s.Store.FinishBrowser(context.WithoutCancel(ctx), p.ID, a.ID, result.state, result.link, result.shot, vis, browserCode(result.code), s.now()); err != nil {
 		return "", err
 	}
 	if result.state == "ACTION_REQUIRED" {
-		return "", s.alert(ctx, a.ID, result.shot,result.code)
+		return "", s.alert(ctx, a.ID, result.shot, result.code)
 	}
 	s.notify(ctx, "posted:"+p.ID, result.state+" · "+a.ID+" · "+p.ID+" "+result.link)
 	return result.state, nil

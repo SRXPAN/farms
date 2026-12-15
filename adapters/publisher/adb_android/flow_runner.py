@@ -95,6 +95,7 @@ def _sensitive(xml_text: str) -> bool:
         or re.search(r'password="true"|one.time.code|verification.code|two.factor|access_token|api_key', xml_text, re.IGNORECASE)
     )
 
+
 def dump_ui_calibration(adb: AdbClient, serial: str, logs_dir: Path) -> dict[str, Any]:
     serial = validate_serial(serial)
     bat, temp = adb.get_battery_and_temp(serial)

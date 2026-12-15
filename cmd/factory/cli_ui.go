@@ -71,9 +71,12 @@ func runUI(args []string, stdout, stderr io.Writer, logger *slog.Logger) int {
 		return 0
 	}
 	defer ln.Close()
- owner, err := server.LockScheduler(absRoot)
- if err != nil { fmt.Fprintln(stderr, err); return 1 }
- defer owner.Release()
+	owner, err := server.LockScheduler(absRoot)
+	if err != nil {
+		fmt.Fprintln(stderr, err)
+		return 1
+	}
+	defer owner.Release()
 	if _, port, _ := net.SplitHostPort(listen); port != "0" && port != strconv.Itoa(ln.Addr().(*net.TCPAddr).Port) {
 		fmt.Fprintf(stderr, "Порт %s зайнятий. Обрано %s.\n", port, ln.Addr())
 	}

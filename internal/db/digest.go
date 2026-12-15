@@ -8,15 +8,15 @@ import (
 
 // Digest holds the numbers of one evening report. Daily values cover [since, now].
 type Digest struct {
-	Generated, Passed, Failed int
-	Published,Private,Unlisted,Unknown,Drafts         int
-	Views, NewViews           int64
-	Clicks, NewClicks         int64
-	Queued, Review, Stuck     int // current state
-	Check                     int // publications to verify in Studio
-	Accounts                  int
-	Paused                    []string // accounts held by Shadowban Shield
-	AutoTopics, HandsOff      int
+	Generated, Passed, Failed                     int
+	Published, Private, Unlisted, Unknown, Drafts int
+	Views, NewViews                               int64
+	Clicks, NewClicks                             int64
+	Queued, Review, Stuck                         int // current state
+	Check                                         int // publications to verify in Studio
+	Accounts                                      int
+	Paused                                        []string // accounts held by Shadowban Shield
+	AutoTopics, HandsOff                          int
 }
 
 // ZeroTouch counts topics on autopilot and those that also publish without manual approval.
@@ -39,10 +39,10 @@ func (s *Store) Digest(ctx context.Context, since, now time.Time) (Digest, error
 		{"SELECT count(*) FROM variants WHERE created_at BETWEEN ? AND ?", []any{from, to}, []any{&d.Generated}},
 		{`SELECT coalesce(sum(qc_status='PASSED'),0),coalesce(sum(qc_status='FAILED'),0) FROM variants
  WHERE json_extract(qc_report,'$.checked_at') BETWEEN ? AND ?`, []any{from, to}, []any{&d.Passed, &d.Failed}},
-{`SELECT count(*) FILTER(WHERE status='PUBLISHED' AND studio_visibility='public'),
+		{`SELECT count(*) FILTER(WHERE status='PUBLISHED' AND studio_visibility='public'),
  count(*) FILTER(WHERE status='PUBLISHED' AND studio_visibility='private'), count(*) FILTER(WHERE status='PUBLISHED' AND studio_visibility='unlisted'),
  count(*) FILTER(WHERE status='PUBLISHED' AND studio_visibility IS NULL),count(*) FILTER(WHERE status='DRAFT_UPLOADED' OR (status='PUBLISHED' AND studio_visibility='draft'))
- FROM publications WHERE published_at BETWEEN ? AND ?`, []any{from,to},[]any{&d.Published,&d.Private,&d.Unlisted,&d.Unknown,&d.Drafts}},
+ FROM publications WHERE published_at BETWEEN ? AND ?`, []any{from, to}, []any{&d.Published, &d.Private, &d.Unlisted, &d.Unknown, &d.Drafts}},
 		{`SELECT coalesce(sum(latest),0),coalesce(sum(latest-coalesce(earlier,0)),0) FROM (SELECT
  (SELECT views FROM publication_metrics WHERE publication_id=p.id AND views IS NOT NULL ORDER BY collected_at DESC,id DESC LIMIT 1) latest,
  (SELECT views FROM publication_metrics WHERE publication_id=p.id AND views IS NOT NULL AND collected_at<? ORDER BY collected_at DESC,id DESC LIMIT 1) earlier

@@ -137,15 +137,22 @@ func setupTestPipelineRoot(t *testing.T) string {
 	return root
 }
 
-func TestQCCommandDeadline(t *testing.T){
- e:=Engine{RunCmd:func(ctx context.Context,_ string,_ ...string)(string,error){
- deadline,ok:=ctx.Deadline()
- if !ok||time.Until(deadline)>3*time.Minute{t.Fatal("missing deadline")}
- return "",nil
- }}
- if _,err:=e.runCmd(context.Background(),"ffmpeg");err!=nil{t.Fatal(err)}
- ctx,cancel:=context.WithCancel(context.Background());cancel()
- if _,err:=e.runCmd(ctx,"ffprobe");err!=context.Canceled{t.Fatal(err)}
+func TestQCCommandDeadline(t *testing.T) {
+	e := Engine{RunCmd: func(ctx context.Context, _ string, _ ...string) (string, error) {
+		deadline, ok := ctx.Deadline()
+		if !ok || time.Until(deadline) > 3*time.Minute {
+			t.Fatal("missing deadline")
+		}
+		return "", nil
+	}}
+	if _, err := e.runCmd(context.Background(), "ffmpeg"); err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	if _, err := e.runCmd(ctx, "ffprobe"); err != context.Canceled {
+		t.Fatal(err)
+	}
 }
 
 func TestEndToEndPhase2DryRunAndOutbox(t *testing.T) {

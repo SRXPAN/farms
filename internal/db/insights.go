@@ -36,10 +36,10 @@ type DayViews struct {
 }
 
 type Insights struct {
- Private int `json:"private"`
- Unlisted int `json:"unlisted"`
- Drafts int `json:"drafts"`
- Unknown int `json:"unknown"`
+	Private  int                     `json:"private"`
+	Unlisted int                     `json:"unlisted"`
+	Drafts   int                     `json:"drafts"`
+	Unknown  int                     `json:"unknown"`
 	Videos   []Performance           `json:"videos"`
 	Accounts []AccountHealth         `json:"accounts"`
 	Days     []DayViews              `json:"days"`
@@ -48,10 +48,12 @@ type Insights struct {
 
 func (s *Store) Insights(ctx context.Context, now time.Time) (Insights, error) {
 	out := Insights{Videos: []Performance{}, Accounts: []AccountHealth{}, Angles: map[string][]AngleScore{}}
-	if err:=s.reader.QueryRowContext(ctx,`SELECT count(*) FILTER(WHERE status='PUBLISHED' AND studio_visibility='private'),count(*) FILTER(WHERE status='PUBLISHED' AND studio_visibility='unlisted'),
+	if err := s.reader.QueryRowContext(ctx, `SELECT count(*) FILTER(WHERE status='PUBLISHED' AND studio_visibility='private'),count(*) FILTER(WHERE status='PUBLISHED' AND studio_visibility='unlisted'),
  count(*) FILTER(WHERE status='DRAFT_UPLOADED' OR studio_visibility='draft'), count(*) FILTER(WHERE status='PUBLISHED' AND studio_visibility IS NULL)
- FROM publications WHERE status IN ('PUBLISHED','DRAFT_UPLOADED')`).Scan(&out.Private,&out.Unlisted,&out.Drafts,&out.Unknown);err!=nil{return out,err}
- rows, err := s.reader.QueryContext(ctx, `SELECT p.id,b.name,b.id,coalesce(t.query,''),coalesce(a.angle_title,''),p.platform,pa.handle,p.published_at,
+ FROM publications WHERE status IN ('PUBLISHED','DRAFT_UPLOADED')`).Scan(&out.Private, &out.Unlisted, &out.Drafts, &out.Unknown); err != nil {
+		return out, err
+	}
+	rows, err := s.reader.QueryContext(ctx, `SELECT p.id,b.name,b.id,coalesce(t.query,''),coalesce(a.angle_title,''),p.platform,pa.handle,p.published_at,
  m.views,m.likes,m.comments,coalesce((SELECT clicks FROM publication_metrics WHERE publication_id=p.id ORDER BY collected_at DESC,id DESC LIMIT 1),0)
  FROM publications p JOIN platform_accounts pa ON pa.id=p.account_id
  JOIN variants v ON v.id=p.variant_id JOIN brands b ON b.id=v.brand_id

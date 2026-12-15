@@ -35,7 +35,7 @@ type Publication struct {
 
 // PublicationDetail combines publication fields with brand/account/variant metadata for outbox export (never proxies).
 type PublicationDetail struct {
- Visibility string `json:"studio_visibility"`
+	Visibility  string  `json:"studio_visibility"`
 	NextRetryAt *string `json:"next_retry_at,omitempty"`
 	Publication
 	BrandID        string
@@ -131,7 +131,7 @@ func (s *Store) MarkPublicationExported(ctx context.Context, pubID string, now t
 
 // ConfirmPublication marks an EXPORTED publication as PUBLISHED and records post_url and published_at.
 func (s *Store) ConfirmPublication(ctx context.Context, pubID, postURL string, now time.Time) error {
-return s.confirmPost(ctx,pubID,postURL,"","EXPORTED",now)
+	return s.confirmPost(ctx, pubID, postURL, "", "EXPORTED", now)
 }
 
 // ListOutboxPublications returns manual_outbox publications with variant/brand/account details.
@@ -184,7 +184,7 @@ WHERE (CASE WHEN adb.device_id IS NOT NULL THEN 'adb_android' ELSE pa.publish_mo
 		err := rows.Scan(
 			&d.ID, &d.VariantID, &d.AccountID, &d.Platform, &d.CaptionText, &d.CommitPointReached,
 			&d.ScheduledAt, &d.PublishedAt, &d.ExternalPostID, &d.PostURL, &d.RedirectSlug,
-			&d.Status, &d.RetryCount, &d.ErrorCode, &d.ErrorReason, &d.CreatedAt, &d.UpdatedAt, &d.NextRetryAt,&d.Visibility,
+			&d.Status, &d.RetryCount, &d.ErrorCode, &d.ErrorReason, &d.CreatedAt, &d.UpdatedAt, &d.NextRetryAt, &d.Visibility,
 			&d.BrandID, &d.BrandName, &d.TargetTimezone, &d.OfferURL,
 			&d.CTAMode, &d.CTAText,
 			&d.Handle, &d.ExecutionMode,

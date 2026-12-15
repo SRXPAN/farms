@@ -1,6 +1,6 @@
 # TASKS.md — Дорожня карта та прогрес задач
 
-**Активна фаза:** 6, Блок 6B завершено — реліз-кандидат 1.0.0-rc1 (усі 6 фаз дорожньої карти реалізовано)
+**Активна фаза:** W1 після [аудиту](docs/PRODUCTION_GAP_ANALYSIS.md) · 1.0.0-rc2.
 
 > Хвилі оркестратора -> фази: **Хвиля 1** = стабілізація Фази 2 + Gemini/LM Studio + документи (закрито); **Хвиля 2** = Фаза 2.5 Workbench UI (закрито, чекає живого тесту користувача); **Хвиля 3** = Фаза 2.7 Topic-First Autopilot (живий тест пройдено 2026-12-11). Рішення користувача: edge-tts — основний TTS (зовнішній сервіс), `topic_storyboard` і Vision -> Gemini (Vision без текстового fallback), `caption` -> LM Studio, ролики Topic Autopilot зараховуються у ворота MVP (20 відео).
 
@@ -38,7 +38,7 @@
 - [x] Реалізувати нарізку, `9:16` blur-fill/center crop, `-fps_mode cfr -r 30 -pix_fmt yuv420p`, `.ass` субтитри зі шрифтами з `data/assets/fonts/` (виняток у `.gitignore`, `fontsdir=data/assets/fonts`), `loudnorm`, `FFMPEG_ENCODER=auto` (`h264_amf`/`h264_nvenc` -> `libx264` fallback)
 - [x] Реалізувати `Content Sanity Gate` (`internal/sanity/`, до 2 спроб самокорекції) та Pre-Flight `ffprobe` валідатор (`internal/validator/`)
 - [x] Реалізувати `manual_outbox` (`outbox/{date}/{account_id}/{publication_id}/`, `factory outbox`, `factory publish confirm`), Drip-Feed/Jitter розклад та `--dry-run`
-- **Інформаційна ціль MVP** — 20 підтверджених публікацій на 1 платформі для 2 брендів. Лічильник Dashboard не обмежує розробку Фази 3.
+- **Інформаційна ціль MVP** — 20 підтверджених публічних роликів на 1 платформі для 2 брендів. Лічильник Dashboard не обмежує розробку Фази 3.
 
 ### Аудит Фази 2 (Exit Gate Audit, 2026-12-10) — виправлення перед бойовим прогоном
 - [x] B1: `internal/outbox` додано в git; `.gitignore` ігнорує лише кореневі `/outbox/`, `/temp/`, `/logs/`, `/backups/`; `factory map` пропускає runtime-папки тільки в корені (`internal/outbox` є в `PROJECT_MAP.md`)
@@ -128,6 +128,13 @@
 - [x] Go-оркестрація (`internal/devices/`), роутер публікацій (`manual_outbox` / `camoufox` / `adb_android`), `ADB_DEVICE_LOCKS[serial]`, опційний `scrcpy`, Telegram-алерти й `/devices`, CLI `factory devices scan|list|dump|screen` та `SKIP` у `factory doctor`.
 - [x] Workbench вкладка **Devices**, вибір `adb_android` + пристрою + пакета в **Brands & Accounts**, smoke-тест усіх 7 вкладок у headless-браузері, `.env.example`, Gate 6B та версія `1.0.0-rc1`.
 - [ ] Живий тест власника на фізичному Android-пристрої (USB Debugging, калібрування `factory devices dump`, перевірка `scrcpy` та першої публікації `draft`/`private`).
+
+## W1 · Фундамент, доставка й QC
+- [x] Один власник планувальника, перевірка збірки та міграції, кеш поза індексом Git.
+- [x] Ручне підтвердження, дозвіл на повтор і скасування слота, ізоляція проксі, перевірка профілю перед завантаженням, явний допуск ADB.
+- [x] Публічні KPI, контроль початку й фіналу, зависання та A/V, явне схвалення браку, перевірка органічних сценаріїв після редагування, маніфест рендера.
+- [x] Локальна перевірка міграції копії з метриками, HTTP і CSRF, відкладене підтвердження в окремому процесі, FFmpeg і headless Workbench із Piper.
+- [ ] На власних тестових акаунтах перевірити поточні селектори англомовних Studio, відповідність профілю і видимості, реальне повернення URL та відновлення сесій. Окремо перевірити калібрований Android і AMF на цільовому ПК.
 
 ## Майбутні фази (орієнтир — не реалізувати до відкриття фази)
 Детальні специфікації — у [`docs/future_phases.md`](docs/future_phases.md); читати лише при відкритті відповідної фази.

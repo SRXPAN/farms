@@ -123,7 +123,7 @@ func scanVariantView(r rowScanner) (VariantView, error) {
 		&v.RetryCount, &v.CreatedAt, &v.UpdatedAt, &v.ErrorCode, &v.ErrorReason,
 		&v.BrandName, &v.SourceID, &v.ClipStartMs, &v.ClipEndMs,
 		&v.PubID, &v.PubStatus, &v.PubURL, &v.PubScheduledAt, &v.NextRetryAt, &v.StoryboardHold,
-		&v.DurationPreset, &v.QCStatus, &v.QCReport, &v.CTAApplied, &v.OfferURL,&v.RenderManifest)
+		&v.DurationPreset, &v.QCStatus, &v.QCReport, &v.CTAApplied, &v.OfferURL, &v.RenderManifest)
 	return v, err
 }
 

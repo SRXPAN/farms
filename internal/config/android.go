@@ -9,11 +9,11 @@ import (
 
 // Android holds Phase 6B physical device farm paths and hardware safety thresholds.
 type Android struct {
- AllowExperimental bool
-	ADBPath       string
-	ScrcpyPath    string
-	MinBatteryPct int
-	MaxTempC      float64
+	AllowExperimental bool
+	ADBPath           string
+	ScrcpyPath        string
+	MinBatteryPct     int
+	MaxTempC          float64
 }
 
 // Android parses and validates ADB_PATH, SCRCPY_PATH, ANDROID_MIN_BATTERY_PCT, and ANDROID_MAX_TEMP_C.
@@ -22,10 +22,16 @@ func (c Config) Android() (Android, error) {
 		MinBatteryPct: 15,
 		MaxTempC:      43,
 	}
-	if v,ok:=c.LookupSecret("ALLOW_EXPERIMENTAL_ADB");ok{
- switch strings.ToLower(v){case "true":a.AllowExperimental=true;case "false":default:return a,errors.New("ALLOW_EXPERIMENTAL_ADB очікує true або false")}
- }
- if v, ok := c.LookupSecret("ADB_PATH"); ok {
+	if v, ok := c.LookupSecret("ALLOW_EXPERIMENTAL_ADB"); ok {
+		switch strings.ToLower(v) {
+		case "true":
+			a.AllowExperimental = true
+		case "false":
+		default:
+			return a, errors.New("ALLOW_EXPERIMENTAL_ADB очікує true або false")
+		}
+	}
+	if v, ok := c.LookupSecret("ADB_PATH"); ok {
 		a.ADBPath = filepath.Clean(v)
 	}
 	if v, ok := c.LookupSecret("SCRCPY_PATH"); ok {
@@ -48,15 +54,17 @@ func (c Config) Android() (Android, error) {
 	return a, nil
 }
 
-func (c Config) AndroidPublisher()(Android,error){
- a,err:=c.Android()
- if err==nil && !a.AllowExperimental {err=errors.New("ADB-публікацію вимкнено. Після калібрування задайте ALLOW_EXPERIMENTAL_ADB=true")}
- return a,err
+func (c Config) AndroidPublisher() (Android, error) {
+	a, err := c.Android()
+	if err == nil && !a.AllowExperimental {
+		err = errors.New("ADB-публікацію вимкнено. Після калібрування задайте ALLOW_EXPERIMENTAL_ADB=true")
+	}
+	return a, err
 }
 
 func (c Config) redactedAndroid(m map[string]string) {
 	a, _ := c.Android()
- m["ALLOW_EXPERIMENTAL_ADB"]=strconv.FormatBool(a.AllowExperimental)
+	m["ALLOW_EXPERIMENTAL_ADB"] = strconv.FormatBool(a.AllowExperimental)
 	if _, ok := c.Extras["ADB_PATH"]; ok || a.ADBPath != "" {
 		m["ADB_PATH"] = a.ADBPath
 	}

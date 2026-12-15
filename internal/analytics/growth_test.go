@@ -123,7 +123,7 @@ func TestHistoryFeedbackAndShield(t *testing.T) {
 		if e = s.MarkPublicationExported(ctx, p.ID, old); e != nil {
 			t.Fatal(e)
 		}
-		if e = s.ConfirmExport(ctx,p.ID,fmt.Sprintf("https://www.youtube.com/shorts/dQw4w9WgXc%d",i),"public",old); e != nil {
+		if e = s.ConfirmExport(ctx, p.ID, fmt.Sprintf("https://www.youtube.com/shorts/dQw4w9WgXc%d", i), "public", old); e != nil {
 			t.Fatal(e)
 		}
 		last = p.ID

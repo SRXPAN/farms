@@ -101,12 +101,14 @@ func (e *Engine) warn(sum *RunSummary, msg string, args ...any) {
 }
 
 func (e *Engine) runCmd(ctx context.Context, name string, args ...string) (string, error) {
-	ctx,cancel:=context.WithTimeout(ctx,3*time.Minute)
- defer cancel()
- if e.RunCmd != nil {
- out,err:=e.RunCmd(ctx,name,args...)
- if ctx.Err()!=nil{return "",ctx.Err()}
- return out,err
+	ctx, cancel := context.WithTimeout(ctx, 3*time.Minute)
+	defer cancel()
+	if e.RunCmd != nil {
+		out, err := e.RunCmd(ctx, name, args...)
+		if ctx.Err() != nil {
+			return "", ctx.Err()
+		}
+		return out, err
 	}
 	resolved := name
 	if p, _, err := e.Layout.LookPath(name); err == nil {
@@ -114,9 +116,11 @@ func (e *Engine) runCmd(ctx context.Context, name string, args ...string) (strin
 	}
 	cmd := exec.CommandContext(ctx, resolved, args...)
 	cmd.Env = e.Layout.Env(nil)
-	cmd.WaitDelay=2*time.Second
- out, err := cmd.CombinedOutput()
- if ctx.Err()!=nil{return "",ctx.Err()}
+	cmd.WaitDelay = 2 * time.Second
+	out, err := cmd.CombinedOutput()
+	if ctx.Err() != nil {
+		return "", ctx.Err()
+	}
 	return string(out), err
 }
 

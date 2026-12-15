@@ -60,12 +60,18 @@ func TestUpgradeMonetizationSnapshot(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	a,err:=s.CreateAccount(ctx,db.PlatformAccount{BrandID:"b_shop",Platform:"youtube",Handle:"@shop"},time.Now())
- if err!=nil{t.Fatal(err)}
- if _,err=s.Writer().Exec(`INSERT INTO publications(id,variant_id,account_id,platform,status,scheduled_at,published_at,created_at,updated_at,studio_visibility,metrics_checked_at)
- VALUES('pub_one','v_shop',?1,'youtube','PUBLISHED',?2,?2,?2,?2,'private',?2)`,a.ID,ts);err!=nil{t.Fatal(err)}
- if _,err=s.Writer().Exec(`INSERT INTO publication_metrics(publication_id,views,clicks,collected_at) VALUES('pub_one',100,3,?)`,ts);err!=nil{t.Fatal(err)}
- path, err := backup.Create(ctx, s, root, 14)
+	a, err := s.CreateAccount(ctx, db.PlatformAccount{BrandID: "b_shop", Platform: "youtube", Handle: "@shop"}, time.Now())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err = s.Writer().Exec(`INSERT INTO publications(id,variant_id,account_id,platform,status,scheduled_at,published_at,created_at,updated_at,studio_visibility,metrics_checked_at)
+ VALUES('pub_one','v_shop',?1,'youtube','PUBLISHED',?2,?2,?2,?2,'private',?2)`, a.ID, ts); err != nil {
+		t.Fatal(err)
+	}
+	if _, err = s.Writer().Exec(`INSERT INTO publication_metrics(publication_id,views,clicks,collected_at) VALUES('pub_one',100,3,?)`, ts); err != nil {
+		t.Fatal(err)
+	}
+	path, err := backup.Create(ctx, s, root, 14)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -106,9 +112,11 @@ func TestUpgradeMonetizationSnapshot(t *testing.T) {
 		t.Fatalf("%+v %v", topic, err)
 	}
 	var preserved int
- if err=up.Reader().QueryRow(`SELECT count(*) FROM publication_metrics m JOIN publications p ON p.id=m.publication_id
- WHERE p.studio_visibility='private' AND p.metrics_checked_at=? AND m.clicks=3 AND m.views=100`,ts).Scan(&preserved);err!=nil||preserved!=1{t.Fatal("history lost",err)}
- var broken int
+	if err = up.Reader().QueryRow(`SELECT count(*) FROM publication_metrics m JOIN publications p ON p.id=m.publication_id
+ WHERE p.studio_visibility='private' AND p.metrics_checked_at=? AND m.clicks=3 AND m.views=100`, ts).Scan(&preserved); err != nil || preserved != 1 {
+		t.Fatal("history lost", err)
+	}
+	var broken int
 	if err = up.Reader().QueryRow("SELECT count(*) FROM pragma_foreign_key_check").Scan(&broken); err != nil || broken != 0 {
 		t.Fatal(broken, err)
 	}

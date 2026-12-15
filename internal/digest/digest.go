@@ -38,7 +38,7 @@ func Text(ctx context.Context, store *db.Store, root string, now time.Time) (str
 	return strings.Join([]string{
 		"Звіт за добу · " + now.Format("02.01.2006 15:04"),
 		fmt.Sprintf("Створено %d · QC пройшли %d, не пройшли %d", d.Generated, d.Passed, d.Failed),
-fmt.Sprintf("Опубліковано %d public · private %d · unlisted %d · невідомо %d · чернетки %d · у розкладі %d", d.Published,d.Private,d.Unlisted,d.Unknown,d.Drafts,d.Queued),
+		fmt.Sprintf("Опубліковано %d public · private %d · unlisted %d · невідомо %d · чернетки %d · у розкладі %d", d.Published, d.Private, d.Unlisted, d.Unknown, d.Drafts, d.Queued),
 		fmt.Sprintf("Перегляди %d (%+d) · кліки %d (%+d)", d.Views, d.NewViews, d.Clicks, d.NewClicks),
 		"Shield · " + shield,
 		fmt.Sprintf("Автопілот · тем %d, без ручного схвалення %d", d.AutoTopics, d.HandsOff),

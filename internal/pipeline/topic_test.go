@@ -83,7 +83,7 @@ func helperTTS(req models.AdapterRequest) {
 	_ = os.WriteFile(audio, []byte("mp3"), 0o644)
 	raw, _ := json.Marshal(words)
 	_ = os.WriteFile(wordsPath, raw, 0o644)
-	writeResult(map[string]any{"engine":"piper","voice":"en_demo","audio_path": audio, "words_path": wordsPath, "duration_ms": len(words)*ms + 200, "scene_word_counts": counts})
+	writeResult(map[string]any{"engine": "piper", "voice": "en_demo", "audio_path": audio, "words_path": wordsPath, "duration_ms": len(words)*ms + 200, "scene_word_counts": counts})
 }
 
 const storyScene16 = "the new city is alive and you can feel it in every street of the map"
