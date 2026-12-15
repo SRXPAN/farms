@@ -93,7 +93,10 @@ func (s *Store) MarkPoll(ctx context.Context, id string, now time.Time) error {
 	return s.growthUpdate(ctx, "UPDATE source_channels SET last_polled_at=? WHERE id=? AND status='ACTIVE'", FormatTime(now), id)
 }
 
-func (s *Store) SetAutoTopic(ctx context.Context, id string, on bool, posts, minShots int) error {
+func (s *Store) SetAutoTopic(ctx context.Context, id string, on bool, posts, minShots int, sharing ...bool) error {
+	if len(sharing) > 0 {
+		return s.growthUpdate(ctx, "UPDATE topics SET autopilot_enabled=?,posts_per_day=?,min_clean_shots=?,share_footage=? WHERE id=?", on, posts, minShots, sharing[0], id)
+	}
 	return s.growthUpdate(ctx, "UPDATE topics SET autopilot_enabled=?,posts_per_day=?,min_clean_shots=? WHERE id=?", on, posts, minShots, id)
 }
 
@@ -104,8 +107,8 @@ type AutoTopic struct {
 
 func (s *Store) AutoTopics(ctx context.Context) ([]AutoTopic, error) {
 	rows, err := s.reader.QueryContext(ctx, `SELECT t.id,b.target_timezone,coalesce(t.last_run_at,''),t.posts_per_day,t.min_clean_shots,
- (SELECT count(*) FROM topic_shots sh WHERE sh.topic_id=t.id AND is_clean=1),
- (SELECT count(*) FROM topic_shots sh WHERE sh.topic_id=t.id AND is_clean=1 AND usage_count=0),
+ (SELECT count(*) FROM editorial_pool sh WHERE sh.topic_id=t.id AND uses<3),
+ (SELECT count(*) FROM editorial_pool sh WHERE sh.topic_id=t.id AND uses=0),
  coalesce(t.target_duration_preset,b.target_duration_preset)
  FROM topics t JOIN brands b ON b.id=t.brand_id WHERE t.autopilot_enabled=1 AND b.status='ACTIVE' ORDER BY t.last_run_at,t.id`)
 	if err != nil {

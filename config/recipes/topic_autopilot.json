@@ -5,7 +5,8 @@
   "max_brands_per_clip": 1,
   "min_source_duration_sec": 0,
   "clip_min_duration_sec": 20,
-  "clip_max_duration_sec": 55,
+  "clip_max_duration_sec": 120,
+  "preset_bounds_sec": {"short_40s": [20, 58], "rewards_70s": [61, 120]},
   "min_words_per_clip": 0,
   "target_aspect": "9:16",
   "steps": [

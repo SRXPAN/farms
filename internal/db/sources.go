@@ -106,17 +106,55 @@ func ParseSourceURL(rawURL string) (platform, externalID, sourceID string, err e
 // AddOrGetSource idempotently inserts a donor into sources (PENDING) or returns the existing
 // record when the same (origin_platform, external_id) is submitted again for Re-fanout.
 func (s *Store) AddOrGetSource(ctx context.Context, rawURL string, now time.Time) (Source, bool, error) {
+	return s.addSource(ctx, rawURL, Channel{}, now)
+}
+
+func (s *Store) AddChannelSource(ctx context.Context, rawURL string, ch Channel, now time.Time) (Source, bool, error) {
+	if ch.ID == "" || ch.Brand == "" {
+		return Source{}, false, errors.New("не вказано підписку донора")
+	}
+	return s.addSource(ctx, rawURL, ch, now)
+}
+
+func (s *Store) addSource(ctx context.Context, rawURL string, ch Channel, now time.Time) (Source, bool, error) {
 	platform, extID, srcID, err := ParseSourceURL(rawURL)
 	if err != nil {
 		return Source{}, false, err
 	}
 	cleanURL := strings.TrimSpace(rawURL)
+	if ch.ID != "" {
+		if platform != ch.Platform {
+			return Source{}, false, errors.New("платформа донора не відповідає підписці")
+		}
+		u, _ := url.Parse(rawURL)
+		u.RawQuery, u.Fragment = "", ""
+		if platform == "youtube" {
+			u.Path = "/watch"
+			u.RawQuery = url.Values{"v": {extID}}.Encode()
+			u.Host = "www.youtube.com"
+		}
+		cleanURL = u.String()
+	}
 	ts := FormatTime(now)
 
 	var result Source
 	var existed bool
 
 	err = s.WithWriteTx(ctx, func(conn *sql.Conn) error {
+		bind := func(id string) error {
+			if ch.ID == "" {
+				return nil
+			}
+			var subscribed string
+			if err := conn.QueryRowContext(ctx, `SELECT brand_id FROM source_channels WHERE id=? AND brand_id=? AND platform=? AND status='ACTIVE'`, ch.ID, ch.Brand, platform).Scan(&subscribed); err != nil {
+				return err
+			}
+			if _, err := conn.ExecContext(ctx, "UPDATE sources SET channel_scoped=1 WHERE id=?", id); err != nil {
+				return err
+			}
+			_, err := conn.ExecContext(ctx, "INSERT INTO source_brands(source_id,brand_id,channel_id) VALUES(?,?,?) ON CONFLICT DO NOTHING", id, subscribed, ch.ID)
+			return err
+		}
 		const selQ = `
 SELECT id, url, origin_platform, external_id, title, duration_sec, width, height,
        source_type, triage_json, viral_score, audio_path, media_path, status,
@@ -127,7 +165,7 @@ WHERE origin_platform = ? AND external_id = ?`
 		if scanErr == nil {
 			result = existing
 			existed = true
-			return nil
+			return bind(existing.ID)
 		}
 		if !errors.Is(scanErr, sql.ErrNoRows) {
 			return scanErr
@@ -150,7 +188,7 @@ INSERT INTO sources(
 			CreatedAt:      ts,
 			UpdatedAt:      ts,
 		}
-		return nil
+		return bind(result.ID)
 	})
 	return result, existed, err
 }

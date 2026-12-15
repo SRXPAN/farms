@@ -26,7 +26,7 @@ import (
 
 const sellingLine = "Download the free guide"
 
-// moneyFarm is a brand with one topic, 30 clean shots and mocked adapters.
+// moneyFarm is a brand with one topic, 120 clean shots and mocked adapters.
 type moneyFarm struct {
 	*Engine
 	topic    db.Topic
@@ -53,7 +53,7 @@ func newMoneyFarm(t *testing.T, reply func(prompt string, call int) string) *mon
 		t.Fatal(err)
 	}
 	var rows []db.TopicShot
-	for i := range 30 {
+	for i := range 120 {
 		rows = append(rows, db.TopicShot{SourceURL: "https://youtu.be/a", FilePath: filepath.Join(root, fmt.Sprintf("%d.mp4", i)), DurationMs: 4000})
 	}
 	shots, err := store.InsertTopicShots(ctx, topic.ID, rows, regressNow)

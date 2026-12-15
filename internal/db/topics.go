@@ -28,6 +28,7 @@ type Topic struct {
 	ShotsRejected    int  `json:"shots_rejected"`
 	ShotsUntagged    int  `json:"shots_untagged"`
 	AnglesUsed       int  `json:"angles_used"`
+	ShareFootage     bool `json:"share_footage"`
 	AutopilotEnabled bool `json:"autopilot_enabled"`
 	PostsPerDay      int  `json:"posts_per_day"`
 	MinCleanShots    int  `json:"min_clean_shots"`
@@ -93,7 +94,7 @@ SELECT t.id, t.brand_id, t.query, t.search_modifiers, t.language, t.status, COAL
        (SELECT COUNT(*) FROM topic_shots s WHERE s.topic_id = t.id AND s.is_clean = 0),
        (SELECT COUNT(*) FROM topic_shots s WHERE s.topic_id = t.id AND s.is_clean IS NULL),
        (SELECT COUNT(*) FROM topic_angles a WHERE a.topic_id = t.id), t.autopilot_enabled,t.posts_per_day,t.min_clean_shots,
-       COALESCE(t.target_duration_preset, ''), COALESCE(t.cta_rotation_mode, ''), COALESCE(t.auto_approve_policy, ''), t.scout_round
+       COALESCE(t.target_duration_preset, ''), COALESCE(t.cta_rotation_mode, ''), COALESCE(t.auto_approve_policy, ''), t.scout_round,t.share_footage
 FROM topics t`
 
 func scanTopic(r rowScanner) (Topic, error) {
@@ -101,7 +102,7 @@ func scanTopic(r rowScanner) (Topic, error) {
 	var mods string
 	err := r.Scan(&t.ID, &t.BrandID, &t.Query, &mods, &t.Language, &t.Status, &t.ErrorReason, &t.CreatedAt, &t.UpdatedAt,
 		&t.ShotsClean, &t.ShotsRejected, &t.ShotsUntagged, &t.AnglesUsed, &t.AutopilotEnabled, &t.PostsPerDay, &t.MinCleanShots,
-		&t.Preset, &t.CTA, &t.Approve, &t.ScoutRound)
+		&t.Preset, &t.CTA, &t.Approve, &t.ScoutRound, &t.ShareFootage)
 	if err == nil {
 		_ = json.Unmarshal([]byte(mods), &t.SearchModifiers)
 	}
@@ -146,16 +147,24 @@ func (s *Store) SetTopicStatus(ctx context.Context, id, status, reason string, n
 
 // AddTopicAngle records an angle used by a generated video.
 func (s *Store) AddTopicAngle(ctx context.Context, a TopicAngle, now time.Time) error {
+	return s.WithWriteTx(ctx, func(c *sql.Conn) error { return addAngle(ctx, c, a, now) })
+}
+
+func addAngle(ctx context.Context, c *sql.Conn, a TopicAngle, now time.Time) error {
 	ts := FormatTime(now)
 	if a.ID == "" {
 		a.ID = "ang_" + shortHashHex(a.TopicID+":"+a.AngleTitle+":"+ts, 12)
 	}
-	return s.WithWriteTx(ctx, func(conn *sql.Conn) error {
-		_, err := conn.ExecContext(ctx, `
-INSERT INTO topic_angles(id, topic_id, angle_title, hook_summary, variant_id, used_at) VALUES(?, ?, ?, ?, NULLIF(?, ''), ?)`,
-			a.ID, a.TopicID, a.AngleTitle, a.HookSummary, a.VariantID, ts)
+	var duplicate int
+	if err := c.QueryRowContext(ctx, "SELECT EXISTS(SELECT 1 FROM topic_angles WHERE topic_id=? AND lower(trim(angle_title))=lower(trim(?)))", a.TopicID, a.AngleTitle).Scan(&duplicate); err != nil {
 		return err
-	})
+	}
+	if duplicate != 0 {
+		return fmt.Errorf("повтор кута теми")
+	}
+	_, err := c.ExecContext(ctx, `INSERT INTO topic_angles(id, topic_id, angle_title, hook_summary, variant_id, used_at) VALUES(?, ?, ?, ?, NULLIF(?, ''), ?)`,
+		a.ID, a.TopicID, a.AngleTitle, a.HookSummary, a.VariantID, ts)
+	return err
 }
 
 // ListTopicAngles returns used angles for a topic, oldest first.

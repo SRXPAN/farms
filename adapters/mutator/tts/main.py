@@ -137,7 +137,10 @@ def process_request(req: AdapterRequest) -> AdapterResult:
     if provider not in PROVIDERS:
         return AdapterResult(ok=False, error_code="INVALID_MEDIA", error_reason=f"невідомий TTS provider {provider!r}")
     Path(req.workdir).mkdir(parents=True, exist_ok=True)
-    voices = edge.voice_candidates(str(p.get("voice") or "").strip(), str(p.get("language") or "en"))
+    try:
+        voices = edge.voice_candidates(str(p.get("voice") or "").strip(), str(p.get("language") or "en"))
+    except ValueError as exc:
+        return AdapterResult(ok=False, error_code="INVALID_MEDIA", error_reason=str(exc))
     if req.dry_run:
         emit_step(req, "DONE", 100, f"dry-run TTS ({provider}, {voices[0]})")
         return AdapterResult(ok=True, data={"dry_run": True, "voice": voices[0], "provider": provider})

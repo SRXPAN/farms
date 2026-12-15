@@ -20,9 +20,10 @@
 |---|---|---|---|
 | `farms/cmd/factory` | Command factory is the Fast-Core Frankenstein Content Factory CLI entrypoint. | `cli_devices.go`, `cli_growth.go`, `cli_maintenance.go`, `cli_ops.go`, `cli_outbox.go`, `cli_publisher.go`, `cli_registry.go`, `cli_run.go`, `cli_source.go`, `cli_ui.go`, `main.go`, `ui_other.go`, `ui_start.go`, `ui_windows.go` | так |
 | `farms/internal/analytics` | Package analytics collects bounded public snapshots via the managed ingestion adapter. | `collect.go` | так |
+| `farms/internal/audioassets` | Package audioassets binds optional backing audio to local, explicit permissions. | `rights.go` | так |
 | `farms/internal/backup` | Package backup creates standalone SQLite snapshots from a live WAL database. | `backup.go` | так |
 | `farms/internal/config` | Package config loads, validates, and redacts runtime configuration from .env files and process environment variables. | `android.go`, `config.go`, `digest.go`, `dotenv.go`, `growth.go`, `llm.go` | так |
-| `farms/internal/db` | Package db manages SQLite writer/reader pools, migrations, daemon locking, and atomic CAS state transitions. | `calendar.go`, `claim.go`, `db.go`, `devices.go`, `devices_state.go`, `digest.go`, `footage_memory.go`, `growth.go`, `health.go`, `insights.go`, `lock_other.go`, `lock_windows.go`, `metrics.go`, `migrate.go`, `monetization.go`, `ops.go`, `outbox.go`, `pipeline.go`, `pipeline_ops.go`, `publisher.go`, `quality.go`, `registry.go`, `resolution.go`, `review.go`, `sources.go`, `startup.go`, `storyboard.go`, `topic_shots.go`, `topic_videos.go`, `topics.go`, `variants.go`, `views.go` | так |
+| `farms/internal/db` | Package db manages SQLite writer/reader pools, migrations, daemon locking, and atomic CAS state transitions. | `calendar.go`, `claim.go`, `db.go`, `devices.go`, `devices_state.go`, `digest.go`, `footage_memory.go`, `growth.go`, `health.go`, `insights.go`, `lock_other.go`, `lock_windows.go`, `metrics.go`, `migrate.go`, `monetization.go`, `ops.go`, `outbox.go`, `pipeline.go`, `pipeline_ops.go`, `publisher.go`, `quality.go`, `registry.go`, `resolution.go`, `review.go`, `sources.go`, `startup.go`, `storyboard.go`, `subscriptions.go`, `topic_shots.go`, `topic_videos.go`, `topics.go`, `variants.go`, `views.go`, `vision.go` | так |
 | `farms/internal/devices` | Package devices manages physical Android devices via ADB, exclusivity locks, and scrcpy. | `runner.go`, `scrcpy.go`, `service.go` | так |
 | `farms/internal/digest` | Package digest builds the daily farm report and delivers it once per local day. | `digest.go` | так |
 | `farms/internal/diskguard` | Package diskguard enforces free space and removes expired factory artifacts. | `disk_other.go`, `disk_windows.go`, `guard.go` | так |
@@ -35,7 +36,7 @@
 | `farms/internal/monetize` | Package monetize holds the pure rules of paid and organic videos: duration presets, CTA rotation and UTM links. | `policy.go`, `utm.go` | так |
 | `farms/internal/orchestrator` | Package orchestrator manages resource semaphore pools and lock ordering rules to prevent VRAM OOMs and deadlocks across concurrent workers. | `locks.go`, `schedule.go` | так |
 | `farms/internal/outbox` | Package outbox exports validated video variants into manual_outbox packages with strict secret-free metadata. | `export_due.go`, `outbox.go` | так |
-| `farms/internal/pipeline` | Package pipeline coordinates Phase 2 end-to-end execution across ingestion, triage, transcription, LLM mutation, 9:16 rendering, validation, and manual_outbox export. | `autopilot.go`, `bootstrap.go`, `editor.go`, `engine.go`, `footage_search.go`, `helpers.go`, `ingest_media.go`, `manifest.go`, `scope.go`, `stage_qc.go`, `stages_fanout.go`, `stages_ingest.go`, `stages_publish.go`, `stages_render.go`, `timeline.go`, `topic_render.go`, `topic_scout.go`, `topic_storyboard.go`, `topic_voice.go`, `video_plan.go` | так |
+| `farms/internal/pipeline` | Package pipeline coordinates Phase 2 end-to-end execution across ingestion, triage, transcription, LLM mutation, 9:16 rendering, validation, and manual_outbox export. | `angle_memory.go`, `autopilot.go`, `bootstrap.go`, `editor.go`, `engine.go`, `footage_search.go`, `helpers.go`, `ingest_media.go`, `languages.go`, `manifest.go`, `scope.go`, `stage_qc.go`, `stages_fanout.go`, `stages_ingest.go`, `stages_publish.go`, `stages_render.go`, `timeline.go`, `topic_render.go`, `topic_scout.go`, `topic_storyboard.go`, `topic_voice.go`, `video_plan.go`, `vision.go` | так |
 | `farms/internal/publisher` | Package publisher drives isolated, explicitly requested Studio uploads. | `adapter.go`, `adb.go`, `publish.go`, `service.go` | так |
 | `farms/internal/qc` | Package qc decides whether a rendered video may be published without a human looking at it. | `qc.go` | так |
 | `farms/internal/recipes` | Package recipes loads declarative JSON processing recipes and computes brand re-fanout assignments. | `recipes.go` | так |
@@ -70,6 +71,7 @@
 | `migrations/0006_passive_monetization.sql` | Phase 6A: duration presets, CTA rotation, automated QC and unattended operation. |
 | `migrations/0007_android_farm.sql` | Phase 6B: physical Android farm via ADB, account-device bindings and telemetry. |
 | `migrations/0008_delivery_qc.sql` | Rebuild the parent and dependent history inside the migration transaction. |
+| `migrations/0009_editorial.sql` | One owner per canonical source. Sharing is opt-in on the borrowing topic. |
 
 ## Рецепти обробки (`config/recipes/*.json`)
 

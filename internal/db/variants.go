@@ -129,16 +129,26 @@ func (s *Store) SaveVariantRender(ctx context.Context, id, videoPath, coverPath 
 	return s.SaveRenderManifest(ctx, id, videoPath, coverPath, durationSec, "{}", now)
 }
 
-func (s *Store) SaveRenderManifest(ctx context.Context, id, videoPath, coverPath string, durationSec float64, manifest string, now time.Time) error {
+func (s *Store) SaveRenderManifest(ctx context.Context, id, videoPath, coverPath string, durationSec float64, manifest string, now time.Time, shots ...string) error {
 	var cov any
 	if strings.TrimSpace(coverPath) != "" {
 		cov = coverPath
 	}
-	return s.updateVariantStep(ctx, `
+	return s.WithWriteTx(ctx, func(conn *sql.Conn) error {
+		var brand string
+		err := conn.QueryRowContext(ctx, `
 UPDATE variants
 SET render_manifest=?,tts_duration_sec=json_extract(?,'$.tts_seconds'),video_path = ?, cover_path = ?, duration_sec = ?, status = 'RENDERED', qc_status = 'PENDING', qc_report = '{}',
     worker_boot_id = NULL, locked_at = NULL, error_code = NULL, error_reason = NULL, updated_at = ?
-WHERE id = ? AND status = 'RENDERING' RETURNING id`, manifest, manifest, videoPath, cov, durationSec, FormatTime(now), id)
+WHERE id = ? AND status = 'RENDERING' RETURNING brand_id`, manifest, manifest, videoPath, cov, durationSec, FormatTime(now), id).Scan(&brand)
+		if errors.Is(err, sql.ErrNoRows) {
+			return errVariantState
+		}
+		if err != nil {
+			return err
+		}
+		return touchTopicShots(ctx, conn, brand, id, shots, now)
+	})
 }
 
 // ApproveVariant transitions a variant from REVIEW_BUFFER -> READY.

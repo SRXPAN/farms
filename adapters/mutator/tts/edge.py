@@ -23,8 +23,11 @@ def lang_key(language: str) -> str:
 
 
 def voice_candidates(voice: str, language: str) -> list[str]:
-    """Brand voice first (if any), then the language pool (English pool for unknown languages)."""
-    pool = VOICE_POOLS.get(lang_key(language), VOICE_POOLS["en"])
+    """Do not silently narrate an unsupported language with an English voice."""
+    key = lang_key(language)
+    pool = VOICE_POOLS.get(key)
+    if not pool or (voice and lang_key(voice) != key):
+        raise ValueError("мова бренду або голос не підтримується Edge TTS")
     ordered = ([voice] if voice else []) + pool
     return list(dict.fromkeys(ordered))
 

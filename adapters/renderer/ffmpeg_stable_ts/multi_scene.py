@@ -1,15 +1,16 @@
 """multi_scene mode (Topic Autopilot): voice-timed montage of silent shots in 9:16.
 
-Each scene is one silent shot looped/trimmed to its narration span, scaled to fill 9:16 with a slow
-horizontal pan; karaoke .ass subtitles come from TTS word timestamps; the only audio is the narration
-(+ optional ducked background music). Original footage audio never reaches the output.
+Each silent shot is trimmed to the cumulative frame boundary. Optional verified local audio
+is mixed under narration. Original footage audio never reaches the output.
 """
 
 from __future__ import annotations
 
+import hashlib
 import json
 import os
 import subprocess
+import tempfile
 from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
@@ -19,33 +20,60 @@ from ass_builder import build_ass
 LOUDNORM = "loudnorm=I=-14:TP=-1.0:LRA=11"
 
 
-def scene_filter(i: int, dur: float, frames: int) -> str:
-    """Fill 9:16 (scale 1.1x, crop) and pan left->right on even scenes, right->left on odd ones."""
-    pan = f"min(1,t/{dur:.3f})" if i % 2 == 0 else f"max(0,1-t/{dur:.3f})"
-    return (f"[{i}:v]scale=1188:2112:force_original_aspect_ratio=increase,crop=1188:2112,"
-            f"crop=1080:1920:x='(in_w-out_w)*{pan}':y='(in_h-out_h)/2',setsar=1,fps=30,format=yuv420p,"
-            f"trim=end_frame={frames},setpts=PTS-STARTPTS[v{i}]")
+def scene_filter(i: int, frames: int) -> str:
+    """One frame in, one out. Smoothstep movement eases in/out at each edit."""
+    progress = f"(on/{max(1, frames - 1)})"
+    ease = f"({progress}*{progress}*(3-2*{progress}))"
+    modes = [
+        (f"1+0.08*{ease}", "0.5", "0.5"),
+        ("1.10", ease, "0.52"),
+        (f"1.08-0.08*{ease}", "0.5", "0.5"),
+        ("1.10", f"(1-{ease})", "0.45"),
+    ]
+    zoom, x, y = modes[i % len(modes)]
+    return (f"[{i}:v]fps=30,trim=end_frame={frames},setpts=PTS-STARTPTS,"
+            "crop=w='min(iw,ih*9/16)':h='min(ih,iw*16/9)',scale=2160:3840,setsar=1,format=yuv420p,"
+            f"zoompan=z='{zoom}':x='(iw-iw/zoom)*{x}':y='(ih-ih/zoom)*{y}':d=1:s=1080x1920:fps=30[v{i}]")
+
+
+def mix_audio(cmd: list[str], graph: list[str], n: int, music: str | None,
+              sfx: str | None, cuts: list[float]) -> None:
+    layers = [f"[{n}:a]"]
+    if music:
+        cmd += ["-stream_loop", "-1", "-i", music]
+        graph.append(f"[{n}:a]asplit=2[voice][key]")
+        graph.append(f"[{n + 1}:a]volume=0.22[bg]")
+        graph.append("[bg][key]sidechaincompress=threshold=0.04:ratio=8:attack=20:release=300[duck]")
+        layers = ["[voice]", "[duck]"]
+    if sfx and cuts:
+        cmd += ["-i", sfx]
+        selected = cuts[::3][:3]
+        labels = "".join(f"[fx{i}]" for i in range(len(selected)))
+        graph.append(f"[{n + 1 + bool(music)}:a]atrim=duration=0.55,asetpts=PTS-STARTPTS,"
+                     f"afade=t=out:st=0.4:d=0.15,volume=0.13,asplit={len(selected)}{labels}")
+        for i, t in enumerate(selected):
+            graph.append(f"[fx{i}]adelay={round(t * 1000)}:all=1[hit{i}]")
+            layers.append(f"[hit{i}]")
+    mix = f"amix=inputs={len(layers)}:duration=first:normalize=0," if len(layers) > 1 else ""
+    graph.append(f"{''.join(layers)}{mix}{LOUDNORM},aresample=48000[aout]")
 
 
 def build_command(scenes: list[dict[str, Any]], audio: str, music: str | None, rel_ass: str,
-                  enc: str, out: Path) -> list[str]:
+                  enc: str, out: Path, sfx: str | None = None) -> list[str]:
     n = len(scenes)
     cmd = ["ffmpeg", "-y", "-hide_banner", "-loglevel", "error"]
     durs = [max(0.4, int(s["duration_ms"]) / 1000.0) for s in scenes]
     for s, d in zip(scenes, durs, strict=True):
         cmd += ["-stream_loop", "-1", "-t", f"{d + 0.25:.3f}", "-i", str(s["shot_path"])]
     cmd += ["-i", audio]
-    graph = [scene_filter(i, d, int(scenes[i].get("frames", round(d * 30)))) for i, d in enumerate(durs)]
+    graph = [scene_filter(i, int(scenes[i].get("frames", round(d * 30)))) for i, d in enumerate(durs)]
     graph.append("".join(f"[v{i}]" for i in range(n)) + f"concat=n={n}:v=1:a=0[vcat]")
-    graph.append(f"[vcat]ass=filename='{rel_ass}':fontsdir='data/assets/fonts'[vout]")
-    if music:
-        cmd += ["-stream_loop", "-1", "-i", music]
-        graph.append(f"[{n}:a]asplit=2[voice][key]")
-        graph.append(f"[{n + 1}:a]volume=0.22[bg]")
-        graph.append("[bg][key]sidechaincompress=threshold=0.04:ratio=8:attack=20:release=300[duck]")
-        graph.append(f"[voice][duck]amix=inputs=2:duration=first:normalize=0,{LOUDNORM},aresample=48000[aout]")
-    else:
-        graph.append(f"[{n}:a]{LOUDNORM},aresample=48000[aout]")
+    cuts = [sum(int(s["duration_ms"]) for s in scenes[:j]) / 1000 for j in range(1, n)]
+    # Only blend around selected boundaries. No overlap, black fade or change in timeline length.
+    enable = "+".join(f"between(t,{t:.3f},{t + .08:.3f})" for t in cuts[::3])
+    blend = f"tmix=frames=3:weights='1 2 3':enable='{enable}'," if enable else ""
+    graph.append(f"[vcat]{blend}ass=filename='{rel_ass}':fontsdir='data/assets/fonts'[vout]")
+    mix_audio(cmd, graph, n, music, sfx, cuts)
     enc_args = ["-c:v", enc, "-preset", "veryfast", "-crf", "21"] if enc == "libx264" else ["-c:v", enc, "-b:v", "5M"]
     cmd += ["-filter_complex", ";".join(graph), "-map", "[vout]", "-map", "[aout]", *enc_args,
             "-fps_mode", "cfr", "-r", "30", "-pix_fmt", "yuv420p", "-c:a", "aac", "-b:a", "192k", "-ar", "48000",
@@ -60,12 +88,29 @@ def words_transcript(words: list[dict[str, Any]]) -> dict[str, Any]:
                           "text": " ".join(str(w["word"]) for w in words), "words": words}]}
 
 
+def checked_copy(p: dict[str, Any], kind: str, root: Path, folder: Path) -> str | None:
+    """Stage verified bytes so a file swap after selection cannot change a render."""
+    if not p.get(f"{kind}_path"):
+        return None
+    source = Path(p[f"{kind}_path"]).resolve(strict=True)
+    if source.parent != (root / "data" / "assets" / kind).resolve() or source.stat().st_size > 256 << 20:
+        raise ValueError(kind)
+    target = folder / (kind + source.suffix)
+    checksum = hashlib.sha256()
+    with source.open("rb") as src, target.open("xb") as dst:
+        while chunk := src.read(1048576):
+            checksum.update(chunk)
+            dst.write(chunk)
+    if checksum.hexdigest() != p.get(f"{kind}_sha256"):
+        raise ValueError(kind)
+    return str(target)
+
+
 def render(req: Any, workdir: Path, project_root: Path, encoders: list[str], h: SimpleNamespace) -> Any:
     """h carries main.py helpers (AdapterResult, emit_step, atomic_finalize, probe_input)."""
     p = req.payload
     scenes = list(p.get("scenes") or [])
     audio, words_path = str(p.get("audio_path") or ""), str(p.get("words_path") or "")
-    music = str(p.get("music_path") or "") or None
     missing = [s.get("shot_path") for s in scenes if not Path(str(s.get("shot_path") or "")).is_file()]
     if not scenes or missing or not Path(audio).is_file() or not Path(words_path).is_file():
         return h.AdapterResult(ok=False, error_code="INVALID_MEDIA",
@@ -81,14 +126,20 @@ def render(req: Any, workdir: Path, project_root: Path, encoders: list[str], h: 
     h.emit_step(req, "RUNNING", 30, f"монтаж {len(scenes)} сцен під голос + караоке-субтитри")
     part = workdir / "video.part.mp4"
     used, last_err = "", ""
-    for enc in encoders:
-        proc = subprocess.run(build_command(scenes, audio, music, rel_ass, enc, part), cwd=str(project_root),
-                              capture_output=True, text=True, encoding="utf-8", errors="replace", check=False)
-        if proc.returncode == 0 and part.exists() and part.stat().st_size > 0:
-            used = enc
-            break
-        last_err = (proc.stderr or f"ffmpeg exit {proc.returncode}").strip()[:400]
-        part.unlink(missing_ok=True)
+    with tempfile.TemporaryDirectory(dir=workdir) as stage:
+        try:
+            music, sfx = (checked_copy(p, k, project_root, Path(stage)) for k in ("music", "sfx"))
+        except (OSError, ValueError):
+            return h.AdapterResult(ok=False, error_code="INVALID_MEDIA", error_reason="змінився дозволений аудіофайл")
+        for enc in encoders:
+            cmd = build_command(scenes, audio, music, rel_ass, enc, part, sfx)
+            proc = subprocess.run(cmd, cwd=str(project_root), capture_output=True, text=True,
+                                  encoding="utf-8", errors="replace", check=False)
+            if proc.returncode == 0 and part.exists() and part.stat().st_size > 0:
+                used = enc
+                break
+            last_err = (proc.stderr or f"ffmpeg exit {proc.returncode}").strip()[:400]
+            part.unlink(missing_ok=True)
     if not used:
         return h.AdapterResult(ok=False, error_code="INVALID_MEDIA", error_reason=f"помилка FFmpeg: {last_err}")
 

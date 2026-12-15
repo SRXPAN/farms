@@ -163,7 +163,9 @@ def test_end_to_end_scout_on_synthetic_trailer(monkeypatch, tmp_path: Path, synt
             check=False,
         )
         assert probe.stdout.split() == ["video"], "shots must carry no audio stream (-an)"
-    assert res.data["sheets"] and Path(res.data["sheets"][0]["path"]).is_file()
+    paths = res.data["sheets"][0]["paths"]
+    assert len(set(paths)) == 3 and all(Path(p).is_file() for p in paths)
+    assert all(all(p.is_file() for p in shots.samples(Path(s["thumb_path"]))) for s in got)
     assert res.data["sheets"][0]["first_n"] == 5
     assert not any((tmp_path / "work" / "raw").iterdir()), "raw downloads are deleted after cutting"
 

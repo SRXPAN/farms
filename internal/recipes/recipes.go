@@ -13,6 +13,7 @@ import (
 	"strings"
 
 	"farms/internal/models"
+	"farms/internal/monetize"
 )
 
 // ErrUnsupportedSource indicates no active recipe supports the classified source_type.
@@ -26,16 +27,17 @@ type Step struct {
 
 // Recipe describes a declarative processing workflow selected by source_type.
 type Recipe struct {
-	RecipeID             string `json:"recipe_id"`
-	SourceType           string `json:"source_type"`
-	UsesSourceVideo      bool   `json:"uses_source_video"`
-	MaxBrandsPerClip     int    `json:"max_brands_per_clip"`
-	MinSourceDurationSec int    `json:"min_source_duration_sec"`
-	ClipMinDurationSec   int    `json:"clip_min_duration_sec"`
-	ClipMaxDurationSec   int    `json:"clip_max_duration_sec"`
-	MinWordsPerClip      int    `json:"min_words_per_clip"`
-	TargetAspect         string `json:"target_aspect"`
-	Steps                []Step `json:"steps"`
+	PresetBounds         map[string][2]int `json:"preset_bounds_sec,omitempty"`
+	RecipeID             string            `json:"recipe_id"`
+	SourceType           string            `json:"source_type"`
+	UsesSourceVideo      bool              `json:"uses_source_video"`
+	MaxBrandsPerClip     int               `json:"max_brands_per_clip"`
+	MinSourceDurationSec int               `json:"min_source_duration_sec"`
+	ClipMinDurationSec   int               `json:"clip_min_duration_sec"`
+	ClipMaxDurationSec   int               `json:"clip_max_duration_sec"`
+	MinWordsPerClip      int               `json:"min_words_per_clip"`
+	TargetAspect         string            `json:"target_aspect"`
+	Steps                []Step            `json:"steps"`
 }
 
 // Catalog holds validated recipes loaded from config/recipes/*.json.
@@ -118,6 +120,14 @@ func Validate(r Recipe) error {
 	}
 	if r.MaxBrandsPerClip < 1 {
 		return fmt.Errorf("max_brands_per_clip має бути >= 1, отримано %d", r.MaxBrandsPerClip)
+	}
+	if r.RecipeID == "topic_autopilot" {
+		for _, id := range []string{monetize.Short40, monetize.Rewards70} {
+			p := monetize.PresetFor(id)
+			if r.PresetBounds[id] != [2]int{int(p.MinVideoSec), int(p.MaxVideoSec)} || r.ClipMinDurationSec > int(p.MinVideoSec) || r.ClipMaxDurationSec < int(p.MaxVideoSec) {
+				return fmt.Errorf("межі %s не збігаються з політикою тривалості", id)
+			}
+		}
 	}
 	if len(r.Steps) == 0 {
 		return errors.New("рецепт має містити хоча б один крок")

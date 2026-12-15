@@ -208,7 +208,7 @@ def exercise(page, url, root):
         page.wait_for_selector("#doctor-list .dot", timeout=70000)
         tabs = page.locator(".tabs button").all()
         assert len(tabs) == 7
-        expect(page.locator("#config-kv")).to_contain_text("0008_delivery_qc.sql")
+        expect(page.locator("#config-kv")).to_contain_text("0009_editorial.sql")
         expect(page.locator("#config-kv")).to_contain_text("vcs.modified")
         for tab, selector in zip(
             tabs,

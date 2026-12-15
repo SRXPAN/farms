@@ -27,7 +27,7 @@ func TestFootageRefill(t *testing.T) {
 	}
 
 	res, first, err := search()
-	if err != nil || res.ShotsAdded != 8 || first["per_query"].(float64) != 2 || !skips(first, "https://youtu.be/a") {
+	if err != nil || res.ShotsAdded != 16 || first["per_query"].(float64) != 2 || !skips(first, "https://youtu.be/a") {
 		t.Fatal(res, first, err)
 	}
 	// The gallery may be emptied, the download history stays.

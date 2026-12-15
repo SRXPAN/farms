@@ -3,6 +3,8 @@ package pipeline
 import (
 	"encoding/json"
 	"math"
+
+	"farms/internal/audioassets"
 )
 
 // Cuts use half-open output intervals. Frame boundaries are rounded cumulatively,
@@ -21,16 +23,17 @@ type renderCut struct {
 }
 
 type renderManifest struct {
-	Mode       string      `json:"mode"`
-	Encoder    string      `json:"encoder"`
-	FPS        int         `json:"fps"`
-	Model      string      `json:"script_model"`
-	Voice      string      `json:"voice"`
-	Engine     string      `json:"tts_engine,omitempty"`
-	Rate       int         `json:"requested_rate_pct"`
-	Seconds    float64     `json:"tts_seconds,omitempty"`
-	ExpectedMs int64       `json:"expected_ms"`
-	Cuts       []renderCut `json:"cuts"`
+	Mode       string            `json:"mode"`
+	Encoder    string            `json:"encoder"`
+	FPS        int               `json:"fps"`
+	Model      string            `json:"script_model"`
+	Voice      string            `json:"voice"`
+	Engine     string            `json:"tts_engine,omitempty"`
+	Rate       int               `json:"requested_rate_pct"`
+	Seconds    float64           `json:"tts_seconds,omitempty"`
+	ExpectedMs int64             `json:"expected_ms"`
+	Audio      []audioassets.Use `json:"audio_assets,omitempty"`
+	Cuts       []renderCut       `json:"cuts"`
 }
 
 func (m renderManifest) encode() string {

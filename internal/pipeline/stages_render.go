@@ -57,7 +57,11 @@ func (e *Engine) processPendingVariants(ctx context.Context, bootID string, sum 
 		}
 		plan, err := e.planVideo(ctx, brand, "", campaign)
 		if err != nil {
-			return err
+			if _, failure := e.Store.RecordFailure(ctx, db.TableVariants, v.ID, "MUTATING", models.CoreErrContentRejected, err.Error(), e.now()); failure != nil {
+				return failure
+			}
+			e.warn(sum, "пропущено варіант", "variant_id", v.ID, "err", err)
+			continue
 		}
 		if plan.warning != "" {
 			e.warn(sum, plan.warning)

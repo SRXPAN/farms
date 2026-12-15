@@ -83,16 +83,18 @@
     const name = brand.name;
     const on = el('input', { type: 'checkbox', checked: t.autopilot_enabled });
     const number = (value, max) => el('input', { type: 'number', min: 1, max, value, required: true });
+    const share = el('input', { type: 'checkbox', checked: t.share_footage });
     const posts = number(t.posts_per_day, 20);
     const shots = number(t.min_clean_shots, 500);
     const form = el('form', { class: 'row wrap settings' },
       el('label', {}, on, ' Автопілот'), el('label', {}, 'Роликів на добу ', posts),
-      el('label', {}, 'Мін. чистих шотів ', shots), el('button', { class: 'btn small', text: 'Зберегти' }));
+      el('label', {}, 'Мін. чистих шотів ', shots),
+      el('label', {}, share, ' Дозволити відео інших брендів'), el('button', { class: 'btn small', text: 'Зберегти' }));
     form.onsubmit = e => {
       e.preventDefault();
       FW.busy(form.querySelector('button'), async () => {
         await api('PUT', '/api/topics/' + t.id + '/autopilot', {
-          autopilot_enabled: on.checked, posts_per_day: Number(posts.value), min_clean_shots: Number(shots.value)
+          autopilot_enabled: on.checked, share_footage: share.checked, posts_per_day: Number(posts.value), min_clean_shots: Number(shots.value)
         });
         FW.toast('Налаштування збережено · ' + t.query, 'ok');
       });

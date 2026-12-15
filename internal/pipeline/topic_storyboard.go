@@ -57,11 +57,12 @@ func (e *Engine) generateStories(ctx context.Context, topicID string, count int,
 	if err != nil {
 		return res, err
 	}
-	pool, err := e.Store.ListCleanTopicShots(ctx, t.ID)
-	if err != nil {
+	if !strings.EqualFold(brand.Language, t.Language) {
+		return res, fmt.Errorf("мова теми не збігається з мовою бренду")
+	}
+	if err := e.checkLanguage(t.Language, brand.VoiceID, true); err != nil {
 		return res, err
 	}
-	pool = pool[:min(len(pool), storyMaxShots)]
 	feedback, err := e.Store.Feedback(ctx, t.BrandID)
 	if err != nil {
 		return res, err
@@ -75,6 +76,11 @@ func (e *Engine) generateStories(ctx context.Context, topicID string, count int,
 		if err := e.checkSpace(ctx); err != nil {
 			return res, err
 		}
+		pool, err := e.Store.ListCleanTopicShots(ctx, t.ID)
+		if err != nil {
+			return res, err
+		}
+		pool = pool[:min(len(pool), storyMaxShots)]
 		plan, pErr := e.planVideo(ctx, brand, t.ID, monetize.Slug(t.Query))
 		if pErr != nil {
 			return res, pErr
@@ -117,13 +123,9 @@ func (e *Engine) generateStories(ctx context.Context, topicID string, count int,
 		}
 		raw, _ := json.Marshal(sb)
 		v, cErr := e.Store.CreateStoryboard(ctx, t, db.Storyboard{VoiceID: brand.VoiceID, Script: string(raw),
-			Preset: preset.ID, Hold: hold, CTA: plan.cta}, e.now())
+			Preset: preset.ID, Hold: hold, CTA: plan.cta, ShotIDs: sb.ShotIDs, AngleTitle: sb.AngleTitle, HookSummary: sb.HookSummary}, e.now())
 		if cErr != nil {
 			return res, cErr
-		}
-		if aErr := e.Store.AddTopicAngle(ctx, db.TopicAngle{TopicID: t.ID, AngleTitle: sb.AngleTitle,
-			HookSummary: sb.HookSummary, VariantID: v.ID}, e.now()); aErr != nil {
-			return res, aErr
 		}
 		res.Created = append(res.Created, v.ID)
 	}
@@ -146,7 +148,7 @@ func (e *Engine) validateStoryboard(s topicStoryboard, shots int, lang string, p
 		return s, fmt.Errorf("потрібні angle_title і %d..%d сцен, отримано %d", p.MinScenes, p.MaxScenes, len(s.Scenes))
 	}
 	for _, a := range used {
-		if strings.EqualFold(strings.TrimSpace(a.AngleTitle), strings.TrimSpace(s.AngleTitle)) {
+		if similarAngle(a.AngleTitle, s.AngleTitle, 1) || similarAngle(a.HookSummary, s.HookSummary, 4) {
 			return s, fmt.Errorf("кут %q уже використано — оберіть інший", s.AngleTitle)
 		}
 	}
@@ -215,25 +217,6 @@ func freshContext(pool []db.TopicShot) string {
 		return "none"
 	}
 	return strings.Join(titles, "\n")
-}
-
-func storyMemory(angles []db.TopicAngle, feedback string) string {
-	memory := usedAngles(angles)
-	if feedback != "" {
-		memory += "\n" + feedback
-	}
-	return memory
-}
-
-func usedAngles(angles []db.TopicAngle) string {
-	if len(angles) == 0 {
-		return "none"
-	}
-	var b strings.Builder
-	for _, a := range angles {
-		fmt.Fprintf(&b, "- %s: %s\n", a.AngleTitle, a.HookSummary)
-	}
-	return b.String()
 }
 
 func orDash(s string) string {

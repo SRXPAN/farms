@@ -28,6 +28,9 @@ var linkRe = regexp.MustCompile(`(?i)https?://|www\.`)
 // and never use the rotation.
 func (e *Engine) planVideo(ctx context.Context, brand db.Brand, topicID, campaign string) (videoPlan, error) {
 	var p videoPlan
+	if err := e.checkLanguage(brand.Language, brand.VoiceID, topicID != ""); err != nil {
+		return p, err
+	}
 	var err error
 	if p.BrandPolicy, err = e.Store.PolicyFor(ctx, brand.ID, topicID); err != nil {
 		return p, err

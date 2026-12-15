@@ -10,6 +10,7 @@ import (
 	"strings"
 	"time"
 
+	"farms/internal/audioassets"
 	"farms/internal/db"
 	"farms/internal/models"
 )
@@ -60,6 +61,9 @@ func PackageDir(rootDir string, pub db.PublicationDetail) (pkgDir, dateStr, loca
 func ExportPackage(rootDir string, pub db.PublicationDetail, dryRun bool) (string, error) {
 	pkgDir, _, localAt, err := PackageDir(rootDir, pub)
 	if err != nil {
+		return "", err
+	}
+	if err := audioassets.Check(rootDir, pub.RenderManifest); err != nil {
 		return "", err
 	}
 	if dryRun {

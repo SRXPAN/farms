@@ -216,6 +216,7 @@ func TestWorkbenchDraft(t *testing.T) {
 }
 
 func TestWorkbenchStoryboard(t *testing.T) {
+	t.Setenv("TTS_PROVIDER", "edge")
 	var scenes []map[string]any
 	for i := range 6 {
 		scenes = append(scenes, map[string]any{"shot": i + 1, "narration": "the new city is alive and you can feel it in every street of the map"})

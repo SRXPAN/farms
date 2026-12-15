@@ -8,6 +8,7 @@ from __future__ import annotations
 import sys
 from pathlib import Path
 from typing import Any
+from uuid import uuid4
 
 from pydantic import ValidationError
 
@@ -130,9 +131,14 @@ def process_request(req: AdapterRequest) -> AdapterResult:
     for start in range(0, len(all_shots), size):
         group = all_shots[start : start + size]
         first = group[0]["n"]
-        out = sheets_dir / f"sheet_{first:04d}.jpg"
-        if shots.build_sheet([Path(s["thumb_path"]) for s in group], first, out, project_root, font):
-            sheets.append({"path": str(out), "first_n": first, "count": len(group)})
+        batch = uuid4().hex
+        views = list(zip(*(shots.samples(Path(s["thumb_path"])) for s in group), strict=True))
+        paths = [sheets_dir / f"sheet_{first:04d}_{batch}_{j}.jpg" for j in range(3)]
+        if all(shots.build_sheet(list(view), first, path, project_root, font)
+               for view, path in zip(views, paths, strict=True)):
+            sheets.append({"paths": [str(path) for path in paths], "first_n": first, "count": len(group)})
+        else:
+            return AdapterResult(ok=False, error_code="TRANSIENT", error_reason="не створено три сітки Vision")
 
     emit_step(req, "DONE", 100, f"готово: {len(all_shots)} планів із {len(videos)} відео")
     return AdapterResult(ok=True, data={"videos": videos, "shots": all_shots, "sheets": sheets})

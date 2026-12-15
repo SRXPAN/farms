@@ -8,7 +8,6 @@ import (
 	"strings"
 
 	"farms/internal/db"
-	"farms/internal/llm"
 	"farms/internal/models"
 	"farms/internal/runner"
 )
@@ -32,16 +31,10 @@ type scoutShot struct {
 	SourceTitle string `json:"source_title"`
 }
 
-type scoutSheet struct {
-	Path   string `json:"path"`
-	FirstN int    `json:"first_n"`
-	Count  int    `json:"count"`
-}
-
 type scoutData struct {
 	Videos []map[string]any `json:"videos"`
 	Shots  []scoutShot      `json:"shots"`
-	Sheets []scoutSheet     `json:"sheets"`
+	Sheets []db.VisionSheet `json:"sheets"`
 }
 
 // ScoutTopic finds clean footage for a topic, cuts silent 2–5 s shots (intro/outro dropped) and tags
@@ -65,6 +58,15 @@ func (e *Engine) scoutTopic(ctx context.Context, topicID string) (ScoutResult, e
 	existing, err := e.Store.ListTopicShots(ctx, t.ID)
 	if err != nil {
 		return res, err
+	}
+	// Recover partial responses even if the next network search fails.
+	if t.ShotsUntagged > 0 {
+		if err := e.tagPending(ctx, t, &res); err != nil {
+			return res, err
+		}
+		if res.Clean+res.Rejected > 0 {
+			return res, e.Store.SetTopicStatus(ctx, t.ID, db.TopicReady, "", e.now())
+		}
 	}
 	known, err := e.knownVideos(ctx, t.ID, existing)
 	if err != nil {
@@ -111,9 +113,25 @@ func (e *Engine) scoutTopic(ctx context.Context, topicID string) (ScoutResult, e
 		return res, fmt.Errorf("некоректна відповідь footage scout: %w", err)
 	}
 
+	byNumber := map[int]*db.VisionSheet{}
+	for i := range data.Sheets {
+		sh := &data.Sheets[i]
+		if len(sh.Paths) != 3 || sh.Count < 1 || sh.Count > 16 || sh.FirstN < 1 {
+			return res, fmt.Errorf("Vision потребує три сітки з однаковою нумерацією")
+		}
+		for n := range sh.Count {
+			if byNumber[sh.FirstN+n] != nil {
+				return res, fmt.Errorf("повтор номера Vision")
+			}
+			byNumber[sh.FirstN+n] = sh
+		}
+	}
 	rows := make([]db.TopicShot, len(data.Shots))
 	for i, s := range data.Shots {
-		rows[i] = db.TopicShot{SourceURL: s.SourceURL, SourceTitle: s.SourceTitle, FilePath: s.FilePath,
+		if byNumber[s.N] == nil {
+			return res, fmt.Errorf("немає контрольних кадрів для шоту %d", s.N)
+		}
+		rows[i] = db.TopicShot{Vision: byNumber[s.N], Number: s.N, SourceURL: s.SourceURL, SourceTitle: s.SourceTitle, FilePath: s.FilePath,
 			ThumbPath: s.ThumbPath, DurationMs: s.DurationMs}
 	}
 	inserted, err := e.Store.InsertTopicShots(ctx, t.ID, rows, e.now())
@@ -123,84 +141,10 @@ func (e *Engine) scoutTopic(ctx context.Context, topicID string) (ScoutResult, e
 	if err := e.Store.RememberFootage(ctx, t.ID, videoURLs(data.Videos), e.now()); err != nil {
 		return res, err
 	}
-	nToID := make(map[int]string, len(inserted))
-	for i, sh := range inserted {
-		nToID[data.Shots[i].N] = sh.ID
-	}
 	res.Videos, res.ShotsAdded = len(data.Videos), len(inserted)
-	res.Clean, res.Rejected, res.Warnings = e.tagShotSheets(ctx, t, data.Sheets, nToID)
-	res.Untagged = res.ShotsAdded - res.Clean - res.Rejected
+	res.Untagged = 0
+	if err := e.tagPending(ctx, t, &res); err != nil {
+		return res, err
+	}
 	return res, e.Store.SetTopicStatus(ctx, t.ID, db.TopicReady, "", e.now())
-}
-
-type visionShot struct {
-	N       int      `json:"n"`
-	Tags    []string `json:"tags"`
-	IsClean bool     `json:"is_clean"`
-}
-
-type visionResult struct {
-	Shots []visionShot `json:"shots"`
-}
-
-func validateVision(r visionResult, first, last int) error {
-	if len(r.Shots) == 0 {
-		return fmt.Errorf("Vision не повернув жодного шоту")
-	}
-	for _, s := range r.Shots {
-		if s.N < first || s.N > last {
-			return fmt.Errorf("номер шоту %d поза сіткою %d..%d", s.N, first, last)
-		}
-	}
-	return nil
-}
-
-// tagShotSheets sends each contact sheet to the cloud Vision model (never to a text-only fallback).
-// A failed sheet leaves its shots untagged; the user can still mark them good/bad in the gallery.
-func (e *Engine) tagShotSheets(ctx context.Context, t db.Topic, sheets []scoutSheet, nToID map[int]string) (clean, rejected int, warnings []string) {
-	prompt, err := llm.LoadPrompt(filepath.Join(e.Root, "config", "prompts"), "topic_vision_tag")
-	if err != nil {
-		return 0, 0, []string{err.Error()}
-	}
-	for _, sh := range sheets {
-		first, last := sh.FirstN, sh.FirstN+sh.Count-1
-		img, iErr := llm.ImageFromFile(sh.Path)
-		if iErr != nil {
-			warnings = append(warnings, iErr.Error())
-			continue
-		}
-		res, _, vErr := llm.CompleteJSON(ctx, e.LLM, llm.GenerateRequest{
-			SourceID: t.ID, Prompt: prompt, Images: []llm.Image{img},
-			Vars: map[string]string{"topic": t.Query, "first_n": fmt.Sprint(first), "last_n": fmt.Sprint(last)},
-		}, func(r visionResult) (visionResult, error) { return r, validateVision(r, first, last) })
-		if vErr != nil {
-			warnings = append(warnings, fmt.Sprintf("Vision не розмітив шоти %d..%d (%v) — позначте їх вручну в галереї", first, last, vErr))
-			continue
-		}
-		var verdicts []db.ShotVerdict
-		for _, s := range res.Shots {
-			if id, ok := nToID[s.N]; ok {
-				verdicts = append(verdicts, db.ShotVerdict{ShotID: id, Tags: cleanTags(s.Tags), IsClean: s.IsClean})
-				if s.IsClean {
-					clean++
-				} else {
-					rejected++
-				}
-			}
-		}
-		if aErr := e.Store.ApplyShotVerdicts(ctx, verdicts); aErr != nil {
-			warnings = append(warnings, aErr.Error())
-		}
-	}
-	return clean, rejected, warnings
-}
-
-func cleanTags(tags []string) []string {
-	out := make([]string, 0, 6)
-	for _, tag := range tags {
-		if tag = strings.ToLower(strings.TrimSpace(tag)); tag != "" && len(tag) <= 32 && len(out) < 6 {
-			out = append(out, tag)
-		}
-	}
-	return out
 }

@@ -118,6 +118,17 @@ func setupTestPipelineRoot(t *testing.T) string {
 		})
 	}
 	copyTree("config")
+	for _, name := range piperNames {
+		for _, ext := range []string{".onnx", ".onnx.json"} {
+			path := filepath.Join(root, "tools", "models", "piper", name+ext)
+			if err := os.MkdirAll(filepath.Dir(path), 0755); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.WriteFile(path, []byte("mock"), 0600); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
 	writeManifest := func(rel, name, stage string, batch bool) {
 		p := filepath.Join(root, rel, "adapter.json")
 		_ = os.MkdirAll(filepath.Dir(p), 0o755)

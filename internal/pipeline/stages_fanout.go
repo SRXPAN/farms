@@ -25,7 +25,7 @@ func (e *Engine) refanoutClippedSources(ctx context.Context, sum *RunSummary) er
 		return err
 	}
 	for _, src := range sources {
-		if src.SourceType == nil || src.OriginPlatform == db.TopicOrigin { // topic sources have no donor transcript
+		if !e.sourceInScope(src.ID) || src.SourceType == nil || src.OriginPlatform == db.TopicOrigin { // topic sources have no donor transcript
 			continue
 		}
 		recipe, rErr := e.Recipes.MatchSourceType(*src.SourceType)
@@ -81,6 +81,20 @@ func (e *Engine) fanoutSourceClips(
 	if err != nil {
 		return err
 	}
+	if e.subscriptions == nil {
+		if e.subscriptions, err = e.Store.Subscriptions(ctx); err != nil {
+			return err
+		}
+	}
+	if allowed := e.subscriptions[src.ID]; allowed != nil {
+		filtered := brands[:0]
+		for _, b := range brands {
+			if allowed[b.ID] {
+				filtered = append(filtered, b)
+			}
+		}
+		brands = filtered
+	}
 	matched, skipped := matchingBrands(brands, passport.Language)
 	if len(skipped) > 0 {
 		e.warn(sum, "бренди пропущено: мова не збігається з мовою донора",
@@ -91,11 +105,20 @@ func (e *Engine) fanoutSourceClips(
 	}
 	var activeBrandIDs []string
 	var brandSummary string
+	byID := map[string]db.Brand{}
 	for _, b := range matched {
+		if err := e.checkLanguage(b.Language, "", false); err != nil {
+			e.warn(sum, "пропущено бренд", "brand", b.ID, "err", err)
+			continue
+		}
+		byID[b.ID] = b
 		activeBrandIDs = append(activeBrandIDs, b.ID)
 		brandSummary += fmt.Sprintf("- %s (%s, %s): %s\n", b.ID, b.Name, b.Language, b.Niche)
 	}
 
+	if len(activeBrandIDs) == 0 {
+		return nil
+	}
 	clips, err := e.Store.ListClipsBySource(ctx, src.ID)
 	if err != nil {
 		return err
@@ -165,9 +188,9 @@ func (e *Engine) fanoutSourceClips(
 		lang = "en-US"
 	}
 	for _, assign := range plan.Assignments {
-		b, bErr := e.Store.GetBrandByID(ctx, assign.BrandID)
+		b := byID[assign.BrandID]
 		vLang := lang
-		if bErr == nil && b.Language != "" {
+		if b.Language != "" {
 			vLang = b.Language
 		}
 		if _, _, vErr := e.Store.CreateOrGetVariant(ctx, db.Variant{
@@ -193,6 +216,9 @@ func (e *Engine) processPendingClips(ctx context.Context, bootID string, sum *Ru
 	sourcesMap := e.loadSourceMap(ctx)
 
 	for _, c := range clips {
+		if !e.sourceInScope(c.SourceID) {
+			continue
+		}
 		if err := e.checkSpace(ctx); err != nil {
 			return err
 		}

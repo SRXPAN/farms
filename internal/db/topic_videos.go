@@ -31,6 +31,8 @@ type Storyboard struct {
 	VoiceID, Script, Preset string
 	Hold                    bool // operator draft, skipped by automatic passes
 	CTA                     VideoCTA
+	AngleTitle, HookSummary string
+	ShotIDs                 []string
 }
 
 func (s *Store) CreateStoryboard(ctx context.Context, t Topic, b Storyboard, now time.Time) (Variant, error) {
@@ -65,6 +67,14 @@ INSERT INTO variants(id, clip_id, brand_id, recipe_id, language, hook_type, voic
 VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, 'MUTATED', ?, ?, ?, ?)`,
 			v.ID, v.ClipID, v.BrandID, v.RecipeID, v.Language, v.HookType, v.VoiceID, v.TemplateID, v.ScriptJSON, ts, ts, b.Hold, b.Preset); err != nil {
 			return err
+		}
+		if err := reserveShots(ctx, conn, t.ID, v.ID, b.ShotIDs); err != nil {
+			return err
+		}
+		if b.AngleTitle != "" {
+			if err := addAngle(ctx, conn, TopicAngle{TopicID: t.ID, VariantID: v.ID, AngleTitle: b.AngleTitle, HookSummary: b.HookSummary}, now); err != nil {
+				return err
+			}
 		}
 		return saveCTA(ctx, conn, v.ID, v.BrandID, b.CTA)
 	})

@@ -32,7 +32,7 @@ func writeResult(data map[string]any) {
 	os.Exit(0)
 }
 
-// helperTopicScout mocks adapters/ingestion/footage_scout: 8 silent 3 s shots + one contact sheet.
+// helperTopicScout mocks adapters/ingestion/footage_scout: 16 silent 3 s shots with three contact sheets.
 func helperTopicScout(req models.AdapterRequest) {
 	dir, _ := req.Payload["shots_dir"].(string)
 	start := int(req.Payload["start_n"].(float64))
@@ -44,7 +44,7 @@ func helperTopicScout(req models.AdapterRequest) {
 	}
 	_ = os.MkdirAll(filepath.Join(dir, "thumbs"), 0o755)
 	var shots []map[string]any
-	for i := 0; i < 8; i++ {
+	for i := 0; i < 16; i++ {
 		mp4 := filepath.Join(dir, fmt.Sprintf("trailer_%03d.mp4", i))
 		thumb := filepath.Join(dir, "thumbs", fmt.Sprintf("trailer_%03d.jpg", i))
 		_ = os.WriteFile(mp4, []byte("silent-shot"), 0o644)
@@ -56,7 +56,7 @@ func helperTopicScout(req models.AdapterRequest) {
 	_ = os.MkdirAll(filepath.Dir(sheet), 0o755)
 	_ = os.WriteFile(sheet, []byte("\xff\xd8sheet"), 0o644)
 	writeResult(map[string]any{"videos": []any{map[string]any{"id": "gta6", "url": "https://youtu.be/gta6"}}, "shots": shots,
-		"sheets": []any{map[string]any{"path": sheet, "first_n": start, "count": 8}}})
+		"sheets": []any{map[string]any{"paths": []string{sheet, sheet, sheet}, "first_n": start, "count": 16}}})
 }
 
 // helperTTS mocks adapters/mutator/tts: 300 ms per word at the normal rate.
@@ -117,7 +117,7 @@ func topicLLMServer(t *testing.T, prompts *[]string, sawImage *atomic.Bool) *htt
 			var parts []map[string]any
 			_ = json.Unmarshal(content, &parts)
 			text, _ = parts[0]["text"].(string)
-			sawImage.Store(len(parts) == 2 && strings.HasPrefix(parts[1]["image_url"].(map[string]any)["url"].(string), "data:image/jpeg;base64,"))
+			sawImage.Store(len(parts) == 4 && strings.HasPrefix(parts[1]["image_url"].(map[string]any)["url"].(string), "data:image/jpeg;base64,"))
 		} else {
 			_ = json.Unmarshal(content, &text)
 		}
@@ -176,7 +176,7 @@ func TestTopicAutopilotEndToEnd(t *testing.T) {
 		}}
 
 	sc, err := eng.scoutTopic(ctx, topic.ID)
-	if err != nil || sc.ShotsAdded != 8 || sc.Clean != 8 || !sawImage.Load() {
+	if err != nil || sc.ShotsAdded != 16 || sc.Clean != 16 || !sawImage.Load() {
 		t.Fatalf("scout+Vision: %+v err=%v image=%v", sc, err, sawImage.Load())
 	}
 	gen, err := eng.generateTopicVideos(ctx, topic.ID, 2)

@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"strings"
 	"time"
 
 	"farms/internal/models"
@@ -120,6 +121,10 @@ func (s *Server) handleTopicGenerate(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusBadRequest, err)
 		return
 	}
+	if err := pipeline.ValidateTopicLanguage(r.Context(), opts, t); err != nil {
+		writeErr(w, 400, err)
+		return
+	}
 	if body.Draft {
 		if body.Count != 1 {
 			invalid(w)
@@ -166,7 +171,11 @@ func (s *Server) handleShotDelete(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusNotFound, err)
 		return
 	}
-	for _, p := range []string{sh.FilePath, sh.ThumbPath} {
+	files := []string{sh.FilePath, sh.ThumbPath}
+	if stem, ok := strings.CutSuffix(sh.ThumbPath, ".jpg"); ok {
+		files = append(files, stem+".first.jpg", stem+".last.jpg")
+	}
+	for _, p := range files {
 		if full, pErr := s.safeProjectPath(p); pErr == nil {
 			_ = os.Remove(full)
 		}

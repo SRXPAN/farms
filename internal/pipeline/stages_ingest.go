@@ -25,6 +25,9 @@ func (e *Engine) processPendingSources(ctx context.Context, bootID string, sum *
 	}
 
 	for _, src := range sources {
+		if !e.sourceInScope(src.ID) {
+			continue
+		}
 		if err := e.checkSpace(ctx); err != nil {
 			return err
 		}
@@ -103,6 +106,9 @@ func (e *Engine) processTriagedSources(ctx context.Context, bootID string, sum *
 	}
 
 	for _, src := range sources {
+		if !e.sourceInScope(src.ID) {
+			continue
+		}
 		if err := e.checkSpace(ctx); err != nil {
 			return err
 		}

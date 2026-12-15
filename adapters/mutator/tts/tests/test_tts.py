@@ -50,10 +50,13 @@ def test_word_boundaries_become_milliseconds(monkeypatch, tmp_path: Path) -> Non
     assert res.data["duration_ms"] == 1250 and not list(tmp_path.glob("*.part.*"))
 
 
-def test_brand_voice_overrides_language_default() -> None:
-    assert adapter.pick_voice({"voice": "en-GB-RyanNeural", "language": "uk-UA"}) == "en-GB-RyanNeural"
+def test_brand_voice_is_checked_against_language(tmp_path) -> None:
+    assert adapter.pick_voice({"voice": "en-GB-RyanNeural", "language": "en-US"}) == "en-GB-RyanNeural"
     assert adapter.pick_voice({"language": "pl-PL"}) == "pl-PL-MarekNeural"
-    assert adapter.pick_voice({"language": "xx"}) == "en-US-AndrewNeural"
+    assert adapter.pick_voice({"language": "de-DE"}) == "de-DE-ConradNeural"
+    for lang in ("xx", "uk-UA"):
+        res = adapter.process_request(_req(tmp_path, language=lang, text="Hi", voice="en-US-AndrewNeural"))
+        assert not res.ok and res.error_code == "INVALID_MEDIA"
 
 
 def test_service_error_is_transient_and_cleans_part(monkeypatch, tmp_path: Path) -> None:

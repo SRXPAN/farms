@@ -44,6 +44,9 @@ type storyVoice struct {
 // An empty error code means success.
 func (e *Engine) voiceStory(ctx context.Context, v db.Variant, sb topicStoryboard, workdir string, p monetize.Preset, sum *RunSummary) (storyVoice, models.CoreErrorCode, string) {
 	var out storyVoice
+	if err := e.checkLanguage(v.Language, v.VoiceID, true); err != nil {
+		return out, models.CoreErrContentRejected, err.Error()
+	}
 	dir := filepath.Join(e.Root, "adapters", "mutator", "tts")
 	manifest, err := runner.LoadManifest(filepath.Join(dir, "adapter.json"))
 	if err != nil {

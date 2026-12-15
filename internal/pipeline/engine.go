@@ -48,8 +48,10 @@ type Engine struct {
 	RunCmd        validator.RunFunc
 	Now           func() time.Time
 
-	alert func(context.Context, string, string)
-	scope map[string]bool // non-nil: targeted run limited to these variant IDs (see runScoped)
+	alert         func(context.Context, string, string)
+	subscriptions db.Subscriptions
+	sourceScope   map[string]bool
+	scope         map[string]bool // non-nil: targeted run limited to these variant IDs (see runScoped)
 }
 
 type transcriptFile struct {
@@ -132,6 +134,10 @@ func (e *Engine) RunOnce(ctx context.Context, bootID string, dryRun bool) (RunSu
 		return e.runDryPreview(ctx)
 	}
 
+	var err error
+	if e.subscriptions, err = e.Store.Subscriptions(ctx); err != nil {
+		return sum, err
+	}
 	if err := e.processPendingSources(ctx, bootID, &sum); err != nil {
 		return sum, err
 	}
@@ -143,6 +149,12 @@ func (e *Engine) RunOnce(ctx context.Context, bootID string, dryRun bool) (RunSu
 	}
 	if err := e.processPendingClips(ctx, bootID, &sum); err != nil {
 		return sum, err
+	}
+	if e.sourceScope != nil {
+		e.scope, err = e.Store.SubscribedVariants(ctx)
+		if err != nil {
+			return sum, err
+		}
 	}
 	if err := e.processPendingVariants(ctx, bootID, &sum); err != nil {
 		return sum, err

@@ -1,0 +1,110 @@
+package pipeline
+
+import (
+	"context"
+	"fmt"
+	"maps"
+	"path/filepath"
+	"slices"
+	"strings"
+
+	"farms/internal/db"
+	"farms/internal/llm"
+)
+
+type visionShot struct {
+	N       int      `json:"n"`
+	Tags    []string `json:"tags"`
+	IsClean *bool    `json:"is_clean"`
+}
+
+type visionResult struct {
+	Shots []visionShot `json:"shots"`
+}
+
+func (e *Engine) tagPending(ctx context.Context, t db.Topic, res *ScoutResult) error {
+	sheets, err := e.Store.PendingVision(ctx, t.ID)
+	if err != nil || len(sheets) == 0 {
+		return err
+	}
+	prompt, err := llm.LoadPrompt(filepath.Join(e.Root, "config", "prompts"), "topic_vision_tag")
+	if err != nil {
+		return err
+	}
+	for _, sh := range sheets {
+		if err := ctx.Err(); err != nil {
+			return err
+		}
+		if err := e.tagSheet(ctx, t, sh, prompt, res); err != nil {
+			res.Warnings = append(res.Warnings, fmt.Sprintf("Vision · %d..%d · %v", sh.FirstN, sh.FirstN+sh.Count-1, err))
+		}
+		if len(sh.IDs) > 0 {
+			res.Untagged += len(sh.IDs)
+			res.Warnings = append(res.Warnings, fmt.Sprintf("Очікують повторної перевірки Vision %v", slices.Sorted(maps.Keys(sh.IDs))))
+		}
+	}
+	return nil
+}
+
+func (e *Engine) tagSheet(ctx context.Context, t db.Topic, sh db.VisionSheet, prompt llm.LoadedPrompt, res *ScoutResult) error {
+	var images []llm.Image
+	for _, path := range sh.Paths {
+		img, err := llm.ImageFromFile(path)
+		if err != nil {
+			return err
+		}
+		images = append(images, img)
+	}
+	if len(images) != 3 {
+		return fmt.Errorf("потрібні початок, середина та кінець шотів")
+	}
+	// Persist a valid subset before asking only about omitted numbers. No cache of partial replies.
+	for attempt := 0; attempt < 2 && len(sh.IDs) > 0; attempt++ {
+		requested := fmt.Sprint(slices.Sorted(maps.Keys(sh.IDs)))
+		reply, _, err := llm.CompleteJSON(ctx, e.LLM, llm.GenerateRequest{
+			Prompt: prompt, Images: images, MaxSelfCorrections: 1,
+			Vars: map[string]string{"topic": t.Query, "first_n": fmt.Sprint(sh.FirstN), "last_n": fmt.Sprint(sh.FirstN + sh.Count - 1), "requested": requested},
+		}, func(r visionResult) (visionResult, error) {
+			seen := map[int]bool{}
+			if len(r.Shots) == 0 {
+				return r, fmt.Errorf("потрібні номери %s", requested)
+			}
+			for _, v := range r.Shots {
+				if seen[v.N] || sh.IDs[v.N] == "" || v.IsClean == nil {
+					return r, fmt.Errorf("потрібні унікальні номери %s з is_clean", requested)
+				}
+				seen[v.N] = true
+			}
+			return r, nil
+		})
+		if err != nil {
+			return err
+		}
+		var verdicts []db.ShotVerdict
+		for _, v := range reply.Shots {
+			verdicts = append(verdicts, db.ShotVerdict{ShotID: sh.IDs[v.N], IsClean: *v.IsClean, Tags: cleanTags(v.Tags)})
+		}
+		if err := e.Store.ApplyShotVerdicts(ctx, verdicts); err != nil {
+			return err
+		}
+		for _, v := range reply.Shots {
+			delete(sh.IDs, v.N)
+			if *v.IsClean {
+				res.Clean++
+			} else {
+				res.Rejected++
+			}
+		}
+	}
+	return nil
+}
+
+func cleanTags(tags []string) []string {
+	out := make([]string, 0, 6)
+	for _, tag := range tags {
+		if tag = strings.ToLower(strings.TrimSpace(tag)); tag != "" && len(tag) <= 32 && len(out) < 6 {
+			out = append(out, tag)
+		}
+	}
+	return out
+}

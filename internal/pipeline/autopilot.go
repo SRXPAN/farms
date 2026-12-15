@@ -15,10 +15,14 @@ import (
 // maxScoutRounds bounds the searches of one refill. Every round uses other search words.
 const maxScoutRounds = 3
 
-// RunAutoTopics never consumes pending donors. New videos and approvals stay in topic scope.
+// RunAutoTopics only consumes donors with an explicit active subscription.
 func RunAutoTopics(ctx context.Context, o PassOptions) error {
 	topics, err := o.Store.AutoTopics(ctx)
-	if err != nil || len(topics) == 0 {
+	if err != nil {
+		return err
+	}
+	sources, err := o.Store.SubscribedWork(ctx, time.Now())
+	if err != nil || len(topics) == 0 && len(sources) == 0 {
 		return err
 	}
 	return withLockedEngine(ctx, o, func(e *Engine, boot string) error {
@@ -28,7 +32,8 @@ func RunAutoTopics(ctx context.Context, o PassOptions) error {
 			return err
 		}
 		_, err = e.runScoped(ctx, boot, slices.Sorted(maps.Keys(unfinished)), false)
-		problems := []error{err}
+		_, donorErr := e.runSubscriptions(ctx, boot, sources)
+		problems := []error{err, donorErr}
 		for _, t := range topics {
 			if ctx.Err() != nil {
 				return ctx.Err()
@@ -43,6 +48,17 @@ func RunAutoTopics(ctx context.Context, o PassOptions) error {
 			if !ok {
 				continue
 			}
+			topic, err := e.Store.GetTopic(ctx, t.ID)
+			if err == nil {
+				err = ValidateTopicLanguage(ctx, o, topic)
+			}
+			if err != nil {
+				problems = append(problems, err)
+				if e.alert != nil {
+					e.alert(ctx, "lang:"+t.ID, "Перевірте мову та модель озвучки · "+t.ID)
+				}
+				continue
+			}
 			err = autoGenerate(ctx, t, func() (int, int, error) {
 				if _, err := e.scoutTopic(ctx, t.ID); err != nil {
 					return 0, 0, err
@@ -54,7 +70,9 @@ func RunAutoTopics(ctx context.Context, o PassOptions) error {
 			})
 			if err != nil {
 				problems = append(problems, fmt.Errorf("%s: automatic generation failed", t.ID))
-				o.Bot.Notify(ctx, "auto:"+t.ID, "Не вдалося створити ролик · "+t.ID, "")
+				if e.alert != nil {
+					e.alert(ctx, "auto:"+t.ID, "Не вдалося створити ролик · "+t.ID)
+				}
 			}
 		}
 		// Operator approval may have happened between ticks.
@@ -71,7 +89,7 @@ func RunAutoTopics(ctx context.Context, o PassOptions) error {
 }
 
 // autoGenerate refills the footage when too few shots are left that never appeared in a video.
-// A topic with nothing new to find keeps working with its least used clean shots.
+// Never silently produce another automatic video from a fully recycled pool.
 func autoGenerate(ctx context.Context, t db.AutoTopic, scout func() (clean, fresh int, err error), generate func() error) error {
 	need := max(t.Min, monetize.PresetFor(t.Preset).MinShots)
 	clean, fresh := t.Clean, t.Fresh
@@ -86,6 +104,9 @@ func autoGenerate(ctx context.Context, t db.AutoTopic, scout func() (clean, fres
 	}
 	if ctx.Err() != nil {
 		return ctx.Err()
+	}
+	if fresh == 0 {
+		return errors.Join(errors.New("немає свіжих шотів після пошуку"), problem)
 	}
 	if clean < need {
 		return errors.Join(fmt.Errorf("clean shots %d/%d", clean, need), problem)

@@ -71,6 +71,22 @@ func (e Engine) runScoped(ctx context.Context, bootID string, ids []string, pend
 	return sum, e.scheduleAndExportReady(ctx, &sum)
 }
 
+func (e *Engine) sourceInScope(id string) bool {
+	if e.sourceScope != nil && !e.sourceScope[id] {
+		return false
+	}
+	return e.subscriptions[id] == nil || len(e.subscriptions[id]) > 0
+}
+
+// Pass by value so neither source nor variant filters leak into the topic pass.
+func (e Engine) runSubscriptions(ctx context.Context, boot string, ids map[string]bool) (RunSummary, error) {
+	if len(ids) == 0 {
+		return RunSummary{}, nil
+	}
+	e.sourceScope = ids
+	return e.RunOnce(ctx, boot, false)
+}
+
 // inScope reports whether a variant belongs to the current targeted run (always true for a full pass).
 func (e *Engine) inScope(variantID string) bool {
 	return e.scope == nil || e.scope[variantID]

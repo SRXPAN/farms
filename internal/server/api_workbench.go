@@ -71,13 +71,14 @@ func (s *Server) topicSettings(w http.ResponseWriter, r *http.Request) {
 		On    *bool `json:"autopilot_enabled"`
 		Posts int   `json:"posts_per_day"`
 		Shots int   `json:"min_clean_shots"`
+		Share bool  `json:"share_footage"`
 	}
 	id := r.PathValue("id")
 	if !models.IsValidSafeID(id) || decodeJSON(r, &b) != nil || b.On == nil || b.Posts < 1 || b.Posts > 20 || b.Shots < 1 || b.Shots > 500 {
 		invalid(w)
 		return
 	}
-	if err := s.opts.Store.SetAutoTopic(r.Context(), id, *b.On, b.Posts, b.Shots); err != nil {
+	if err := s.opts.Store.SetAutoTopic(r.Context(), id, *b.On, b.Posts, b.Shots, b.Share); err != nil {
 		invalid(w)
 		return
 	}

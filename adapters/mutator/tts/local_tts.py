@@ -15,6 +15,7 @@ from typing import Any
 from text_clean import spoken_tokens
 
 LOCAL_VOICES = {
+    "de": "de_DE-thorsten-medium",
     "pl": "pl_PL-darkman-medium",
     "es": "es_ES-sharvard-medium",
     "en": "en_US-lessac-medium",
@@ -30,6 +31,8 @@ TEMPO_PASSES = 4
 def model_path(models_dir: Path, language: str, override: str = "") -> Path:
     lang = (language or "en").lower().replace("_", "-").split("-")[0]
     name = override or LOCAL_VOICES.get(lang)
+    if override and (not override.startswith(lang + "_") or not re.fullmatch(r"[a-zA-Z0-9_-]+", override)):
+        raise FileNotFoundError("невідповідна мова моделі Piper")
     if not name:
         raise FileNotFoundError(f"немає локального голосу Piper для мови {language!r} (є: {', '.join(LOCAL_VOICES)})")
     path = models_dir / f"{name}.onnx"

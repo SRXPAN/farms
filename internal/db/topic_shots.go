@@ -6,25 +6,26 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"strings"
 	"time"
 )
 
 // TopicShot is one reusable clean 2–5 s plan cut from scouted footage (no audio).
 type TopicShot struct {
-	ID          string   `json:"id"`
-	TopicID     string   `json:"topic_id"`
-	SourceURL   string   `json:"source_url"`
-	SourceTitle string   `json:"source_title"`
-	FilePath    string   `json:"file_path"`
-	ThumbPath   string   `json:"thumb_path"`
-	DurationMs  int64    `json:"duration_ms"`
-	VisualTags  []string `json:"visual_tags"`
-	IsClean     *bool    `json:"is_clean"` // nil = not tagged yet
-	Manual      bool     `json:"manual"`   // verdict set by a human in the gallery
-	LastUsedAt  string   `json:"last_used_at"`
-	UsageCount  int      `json:"usage_count"`
-	CreatedAt   string   `json:"created_at"`
+	Vision      *VisionSheet `json:"-"`
+	Number      int          `json:"-"`
+	ID          string       `json:"id"`
+	TopicID     string       `json:"topic_id"`
+	SourceURL   string       `json:"source_url"`
+	SourceTitle string       `json:"source_title"`
+	FilePath    string       `json:"file_path"`
+	ThumbPath   string       `json:"thumb_path"`
+	DurationMs  int64        `json:"duration_ms"`
+	VisualTags  []string     `json:"visual_tags"`
+	IsClean     *bool        `json:"is_clean"` // nil = not tagged yet
+	Manual      bool         `json:"manual"`   // verdict set by a human in the gallery
+	LastUsedAt  string       `json:"last_used_at"`
+	UsageCount  int          `json:"usage_count"`
+	CreatedAt   string       `json:"created_at"`
 }
 
 // ShotVerdict is a Vision tagging result for one shot.
@@ -40,14 +41,25 @@ func (s *Store) InsertTopicShots(ctx context.Context, topicID string, shots []To
 	out := make([]TopicShot, 0, len(shots))
 	err := s.WithWriteTx(ctx, func(conn *sql.Conn) error {
 		for _, sh := range shots {
+			if err := ownFootage(ctx, conn, topicID, sh.SourceURL); err != nil {
+				return err
+			}
 			sh.TopicID = topicID
 			sh.ID = "shot_" + shortHashHex(topicID+":"+sh.FilePath, 12)
 			sh.CreatedAt = ts
 			if _, err := conn.ExecContext(ctx, `
-INSERT INTO topic_shots(id, topic_id, source_url, source_title, file_path, thumb_path, duration_ms, created_at)
-VALUES(?, ?, ?, ?, ?, ?, ?, ?)
-ON CONFLICT(topic_id, file_path) DO NOTHING`, sh.ID, topicID, sh.SourceURL, sh.SourceTitle, sh.FilePath, sh.ThumbPath, sh.DurationMs, ts); err != nil {
+INSERT INTO topic_shots(id, topic_id, source_url, source_title, file_path, thumb_path, duration_ms, created_at,source_key)
+VALUES(?, ?, ?, ?, ?, ?, ?, ?,?)
+ON CONFLICT(topic_id, file_path) DO NOTHING`, sh.ID, topicID, sh.SourceURL, sh.SourceTitle, sh.FilePath, sh.ThumbPath, sh.DurationMs, ts, footageKey(sh.SourceURL)); err != nil {
 				return err
+			}
+			if sh.Vision != nil {
+				paths, _ := json.Marshal(sh.Vision.Paths)
+				if _, err := conn.ExecContext(ctx, `INSERT INTO vision_queue(shot_id,shot_number,first_number,sheet_size,paths_json)
+     SELECT id,?,?,?,? FROM topic_shots WHERE id=? AND is_clean IS NULL ON CONFLICT(shot_id) DO NOTHING`,
+					sh.Number, sh.Vision.FirstN, sh.Vision.Count, string(paths), sh.ID); err != nil {
+					return err
+				}
 			}
 			out = append(out, sh)
 		}
@@ -104,7 +116,15 @@ func (s *Store) ListTopicShots(ctx context.Context, topicID string) ([]TopicShot
 
 // ListCleanTopicShots returns shots usable in storyboards: clean, least used first.
 func (s *Store) ListCleanTopicShots(ctx context.Context, topicID string) ([]TopicShot, error) {
-	return s.queryShots(ctx, "WHERE topic_id = ? AND is_clean = 1 ORDER BY usage_count ASC, COALESCE(last_used_at, '') ASC, file_path ASC", topicID)
+	return s.EditorialShots(ctx, topicID, "")
+}
+
+// EditorialShots includes a variant's own slots when reopening or rendering it.
+func (s *Store) EditorialShots(ctx context.Context, topic, variant string) ([]TopicShot, error) {
+	return s.queryShots(ctx, `WHERE topic_id = ? AND id IN (
+  SELECT id FROM editorial_pool ep WHERE ep.topic_id=? AND (uses<3 OR EXISTS (
+   SELECT 1 FROM shot_slots r WHERE r.shot_id=ep.id AND r.variant_id=?)))
+ ORDER BY (SELECT uses FROM editorial_pool ep WHERE ep.id=topic_shots.id),last_used_at,file_path`, topic, topic, variant)
 }
 
 // GetTopicShot returns one shot.
@@ -120,6 +140,9 @@ func (s *Store) GetTopicShot(ctx context.Context, id string) (TopicShot, error) 
 func (s *Store) ApplyShotVerdicts(ctx context.Context, verdicts []ShotVerdict) error {
 	return s.WithWriteTx(ctx, func(conn *sql.Conn) error {
 		for _, v := range verdicts {
+			if _, err := conn.ExecContext(ctx, "DELETE FROM vision_queue WHERE shot_id=?", v.ShotID); err != nil {
+				return err
+			}
 			tags, _ := json.Marshal(v.Tags)
 			clean := 0
 			if v.IsClean {
@@ -142,6 +165,9 @@ func (s *Store) MarkTopicShot(ctx context.Context, id string, clean bool) error 
 		v = 1
 	}
 	return s.WithWriteTx(ctx, func(conn *sql.Conn) error {
+		if _, err := conn.ExecContext(ctx, "DELETE FROM vision_queue WHERE shot_id=?", id); err != nil {
+			return err
+		}
 		res, err := conn.ExecContext(ctx, "UPDATE topic_shots SET is_clean = ?, manual = 1 WHERE id = ?", v, id)
 		if err != nil {
 			return err
@@ -166,19 +192,55 @@ func (s *Store) DeleteTopicShot(ctx context.Context, id string) (TopicShot, erro
 	return sh, err
 }
 
-// TouchTopicShots bumps usage counters for shots placed into a rendered video.
-func (s *Store) TouchTopicShots(ctx context.Context, ids []string, now time.Time) error {
+// A failed shot update must also roll back RENDERED and the edit manifest.
+func touchTopicShots(ctx context.Context, c *sql.Conn, brand, variant string, ids []string, now time.Time) error {
 	if len(ids) == 0 {
 		return nil
 	}
-	ts := FormatTime(now)
-	return s.WithWriteTx(ctx, func(conn *sql.Conn) error {
-		for _, id := range ids {
-			if _, err := conn.ExecContext(ctx,
-				"UPDATE topic_shots SET usage_count = usage_count + 1, last_used_at = ? WHERE id = ?", ts, strings.TrimSpace(id)); err != nil {
-				return err
-			}
+	var topic string
+	if err := c.QueryRowContext(ctx, `SELECT t.id FROM topics t JOIN source_clips cl ON cl.source_id='src_'||t.id
+ JOIN variants v ON v.clip_id=cl.id WHERE t.brand_id=? AND v.id=?`, brand, variant).Scan(&topic); err != nil {
+		return err
+	}
+	if err := reserveShots(ctx, c, topic, variant, ids); err != nil {
+		return err
+	}
+	for _, id := range ids {
+		// Count each variant once, even after an edit or a second render.
+		res, err := c.ExecContext(ctx, "UPDATE shot_slots SET rendered=1 WHERE shot_id=? AND variant_id=? AND rendered=0", id, variant)
+		if err != nil {
+			return err
 		}
-		return nil
-	})
+		n, err := res.RowsAffected()
+		if err != nil {
+			return err
+		}
+		if n == 0 {
+			continue
+		}
+		var updated string
+		err = c.QueryRowContext(ctx, `UPDATE topic_shots SET usage_count=usage_count+1,last_used_at=?
+   WHERE id=? AND is_clean=1 RETURNING id`, FormatTime(now), id).Scan(&updated)
+		if err != nil {
+			return fmt.Errorf("не вдалося зафіксувати шот %s: %w", id, err)
+		}
+	}
+	return nil
+}
+
+func reserveShots(ctx context.Context, c *sql.Conn, topic, variant string, ids []string) error {
+	if _, err := c.ExecContext(ctx, "DELETE FROM shot_slots WHERE variant_id=? AND rendered=0", variant); err != nil {
+		return err
+	}
+	for _, id := range ids {
+		var found string
+		if err := c.QueryRowContext(ctx, `SELECT id FROM editorial_pool e WHERE topic_id=? AND id=? AND (uses<3 OR EXISTS(
+   SELECT 1 FROM shot_slots r WHERE r.shot_id=e.id AND r.variant_id=?))`, topic, id, variant).Scan(&found); err != nil {
+			return fmt.Errorf("шот %s недоступний для цього варіанта: %w", id, err)
+		}
+		if _, err := c.ExecContext(ctx, "INSERT INTO shot_slots(shot_id,variant_id) VALUES(?,?) ON CONFLICT DO NOTHING", id, variant); err != nil {
+			return err
+		}
+	}
+	return nil
 }

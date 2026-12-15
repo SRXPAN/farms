@@ -271,7 +271,7 @@ def test_multi_scene_command_maps_only_narration_audio() -> None:
     assert "[2:a]loudnorm" in graph and "sidechaincompress" not in graph
     maps = [cmd[i + 1] for i, x in enumerate(cmd) if x == "-map"]
     assert maps == ["[vout]", "[aout]"], "footage audio must never be mapped"
-    assert "trim=end_frame=90" in graph and "max(0,1-t/2.500)" in graph  # pan direction alternates
+    assert "trim=end_frame=90" in graph and "zoompan" in graph and "tmix=frames=3" in graph
     with_music = multi_scene.build_command(scenes, "n.mp3", "bg.mp3", "s.ass", "h264_amf", Path("o.mp4"))
     g2 = with_music[with_music.index("-filter_complex") + 1]
     assert "sidechaincompress" in g2 and "[3:a]volume=0.22[bg]" in g2 and "-b:v" in with_music

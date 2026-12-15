@@ -43,6 +43,12 @@ func NormalizeLang(bcp47 string) string {
 	return s
 }
 
+// Supports requires all language safety resources before any paid generation.
+func (g *Gate) Supports(language string) bool {
+	lang := NormalizeLang(language)
+	return g != nil && len(g.stopwords[lang]) > 0 && len(g.refusals[lang]) > 0 && len(g.blacklists[lang]) > 0
+}
+
 // SanitizeAndCheck validates text against AI refusals, applies blacklist euphemisms,
 // verifies target language alignment, and optionally enforces speaking-rate WPM limits.
 func (g *Gate) SanitizeAndCheck(text string, opts CheckOptions) (string, error) {
@@ -107,7 +113,7 @@ func (g *Gate) checkLanguage(text, lang string) error {
 	if lang == "uk" && cyrillic <= latin {
 		return fmt.Errorf("%w: невідповідність абетки для мови %q (cyr=%d, lat=%d)", ErrContentRejected, lang, cyrillic, latin)
 	}
-	if lang != "uk" && (lang == "en" || lang == "pl" || lang == "es") && cyrillic > latin {
+	if lang != "uk" && (lang == "en" || lang == "pl" || lang == "es" || lang == "de") && cyrillic > latin {
 		return fmt.Errorf("%w: невідповідність абетки для мови %q (cyr=%d, lat=%d)", ErrContentRejected, lang, cyrillic, latin)
 	}
 

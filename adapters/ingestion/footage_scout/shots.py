@@ -114,26 +114,25 @@ def cut_shot(src: Path, start: float, length: float, out_mp4: Path, thumb: Path)
         part.unlink(missing_ok=True)
         return False
     atomic_finalize(part, out_mp4)
-    thumb_part = thumb.with_suffix(".part.jpg")
-    t = ffmpeg(
-        [
-            "-ss",
-            f"{length / 2:.3f}",
-            "-i",
-            str(out_mp4),
-            "-frames:v",
-            "1",
-            "-vf",
-            "scale=320:-2",
-            "-q:v",
-            "4",
-            str(thumb_part),
-        ]
-    )
-    if t.returncode != 0 or not thumb_part.exists():
+    # Decode once and preserve the middle still as the gallery thumbnail.
+    first, middle, last = 1, round(length * 15), max(2, round(length * 30) - 3)
+    pattern = thumb.with_suffix(".part-%d.jpg")
+    pick = f"select='eq(n,{first})+eq(n,{middle})+eq(n,{last})',scale=384:-2"
+    t = ffmpeg(["-i", str(out_mp4), "-vf", pick, "-fps_mode", "vfr", "-frames:v", "3",
+                "-q:v", "3", str(pattern)])
+    parts = [thumb.with_suffix(f".part-{n}.jpg") for n in (1, 2, 3)]
+    if t.returncode != 0 or not all(p.is_file() and p.stat().st_size for p in parts):
+        for p in parts:
+            p.unlink(missing_ok=True)
+        out_mp4.unlink(missing_ok=True)
         return False
-    atomic_finalize(thumb_part, thumb)
+    for part, target in zip(parts, samples(thumb), strict=True):
+        atomic_finalize(part, target)
     return True
+
+
+def samples(thumb: Path) -> tuple[Path, Path, Path]:
+    return thumb.with_suffix(".first.jpg"), thumb, thumb.with_suffix(".last.jpg")
 
 
 def build_sheet(thumbs: list[Path], first_n: int, out: Path, project_root: Path, font_rel: str | None) -> bool:
@@ -151,7 +150,7 @@ def build_sheet(thumbs: list[Path], first_n: int, out: Path, project_root: Path,
         for j, th in enumerate(thumbs):
             shutil.copyfile(th, Path(tmp) / f"f{j:02d}.jpg")
         vf = (
-            f"scale=320:180:force_original_aspect_ratio=decrease,pad=320:180:(ow-iw)/2:(oh-ih)/2,{label}"
+            f"scale=384:216:force_original_aspect_ratio=decrease,pad=384:264:(ow-iw)/2:oh-ih,{label}"
             f"tile=4x{rows}:nb_frames={len(thumbs)}:padding=4:color=black"
         )
         part = out.with_suffix(".part.jpg")

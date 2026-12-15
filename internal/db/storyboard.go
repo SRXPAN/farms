@@ -9,11 +9,8 @@ import (
 // Recheck the revision, publication boundary and shot verdicts in one writer transaction.
 func (s *Store) SaveStoryboard(ctx context.Context, before Variant, topic string, ids []string, script, summary string, now time.Time) error {
 	return s.WithWriteTx(ctx, func(c *sql.Conn) error {
-		for _, id := range ids {
-			var found string
-			if err := c.QueryRowContext(ctx, "SELECT id FROM topic_shots WHERE id=? AND topic_id=? AND is_clean=1", id, topic).Scan(&found); err != nil {
-				return err
-			}
+		if err := reserveShots(ctx, c, topic, before.ID, ids); err != nil {
+			return err
 		}
 		var updated string
 		err := c.QueryRowContext(ctx, `UPDATE variants SET script_json=?,status='MUTATED',storyboard_hold=0,

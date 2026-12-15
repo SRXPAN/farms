@@ -71,7 +71,7 @@ func OpenStory(ctx context.Context, s *db.Store, id string) (StoryEditor, error)
 		!models.IsValidSafeID(b.TopicID) || db.TopicSourceID(b.TopicID) != v.SourceID {
 		return e, errors.New("некоректна кадрівка")
 	}
-	shots, err := s.ListCleanTopicShots(ctx, b.TopicID)
+	shots, err := s.EditorialShots(ctx, b.TopicID, v.ID)
 	if err != nil {
 		return e, err
 	}

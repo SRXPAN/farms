@@ -65,6 +65,11 @@ CREATE TABLE IF NOT EXISTS schema_migrations (
 			if _, err := conn.ExecContext(ctx, string(sqlBytes)); err != nil {
 				return fmt.Errorf("застосування міграції %s: %w", version, err)
 			}
+			if version == "0009_editorial.sql" {
+				if err := backfillFootage(ctx, conn); err != nil {
+					return fmt.Errorf("міграція пулу шотів: %w", err)
+				}
+			}
 			if _, err := conn.ExecContext(
 				ctx,
 				"INSERT INTO schema_migrations(version, applied_at) VALUES(?, ?)",

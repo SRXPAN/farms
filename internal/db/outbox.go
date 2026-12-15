@@ -49,6 +49,7 @@ type PublicationDetail struct {
 	VideoPath      string
 	CoverPath      string
 	DurationSec    float64
+	RenderManifest string `json:"-"`
 }
 
 // CreateOrGetPublication idempotently creates a SCHEDULED publication for (variant_id, platform) when non-SUPERSEDED.
@@ -157,7 +158,7 @@ SELECT p.id, p.variant_id, p.account_id, p.platform, p.caption_text, p.commit_po
        CASE v.cta_applied WHEN 1 THEN pa.cta_mode ELSE 'none' END,
        CASE v.cta_applied WHEN 1 THEN COALESCE(NULLIF(pa.cta_text_override, ''), b.cta_text) ELSE '' END,
        pa.handle, pa.execution_mode,
-       COALESCE(v.video_path, ''), COALESCE(v.cover_path, ''), COALESCE(v.duration_sec, 0)
+       COALESCE(v.video_path, ''), COALESCE(v.cover_path, ''), COALESCE(v.duration_sec, 0), v.render_manifest
 FROM publications p
 JOIN variants v ON v.id = p.variant_id
 JOIN brands b ON b.id = v.brand_id
@@ -188,7 +189,7 @@ WHERE (CASE WHEN adb.device_id IS NOT NULL THEN 'adb_android' ELSE pa.publish_mo
 			&d.BrandID, &d.BrandName, &d.TargetTimezone, &d.OfferURL,
 			&d.CTAMode, &d.CTAText,
 			&d.Handle, &d.ExecutionMode,
-			&d.VideoPath, &d.CoverPath, &d.DurationSec,
+			&d.VideoPath, &d.CoverPath, &d.DurationSec, &d.RenderManifest,
 		)
 		if err != nil {
 			return nil, err

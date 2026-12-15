@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"path/filepath"
 
+	"farms/internal/audioassets"
 	"farms/internal/db"
 	"farms/internal/models"
 	"farms/internal/orchestrator"
@@ -47,13 +48,26 @@ func (e *Engine) renderTopicVariant(ctx context.Context, bootID string, v db.Var
 		fail(code, reason)
 		return
 	}
-	segments, used, sErr := e.topicSegments(ctx, sb, voice.spans)
+	segments, used, sErr := e.topicSegments(ctx, v.ID, sb, voice.spans)
 	if sErr != nil {
 		fail(models.CoreErrInvalidMedia, sErr.Error())
 		return
 	}
 
 	edit, scenes := montage(segments, voice, sb.ScriptModel)
+	edit.Audio, err = audioassets.Choose(e.Root, v.ID, len(scenes) > 1)
+	if err != nil {
+		e.warn(sum, "пропущено непідтверджене аудіо", "err", err)
+	}
+	extras := map[string]any{
+		"mode": "multi_scene", "scenes": scenes, "audio_path": voice.audioPath, "words_path": voice.wordsPath,
+		"hook_text": sb.HookText, "project_root": e.Root, "ffmpeg_encoder": e.Config.FFMPEGEncoder,
+		"detected_encoder": e.Hardware.VideoEncoder,
+	}
+	for _, a := range edit.Audio {
+		extras[a.Kind+"_path"] = a.Path
+		extras[a.Kind+"_sha256"] = a.SHA256
+	}
 	renderDir := filepath.Join(e.Root, "adapters", "renderer", "ffmpeg_stable_ts")
 	renderManifest, err := runner.LoadManifest(filepath.Join(renderDir, "adapter.json"))
 	if err != nil {
@@ -64,11 +78,7 @@ func (e *Engine) renderTopicVariant(ctx context.Context, bootID string, v db.Var
 	out, err := e.Runner.Execute(ctx, runner.Call{Manifest: renderManifest, AdapterDir: renderDir,
 		Locks: []orchestrator.LockKey{orchestrator.CPURenderLock()},
 		Request: models.AdapterRequest{JobID: db.TopicSourceID(sb.TopicID), Stage: models.StageRenderer, SchemaVersion: "1.1",
-			Workdir: workdir, BrandID: &bID, Payload: map[string]any{
-				"mode": "multi_scene", "scenes": scenes, "audio_path": voice.audioPath, "words_path": voice.wordsPath,
-				"hook_text": sb.HookText, "project_root": e.Root, "ffmpeg_encoder": e.Config.FFMPEGEncoder,
-				"detected_encoder": e.Hardware.VideoEncoder,
-			}}})
+			Workdir: workdir, BrandID: &bID, Payload: extras}})
 	if err != nil {
 		fail(coreOr(out.CoreErr), out.ErrorReason)
 		return
@@ -79,18 +89,18 @@ func (e *Engine) renderTopicVariant(ctx context.Context, bootID string, v db.Var
 	}
 	edit.Encoder = strVal(out.Result.Data, "encoder_used")
 	if sErr := e.Store.SaveRenderManifest(ctx, v.ID, strVal(out.Result.Data, "video_path"),
-		strVal(out.Result.Data, "cover_path"), rendered, edit.encode(), e.now()); sErr != nil {
+		strVal(out.Result.Data, "cover_path"), rendered, edit.encode(), e.now(), used...); sErr != nil {
+		fail(models.CoreErrTransient, "не збережено монтаж і використання шотів")
 		e.warn(sum, "не вдалося зберегти рендер теми", "variant_id", v.ID, "err", sErr)
 		return
 	}
-	_ = e.Store.TouchTopicShots(ctx, used, e.now())
 	sum.VariantsRendered++
 }
 
 // topicSegments turns scene spans into shot segments. A scene longer than its shot is continued
 // with further clean shots not used elsewhere in this video (instead of a long visible loop).
-func (e *Engine) topicSegments(ctx context.Context, sb topicStoryboard, spans []span) ([]segment, []string, error) {
-	pool, err := e.Store.ListCleanTopicShots(ctx, sb.TopicID)
+func (e *Engine) topicSegments(ctx context.Context, variant string, sb topicStoryboard, spans []span) ([]segment, []string, error) {
+	pool, err := e.Store.EditorialShots(ctx, sb.TopicID, variant)
 	if err != nil {
 		return nil, nil, err
 	}

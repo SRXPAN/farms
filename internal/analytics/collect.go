@@ -227,7 +227,7 @@ func (c *Collector) poll(ctx context.Context, manual bool) error {
 			if !publicURL(raw, ch.Platform) {
 				continue
 			}
-			if _, _, e = c.Store.AddOrGetSource(ctx, raw, time.Now()); e != nil {
+			if _, _, e = c.Store.AddChannelSource(ctx, raw, ch, time.Now()); e != nil {
 				problems = append(problems, fmt.Errorf("%s: insert failed", ch.ID))
 			}
 		}
