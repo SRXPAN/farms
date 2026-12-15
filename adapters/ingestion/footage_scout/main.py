@@ -115,7 +115,13 @@ def process_request(req: AdapterRequest) -> AdapterResult:
         videos.append({**video, "shots": len(cut)})
 
     if not all_shots:
-        return AdapterResult(ok=False, error_code="INVALID_MEDIA", error_reason="не вдалося нарізати жодного плану")
+        # The core remembers these videos, so the next search does not download them again.
+        return AdapterResult(
+            ok=False,
+            error_code="INVALID_MEDIA",
+            error_reason="не вдалося нарізати жодного плану",
+            data={"videos": videos},
+        )
 
     emit_step(req, "RUNNING", 90, "контактні сітки для Vision-тегування")
     size = max(4, min(16, int(_cfg(p, "sheet_size", 16))))

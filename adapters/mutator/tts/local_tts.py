@@ -22,6 +22,9 @@ LOCAL_VOICES = {
 }
 SENTENCE_SPLIT = re.compile(r"(?<=[.!?…])\s+")
 PAUSE_MS = 180
+# A tempo change is repeated until the narration is this close to the requested length.
+TEMPO_TOLERANCE = 0.01
+TEMPO_PASSES = 4
 
 
 def model_path(models_dir: Path, language: str, override: str = "") -> Path:
@@ -61,18 +64,75 @@ def _load_voice(path: Path):
     return PiperVoice.load(str(path), use_cuda=False)
 
 
+def rate_percent(rate: str) -> int:
+    """edge-tts rate notation ("+5%", "-10%") as a number; Piper gets the same tempo change."""
+    match = re.fullmatch(r"([+-]\d{1,2})%", rate.strip())
+    if not match:
+        raise ValueError(f"некоректний темп {rate!r}")
+    return int(match[1])
+
+
+def _tempo(voice, scale: float):
+    """Synthesis settings for a stretched voice; None keeps its defaults."""
+    if scale == 1:
+        return None
+    try:
+        from piper_tts import SynthesisConfig
+    except ImportError:
+        from piper import SynthesisConfig
+    return SynthesisConfig(length_scale=voice.config.length_scale * scale)
+
+
 def synthesize_local(
-    text: str, path: Path, out_part: Path, on_sentence=None, scenes=None
+    text: str, path: Path, out_part: Path, on_sentence=None, scenes=None, rate_pct: int = 0
 ) -> tuple[list[dict[str, Any]], int]:
     """Write a mono 16-bit WAV to out_part; return (word timestamps, duration_ms)."""
     voice = _load_voice(path)
     sentences = [s.strip() for scene in scenes or [text] for s in SENTENCE_SPLIT.split(scene) if spoken_tokens(s)]
+    pcm, words, rate = _speak(voice, sentences, 1, on_sentence)
+    if rate_pct:
+        pcm, words, rate = _fit_tempo(voice, sentences, rate_pct, (pcm, words, rate), on_sentence)
+    with wave.open(str(out_part), "wb") as wf:
+        wf.setnchannels(1)
+        wf.setsampwidth(2)
+        wf.setframerate(rate)
+        wf.writeframes(bytes(pcm))
+    return words, round(len(pcm) / 2 / rate * 1000)
+
+
+def _fit_tempo(voice, sentences: list[str], rate_pct: int, normal, on_sentence):
+    """Piper rounds phoneme lengths, so length_scale alone gives about half of the requested change.
+    Measure each take and correct the scale until the narration has the requested length."""
+
+    def length(take) -> float:
+        return len(take[0]) / take[2]
+
+    target = length(normal) * 100 / (100 + rate_pct)
+    best, previous, scale = normal, (1.0, length(normal)), 100 / (100 + rate_pct)
+    for _ in range(TEMPO_PASSES):
+        take = _speak(voice, sentences, scale, on_sentence)
+        got = length(take)
+        if abs(got - target) < abs(length(best) - target):
+            best = take
+        slope = (got - previous[1]) / (scale - previous[0])
+        if abs(got / target - 1) <= TEMPO_TOLERANCE or slope <= 0:
+            break
+        previous = (scale, got)
+        scale = min(1.8, max(0.5, scale + (target - got) / slope))
+        if scale == previous[0]:
+            break
+    return best
+
+
+def _speak(voice, sentences: list[str], scale: float, on_sentence) -> tuple[bytearray, list[dict[str, Any]], int]:
+    """One take: 16-bit mono PCM, word timestamps and the sample rate."""
+    tempo = _tempo(voice, scale)
     pcm = bytearray()
     words: list[dict[str, Any]] = []
     rate = 22050
     for i, sent in enumerate(sentences):
         audio = bytearray()
-        for chunk in voice.synthesize(sent):
+        for chunk in voice.synthesize(sent, tempo):
             rate = chunk.sample_rate
             audio += chunk.audio_int16_bytes
         if not audio or not any(audio):
@@ -87,9 +147,4 @@ def synthesize_local(
             on_sentence(i + 1, len(sentences))
     if not pcm or not words:
         raise RuntimeError("Piper не згенерував аудіо")
-    with wave.open(str(out_part), "wb") as wf:
-        wf.setnchannels(1)
-        wf.setsampwidth(2)
-        wf.setframerate(rate)
-        wf.writeframes(bytes(pcm))
-    return words, round(len(pcm) / 2 / rate * 1000)
+    return pcm, words, rate

@@ -79,6 +79,7 @@
         { label: 'ID', render: (v) => el('span', { class: 'mono', text: v.id }) },
         { label: 'Бренд', render: (v) => v.brand_name },
         { label: 'Статус', render: (v) => FW.badge(v.storyboard_hold ? 'Чернетка' : v.status) },
+        { label: 'QC / CTA', render: (v) => el('div', { class: 'row wrap' }, FW.qualityBadges(v)) },
         { label: 'Тривалість', render: (v) => FW.fmtSec(v.duration_sec) },
         { label: 'Публікація', render: (v) => (v.publication_status ? FW.badge(v.publication_status) : '') },
         { label: 'Помилка', cls: 'err', render: (v) => FW.errText(v.error_code, v.error_reason) },

@@ -15,7 +15,14 @@ func growthChecks(c config.Config) []Check {
 		auto.Status = StatusFAIL
 		auto.Detail = err.Error()
 	}
-	out := []Check{auto}
+	d, err := c.Digest()
+	digest := Check{Name: "telegram:digest", Required: true, Status: StatusOK, Detail: fmt.Sprintf("quiet=%t · звіт о %02d:00", d.Quiet, d.Hour)}
+	if err != nil {
+		digest.Status, digest.Detail = StatusFAIL, err.Error()
+	} else if !d.Quiet {
+		digest.Detail = "режим тиші вимкнено, звіт за командою /digest"
+	}
+	out := []Check{auto, digest}
 	for _, platform := range []string{"instagram", "threads"} {
 		check := Check{Name: "meta:" + platform, Status: StatusOK, Detail: "конфігурація наявна, без мережевого запиту"}
 		if _, err := meta.New(c, platform); err != nil {

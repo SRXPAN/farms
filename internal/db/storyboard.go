@@ -17,7 +17,7 @@ func (s *Store) SaveStoryboard(ctx context.Context, before Variant, topic string
 		}
 		var updated string
 		err := c.QueryRowContext(ctx, `UPDATE variants SET script_json=?,status='MUTATED',storyboard_hold=0,
- video_path=NULL,cover_path=NULL,duration_sec=NULL,tts_duration_sec=NULL,
+ video_path=NULL,cover_path=NULL,duration_sec=NULL,tts_duration_sec=NULL,qc_status='PENDING',qc_report='{}',
  next_retry_at=NULL,retry_count=0,error_code=NULL,error_reason=NULL,updated_at=?
  WHERE id=? AND status=? AND status IN ('MUTATED','REVIEW_BUFFER','READY')
  AND recipe_id='topic_autopilot' AND updated_at=? AND script_json=?

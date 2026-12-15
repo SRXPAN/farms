@@ -79,7 +79,8 @@
         }) })));
   }
 
-  function topicCard(t, name, drafts) {
+  function topicCard(t, brand, drafts) {
+    const name = brand.name;
     const on = el('input', { type: 'checkbox', checked: t.autopilot_enabled });
     const number = (value, max) => el('input', { type: 'number', min: 1, max, value, required: true });
     const posts = number(t.posts_per_day, 20);
@@ -111,6 +112,7 @@
         el('span', { class: 'muted', text: name + ' · ' + t.language }), el('span', { class: 'spacer' }),
         'Чисті / відхилені / без тегів', shotCounts(t)),
       t.error_reason && el('p', { class: 'err', text: t.error_reason }), form,
+      FW.policyEditor('/api/topics/' + t.id + '/policy', t, brand),
       drafts.map(id => el('p', { class: 'row wrap' }, FW.badge('Чернетка'), id,
         FW.action('Редагувати кадрівку', () => FW.openStory({ id, brand_name: name })))),
       el('div', { class: 'row wrap' }, actions(t), history));
@@ -127,8 +129,8 @@
         const current = field.value;
         field.replaceChildren(...brands.map(x => el('option', { value: x.id, selected: x.id === current, text: x.name + ' (' + x.language + ')' })));
       }
-      const brandName = Object.fromEntries(b.map((x) => [x.id, x.name]));
-      FW.mount('topics-table', tp.topics.length ? el('div', {}, tp.topics.map(t => topicCard(t, brandName[t.brand_id], tp.drafts[t.id] || [])))
+      const brandOf = Object.fromEntries(b.map((x) => [x.id, x]));
+      FW.mount('topics-table', tp.topics.length ? el('div', {}, tp.topics.map(t => topicCard(t, brandOf[t.brand_id], tp.drafts[t.id] || [])))
         : el('p', { class: 'empty', text: 'Тем ще немає. Додайте першу тему.' }));
       if (selected) loadGallery();
     } catch (e) { FW.toast(e.message, 'error'); }

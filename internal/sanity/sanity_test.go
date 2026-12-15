@@ -93,11 +93,4 @@ func TestSpeakingRateWPMAndTTSDuration(t *testing.T) {
 	if _, err := g.SanitizeAndCheck(words20, CheckOptions{Language: "en-US", TargetDurationSec: 30}); !errors.Is(err, ErrContentRejected) {
 		t.Errorf("40 WPM should fail with ErrContentRejected, got %v", err)
 	}
-
-	if err := CheckTTSDuration(52.0, 60.0, 5.0); err != nil {
-		t.Errorf("52s <= 55s should pass, got %v", err)
-	}
-	if err := CheckTTSDuration(56.5, 60.0, 5.0); !errors.Is(err, ErrContentRejected) {
-		t.Errorf("56.5s > 55s should fail with ErrContentRejected, got %v", err)
-	}
 }

@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"farms/internal/db"
+	"farms/internal/monetize"
 )
 
 func (s *Server) handleBrands(w http.ResponseWriter, r *http.Request) {
@@ -15,7 +16,16 @@ func (s *Server) handleBrands(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusInternalServerError, err)
 		return
 	}
-	writeJSON(w, http.StatusOK, nonNil(brands))
+	policies, err := s.opts.Store.BrandPolicies(r.Context())
+	if err != nil {
+		writeErr(w, http.StatusInternalServerError, err)
+		return
+	}
+	views := make([]brandView, len(brands))
+	for i, b := range brands {
+		views[i] = brandView{b, policies[b.ID]}
+	}
+	writeJSON(w, http.StatusOK, views)
 }
 
 type brandForm struct {
@@ -29,12 +39,18 @@ type brandForm struct {
 	CTAText       string `json:"cta_text"`
 	OfferURL      string `json:"offer_url"`
 	AutoApprove   bool   `json:"auto_approve"`
+	monetize.Policy
 }
 
 // handleBrandCreate mirrors `factory brand add`.
 func (s *Server) handleBrandCreate(w http.ResponseWriter, r *http.Request) {
 	var f brandForm
 	if err := decodeJSON(r, &f); err != nil {
+		writeErr(w, http.StatusBadRequest, err)
+		return
+	}
+	policy := withDefaults(f.Policy, f.AutoApprove)
+	if err := policy.Validate(false); err != nil {
 		writeErr(w, http.StatusBadRequest, err)
 		return
 	}
@@ -45,8 +61,11 @@ func (s *Server) handleBrandCreate(w http.ResponseWriter, r *http.Request) {
 	b, err := s.opts.Store.CreateBrand(r.Context(), db.Brand{
 		Slug: f.Slug, Name: f.Name, Niche: f.Niche, Language: f.Language, MarketCountry: f.MarketCountry,
 		TargetTimezone: tz, PersonaPrompt: f.Persona, CTAText: f.CTAText, OfferURL: f.OfferURL,
-		TemplateID: "default", AutoApprove: f.AutoApprove,
+		TemplateID: "default", AutoApprove: policy.Approve == monetize.ApproveQC,
 	}, time.Now())
+	if err == nil {
+		err = s.opts.Store.SetBrandPolicy(r.Context(), b.ID, policy, time.Now())
+	}
 	if err != nil {
 		writeErr(w, http.StatusBadRequest, err)
 		return

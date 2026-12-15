@@ -111,6 +111,7 @@ def run_local(req: AdapterRequest, text: str, failures: list[str]) -> AdapterRes
             model,
             part,
             scenes=p.get("scenes"),
+            rate_pct=local_tts.rate_percent(str(p.get("rate") or "+0%")),
             on_sentence=lambda i, n: emit_step(req, "RUNNING", 50 + 45 * i / n, f"Piper: речення {i}/{n}"),
         )
         validate_words(words, dur)

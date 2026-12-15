@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"farms/internal/models"
+	"farms/internal/monetize"
 )
 
 // Publication mirrors one row in the publications table.
@@ -163,8 +164,9 @@ func (s *Store) listPublications(ctx context.Context, statusFilter, mode string)
 SELECT p.id, p.variant_id, p.account_id, p.platform, p.caption_text, p.commit_point_reached,
        p.scheduled_at, p.published_at, p.external_post_id, p.post_url, p.redirect_slug,
        p.status, p.retry_count, p.error_code, p.error_reason, p.created_at, p.updated_at,p.next_retry_at,
-       b.id, b.name, b.target_timezone, b.offer_url,
-       pa.cta_mode, COALESCE(NULLIF(pa.cta_text_override, ''), b.cta_text),
+       b.id, b.name, b.target_timezone, v.resolved_offer_url,
+       CASE v.cta_applied WHEN 1 THEN pa.cta_mode ELSE 'none' END,
+       CASE v.cta_applied WHEN 1 THEN COALESCE(NULLIF(pa.cta_text_override, ''), b.cta_text) ELSE '' END,
        pa.handle, pa.execution_mode,
        COALESCE(v.video_path, ''), COALESCE(v.cover_path, ''), COALESCE(v.duration_sec, 0)
 FROM publications p
@@ -200,6 +202,7 @@ WHERE pa.publish_mode=? AND (pa.execution_mode='manual_outbox' OR pa.publish_mod
 		if err != nil {
 			return nil, err
 		}
+		d.OfferURL = monetize.ForPlatform(d.OfferURL, d.Platform)
 		out = append(out, d)
 	}
 	return out, rows.Err()

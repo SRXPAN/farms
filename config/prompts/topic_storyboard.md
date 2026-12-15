@@ -15,10 +15,12 @@ Available clean B-roll shots (number: seconds | visual tags). Use ONLY these num
 
 Rules:
 - Total narration: {{min_words}}-{{max_words}} words (about {{target_sec}} seconds of voice-over).
-- {{min_scenes}}-{{max_scenes}} scenes. Each scene = 1-2 short spoken sentences (6-16 words) + the ONE shot whose tags best illustrate it.
+- {{min_scenes}}-{{max_scenes}} scenes. Each scene = 1-2 short spoken sentences (8-18 words) + the ONE shot whose tags best illustrate it.
+- Count the words before answering. A script outside the range is rejected.
 - Never use the same shot number twice in this video.
 - First scene is the hook: a bold claim, question or surprising fact in the first 2 seconds.
-- Last scene ends with a natural call to action: {{cta_text}}
+- Last scene pays off the hook with a clear takeaway.
+- Call to action for the last scene and `caption_text`: {{cta_rule}}
 - Spoken style: short sentences, no emojis, no hashtags, no URLs, no stage directions inside narration.
 - Never mention that you are an AI and never refuse.
 
@@ -30,7 +32,7 @@ Return ONLY valid JSON matching this schema (no markdown fences, no commentary):
   "angle_title": "Short unique name of this video's angle",
   "hook_summary": "One sentence: what makes this angle different",
   "hook_text": "5-9 word on-screen hook",
-  "caption_text": "1-3 sentence platform caption with CTA",
+  "caption_text": "1-3 sentence platform caption",
   "hashtags": ["#tag1", "#tag2", "#tag3"],
   "scenes": [
     {"narration": "Spoken sentence for this scene.", "shot": 3, "mood": "tense"}

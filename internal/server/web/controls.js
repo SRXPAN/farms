@@ -18,9 +18,10 @@
   let last = '';
   FW.autopilot = async () => {
     try {
-      const s = await api('GET', '/api/autopilot');
-      if (last === JSON.stringify(s)) return;
-      last = JSON.stringify(s);
+      const [s, zero] = await Promise.all([api('GET', '/api/autopilot'), api('GET', '/api/zero-touch')]);
+      const seen = JSON.stringify([s, zero]);
+      if (last === seen) return;
+      last = seen;
       const command = async action => {
         if (action === 'on' && !confirm('Увімкнути цикл до перезапуску? Це дозволяє автоматичну публікацію SCHEDULED через Studio.')) return;
         await api('POST', '/api/autopilot', { action });
@@ -29,14 +30,15 @@
       const tick = FW.action('Запустити тік зараз', () => command('tick'));
       tick.disabled = !s.enabled || !s.next_tick;
       const state = !s.online ? 'Недоступний' : s.running ? (s.enabled ? 'Виконується' : 'Зупинка') : s.enabled ? 'Увімкнено' : 'Пауза';
-      FW.mount('autopilot', el('div', { class: 'row wrap' },
+      FW.mount('autopilot', el('div', {}, el('div', { class: 'row wrap' },
         el('strong', { text: 'Autopilot 24/7' }),
         el('span', { class: 'badge ' + (s.enabled ? 'ok' : 'wait'), text: state }),
         el('span', { class: 'muted small', text: s.online ?
           (s.enabled ? 'Наступний тік · ' + (s.next_tick ? FW.fmtTime(s.next_tick) : 'після завершення') : 'Зміни діють до перезапуску') :
           'Перевірте Doctor та чи не запущено окремий daemon.' }),
         el('span', { class: 'spacer' }), s.online && tick,
-        s.online && FW.action(s.enabled ? 'Пауза' : 'Увімкнути', () => command(s.enabled ? 'off' : 'on'), 'primary')));
+        s.online && FW.action(s.enabled ? 'Пауза' : 'Увімкнути', () => command(s.enabled ? 'off' : 'on'), 'primary')),
+      FW.zeroTouchLine(zero)));
     } catch (e) { FW.toast(e.message, 'error'); }
   };
   setInterval(() => { if (FW.current === 'dashboard' && !document.hidden) FW.autopilot(); }, 4000);

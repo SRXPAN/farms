@@ -8,6 +8,8 @@ import (
 	"fmt"
 	"strings"
 	"time"
+
+	"farms/internal/monetize"
 )
 
 // Topic is one Topic-First Autopilot theme ("GTA 6") owned by a brand.
@@ -29,6 +31,9 @@ type Topic struct {
 	AutopilotEnabled bool `json:"autopilot_enabled"`
 	PostsPerDay      int  `json:"posts_per_day"`
 	MinCleanShots    int  `json:"min_clean_shots"`
+	// Overrides of the brand policy. Empty fields inherit.
+	monetize.Policy
+	ScoutRound int `json:"-"` // finished footage searches
 }
 
 // TopicAngle remembers an angle already turned into a video so storyboards never repeat it.
@@ -87,14 +92,16 @@ SELECT t.id, t.brand_id, t.query, t.search_modifiers, t.language, t.status, COAL
        (SELECT COUNT(*) FROM topic_shots s WHERE s.topic_id = t.id AND s.is_clean = 1),
        (SELECT COUNT(*) FROM topic_shots s WHERE s.topic_id = t.id AND s.is_clean = 0),
        (SELECT COUNT(*) FROM topic_shots s WHERE s.topic_id = t.id AND s.is_clean IS NULL),
-       (SELECT COUNT(*) FROM topic_angles a WHERE a.topic_id = t.id), t.autopilot_enabled,t.posts_per_day,t.min_clean_shots
+       (SELECT COUNT(*) FROM topic_angles a WHERE a.topic_id = t.id), t.autopilot_enabled,t.posts_per_day,t.min_clean_shots,
+       COALESCE(t.target_duration_preset, ''), COALESCE(t.cta_rotation_mode, ''), COALESCE(t.auto_approve_policy, ''), t.scout_round
 FROM topics t`
 
 func scanTopic(r rowScanner) (Topic, error) {
 	var t Topic
 	var mods string
 	err := r.Scan(&t.ID, &t.BrandID, &t.Query, &mods, &t.Language, &t.Status, &t.ErrorReason, &t.CreatedAt, &t.UpdatedAt,
-		&t.ShotsClean, &t.ShotsRejected, &t.ShotsUntagged, &t.AnglesUsed, &t.AutopilotEnabled, &t.PostsPerDay, &t.MinCleanShots)
+		&t.ShotsClean, &t.ShotsRejected, &t.ShotsUntagged, &t.AnglesUsed, &t.AutopilotEnabled, &t.PostsPerDay, &t.MinCleanShots,
+		&t.Preset, &t.CTA, &t.Approve, &t.ScoutRound)
 	if err == nil {
 		_ = json.Unmarshal([]byte(mods), &t.SearchModifiers)
 	}

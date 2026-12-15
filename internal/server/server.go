@@ -20,6 +20,7 @@ import (
 
 	"farms/internal/config"
 	"farms/internal/db"
+	"farms/internal/digest"
 	"farms/internal/scheduler"
 	"farms/internal/telegram"
 )
@@ -46,6 +47,8 @@ type Server struct {
 	mux  *http.ServeMux
 	feed *feed
 	run  *runState
+
+	digest digest.Loop
 }
 
 // New builds the Workbench handler. The pipeline itself still runs through pipeline.RunPass under
@@ -109,6 +112,7 @@ func (s *Server) routes() error {
 	s.mux.HandleFunc("GET /media/variant/{id}/{kind}", s.handleMedia)
 	s.workbenchRoutes()
 	s.topicRoutes()
+	s.policyRoutes()
 	s.maintenanceRoutes()
 	return nil
 }

@@ -53,20 +53,6 @@ WHERE id = ?`, title, durationSec, width, height, sourceType, triageJSON, Format
 	})
 }
 
-// RecordVariantDuration stores the duration measured by ffprobe on the rendered file, so meta.json
-// reports the real video length instead of the clip bounds.
-func (s *Store) RecordVariantDuration(ctx context.Context, id string, durationSec float64, now time.Time) error {
-	if durationSec <= 0 {
-		return nil
-	}
-	return s.WithWriteTx(ctx, func(conn *sql.Conn) error {
-		_, err := conn.ExecContext(ctx,
-			"UPDATE variants SET duration_sec = ?, updated_at = ? WHERE id = ?",
-			durationSec, FormatTime(now), id)
-		return err
-	})
-}
-
 var retryNowTables = map[string]EntityTable{
 	"source": TableSources, "clip": TableSourceClips, "variant": TableVariants, "publication": TablePublications,
 }

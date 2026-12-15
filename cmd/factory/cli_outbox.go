@@ -57,7 +57,7 @@ func runOutbox(args []string, stdout, stderr io.Writer, logger *slog.Logger) int
 				return 1
 			}
 			defer lock.Release()
-			bot := telegram.New(cfg.TelegramBotToken, cfg.TelegramChatID)
+			bot := telegram.FromConfig(cfg)
 			if err = diskguard.EnsureLocked(ctx, store, *root, cfg); err != nil {
 				bot.Notify(ctx, "disk", "Disk Guard: запуск заблоковано", "")
 				fmt.Fprintln(stderr, err)

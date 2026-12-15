@@ -11,13 +11,17 @@ import (
 
 	"farms/internal/backup"
 	"farms/internal/db"
+	"farms/internal/digest"
 	"farms/internal/diskguard"
+	"farms/internal/pipeline"
 	"farms/internal/telegram"
 )
 
 func (s *Server) maintenanceRoutes() {
 	if c, err := s.loadConfig(); err == nil {
-		s.bot = telegram.New(c.TelegramBotToken, c.TelegramChatID)
+		s.bot = telegram.FromConfig(c)
+		settings, _ := c.Digest()
+		s.digest = digest.Loop{Store: s.opts.Store, Root: s.opts.Root, Settings: settings, Send: s.bot.Send}
 	}
 	s.mux.HandleFunc("GET /api/maintenance", s.maintenanceInfo)
 	for _, cmd := range []string{"backup", "cleanup"} {
@@ -83,6 +87,18 @@ func (s *Server) maintain(ctx context.Context, cmd string) (string, error) {
 	return report.String(), nil
 }
 
+// recoverStartup runs before cleanup and before the first autopilot cycle.
+func (s *Server) recoverStartup(ctx context.Context) {
+	r, err := pipeline.RecoverStartup(ctx, pipeline.PassOptions{Root: s.opts.Root, Store: s.opts.Store, LockPath: s.opts.LockPath, Bot: s.bot})
+	if err != nil {
+		s.feed.add("error", "Відновлення після перезапуску: "+err.Error())
+		return
+	}
+	if r.Jobs+r.Topics+r.Check > 0 {
+		s.feed.add("warn", fmt.Sprintf("Відновлено після перезапуску: задач %d, тем %d, перевірити у Studio %d", r.Jobs, r.Topics, r.Check))
+	}
+}
+
 // Start only after binding the HTTP listener. Join workers before closing SQLite.
 func (s *Server) startMaintenance(parent context.Context) func() {
 	ctx, cancel := context.WithCancel(parent)
@@ -101,12 +117,16 @@ func (s *Server) startMaintenance(parent context.Context) func() {
 	}
 	if s.bot != nil {
 		spawn(func() { s.bot.Poll(ctx, s.command) })
+		if s.digest.Settings.Quiet {
+			spawn(func() { s.digest.Run(ctx) })
+		}
 	}
 	spawn(func() {
 		ticker := time.NewTicker(time.Hour)
 		defer ticker.Stop()
 		var cleaned time.Time
 		var startup sync.Once
+		s.recoverStartup(ctx)
 		for ctx.Err() == nil {
 			if time.Since(cleaned) >= 24*time.Hour {
 				if _, err := s.maintain(ctx, "cleanup"); err == nil {

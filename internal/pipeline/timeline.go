@@ -54,13 +54,8 @@ type clipBounds struct {
 }
 
 func (e *Engine) clipBoundsFor(r recipes.Recipe) clipBounds {
-	valMin, valMax := 15, 60
-	if e.ValidatorOpts.MinDurationSec > 0 {
-		valMin = int(math.Ceil(e.ValidatorOpts.MinDurationSec))
-	}
-	if e.ValidatorOpts.MaxDurationSec > 0 {
-		valMax = int(math.Floor(e.ValidatorOpts.MaxDurationSec))
-	}
+	o := e.ValidatorOpts.WithDefaults()
+	valMin, valMax := int(math.Ceil(o.MinDurationSec)), int(math.Floor(o.MaxDurationSec))
 	b := clipBounds{PromptMinSec: max(valMin, r.ClipMinDurationSec), AcceptMinSec: valMin, MaxSec: valMax}
 	if r.ClipMaxDurationSec > 0 {
 		b.MaxSec = min(valMax, r.ClipMaxDurationSec)

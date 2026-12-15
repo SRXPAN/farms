@@ -4,32 +4,13 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
-	"os"
 	"path/filepath"
-	"strings"
-	"unicode"
 
 	"farms/internal/db"
 	"farms/internal/models"
 	"farms/internal/orchestrator"
 	"farms/internal/runner"
-	"farms/internal/sanity"
 )
-
-const (
-	topicMaxVideoSec = 60.0 // validator cap
-	topicMinVideoSec = 15.0
-	topicCTATailSec  = 1.0
-	minSegmentMs     = 400
-)
-
-type ttsWord struct {
-	StartMs int64  `json:"start_ms"`
-	EndMs   int64  `json:"end_ms"`
-	Word    string `json:"word"`
-}
-
-type span struct{ StartMs, EndMs int64 }
 
 type segment struct {
 	ShotID     string
@@ -54,71 +35,17 @@ func (e *Engine) renderTopicVariant(ctx context.Context, bootID string, v db.Var
 	}
 	workdir := filepath.Join(e.Root, "temp", db.TopicSourceID(sb.TopicID), v.ID)
 
-	narration := make([]string, len(sb.Scenes))
-	for i, sc := range sb.Scenes {
-		narration[i] = strings.TrimSpace(sc.Narration)
-	}
-	ttsDir := filepath.Join(e.Root, "adapters", "mutator", "tts")
-	ttsManifest, err := runner.LoadManifest(filepath.Join(ttsDir, "adapter.json"))
+	preset, err := e.Store.VariantPreset(ctx, v.ID)
 	if err != nil {
 		fail(models.CoreErrTransient, err.Error())
 		return
 	}
-	bID := v.BrandID
-	tts, err := e.Runner.Execute(ctx, runner.Call{Manifest: ttsManifest, AdapterDir: ttsDir, Request: models.AdapterRequest{
-		JobID: db.TopicSourceID(sb.TopicID), Stage: models.StageMutator, SchemaVersion: "1.1", Workdir: workdir, BrandID: &bID,
-		Payload: map[string]any{"text": strings.Join(narration, " "), "language": v.Language, "voice": v.VoiceID,
-			"provider": e.Config.TTSProvider, "scenes": narration, "local_models_dir": filepath.Join(e.Root, "tools", "models", "piper")},
-	}})
-	if err != nil {
-		fail(coreOr(tts.CoreErr), "TTS: "+tts.ErrorReason)
+	voice, code, reason := e.voiceStory(ctx, v, sb, workdir, preset, sum)
+	if code != "" {
+		fail(code, reason)
 		return
 	}
-	if strVal(tts.Result.Data, "engine") == "piper" && e.Config.TTSProvider != "local" {
-		if e.alert != nil {
-			e.alert(ctx, "tts", "TTS fallback: Edge → Piper CPU")
-		}
-		e.warn(sum, "Edge TTS недоступний, озвучено локально через Piper", "variant_id", v.ID)
-	}
-	audioPath, wordsPath := strVal(tts.Result.Data, "audio_path"), strVal(tts.Result.Data, "words_path")
-	durMs := int64(floatVal(tts.Result.Data, "duration_ms"))
-	durSec := float64(durMs) / 1000
-	if cErr := sanity.CheckTTSDuration(durSec, topicMaxVideoSec, topicCTATailSec); cErr != nil || durSec < topicMinVideoSec {
-		fail(models.CoreErrContentRejected, fmt.Sprintf("озвучка %.1f с поза межами %.0f..%.0f с", durSec, topicMinVideoSec, topicMaxVideoSec-topicCTATailSec))
-		return
-	}
-	var words []ttsWord
-	raw, rErr := os.ReadFile(wordsPath)
-	if rErr != nil || json.Unmarshal(raw, &words) != nil || len(words) == 0 {
-		fail(models.CoreErrTransient, "TTS: invalid words.json")
-		return
-	}
-	counts := make([]int, len(narration))
-	if values, ok := tts.Result.Data["scene_word_counts"].([]any); ok {
-		if len(values) != len(counts) {
-			fail(models.CoreErrTransient, "TTS: invalid scene count")
-			return
-		}
-		total := 0
-		for i, val := range values {
-			n, ok := val.(float64)
-			if !ok || n < 1 || n != float64(int(n)) {
-				fail(models.CoreErrTransient, "TTS: invalid scene word count")
-				return
-			}
-			counts[i] = int(n)
-			total += counts[i]
-		}
-		if total != len(words) {
-			fail(models.CoreErrTransient, "TTS: inconsistent scene boundaries")
-			return
-		}
-	} else {
-		for i, n := range narration {
-			counts[i] = len(spokenWords(n))
-		}
-	}
-	segments, used, sErr := e.topicSegments(ctx, sb, sceneSpans(counts, words, durMs))
+	segments, used, sErr := e.topicSegments(ctx, sb, voice.spans)
 	if sErr != nil {
 		fail(models.CoreErrInvalidMedia, sErr.Error())
 		return
@@ -134,11 +61,12 @@ func (e *Engine) renderTopicVariant(ctx context.Context, bootID string, v db.Var
 		fail(models.CoreErrTransient, err.Error())
 		return
 	}
+	bID := v.BrandID
 	out, err := e.Runner.Execute(ctx, runner.Call{Manifest: renderManifest, AdapterDir: renderDir,
 		Locks: []orchestrator.LockKey{orchestrator.CPURenderLock()},
 		Request: models.AdapterRequest{JobID: db.TopicSourceID(sb.TopicID), Stage: models.StageRenderer, SchemaVersion: "1.1",
 			Workdir: workdir, BrandID: &bID, Payload: map[string]any{
-				"mode": "multi_scene", "scenes": scenes, "audio_path": audioPath, "words_path": wordsPath,
+				"mode": "multi_scene", "scenes": scenes, "audio_path": voice.audioPath, "words_path": voice.wordsPath,
 				"hook_text": sb.HookText, "project_root": e.Root, "ffmpeg_encoder": e.Config.FFMPEGEncoder,
 				"detected_encoder": e.Hardware.VideoEncoder,
 			}}})
@@ -148,7 +76,7 @@ func (e *Engine) renderTopicVariant(ctx context.Context, bootID string, v db.Var
 	}
 	rendered := floatVal(out.Result.Data, "duration_sec")
 	if rendered <= 0 {
-		rendered = durSec
+		rendered = voice.seconds
 	}
 	if sErr := e.Store.SaveVariantRender(ctx, v.ID, strVal(out.Result.Data, "video_path"),
 		strVal(out.Result.Data, "cover_path"), rendered, e.now()); sErr != nil {
@@ -208,51 +136,6 @@ func (e *Engine) topicSegments(ctx context.Context, sb topicStoryboard, spans []
 		}
 	}
 	return segs, used, nil
-}
-
-// sceneSpans maps scenes onto the narration timeline with TTS word timestamps: scene i starts at the
-// first word of its narration (scene 0 at 0) and ends where the next begins (last at audio end), so
-// every cut lands on a spoken word boundary. Spans are kept monotonic with >= minSegmentMs each.
-func sceneSpans(wordCounts []int, words []ttsWord, totalMs int64) []span {
-	n := len(wordCounts)
-	starts := make([]int64, n)
-	idx := 0
-	for i, wc := range wordCounts {
-		switch {
-		case i == 0:
-			starts[i] = 0
-		case len(words) > 0:
-			starts[i] = words[min(idx, len(words)-1)].StartMs
-		default:
-			starts[i] = totalMs * int64(i) / int64(n)
-		}
-		idx += wc
-	}
-	for i := 1; i < n; i++ {
-		lo := starts[i-1] + minSegmentMs
-		hi := totalMs - int64(n-i)*minSegmentMs
-		starts[i] = max(lo, min(starts[i], hi))
-	}
-	spans := make([]span, n)
-	for i := range spans {
-		end := totalMs
-		if i+1 < n {
-			end = starts[i+1]
-		}
-		spans[i] = span{StartMs: starts[i], EndMs: end}
-	}
-	return spans
-}
-
-// spokenWords counts tokens that contain a letter or digit (edge-tts WordBoundary granularity).
-func spokenWords(s string) []string {
-	var out []string
-	for _, tok := range strings.Fields(s) {
-		if strings.IndexFunc(tok, func(r rune) bool { return unicode.IsLetter(r) || unicode.IsDigit(r) }) >= 0 {
-			out = append(out, tok)
-		}
-	}
-	return out
 }
 
 func coreOr(code models.CoreErrorCode) models.CoreErrorCode {

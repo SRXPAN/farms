@@ -7,7 +7,7 @@ import (
 )
 
 func checkTelegram(ctx context.Context, c config.Config) Check {
-	b := telegram.New(c.TelegramBotToken, c.TelegramChatID)
+	b := telegram.FromConfig(c)
 	if b == nil {
 		status := StatusSKIP
 		if c.TelegramChatID != "" || c.TelegramBotToken != "" {

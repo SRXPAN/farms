@@ -25,7 +25,14 @@ def seed(root, client, url):
         assert response.ok, response.text()
         return response.json()["id"]
 
-    b = post("brands", name="Field Notes", slug="field", market_country="US", niche="Cities", language="en-US")
+    b = post(
+        "brands",
+        name="Field Notes",
+        slug="field",
+        market_country="US",
+        niche="Cities",
+        language="en-US",
+    )
     a = post("accounts", brand_id=b, platform="youtube", handle="@field")
     t = post("topics", brand_id=b, query="City walks")
     now = datetime.now(UTC)
@@ -97,9 +104,26 @@ def seed(root, client, url):
                 db.execute(
                     "INSERT INTO publications(id,variant_id,account_id,platform,scheduled_at,status,published_at,"
                     "created_at,updated_at) VALUES(?,?,?,'youtube',?,?,?,?,?)",
-                    ("pub_" + v, v, a, stamp(now + timedelta(days=i)), status, ts if not i else None, ts, ts),
+                    (
+                        "pub_" + v,
+                        v,
+                        a,
+                        stamp(now + timedelta(days=i)),
+                        status,
+                        ts if not i else None,
+                        ts,
+                        ts,
+                    ),
                 )
         db.execute("UPDATE variants SET storyboard_hold=1 WHERE id='var_4'")
+        db.execute(
+            "UPDATE variants SET cta_applied=1,resolved_offer_url='https://example.com/?utm_content=var_0',"
+            "qc_status='PASSED' WHERE id='var_0'"
+        )
+        db.execute(
+            "UPDATE variants SET qc_status='FAILED',qc_report=? WHERE id='var_2'",
+            (json.dumps({"reasons": ["Звук занадто тихий"]}),),
+        )
         db.execute(
             "INSERT INTO topic_angles(id,topic_id,angle_title,variant_id,used_at) "
             "VALUES('angle',?,'Hidden streets','var_0',?)",
@@ -114,6 +138,53 @@ def seed(root, client, url):
         db.execute("UPDATE platform_accounts SET health_status='COOLDOWN',zero_view_streak=3")
 
 
+def check_policies(page, tabs, root):
+    """Selectors are saved immediately; a topic inherits until it has its own value."""
+
+    def stored(table):
+        with closing(sqlite3.connect(root / "data/factory.db")) as db:
+            return db.execute(
+                f"SELECT target_duration_preset,cta_rotation_mode,auto_approve_policy FROM {table}"
+            ).fetchone()
+
+    tabs[0].click()
+    expect(page.locator(".zero-touch")).to_contain_text("тем на автопілоті 0")
+    tabs[1].click()
+    brand = page.locator("#brands-table .policy select")
+    expect(brand).to_have_count(3)
+    assert [brand.nth(i).input_value() for i in range(3)] == [
+        "short_40s",
+        "ratio_80_20",
+        "manual",
+    ]
+    brand.nth(1).select_option("always")
+    expect(page.locator(".toast", has_text="Збережено").first).to_be_visible()
+    assert stored("brands") == ("short_40s", "always", "manual")
+    tabs[4].click()
+    topic = page.locator(".topic-item .policy select")
+    expect(topic.nth(1)).to_have_value("")
+    expect(topic.nth(1).locator("option").first).to_contain_text("У кожному ролику")
+    topic.nth(0).select_option("rewards_70s")
+    expect(page.locator(".toast", has_text="Збережено").last).to_be_visible()
+    expect(topic.nth(0)).to_be_enabled()
+    assert stored("topics") == ("rewards_70s", None, None)
+    topic.nth(0).select_option("")
+    expect(topic.nth(0)).to_be_enabled()
+    expect(topic.nth(0)).to_have_value("")
+    assert stored("topics") == (None, None, None)
+    print("Policy selectors and Zero-Touch OK", flush=True)
+
+
+def check_badges(page, tabs):
+    tabs[2].click()
+    table = page.locator("#variants-table")
+    expect(table.locator(".badge:text-is('CTA')")).to_have_attribute("title", "https://example.com/?utm_content=var_0")
+    expect(table.locator(".badge:text-is('QC FAIL')")).to_have_attribute("title", "Звук занадто тихий")
+    expect(table.locator(".badge:text-is('QC PASS')")).to_have_count(1)
+    expect(table.locator(".badge:text-is('Organic')")).to_have_count(5)
+    print("QC and CTA badges OK", flush=True)
+
+
 def exercise(page, url, root):
     errors = []
     page.on("pageerror", lambda e: errors.append(str(e)))
@@ -123,7 +194,10 @@ def exercise(page, url, root):
         "request",
         lambda r: errors.append("external request") if not r.url.startswith((url, "blob:" + url)) else None,
     )
-    page.on("response", lambda r: errors.append((r.url, r.status)) if r.status >= 400 else None)
+    page.on(
+        "response",
+        lambda r: errors.append((r.url, r.status)) if r.status >= 400 else None,
+    )
     page.on("dialog", lambda d: d.accept())
     page.set_default_timeout(12000)
     try:
@@ -148,6 +222,9 @@ def exercise(page, url, root):
             assert page.locator("html").evaluate("e => e.scrollWidth <= e.clientWidth"), tab.inner_text()
             page.set_viewport_size({"width": 1280, "height": 800})
             print(tab.inner_text(), "OK", flush=True)
+        check_policies(page, tabs, root)
+        check_badges(page, tabs)
+        tabs[5].click()
         assert page.locator(".kpis strong").first.inner_text() == "1"
         page.locator(".clicks input").fill("27")
         page.locator(".clicks button").click()
@@ -187,6 +264,7 @@ def exercise(page, url, root):
         assert "rendered=1" in result and "exported=0" in result, result
         expect(page.locator("#variants-table .badge:text-is('REVIEW_BUFFER')")).to_have_count(1)
         expect(page.locator("#variants-table .badge:text-is('MUTATED')")).to_have_count(1)
+        expect(page.locator("#variants-table .badge:text-is('QC PASS')")).to_have_count(2)
         tabs[3].click()
         page.wait_for_selector(".review button")
         page.locator("#variant-list li").first.click()
@@ -195,6 +273,8 @@ def exercise(page, url, root):
         expect(page.locator("#preview video")).to_have_js_property("error", None)
         expect(page.locator("#preview video")).to_have_js_property("videoWidth", 1080)
         assert "A new view" in page.locator("#preview").inner_text()
+        expect(page.locator("#preview .badge:text-is('QC PASS')")).to_be_visible()
+        expect(page.locator("#preview .badge:text-is('Organic')")).to_be_visible()
         page.locator("#preview button:text('Редагувати кадрівку')").click()
         expect(page.locator(".scene select").first).to_have_value("shot_6")
         page.locator(".scene textarea").first.fill(
@@ -223,7 +303,10 @@ def main(root):
         target = root / "adapters" / folder
         target.mkdir(parents=True)
         manifest = json.loads((src / "adapter.json").read_text(encoding="utf8"))
-        manifest["entry_command"] = [str(src / ".venv/Scripts/python.exe"), str(src / "main.py")]
+        manifest["entry_command"] = [
+            str(src / ".venv/Scripts/python.exe"),
+            str(src / "main.py"),
+        ]
         (target / "adapter.json").write_text(json.dumps(manifest), encoding="utf8")
     shutil.copyfile(BASE / ".env.example", root / ".env")
     env = dict(
@@ -253,7 +336,13 @@ def main(root):
         url = proc.stdout.readline().split()[2]
         assert url.startswith("http://127.0.0.1:")
         again = subprocess.run(
-            [BASE / "bin/factory.exe", "ui", "--addr", url.split("/")[2], "--no-browser"],
+            [
+                BASE / "bin/factory.exe",
+                "ui",
+                "--addr",
+                url.split("/")[2],
+                "--no-browser",
+            ],
             cwd=root,
             env=env,
             capture_output=True,

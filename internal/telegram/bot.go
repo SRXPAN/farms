@@ -8,13 +8,21 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
 	"time"
+
+	"farms/internal/config"
 )
 
+// critical alerts are delivered at once even in quiet mode: disk space, a suspected shadowban,
+// ACTION_REQUIRED in a studio and failed quality control.
+var critical = []string{"disk", "shield:", "publisher:", "qc:"}
+
 type Bot struct {
+	quiet       bool
 	token, base string
 	chat        int64
 	http        *http.Client
@@ -31,6 +39,16 @@ func New(token, chat string) *Bot {
 	return &Bot{token: token, base: "https://api.telegram.org", chat: id,
 		http: &http.Client{Timeout: 35 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }},
 		sent: make(map[string]time.Time), state: "налаштовано"}
+}
+
+// FromConfig applies the quiet mode. An invalid setting keeps all alerts on, doctor reports it.
+func FromConfig(c config.Config) *Bot {
+	b := New(c.TelegramBotToken, c.TelegramChatID)
+	if b != nil {
+		d, _ := c.Digest()
+		b.quiet = d.Quiet
+	}
+	return b
 }
 
 // String prevents accidental disclosure when formatting the client in a log.
@@ -95,9 +113,17 @@ func (b *Bot) send(ctx context.Context, text, id string) error {
 	return b.call(ctx, "sendMessage", p, nil)
 }
 
+// Send delivers one message and reports whether Telegram accepted it.
+func (b *Bot) Send(ctx context.Context, text string) error {
+	if b == nil {
+		return errors.New("Telegram вимкнено")
+	}
+	return b.send(ctx, text, "")
+}
+
 // Notify coalesces repeated warnings. Failed sends can be retried after a short cooldown.
 func (b *Bot) Notify(ctx context.Context, key, text, id string) {
-	if b == nil {
+	if b == nil || b.quiet && !slices.ContainsFunc(critical, func(prefix string) bool { return strings.HasPrefix(key, prefix) }) {
 		return
 	}
 	now := time.Now()

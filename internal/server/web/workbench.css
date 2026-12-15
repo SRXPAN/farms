@@ -15,6 +15,14 @@ input[type=number] { font-variant-numeric: tabular-nums; }
 .channel-form select { max-width: 100%; }
 .settings label, .channel-form label { font-size: 13px; }
 .settings input[type=number] { width: 80px; }
+.policy { margin: 8px 0; }
+.policy label { display: inline-flex; align-items: center; gap: 6px; font-size: 13px; }
+td .policy { flex-direction: column; align-items: start; gap: 4px; margin: 0; }
+td .policy label { display: grid; grid-template-columns: 80px auto; }
+.policy select { padding: 4px 6px; font-size: 13px; max-width: 100%; }
+.badge[title] { cursor: help; }
+.zero-touch { margin: 10px 0 0; }
+.offer { overflow-wrap: anywhere; }
 .topic-item { padding: 16px; border: 1px solid var(--border); border-radius: 8px; }
 .topic-item + .topic-item { margin-top: 12px; }
 .topic-item details { margin-left: auto; }

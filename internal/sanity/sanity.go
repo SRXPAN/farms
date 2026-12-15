@@ -92,18 +92,6 @@ func (g *Gate) SanitizeAndCheck(text string, opts CheckOptions) (string, error) 
 	return sanitized, nil
 }
 
-// CheckTTSDuration verifies synthesized audio duration fits inside max_duration_sec - cta_tail_sec.
-func CheckTTSDuration(ttsDurationSec, maxDurationSec, ctaTailSec float64) error {
-	allowed := maxDurationSec - ctaTailSec
-	if ttsDurationSec <= 0 || allowed <= 0 || ttsDurationSec > allowed {
-		return fmt.Errorf(
-			"%w: тривалість TTS %.2fs перевищує ліміт %.2fs (max=%.2fs, cta=%.2fs)",
-			ErrContentRejected, ttsDurationSec, allowed, maxDurationSec, ctaTailSec,
-		)
-	}
-	return nil
-}
-
 func (g *Gate) checkLanguage(text, lang string) error {
 	var cyrillic, latin int
 	for _, r := range text {

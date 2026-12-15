@@ -121,6 +121,11 @@ func (e *Engine) scheduleVariant(ctx context.Context, v db.Variant, cache map[st
 // rankInSource returns the order of v among the variants of its own donor (not among all READY
 // variants in the database), so the Drip-Feed offset never grows with the total farm size.
 func (e *Engine) rankInSource(ctx context.Context, v db.Variant, cache map[string][]db.Variant) (int, error) {
+	// Every video of a topic is new material from one endless synthetic source. Its lifetime order
+	// would push the 60th video a month ahead, so only the daily limit of the account applies.
+	if v.RecipeID == db.TopicRecipeID {
+		return 0, nil
+	}
 	clip, err := e.Store.GetClip(ctx, v.ClipID)
 	if err != nil {
 		return 0, err

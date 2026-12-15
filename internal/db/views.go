@@ -30,6 +30,11 @@ type VariantView struct {
 	PubScheduledAt string `json:"scheduled_at"`
 	NextRetryAt    string `json:"next_retry_at"`
 	StoryboardHold bool   `json:"storyboard_hold"`
+	DurationPreset string `json:"duration_preset"`
+	QCStatus       string `json:"qc_status"`
+	QCReport       string `json:"qc_report"` // JSON written by internal/qc
+	CTAApplied     bool   `json:"cta_applied"`
+	OfferURL       string `json:"resolved_offer_url"`
 }
 
 // EventRow is one persisted pipeline event for the live log stream.
@@ -75,7 +80,8 @@ SELECT v.id, v.clip_id, v.brand_id, v.recipe_id, v.language, v.hook_type, v.voic
        v.retry_count, v.created_at, v.updated_at, COALESCE(v.error_code, ''), COALESCE(v.error_reason, ''),
        b.name, c.source_id, c.start_ms, c.end_ms,
        COALESCE(p.id, ''), COALESCE(p.status, ''), COALESCE(p.post_url, ''), COALESCE(p.scheduled_at, ''),
-       COALESCE(v.next_retry_at, ''),v.storyboard_hold
+       COALESCE(v.next_retry_at, ''), v.storyboard_hold,
+       v.duration_preset, v.qc_status, v.qc_report, v.cta_applied, v.resolved_offer_url
 FROM variants v
 JOIN brands b ON b.id = v.brand_id
 JOIN source_clips c ON c.id = v.clip_id
@@ -116,7 +122,8 @@ func scanVariantView(r rowScanner) (VariantView, error) {
 		&v.ScriptJSON, &v.TTSDurationSec, &v.VideoPath, &v.CoverPath, &v.DurationSec, &v.Status,
 		&v.RetryCount, &v.CreatedAt, &v.UpdatedAt, &v.ErrorCode, &v.ErrorReason,
 		&v.BrandName, &v.SourceID, &v.ClipStartMs, &v.ClipEndMs,
-		&v.PubID, &v.PubStatus, &v.PubURL, &v.PubScheduledAt, &v.NextRetryAt, &v.StoryboardHold)
+		&v.PubID, &v.PubStatus, &v.PubURL, &v.PubScheduledAt, &v.NextRetryAt, &v.StoryboardHold,
+		&v.DurationPreset, &v.QCStatus, &v.QCReport, &v.CTAApplied, &v.OfferURL)
 	return v, err
 }
 

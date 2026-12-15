@@ -98,13 +98,15 @@ func (s *Store) SetAutoTopic(ctx context.Context, id string, on bool, posts, min
 }
 
 type AutoTopic struct {
-	ID, Zone, Last    string
-	Posts, Min, Clean int
+	ID, Zone, Last, Preset   string
+	Posts, Min, Clean, Fresh int // Fresh shots have never been used in a video
 }
 
 func (s *Store) AutoTopics(ctx context.Context) ([]AutoTopic, error) {
 	rows, err := s.reader.QueryContext(ctx, `SELECT t.id,b.target_timezone,coalesce(t.last_run_at,''),t.posts_per_day,t.min_clean_shots,
- (SELECT count(*) FROM topic_shots sh WHERE sh.topic_id=t.id AND is_clean=1)
+ (SELECT count(*) FROM topic_shots sh WHERE sh.topic_id=t.id AND is_clean=1),
+ (SELECT count(*) FROM topic_shots sh WHERE sh.topic_id=t.id AND is_clean=1 AND usage_count=0),
+ coalesce(t.target_duration_preset,b.target_duration_preset)
  FROM topics t JOIN brands b ON b.id=t.brand_id WHERE t.autopilot_enabled=1 AND b.status='ACTIVE' ORDER BY t.last_run_at,t.id`)
 	if err != nil {
 		return nil, err
@@ -113,7 +115,7 @@ func (s *Store) AutoTopics(ctx context.Context) ([]AutoTopic, error) {
 	var out []AutoTopic
 	for rows.Next() {
 		var t AutoTopic
-		if err = rows.Scan(&t.ID, &t.Zone, &t.Last, &t.Posts, &t.Min, &t.Clean); err != nil {
+		if err = rows.Scan(&t.ID, &t.Zone, &t.Last, &t.Posts, &t.Min, &t.Clean, &t.Fresh, &t.Preset); err != nil {
 			return nil, err
 		}
 		out = append(out, t)
@@ -150,11 +152,25 @@ func (s *Store) ReserveTopic(ctx context.Context, t AutoTopic, now time.Time) (b
 }
 
 func (s *Store) ReadyAutoVariants(ctx context.Context) (map[string]bool, error) {
-	rows, err := s.reader.QueryContext(ctx, `SELECT a.variant_id FROM topic_angles a JOIN topics t ON t.id=a.topic_id
+	return s.idSet(ctx, `SELECT a.variant_id FROM topic_angles a JOIN topics t ON t.id=a.topic_id
  JOIN brands b ON b.id=t.brand_id JOIN variants v ON v.id=a.variant_id
  WHERE t.autopilot_enabled=1 AND b.status='ACTIVE' AND v.status='READY'
  AND EXISTS(SELECT 1 FROM platform_accounts pa WHERE pa.brand_id=b.id AND pa.account_status='ACTIVE'
  AND NOT EXISTS(SELECT 1 FROM publications p WHERE p.variant_id=v.id AND p.platform=pa.platform AND p.status!='SUPERSEDED'))`)
+}
+
+// UnfinishedAutoVariants finds videos of autopilot topics waiting in a calm checkpoint after a
+// crash or a transient failure. Operator drafts and videos inside their backoff stay untouched.
+func (s *Store) UnfinishedAutoVariants(ctx context.Context, now time.Time) (map[string]bool, error) {
+	return s.idSet(ctx, `SELECT v.id FROM variants v JOIN source_clips c ON c.id=v.clip_id
+ JOIN sources s ON s.id=c.source_id JOIN topics t ON s.origin_platform='topic' AND t.id=s.external_id
+ JOIN brands b ON b.id=t.brand_id
+ WHERE t.autopilot_enabled=1 AND b.status='ACTIVE' AND v.storyboard_hold=0 AND v.status IN ('MUTATED','RENDERED')
+ AND (v.next_retry_at IS NULL OR v.next_retry_at<=?)`, FormatTime(now))
+}
+
+func (s *Store) idSet(ctx context.Context, query string, args ...any) (map[string]bool, error) {
+	rows, err := s.reader.QueryContext(ctx, query, args...)
 	if err != nil {
 		return nil, err
 	}

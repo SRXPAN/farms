@@ -52,7 +52,7 @@ func TestLoadAndRenderPromptsStrict(t *testing.T) {
 	}
 	if _, err := capPrompt.Render(map[string]string{
 		"language": "uk-UA", "brand_name": "B", "niche": "N", "persona_prompt": "P",
-		"cta_mode": "none", "cta_text": "", "clip_transcript": "T",
+		"cta_rule": "R", "clip_transcript": "T",
 		"correction_feedback": "", "unknown_extra": "boom",
 	}); err == nil {
 		t.Fatalf("expected error for unknown extra key")
@@ -217,8 +217,7 @@ func TestSelfCorrectionSanityGateAndCache(t *testing.T) {
 			"brand_name":      "TestBrand",
 			"niche":           "tech",
 			"persona_prompt":  "Direct",
-			"cta_mode":        "bio_link",
-			"cta_text":        "Лінк у профілі",
+			"cta_rule":        "Лінк у профілі",
 			"clip_transcript": "Сьогодні розберемо автоматизацію.",
 		},
 		MaxSelfCorrections: 2,

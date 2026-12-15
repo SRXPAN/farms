@@ -107,10 +107,12 @@
     }
 
     const info = el('div', {},
-      el('div', { class: 'row wrap' }, FW.badge(v.status), el('strong', { text: v.brand_name }),
+      el('div', { class: 'row wrap' }, FW.badge(v.status), FW.qualityBadges(v), el('strong', { text: v.brand_name }),
         el('span', { class: 'muted small', text: (v.recipe_id === 'topic_autopilot' ? 'Topic Autopilot' : 'кліп ' + FW.fmtMs(v.clip_start_ms) + ' → ' + FW.fmtMs(v.clip_end_ms)) + ' · файл ' + FW.fmtSec(v.duration_sec) })),
+      FW.qcReasons(v).length > 0 && el('p', { class: 'err', text: 'QC FAIL · ' + FW.qcReasons(v).join(' · ') }),
       el('h2', { text: 'Хук' }), el('div', { class: 'text-block', text: sc.hook_text || '—' }),
       el('h2', { text: 'Підпис' }), el('div', { class: 'text-block', text: [sc.caption_text, (sc.hashtags || []).join(' ')].filter(Boolean).join('\n\n') || '—' }),
+      v.resolved_offer_url && el('p', { class: 'small offer' }, 'Посилання ', el('span', { class: 'mono', text: v.resolved_offer_url })),
       el('h2', { text: 'Субтитри (.ass) — клік переходить до репліки' }),
       el('p', { class: 'muted small', text: 'Перевірка синхрону: репліка підсвічується в момент, коли мала б звучати — порівняйте з мовою у плеєрі.' }),
       await renderCues(v, video),
@@ -125,7 +127,7 @@
     list.replaceChildren(...ready.map((v) => el('li', {
       class: v.id === selectedId ? 'active' : '',
       onclick: () => { selectedId = v.id; renderList(); renderPreview(v); },
-    }, el('div', { class: 'row' }, FW.badge(v.status), v.publication_status ? FW.badge(v.publication_status) : null),
+    }, el('div', { class: 'row wrap' }, FW.badge(v.status), v.publication_status ? FW.badge(v.publication_status) : null, FW.qualityBadges(v)),
     el('strong', { text: v.brand_name }),
     el('span', { class: 'muted small', text: v.id + ' · ' + FW.fmtSec(v.duration_sec) }))));
   }

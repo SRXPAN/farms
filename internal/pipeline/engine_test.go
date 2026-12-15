@@ -21,7 +21,6 @@ import (
 	"farms/internal/runner"
 	"farms/internal/sanity"
 	"farms/internal/toolchain"
-	"farms/internal/validator"
 )
 
 // TestPipelineHelperAdapter acts as mocked yt-dlp, faster-whisper, and ffmpeg-stable-ts subprocesses.
@@ -87,6 +86,7 @@ func TestPipelineHelperAdapter(t *testing.T) {
 		cov := filepath.Join(req.Workdir, "cover.jpg")
 		_ = os.WriteFile(vid, make([]byte, 600*1024), 0o644)
 		_ = os.WriteFile(cov, []byte("jpg"), 0o644)
+		_ = os.WriteFile(filepath.Join(req.Workdir, "subs.ass"), []byte("Dialogue: 0,0:00:00.00,0:00:01.00,Default,,0,0,0,,one two\n"), 0o644)
 		b, _ := json.Marshal(models.AdapterResult{
 			Type: "result", OK: true,
 			Data: map[string]any{"video_path": vid, "cover_path": cov, "encoder_used": "libx264"},
@@ -219,5 +219,4 @@ func TestEndToEndPhase2DryRunAndOutbox(t *testing.T) {
 	if err := store.ConfirmPublication(ctx, pubs[0].ID, "https://youtube.com/shorts/xyz", now); err != nil {
 		t.Fatalf("ConfirmPublication failed: %v", err)
 	}
-	_ = validator.Options{}
 }

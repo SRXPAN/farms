@@ -2,26 +2,29 @@ package server
 
 import (
 	"context"
-	"farms/internal/publisher"
 	"fmt"
 	"strconv"
 	"strings"
 	"time"
-	"unicode"
 
 	"farms/internal/backup"
 	"farms/internal/db"
+	"farms/internal/digest"
 	"farms/internal/diskguard"
 	"farms/internal/doctor"
+	"farms/internal/monetize"
 	"farms/internal/pipeline"
+	"farms/internal/publisher"
 )
-
-func slug(query string) string {
-	return strings.Join(strings.FieldsFunc(strings.ToLower(query), func(r rune) bool { return !unicode.IsLetter(r) && !unicode.IsNumber(r) }), "-")
-}
 
 func (s *Server) command(ctx context.Context, cmd string, args []string) string {
 	switch cmd {
+	case "/digest":
+		text, err := digest.Text(ctx, s.opts.Store, s.opts.Root, time.Now())
+		if err != nil {
+			return "Звіт недоступний"
+		}
+		return text
 	case "/autopilot", "/stats", "/reset":
 		return s.growthCommand(ctx, cmd, args)
 	case "/publish":
@@ -42,7 +45,7 @@ func (s *Server) command(ctx context.Context, cmd string, args []string) string 
 		if cmd == "/topics" {
 			var lines []string
 			for _, t := range topics {
-				lines = append(lines, fmt.Sprintf("%s · %s · %s · %d чистих (%s)", slug(t.Query), t.BrandID, t.Query, t.ShotsClean, t.ID))
+				lines = append(lines, fmt.Sprintf("%s · %s · %s · %d чистих (%s)", monetize.Slug(t.Query), t.BrandID, t.Query, t.ShotsClean, t.ID))
 			}
 			if len(lines) == 0 {
 				return "Тем немає"
@@ -65,7 +68,7 @@ func (s *Server) command(ctx context.Context, cmd string, args []string) string 
 				target = t
 				break
 			}
-			if slug(t.Query) == strings.ToLower(args[0]) {
+			if monetize.Slug(t.Query) == strings.ToLower(args[0]) {
 				if target.ID != "" {
 					return "Неоднозначна тема. Вкажіть ID з /topics"
 				}
@@ -114,7 +117,7 @@ func (s *Server) command(ctx context.Context, cmd string, args []string) string 
 		}
 		return msg
 	}
-	return "/status /topics /generate /approve /backup /cleanup /publish /stats /autopilot /reset"
+	return "/status /topics /generate /approve /backup /cleanup /publish /stats /digest /autopilot /reset"
 }
 
 func (s *Server) startGenerate(opts pipeline.PassOptions, t db.Topic, count int) (runSnapshot, error) {

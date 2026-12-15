@@ -4,10 +4,16 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"maps"
+	"slices"
 	"time"
 
 	"farms/internal/db"
+	"farms/internal/monetize"
 )
+
+// maxScoutRounds bounds the searches of one refill. Every round uses other search words.
+const maxScoutRounds = 3
 
 // RunAutoTopics never consumes pending donors. New videos and approvals stay in topic scope.
 func RunAutoTopics(ctx context.Context, o PassOptions) error {
@@ -16,7 +22,13 @@ func RunAutoTopics(ctx context.Context, o PassOptions) error {
 		return err
 	}
 	return withLockedEngine(ctx, o, func(e *Engine, boot string) error {
-		var problems []error
+		// Videos interrupted by a shutdown or a network failure are finished before new ones start.
+		unfinished, err := e.Store.UnfinishedAutoVariants(ctx, time.Now())
+		if err != nil {
+			return err
+		}
+		_, err = e.runScoped(ctx, boot, slices.Sorted(maps.Keys(unfinished)), false)
+		problems := []error{err}
 		for _, t := range topics {
 			if ctx.Err() != nil {
 				return ctx.Err()
@@ -31,12 +43,11 @@ func RunAutoTopics(ctx context.Context, o PassOptions) error {
 			if !ok {
 				continue
 			}
-			err = autoGenerate(ctx, t, func() (int, error) {
+			err = autoGenerate(ctx, t, func() (int, int, error) {
 				if _, err := e.scoutTopic(ctx, t.ID); err != nil {
-					return 0, err
+					return 0, 0, err
 				}
-				shots, err := e.Store.ListCleanTopicShots(ctx, t.ID)
-				return len(shots), err
+				return e.Store.ShotStock(ctx, t.ID)
 			}, func() error {
 				_, _, err := e.generateAndRender(ctx, boot, t.ID, 1)
 				return err
@@ -59,19 +70,25 @@ func RunAutoTopics(ctx context.Context, o PassOptions) error {
 	})
 }
 
-func autoGenerate(ctx context.Context, t db.AutoTopic, scout func() (int, error), generate func() error) error {
-	minShots := max(t.Min, storyMinShots)
-	if t.Clean < minShots {
-		n, err := scout()
+// autoGenerate refills the footage when too few shots are left that never appeared in a video.
+// A topic with nothing new to find keeps working with its least used clean shots.
+func autoGenerate(ctx context.Context, t db.AutoTopic, scout func() (clean, fresh int, err error), generate func() error) error {
+	need := max(t.Min, monetize.PresetFor(t.Preset).MinShots)
+	clean, fresh := t.Clean, t.Fresh
+	var problem error
+	for round := 0; fresh < need && round < maxScoutRounds; round++ {
+		c, f, err := scout()
 		if err != nil {
-			return err
+			problem = err
+			break
 		}
-		if n < minShots {
-			return fmt.Errorf("clean shots %d/%d", n, minShots)
-		}
+		clean, fresh = c, f
 	}
 	if ctx.Err() != nil {
 		return ctx.Err()
+	}
+	if clean < need {
+		return errors.Join(fmt.Errorf("clean shots %d/%d", clean, need), problem)
 	}
 	return generate()
 }

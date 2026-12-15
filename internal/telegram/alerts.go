@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"strings"
 	"time"
 
 	"farms/internal/db"
@@ -15,7 +16,7 @@ func (b *Bot) Changes(ctx context.Context, s *db.Store, since time.Time) error {
 		return nil
 	}
 	rows, err := s.Reader().QueryContext(ctx, `
- SELECT v.id,b.name,coalesce(v.script_json,''),coalesce(v.duration_sec,0),v.status
+ SELECT v.id,b.name,coalesce(v.script_json,''),coalesce(v.duration_sec,0),v.status,v.qc_status,v.qc_report
  FROM variants v JOIN brands b ON b.id=v.brand_id
  WHERE v.status IN ('REVIEW_BUFFER','READY') AND v.updated_at>=?`, db.FormatTime(since))
 	if err != nil {
@@ -23,10 +24,18 @@ func (b *Bot) Changes(ctx context.Context, s *db.Store, since time.Time) error {
 	}
 	defer rows.Close()
 	for rows.Next() {
-		var id, name, script, state string
+		var id, name, script, state, verdict, report string
 		var dur float64
-		if err = rows.Scan(&id, &name, &script, &dur, &state); err != nil {
+		if err = rows.Scan(&id, &name, &script, &dur, &state, &verdict, &report); err != nil {
 			return err
+		}
+		if verdict == db.QCFailed && state == "REVIEW_BUFFER" {
+			var qc struct {
+				Reasons []string `json:"reasons"`
+			}
+			_ = json.Unmarshal([]byte(report), &qc)
+			b.Notify(ctx, "qc:"+id, fmt.Sprintf("QC FAIL · %s · %.1f с\n%s\n%s", name, dur, strings.Join(qc.Reasons, "\n"), id), id)
+			continue
 		}
 		var meta struct {
 			Hook  string `json:"hook_text"`

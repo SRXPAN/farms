@@ -44,7 +44,7 @@ func browserCommand(login bool, args []string, out, stderr io.Writer) int {
 		return fail(err)
 	}
 	defer store.Close()
-	svc := publisher.Service{Root: *root, Config: c, Store: store, LockPath: lock, Bot: telegram.New(c.TelegramBotToken, c.TelegramChatID)}
+	svc := publisher.Service{Root: *root, Config: c, Store: store, LockPath: lock, Bot: telegram.FromConfig(c)}
 	if login {
 		if err = svc.Login(ctx, opts.Account); err != nil {
 			return fail(err)

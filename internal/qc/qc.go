@@ -1,0 +1,138 @@
+// Package qc decides whether a rendered video may be published without a human looking at it.
+package qc
+
+import (
+	"context"
+	"fmt"
+	"os"
+	"strings"
+	"time"
+
+	"farms/internal/db"
+	"farms/internal/validator"
+)
+
+// The renderer normalizes speech to -14 LUFS with a -1 dB peak, so these levels are only reached
+// when the voice is missing or damaged.
+const (
+	minSizeBytes = 500 * 1024
+	minPeakDB    = -20
+	minMeanDB    = -40
+	maxBlackPart = 0.25
+	streamGapSec = 1.5
+	frameWidth   = 1080
+	frameHeight  = 1920
+)
+
+// Limits is the length expected from a video.
+type Limits struct {
+	Name           string
+	MinSec, MaxSec float64
+}
+
+// Check is one verified property. Detail is ready to be shown to the operator.
+type Check struct {
+	Name   string `json:"name"`
+	OK     bool   `json:"ok"`
+	Detail string `json:"detail"`
+}
+
+// Report is stored with the variant.
+type Report struct {
+	CheckedAt string   `json:"checked_at"`
+	Limits    string   `json:"limits"`
+	Checks    []Check  `json:"checks"`
+	Reasons   []string `json:"reasons"`
+	// DurationSec is the measured file length.
+	DurationSec float64 `json:"duration_sec"`
+}
+
+// Status is the verdict stored in qc_status.
+func (r Report) Status() string {
+	if len(r.Reasons) == 0 {
+		return db.QCPassed
+	}
+	return db.QCFailed
+}
+
+// Inspect runs every check, so one report names all problems. An error means the tools could not
+// run, not that the video is bad.
+func Inspect(ctx context.Context, run validator.RunFunc, video, subs string, l Limits, now time.Time) (Report, error) {
+	r := Report{CheckedAt: db.FormatTime(now), Reasons: []string{}, Limits: fmt.Sprintf("%s · %.0f–%.0f с", l.Name, l.MinSec, l.MaxSec)}
+	m, err := validator.Probe(ctx, run, video)
+	if err != nil {
+		return r, err
+	}
+	r.DurationSec = m.DurationSec
+	r.add("file", m.Problem == "" && m.SizeBytes > minSizeBytes, either(m.Problem, fmt.Sprintf("файл %d КБ", m.SizeBytes/1024)))
+	if m.SizeBytes == 0 || m.Problem != "" && m.Width == 0 {
+		return r, nil // nothing else can be measured
+	}
+	r.add("resolution", m.Width == frameWidth && m.Height == frameHeight, fmt.Sprintf("кадр %dx%d, потрібно %dx%d", m.Width, m.Height, frameWidth, frameHeight))
+	// The measured value is compared without rounding: 60.99 s does not qualify for rewards.
+	r.add("duration", m.DurationSec >= l.MinSec && m.DurationSec <= l.MaxSec, fmt.Sprintf("тривалість %.2f с, межі %.0f–%.0f с", m.DurationSec, l.MinSec, l.MaxSec))
+	r.audio(m)
+	r.picture(m)
+	cues := countCues(subs)
+	r.add("subtitles", cues > 0, fmt.Sprintf("реплік у субтитрах: %d", cues))
+	return r, nil
+}
+
+func (r *Report) audio(m validator.Media) {
+	switch {
+	case !m.HasAudio:
+		r.add("audio", false, "немає аудіодоріжки")
+	case m.PeakDB == nil:
+		r.add("audio", false, "аудіодоріжка порожня або повністю німа")
+	case *m.PeakDB < minPeakDB || m.MeanDB != nil && *m.MeanDB < minMeanDB:
+		r.add("audio", false, fmt.Sprintf("звук надто тихий, пік %.1f дБ", *m.PeakDB))
+	default:
+		r.add("audio", true, fmt.Sprintf("пік %.1f дБ", *m.PeakDB))
+	}
+}
+
+func (r *Report) picture(m validator.Media) {
+	switch {
+	case m.DurationSec > 0 && m.BlackSec > m.DurationSec*maxBlackPart:
+		r.add("picture", false, fmt.Sprintf("чорний екран %.1f с", m.BlackSec))
+	case m.VideoSec > 0 && m.DurationSec-m.VideoSec > streamGapSec:
+		r.add("picture", false, fmt.Sprintf("відеоряд коротший за звук на %.1f с", m.DurationSec-m.VideoSec))
+	default:
+		r.add("picture", m.Width > 0, "відеопотік")
+	}
+}
+
+func (r *Report) add(name string, ok bool, detail string) {
+	r.Checks = append(r.Checks, Check{name, ok, detail})
+	if !ok {
+		r.Reasons = append(r.Reasons, detail)
+	}
+}
+
+// countCues counts burned-in speech captions. The hook overlay alone does not make subtitles.
+func countCues(path string) int {
+	raw, err := os.ReadFile(path)
+	if err != nil {
+		return 0
+	}
+	n := 0
+	for _, line := range strings.Split(string(raw), "\n") {
+		event, ok := strings.CutPrefix(strings.TrimSpace(line), "Dialogue:")
+		if !ok {
+			continue
+		}
+		// Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
+		fields := strings.SplitN(event, ",", 10)
+		if len(fields) == 10 && strings.TrimSpace(fields[3]) != "Hook" && strings.TrimSpace(fields[9]) != "" {
+			n++
+		}
+	}
+	return n
+}
+
+func either(problem, detail string) string {
+	if problem != "" {
+		return problem
+	}
+	return detail
+}

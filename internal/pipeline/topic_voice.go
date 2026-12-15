@@ -1,0 +1,175 @@
+package pipeline
+
+import (
+	"context"
+	"encoding/json"
+	"fmt"
+	"math"
+	"os"
+	"path/filepath"
+	"strings"
+	"unicode"
+
+	"farms/internal/db"
+	"farms/internal/models"
+	"farms/internal/monetize"
+	"farms/internal/runner"
+)
+
+const (
+	minSegmentMs  = 400
+	maxRatePct    = 15  // a larger tempo change is audible
+	voiceSpareSec = 2.5 // distance kept from a preset bound after the correction
+)
+
+type ttsWord struct {
+	StartMs int64  `json:"start_ms"`
+	EndMs   int64  `json:"end_ms"`
+	Word    string `json:"word"`
+}
+
+type span struct{ StartMs, EndMs int64 }
+
+// storyVoice is the finished narration with scene bounds on its timeline.
+type storyVoice struct {
+	audioPath, wordsPath string
+	seconds              float64
+	spans                []span
+}
+
+// voiceStory synthesizes the narration and keeps its real length inside the preset: a script that
+// misses it slightly is spoken once more at another tempo, anything further off is rejected.
+// An empty error code means success.
+func (e *Engine) voiceStory(ctx context.Context, v db.Variant, sb topicStoryboard, workdir string, p monetize.Preset, sum *RunSummary) (storyVoice, models.CoreErrorCode, string) {
+	var out storyVoice
+	dir := filepath.Join(e.Root, "adapters", "mutator", "tts")
+	manifest, err := runner.LoadManifest(filepath.Join(dir, "adapter.json"))
+	if err != nil {
+		return out, models.CoreErrTransient, err.Error()
+	}
+	narration, brand := sb.narration(), v.BrandID
+	var data map[string]any
+	for rate, try := 0, 0; ; try++ {
+		tts, err := e.Runner.Execute(ctx, runner.Call{Manifest: manifest, AdapterDir: dir, Request: models.AdapterRequest{
+			JobID: db.TopicSourceID(sb.TopicID), Stage: models.StageMutator, SchemaVersion: "1.1", Workdir: workdir, BrandID: &brand,
+			Payload: map[string]any{"text": strings.Join(narration, " "), "language": v.Language, "voice": v.VoiceID, "rate": fmt.Sprintf("%+d%%", rate),
+				"provider": e.Config.TTSProvider, "scenes": narration, "local_models_dir": filepath.Join(e.Root, "tools", "models", "piper")},
+		}})
+		if err != nil {
+			return out, coreOr(tts.CoreErr), "TTS: " + tts.ErrorReason
+		}
+		data = tts.Result.Data
+		out.seconds = floatVal(data, "duration_ms") / 1000
+		if out.seconds >= p.MinVoiceSec && out.seconds <= p.MaxVoiceSec {
+			break
+		}
+		if rate = fitRate(out.seconds, p); try > 0 || rate == 0 {
+			return out, models.CoreErrContentRejected, fmt.Sprintf("озвучка %.1f с поза межами %.1f–%.1f с (%s)", out.seconds, p.MinVoiceSec, p.MaxVoiceSec, p.ID)
+		}
+	}
+	if strVal(data, "engine") == "piper" && e.Config.TTSProvider != "local" {
+		if e.alert != nil {
+			e.alert(ctx, "tts", "TTS fallback: Edge → Piper CPU")
+		}
+		e.warn(sum, "Edge TTS недоступний, озвучено локально через Piper", "variant_id", v.ID)
+	}
+	out.audioPath, out.wordsPath = strVal(data, "audio_path"), strVal(data, "words_path")
+	var words []ttsWord
+	raw, err := os.ReadFile(out.wordsPath)
+	if err != nil || json.Unmarshal(raw, &words) != nil || len(words) == 0 {
+		return out, models.CoreErrTransient, "TTS: invalid words.json"
+	}
+	counts, err := sceneWordCounts(data, narration, len(words))
+	if err != nil {
+		return out, models.CoreErrTransient, err.Error()
+	}
+	out.spans = sceneSpans(counts, words, int64(math.Round(out.seconds*1000)))
+	return out, "", ""
+}
+
+// fitRate returns the tempo change in percent that moves a narration inside the preset, or 0 when
+// the script itself has the wrong length.
+func fitRate(sec float64, p monetize.Preset) int {
+	target := p.MinVoiceSec + voiceSpareSec
+	if sec > p.MaxVoiceSec {
+		target = p.MaxVoiceSec - voiceSpareSec
+	}
+	rate := int(math.Round((sec/target - 1) * 100))
+	if rate < -maxRatePct || rate > maxRatePct {
+		return 0
+	}
+	return rate
+}
+
+// sceneWordCounts prefers the counts measured by the TTS adapter over counting words in the text.
+func sceneWordCounts(data map[string]any, narration []string, words int) ([]int, error) {
+	counts := make([]int, len(narration))
+	values, ok := data["scene_word_counts"].([]any)
+	if !ok {
+		for i, n := range narration {
+			counts[i] = len(spokenWords(n))
+		}
+		return counts, nil
+	}
+	if len(values) != len(counts) {
+		return nil, fmt.Errorf("TTS: invalid scene count")
+	}
+	total := 0
+	for i, val := range values {
+		n, ok := val.(float64)
+		if !ok || n < 1 || n != float64(int(n)) {
+			return nil, fmt.Errorf("TTS: invalid scene word count")
+		}
+		counts[i] = int(n)
+		total += counts[i]
+	}
+	if total != words {
+		return nil, fmt.Errorf("TTS: inconsistent scene boundaries")
+	}
+	return counts, nil
+}
+
+// sceneSpans maps scenes onto the narration timeline with TTS word timestamps: scene i starts at the
+// first word of its narration (scene 0 at 0) and ends where the next begins (last at audio end), so
+// every cut lands on a spoken word boundary. Spans are kept monotonic with >= minSegmentMs each.
+func sceneSpans(wordCounts []int, words []ttsWord, totalMs int64) []span {
+	n := len(wordCounts)
+	starts := make([]int64, n)
+	idx := 0
+	for i, wc := range wordCounts {
+		switch {
+		case i == 0:
+			starts[i] = 0
+		case len(words) > 0:
+			starts[i] = words[min(idx, len(words)-1)].StartMs
+		default:
+			starts[i] = totalMs * int64(i) / int64(n)
+		}
+		idx += wc
+	}
+	for i := 1; i < n; i++ {
+		lo := starts[i-1] + minSegmentMs
+		hi := totalMs - int64(n-i)*minSegmentMs
+		starts[i] = max(lo, min(starts[i], hi))
+	}
+	spans := make([]span, n)
+	for i := range spans {
+		end := totalMs
+		if i+1 < n {
+			end = starts[i+1]
+		}
+		spans[i] = span{StartMs: starts[i], EndMs: end}
+	}
+	return spans
+}
+
+// spokenWords counts tokens that contain a letter or digit (edge-tts WordBoundary granularity).
+func spokenWords(s string) []string {
+	var out []string
+	for _, tok := range strings.Fields(s) {
+		if strings.IndexFunc(tok, func(r rune) bool { return unicode.IsLetter(r) || unicode.IsDigit(r) }) >= 0 {
+			out = append(out, tok)
+		}
+	}
+	return out
+}

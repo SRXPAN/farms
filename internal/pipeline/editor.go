@@ -12,6 +12,7 @@ import (
 
 	"farms/internal/db"
 	"farms/internal/models"
+	"farms/internal/monetize"
 	"farms/internal/sanity"
 )
 
@@ -52,6 +53,7 @@ type StoryEditor struct {
 	Choices []Choice  `json:"choices"`
 	before  db.Variant
 	story   topicStoryboard
+	preset  monetize.Preset
 }
 
 func OpenStory(ctx context.Context, s *db.Store, id string) (StoryEditor, error) {
@@ -72,7 +74,7 @@ func OpenStory(ctx context.Context, s *db.Store, id string) (StoryEditor, error)
 	if err != nil {
 		return e, err
 	}
-	e.before = v.Variant
+	e.before, e.preset = v.Variant, monetize.PresetFor(v.DurationPreset)
 	e.Angle = b.AngleTitle
 	e.Edit.Revision = fmt.Sprintf("%x", sha256.Sum256([]byte(v.ID+v.UpdatedAt+v.Status+v.ScriptJSON)))
 	e.Edit.Hook = b.HookText
@@ -127,7 +129,7 @@ func (e StoryEditor) Prepare(root string, edit StoryEdit) (RenderPlan, error) {
 		return plan, errors.New("не вдалося завантажити Sanity Gate")
 	}
 	eng := Engine{Sanity: gate}
-	b, err = eng.validateStoryboard(b, len(positions), e.before.Language, storyTargetSec*130/60, storyTargetSec*160/60, nil)
+	b, err = eng.validateStoryboard(b, len(positions), e.before.Language, e.preset, nil)
 	if err != nil {
 		return plan, err
 	}

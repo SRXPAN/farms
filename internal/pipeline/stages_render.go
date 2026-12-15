@@ -9,10 +9,10 @@ import (
 	"farms/internal/db"
 	"farms/internal/llm"
 	"farms/internal/models"
+	"farms/internal/monetize"
 	"farms/internal/orchestrator"
 	"farms/internal/runner"
 	"farms/internal/sanity"
-	"farms/internal/validator"
 )
 
 type captionLLMOutput struct {
@@ -21,7 +21,7 @@ type captionLLMOutput struct {
 	Hashtags    []string `json:"hashtags"`
 }
 
-func (e *Engine) processPendingVariants(ctx context.Context, bootID string) error {
+func (e *Engine) processPendingVariants(ctx context.Context, bootID string, sum *RunSummary) error {
 	vars, err := e.Store.ListVariantsByStatus(ctx, string(models.VariantPending), e.now())
 	if err != nil {
 		return err
@@ -46,8 +46,21 @@ func (e *Engine) processPendingVariants(ctx context.Context, bootID string) erro
 		if clErr != nil || !claimed {
 			continue
 		}
-		brand, _ := e.Store.GetBrandByID(ctx, v.BrandID)
-		ctaMode, ctaText := resolveBrandCTA(ctx, e.Store, brand)
+		brand, err := e.Store.GetBrandByID(ctx, v.BrandID)
+		if err != nil {
+			return err
+		}
+		campaign := monetize.Slug(brand.UTMCampaign)
+		if campaign == "" {
+			campaign = monetize.Slug(brand.Slug)
+		}
+		plan, err := e.planVideo(ctx, brand, "", campaign)
+		if err != nil {
+			return err
+		}
+		if plan.warning != "" {
+			e.warn(sum, plan.warning)
+		}
 		clipText := e.sliceTranscriptText(clip)
 
 		capOut, _, gErr := llm.CompleteJSON(ctx, e.LLM, llm.GenerateRequest{
@@ -55,10 +68,13 @@ func (e *Engine) processPendingVariants(ctx context.Context, bootID string) erro
 			Prompt:   prompt,
 			Vars: map[string]string{
 				"language": v.Language, "brand_name": brand.Name, "niche": brand.Niche,
-				"persona_prompt": brand.PersonaPrompt, "cta_mode": ctaMode, "cta_text": ctaText,
-				"clip_transcript": clipText,
+				"persona_prompt": brand.PersonaPrompt, "cta_rule": plan.rule(), "clip_transcript": clipText,
 			},
 		}, func(res captionLLMOutput) (captionLLMOutput, error) {
+			if err := plan.check(res.HookText, res.CaptionText); err != nil {
+				return res, err
+			}
+			res.CaptionText = plan.caption(res.CaptionText)
 			h, hErr := e.Sanity.SanitizeAndCheck(res.HookText, sanity.CheckOptions{Language: v.Language})
 			if hErr != nil {
 				return res, hErr
@@ -79,7 +95,7 @@ func (e *Engine) processPendingVariants(ctx context.Context, bootID string) erro
 			continue
 		}
 		scriptRaw, _ := json.Marshal(capOut)
-		if sErr := e.Store.SaveVariantMutation(ctx, v.ID, "llm_hook", string(scriptRaw), e.now()); sErr != nil {
+		if sErr := e.Store.SaveVariantMutation(ctx, v.ID, "llm_hook", string(scriptRaw), plan.cta, e.now()); sErr != nil {
 			return sErr
 		}
 	}
@@ -87,26 +103,6 @@ func (e *Engine) processPendingVariants(ctx context.Context, bootID string) erro
 		_ = e.LLM.UnloadOllama(ctx)
 	}
 	return nil
-}
-
-func resolveBrandCTA(ctx context.Context, store *db.Store, brand db.Brand) (mode, text string) {
-	mode, text = "bio_link", brand.CTAText
-	accs, err := store.ListAccounts(ctx, brand.ID)
-	if err != nil {
-		return mode, text
-	}
-	for _, a := range accs {
-		if a.AccountStatus != string(models.AccountBanned) {
-			if a.CTAMode != "" {
-				mode = a.CTAMode
-			}
-			if a.CTATextOverride != nil && *a.CTATextOverride != "" {
-				text = *a.CTATextOverride
-			}
-			break
-		}
-	}
-	return mode, text
 }
 
 func (e *Engine) processMutatedVariants(ctx context.Context, bootID string, sum *RunSummary) error {
@@ -190,43 +186,6 @@ func (e *Engine) processMutatedVariants(ctx context.Context, bootID string, sum 
 			return sErr
 		}
 		sum.VariantsRendered++
-	}
-	return nil
-}
-
-func (e *Engine) processRenderedVariants(ctx context.Context, bootID string) error {
-	vars, err := e.Store.ListVariantsByStatus(ctx, string(models.VariantRendered), e.now())
-	if err != nil {
-		return err
-	}
-	for _, v := range vars {
-		if !e.inScope(v.ID) {
-			continue
-		}
-		if err := e.checkSpace(ctx); err != nil {
-			return err
-		}
-		claimed, clErr := e.Store.ClaimJob(ctx, db.TableVariants, v.ID, "RENDERED", "VALIDATING", bootID, e.now())
-		if clErr != nil || !claimed {
-			continue
-		}
-		vidPath := ""
-		if v.VideoPath != nil {
-			vidPath = *v.VideoPath
-		}
-		rep, vErr := validator.ValidateVideo(ctx, e.runCmd, vidPath, e.ValidatorOpts)
-		if vErr != nil {
-			_, _ = e.Store.RecordFailure(ctx, db.TableVariants, v.ID, "VALIDATING", models.CoreErrInvalidMedia, vErr.Error(), e.now())
-			continue
-		}
-		// meta.json must report the real file length measured by ffprobe, not the clip bounds.
-		if dErr := e.Store.RecordVariantDuration(ctx, v.ID, rep.DurationSec, e.now()); dErr != nil {
-			return dErr
-		}
-		brand, _ := e.Store.GetBrandByID(ctx, v.BrandID)
-		if _, cErr := e.Store.CompleteVariantValidation(ctx, v.ID, brand.AutoApprove, e.now()); cErr != nil {
-			return cErr
-		}
 	}
 	return nil
 }

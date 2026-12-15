@@ -60,14 +60,14 @@ func TestCLIOutboxConfirmApproveAndRunDryRun(t *testing.T) {
 
 	v, _, _ := store.CreateOrGetVariant(ctx, db.Variant{ClipID: clip.ID, BrandID: b.ID, RecipeID: "long_talking_basic", Language: "uk-UA"}, now)
 	_, _ = store.ClaimJob(ctx, db.TableVariants, v.ID, "PENDING", "MUTATING", "b1", now)
-	_ = store.SaveVariantMutation(ctx, v.ID, "hook", `{"caption_text":"Тест"}`, now)
+	_ = store.SaveVariantMutation(ctx, v.ID, "hook", `{"caption_text":"Тест"}`, db.VideoCTA{}, now)
 	_, _ = store.ClaimJob(ctx, db.TableVariants, v.ID, "MUTATED", "RENDERING", "b1", now)
 	vidFile := filepath.Join(root, "temp", "vid.mp4")
 	_ = os.MkdirAll(filepath.Dir(vidFile), 0o755)
 	_ = os.WriteFile(vidFile, []byte("mp4-bytes"), 0o644)
 	_ = store.SaveVariantRender(ctx, v.ID, vidFile, "", 25.0, now)
 	_, _ = store.ClaimJob(ctx, db.TableVariants, v.ID, "RENDERED", "VALIDATING", "b1", now)
-	_, _ = store.CompleteVariantValidation(ctx, v.ID, false, now) // REVIEW_BUFFER
+	_, _ = store.CompleteVariantQC(ctx, v.ID, db.QCPassed, false, "{}", 25, now) // REVIEW_BUFFER
 	_ = store.Close()
 
 	var out, errBuf bytes.Buffer

@@ -104,16 +104,26 @@ ORDER BY created_at ASC, id ASC`
 	return queryVariants(ctx, s.reader, q, status, FormatTime(now))
 }
 
-// SaveVariantMutation persists LLM script JSON and transitions MUTATING -> MUTATED.
-func (s *Store) SaveVariantMutation(ctx context.Context, id, hookType, scriptJSON string, now time.Time) error {
-	return s.updateVariantStep(ctx, `
+// SaveVariantMutation persists the LLM script with its CTA decision and transitions MUTATING -> MUTATED.
+func (s *Store) SaveVariantMutation(ctx context.Context, id, hookType, scriptJSON string, cta VideoCTA, now time.Time) error {
+	return s.WithWriteTx(ctx, func(conn *sql.Conn) error {
+		var brandID string
+		err := conn.QueryRowContext(ctx, `
 UPDATE variants
 SET hook_type = ?, script_json = ?, status = 'MUTATED',
     worker_boot_id = NULL, locked_at = NULL, error_code = NULL, error_reason = NULL, updated_at = ?
-WHERE id = ? AND status = 'MUTATING' RETURNING id`, hookType, scriptJSON, FormatTime(now), id)
+WHERE id = ? AND status = 'MUTATING' RETURNING brand_id`, hookType, scriptJSON, FormatTime(now), id).Scan(&brandID)
+		if errors.Is(err, sql.ErrNoRows) {
+			return errVariantState
+		} else if err != nil {
+			return err
+		}
+		return saveCTA(ctx, conn, id, brandID, cta)
+	})
 }
 
 // SaveVariantRender persists rendered video/cover paths and transitions RENDERING -> RENDERED.
+// A new file always needs a new quality check.
 func (s *Store) SaveVariantRender(ctx context.Context, id, videoPath, coverPath string, durationSec float64, now time.Time) error {
 	var cov any
 	if strings.TrimSpace(coverPath) != "" {
@@ -121,22 +131,9 @@ func (s *Store) SaveVariantRender(ctx context.Context, id, videoPath, coverPath 
 	}
 	return s.updateVariantStep(ctx, `
 UPDATE variants
-SET video_path = ?, cover_path = ?, duration_sec = ?, status = 'RENDERED',
+SET video_path = ?, cover_path = ?, duration_sec = ?, status = 'RENDERED', qc_status = 'PENDING', qc_report = '{}',
     worker_boot_id = NULL, locked_at = NULL, error_code = NULL, error_reason = NULL, updated_at = ?
 WHERE id = ? AND status = 'RENDERING' RETURNING id`, videoPath, cov, durationSec, FormatTime(now), id)
-}
-
-// CompleteVariantValidation transitions VALIDATING -> READY (if autoApprove) or REVIEW_BUFFER.
-func (s *Store) CompleteVariantValidation(ctx context.Context, id string, autoApprove bool, now time.Time) (string, error) {
-	target := string(models.VariantReviewBuffer)
-	if autoApprove {
-		target = string(models.VariantReady)
-	}
-	err := s.updateVariantStep(ctx, `
-UPDATE variants
-SET status = ?, worker_boot_id = NULL, locked_at = NULL, error_code = NULL, error_reason = NULL, updated_at = ?
-WHERE id = ? AND status = 'VALIDATING' RETURNING id`, target, FormatTime(now), id)
-	return target, err
 }
 
 // ApproveVariant transitions a variant from REVIEW_BUFFER -> READY.
@@ -146,11 +143,13 @@ UPDATE variants SET status = 'READY', updated_at = ?
 WHERE id = ? AND status = 'REVIEW_BUFFER' RETURNING id`, FormatTime(now), id)
 }
 
+var errVariantState = errors.New("варіант у потрібному статусі не знайдено")
+
 func (s *Store) updateVariantStep(ctx context.Context, query string, args ...any) error {
 	return s.WithWriteTx(ctx, func(conn *sql.Conn) error {
 		var retID string
 		if err := conn.QueryRowContext(ctx, query, args...).Scan(&retID); errors.Is(err, sql.ErrNoRows) {
-			return errors.New("варіант у потрібному статусі не знайдено")
+			return errVariantState
 		} else {
 			return err
 		}

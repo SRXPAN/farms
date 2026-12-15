@@ -68,7 +68,7 @@ func TestPhase2PipelineAndOutboxLifecycle(t *testing.T) {
 		t.Fatalf("CreateOrGetVariant failed: existed=%v err=%v", vExisted, err)
 	}
 	_, _ = store.ClaimJob(ctx, TableVariants, v.ID, "PENDING", "MUTATING", "b1", now)
-	if err := store.SaveVariantMutation(ctx, v.ID, "bold_statement", `{"caption_text":"Привіт!"}`, now); err != nil {
+	if err := store.SaveVariantMutation(ctx, v.ID, "bold_statement", `{"caption_text":"Привіт!"}`, VideoCTA{}, now); err != nil {
 		t.Fatal(err)
 	}
 	_, _ = store.ClaimJob(ctx, TableVariants, v.ID, "MUTATED", "RENDERING", "b1", now)
@@ -76,7 +76,7 @@ func TestPhase2PipelineAndOutboxLifecycle(t *testing.T) {
 		t.Fatal(err)
 	}
 	_, _ = store.ClaimJob(ctx, TableVariants, v.ID, "RENDERED", "VALIDATING", "b1", now)
-	st, err := store.CompleteVariantValidation(ctx, v.ID, false, now)
+	st, err := store.CompleteVariantQC(ctx, v.ID, QCPassed, false, "{}", 29.5, now)
 	if err != nil || st != "REVIEW_BUFFER" {
 		t.Fatalf("expected REVIEW_BUFFER, got %s err=%v", st, err)
 	}

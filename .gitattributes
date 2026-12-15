@@ -2,3 +2,5 @@
 *.go text eol=lf
 # Batch-скрипти Windows потребують CRLF.
 *.bat text eol=crlf
+# Windows PowerShell 5.1 читає кирилицю лише з BOM, переноси рядків CRLF.
+*.ps1 text eol=crlf

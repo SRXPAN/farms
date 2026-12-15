@@ -22,8 +22,7 @@
       field('Персона', el('textarea', { name: 'persona_prompt', rows: 2, placeholder: 'Concise tech educator' }), true),
       field('CTA текст', el('input', { name: 'cta_text', placeholder: 'Link in bio' })),
       field('Offer URL', el('input', { name: 'offer_url', type: 'url', placeholder: 'https://…' })),
-      el('label', { class: 'check full' }, el('input', { type: 'checkbox', name: 'auto_approve' }),
-        'Auto-approve (без ручного Approve у REVIEW_BUFFER)'),
+      ...FW.policyFields({ target_duration_preset: 'short_40s', cta_rotation_mode: 'ratio_80_20', auto_approve_policy: 'manual' }),
       el('div', { class: 'full' }, el('button', { class: 'btn primary', type: 'submit', text: 'Створити бренд' })),
     );
   }
@@ -119,7 +118,9 @@
         { label: 'Мова', render: (x) => x.language },
         { label: 'Таймзона', render: (x) => x.target_timezone },
         { label: 'Ніша', render: (x) => x.niche },
-        { label: 'Auto-approve', render: (x) => (x.auto_approve ? 'так' : 'ні') },
+        { label: 'Монетизація та схвалення', render: (x) => el('div', {}, FW.policyEditor('/api/brands/' + x.id + '/policy', x),
+          x.cta_rotation_mode === 'ratio_80_20' && (x.cta_text || x.offer_url)
+            && el('span', { class: 'muted small', text: 'Наступний ролик ' + (x.cta_slot % 5 + 1) + ' з 5, CTA у п’ятому' })) },
         { label: 'Статус', render: (x) => FW.badge(x.status) },
         { label: '', render: (x) => x.status === 'ACTIVE'
           ? actionBtn('Pause', () => api('POST', '/api/brands/' + x.id + '/status', { status: 'PAUSED' }))

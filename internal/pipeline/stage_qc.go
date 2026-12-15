@@ -1,0 +1,86 @@
+package pipeline
+
+import (
+	"context"
+	"encoding/json"
+	"path/filepath"
+
+	"farms/internal/db"
+	"farms/internal/models"
+	"farms/internal/monetize"
+	"farms/internal/qc"
+)
+
+// processRenderedVariants checks finished files. Videos that pass and belong to a brand or topic
+// with auto_approve_policy=qc_pass become READY, everything else waits in REVIEW_BUFFER.
+func (e *Engine) processRenderedVariants(ctx context.Context, bootID string) error {
+	vars, err := e.Store.ListVariantsByStatus(ctx, string(models.VariantRendered), e.now())
+	if err != nil {
+		return err
+	}
+	for _, v := range vars {
+		if !e.inScope(v.ID) {
+			continue
+		}
+		if err := e.checkSpace(ctx); err != nil {
+			return err
+		}
+		claimed, clErr := e.Store.ClaimJob(ctx, db.TableVariants, v.ID, "RENDERED", "VALIDATING", bootID, e.now())
+		if clErr != nil || !claimed {
+			continue
+		}
+		if err := e.checkQuality(ctx, v); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func (e *Engine) checkQuality(ctx context.Context, v db.Variant) error {
+	limits, topicID, err := e.qcLimits(ctx, v)
+	if err != nil {
+		return err
+	}
+	video, subs := "", ""
+	if v.VideoPath != nil {
+		video = *v.VideoPath
+		subs = filepath.Join(filepath.Dir(video), "subs.ass")
+	}
+	rep, err := qc.Inspect(ctx, e.runCmd, video, subs, limits, e.now())
+	if ctx.Err() != nil {
+		return ctx.Err() // interrupted, recovery repeats the check
+	}
+	if err != nil { // ffmpeg could not run, which says nothing about the video
+		_, err = e.Store.RecordFailure(ctx, db.TableVariants, v.ID, "VALIDATING", models.CoreErrTransient, err.Error(), e.now())
+		return err
+	}
+	policy, err := e.Store.PolicyFor(ctx, v.BrandID, topicID)
+	if err != nil {
+		return err
+	}
+	raw, err := json.Marshal(rep)
+	if err != nil {
+		return err
+	}
+	// The stored length is the one measured in the file, not the clip bounds.
+	_, err = e.Store.CompleteVariantQC(ctx, v.ID, rep.Status(), policy.Approve == monetize.ApproveQC, string(raw), rep.DurationSec, e.now())
+	return err
+}
+
+// qcLimits uses the preset a topic script was written for. Donor clips keep the validator range.
+func (e *Engine) qcLimits(ctx context.Context, v db.Variant) (l qc.Limits, topicID string, err error) {
+	if v.RecipeID != db.TopicRecipeID {
+		o := e.ValidatorOpts.WithDefaults()
+		// Cuts land on whole frames, so a 60 s clip may measure slightly more.
+		return qc.Limits{Name: "clip", MinSec: o.MinDurationSec, MaxSec: o.MaxDurationSec + 0.5}, "", nil
+	}
+	p, err := e.Store.VariantPreset(ctx, v.ID)
+	if err != nil {
+		return l, "", err
+	}
+	var story struct {
+		TopicID string `json:"topic_id"`
+	}
+	_ = json.Unmarshal([]byte(v.ScriptJSON), &story)
+	return qc.Limits{Name: p.ID, MinSec: p.MinVideoSec, MaxSec: p.MaxVideoSec}, story.TopicID, nil
+}

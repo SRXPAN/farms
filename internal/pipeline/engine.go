@@ -134,7 +134,7 @@ func (e *Engine) RunOnce(ctx context.Context, bootID string, dryRun bool) (RunSu
 	if err := e.processPendingClips(ctx, bootID, &sum); err != nil {
 		return sum, err
 	}
-	if err := e.processPendingVariants(ctx, bootID); err != nil {
+	if err := e.processPendingVariants(ctx, bootID, &sum); err != nil {
 		return sum, err
 	}
 	if err := e.processMutatedVariants(ctx, bootID, &sum); err != nil {

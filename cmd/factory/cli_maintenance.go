@@ -42,7 +42,7 @@ func maintenance(command string, args []string, out, stderr io.Writer) int {
 	}
 	defer s.Close()
 	ctx := context.Background()
-	bot := telegram.New(c.TelegramBotToken, c.TelegramChatID)
+	bot := telegram.FromConfig(c)
 	if command == "backup" {
 		name, err := backup.Create(ctx, s, *root, c.BackupKeepCount)
 		if err != nil {

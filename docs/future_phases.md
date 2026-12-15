@@ -106,7 +106,9 @@ Instagram Graph API / Threads API для бізнес/креатор-акаун�
 
 ---
 
-## Фаза 6 — Фізична Android-ферма (`V2 Hardware`)
+## Фаза 6, Блок 6B — Фізична Android-ферма (`V2 Hardware`)
+Блок 6A (пасивний режим і монетизація) реалізовано, опис у `CLAUDE.md` §5.4. Нижче лише обсяг 6B.
+
 - Драйвер `android-adb`: `adbutils` + `uiautomator2` + `config/android_selectors.json` + `scrcpy -s {adb_serial}`; `ADB_DEVICE_LOCKS[serial]`.
 - Мережа: пріоритет — реальні SIM із ротацією IP через режим польоту (`adb shell cmd connectivity airplane-mode enable|disable`) або Wi-Fi через OpenWrt-роутер із `sing-box`/`Clash` (проксі на рівні роутера, без детектованого `tun0`); VPN/TUN — лише резерв.
 - Живлення 24/7: керований USB-хаб (`uhubctl`), розумні розетки або `root + ACC` (заряд `40..80%`, при `> 42°C` — пауза й вимкнення живлення); телеметрія кожні 15 хв.

@@ -99,7 +99,7 @@ func growthCLI(args []string, out, stderr io.Writer) int {
 		return fail(err)
 	}
 	defer store.Close()
-	bot := telegram.New(cfg.TelegramBotToken, cfg.TelegramChatID)
+	bot := telegram.FromConfig(cfg)
 	logger, closer, e := events.NewLogger(filepath.Join(abs, "logs", "factory.log"), events.NewRedactor(cfg.SecretValues("META_ACCESS_TOKEN")...), stderr)
 	if e != nil {
 		logger = slog.New(slog.NewTextHandler(io.Discard, nil))

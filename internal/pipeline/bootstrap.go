@@ -2,6 +2,7 @@ package pipeline
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"log/slog"
 	"os"
@@ -55,7 +56,7 @@ func withLockedEngine(ctx context.Context, o PassOptions, fn func(eng *Engine, b
 		return fmt.Errorf("factory.lock зайнятий (інший run/ui вже працює): %w", err)
 	}
 	if o.Bot == nil {
-		o.Bot = telegram.New(o.Config.TelegramBotToken, o.Config.TelegramChatID)
+		o.Bot = telegram.FromConfig(o.Config)
 	}
 	if !o.DryRun && o.Bot != nil {
 		defer o.Bot.Changes(ctx, o.Store, time.Now())
@@ -68,12 +69,9 @@ func withLockedEngine(ctx context.Context, o PassOptions, fn func(eng *Engine, b
 		}
 	}
 
-	if err := o.Store.RecoverBrowser(ctx, time.Now()); err != nil {
-		return err
-	}
 	bootID := fmt.Sprintf("run-%d-%d", os.Getpid(), time.Now().UnixNano())
-	if _, rErr := o.Store.RecoverStuckJobs(ctx, bootID, time.Now(), 30*time.Minute); rErr != nil {
-		return fmt.Errorf("RecoverStuckJobs: %w", rErr)
+	if _, err := recoverLocked(ctx, o, bootID); err != nil {
+		return fmt.Errorf("відновлення перерваних задач: %w", err)
 	}
 	eng, bus, err := BuildEngine(ctx, o.Root, o.Config, o.Store, o.Logger)
 	if err != nil {
@@ -90,6 +88,29 @@ func withLockedEngine(ctx context.Context, o PassOptions, fn func(eng *Engine, b
 		o.Logger.Warn("помилка очищення старих подій", "err", pErr)
 	}
 	return nil
+}
+
+// RecoverStartup returns work interrupted by a power loss or reboot to its last checkpoint before
+// the first job starts. A busy factory.lock means that another process is alive and still working.
+func RecoverStartup(ctx context.Context, o PassOptions) (db.StartupReport, error) {
+	lock, err := db.AcquireDaemonLock(o.LockPath)
+	if errors.Is(err, db.ErrDaemonAlreadyRunning) {
+		return db.StartupReport{}, nil
+	} else if err != nil {
+		return db.StartupReport{}, err
+	}
+	defer lock.Release()
+	root := absRoot(o.Root)
+	return recoverLocked(ctx, o, fmt.Sprintf("start-%d-%d", os.Getpid(), time.Now().UnixNano()),
+		filepath.Join(root, "temp"), filepath.Join(root, "data", "cache"))
+}
+
+func recoverLocked(ctx context.Context, o PassOptions, bootID string, scanDirs ...string) (db.StartupReport, error) {
+	r, err := o.Store.RecoverStartup(ctx, bootID, time.Now(), scanDirs...)
+	if err == nil && r.Check > 0 {
+		o.Bot.Notify(ctx, "publisher:recovery", fmt.Sprintf("ACTION_REQUIRED · перервані відправлення: %d. Перевірте результат у Studio.", r.Check), "")
+	}
+	return r, err
 }
 
 // absRoot makes the project root absolute. Adapters run with cwd = their own folder, so every

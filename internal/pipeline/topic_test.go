@@ -18,6 +18,7 @@ import (
 	"farms/internal/db"
 	"farms/internal/llm"
 	"farms/internal/models"
+	"farms/internal/monetize"
 	"farms/internal/orchestrator"
 	"farms/internal/recipes"
 	"farms/internal/runner"
@@ -35,6 +36,12 @@ func writeResult(data map[string]any) {
 func helperTopicScout(req models.AdapterRequest) {
 	dir, _ := req.Payload["shots_dir"].(string)
 	start := int(req.Payload["start_n"].(float64))
+	if os.Getenv("PIPE_SCOUT_EMPTY") != "" {
+		b, _ := json.Marshal(models.AdapterResult{Type: "result", ErrorCode: "INVALID_MEDIA", ErrorReason: "не вдалося нарізати жодного плану",
+			Data: map[string]any{"videos": []any{map[string]any{"url": "https://youtu.be/teaser"}}}})
+		_, _ = os.Stdout.Write(append(b, '\n'))
+		os.Exit(1)
+	}
 	_ = os.MkdirAll(filepath.Join(dir, "thumbs"), 0o755)
 	var shots []map[string]any
 	for i := 0; i < 8; i++ {
@@ -48,12 +55,17 @@ func helperTopicScout(req models.AdapterRequest) {
 	sheet := filepath.Join(filepath.Dir(dir), "sheets", "sheet_0001.jpg")
 	_ = os.MkdirAll(filepath.Dir(sheet), 0o755)
 	_ = os.WriteFile(sheet, []byte("\xff\xd8sheet"), 0o644)
-	writeResult(map[string]any{"videos": []any{map[string]any{"id": "gta6"}}, "shots": shots,
+	writeResult(map[string]any{"videos": []any{map[string]any{"id": "gta6", "url": "https://youtu.be/gta6"}}, "shots": shots,
 		"sheets": []any{map[string]any{"path": sheet, "first_n": start, "count": 8}}})
 }
 
-// helperTTS mocks adapters/mutator/tts: 300 ms per word.
+// helperTTS mocks adapters/mutator/tts: 300 ms per word at the normal rate.
 func helperTTS(req models.AdapterRequest) {
+	rate := 0
+	if _, err := fmt.Sscanf(req.Payload["rate"].(string), "%d%%", &rate); err != nil {
+		panic(err)
+	}
+	ms := 30000 / (100 + rate)
 	text, _ := req.Payload["text"].(string)
 	scenes := req.Payload["scenes"].([]any)
 	counts := make([]int, len(scenes))
@@ -65,13 +77,13 @@ func helperTTS(req models.AdapterRequest) {
 	}
 	var words []map[string]any
 	for i, w := range strings.Fields(text) {
-		words = append(words, map[string]any{"start_ms": i * 300, "end_ms": i*300 + 250, "word": w})
+		words = append(words, map[string]any{"start_ms": i * ms, "end_ms": i*ms + ms - 50, "word": w})
 	}
 	audio, wordsPath := filepath.Join(req.Workdir, "narration.mp3"), filepath.Join(req.Workdir, "words.json")
 	_ = os.WriteFile(audio, []byte("mp3"), 0o644)
 	raw, _ := json.Marshal(words)
 	_ = os.WriteFile(wordsPath, raw, 0o644)
-	writeResult(map[string]any{"audio_path": audio, "words_path": wordsPath, "duration_ms": len(words)*300 + 200, "scene_word_counts": counts})
+	writeResult(map[string]any{"audio_path": audio, "words_path": wordsPath, "duration_ms": len(words)*ms + 200, "scene_word_counts": counts})
 }
 
 const storyScene16 = "the new city is alive and you can feel it in every street of the map"
@@ -293,22 +305,23 @@ func TestValidateStoryboardRules(t *testing.T) {
 	for i := range ok.Scenes {
 		ok.Scenes[i] = storyScene{Narration: storyScene16, Shot: i + 1}
 	}
-	if _, err := e.validateStoryboard(ok, 8, "en-US", 86, 106, nil); err != nil {
+	short := monetize.PresetFor(monetize.Short40)
+	if _, err := e.validateStoryboard(ok, 8, "en-US", short, nil); err != nil {
 		t.Fatalf("valid storyboard rejected: %v", err)
 	}
 	dup := ok
 	dup.Scenes = append([]storyScene(nil), ok.Scenes...)
 	dup.Scenes[1].Shot = 1
-	if _, err := e.validateStoryboard(dup, 8, "en-US", 86, 106, nil); err == nil {
+	if _, err := e.validateStoryboard(dup, 8, "en-US", short, nil); err == nil {
 		t.Error("a repeated shot must be rejected")
 	}
-	if _, err := e.validateStoryboard(ok, 5, "en-US", 86, 106, nil); err == nil {
+	if _, err := e.validateStoryboard(ok, 5, "en-US", short, nil); err == nil {
 		t.Error("shot numbers beyond the offered pool must be rejected")
 	}
-	if _, err := e.validateStoryboard(ok, 8, "en-US", 200, 250, nil); err == nil {
-		t.Error("narration outside the word budget must be rejected")
+	if _, err := e.validateStoryboard(ok, 8, "en-US", monetize.PresetFor(monetize.Rewards70), nil); err == nil {
+		t.Error("a 40 s script must not pass for a 70 s video")
 	}
-	if _, err := e.validateStoryboard(ok, 8, "en-US", 86, 106, []db.TopicAngle{{AngleTitle: "map size"}}); err == nil {
+	if _, err := e.validateStoryboard(ok, 8, "en-US", short, []db.TopicAngle{{AngleTitle: "map size"}}); err == nil {
 		t.Error("an already used angle must be rejected")
 	}
 }

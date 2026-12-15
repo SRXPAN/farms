@@ -5,6 +5,8 @@ import (
 	"database/sql"
 	"fmt"
 	"time"
+
+	"farms/internal/monetize"
 )
 
 // TopicRecipeID is the recipe of Topic-First Autopilot videos.
@@ -21,10 +23,17 @@ func TopicSourceID(topicID string) string { return "src_" + topicID }
 // CreateTopicVideo creates the synthetic source (once per topic), a READY clip slot and a MUTATED
 // variant carrying the storyboard JSON. The next pipeline pass renders it (TTS + multi_scene).
 func (s *Store) CreateTopicVideo(ctx context.Context, t Topic, voiceID, storyboardJSON string, now time.Time) (Variant, error) {
-	return s.CreateStoryboard(ctx, t, voiceID, storyboardJSON, false, now)
+	return s.CreateStoryboard(ctx, t, Storyboard{VoiceID: voiceID, Script: storyboardJSON, Preset: monetize.Short40}, now)
 }
 
-func (s *Store) CreateStoryboard(ctx context.Context, t Topic, voiceID, storyboardJSON string, hold bool, now time.Time) (Variant, error) {
+// Storyboard is a finished script with the length and CTA decision it was written for.
+type Storyboard struct {
+	VoiceID, Script, Preset string
+	Hold                    bool // operator draft, skipped by automatic passes
+	CTA                     VideoCTA
+}
+
+func (s *Store) CreateStoryboard(ctx context.Context, t Topic, b Storyboard, now time.Time) (Variant, error) {
 	ts := FormatTime(now)
 	srcID := TopicSourceID(t.ID)
 	var v Variant
@@ -48,14 +57,16 @@ VALUES(?, ?, ?, ?, ?, 'READY', ?, ?)`, clipID, srcID, seq*1000, seq*1000+999, To
 		}
 		v = Variant{
 			ID: "var_" + shortHashHex(clipID+":"+t.BrandID, 10), ClipID: clipID, BrandID: t.BrandID,
-			RecipeID: TopicRecipeID, Language: t.Language, HookType: "topic_storyboard", VoiceID: voiceID,
-			TemplateID: "default", ScriptJSON: storyboardJSON, Status: "MUTATED", CreatedAt: ts, UpdatedAt: ts,
+			RecipeID: TopicRecipeID, Language: t.Language, HookType: "topic_storyboard", VoiceID: b.VoiceID,
+			TemplateID: "default", ScriptJSON: b.Script, Status: "MUTATED", CreatedAt: ts, UpdatedAt: ts,
 		}
-		_, err := conn.ExecContext(ctx, `
-INSERT INTO variants(id, clip_id, brand_id, recipe_id, language, hook_type, voice_id, template_id, script_json, status, created_at, updated_at, storyboard_hold)
-VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, 'MUTATED', ?, ?, ?)`,
-			v.ID, v.ClipID, v.BrandID, v.RecipeID, v.Language, v.HookType, v.VoiceID, v.TemplateID, v.ScriptJSON, ts, ts, hold)
-		return err
+		if _, err := conn.ExecContext(ctx, `
+INSERT INTO variants(id, clip_id, brand_id, recipe_id, language, hook_type, voice_id, template_id, script_json, status, created_at, updated_at, storyboard_hold, duration_preset)
+VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, 'MUTATED', ?, ?, ?, ?)`,
+			v.ID, v.ClipID, v.BrandID, v.RecipeID, v.Language, v.HookType, v.VoiceID, v.TemplateID, v.ScriptJSON, ts, ts, b.Hold, b.Preset); err != nil {
+			return err
+		}
+		return saveCTA(ctx, conn, v.ID, v.BrandID, b.CTA)
 	})
 	return v, err
 }

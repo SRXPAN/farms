@@ -58,7 +58,7 @@ func (e Engine) runScoped(ctx context.Context, bootID string, ids []string, pend
 		e.scope[id] = true
 	}
 	if pending {
-		if err := e.processPendingVariants(ctx, bootID); err != nil {
+		if err := e.processPendingVariants(ctx, bootID, &sum); err != nil {
 			return sum, err
 		}
 	}

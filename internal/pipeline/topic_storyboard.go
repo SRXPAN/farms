@@ -10,17 +10,11 @@ import (
 
 	"farms/internal/db"
 	"farms/internal/llm"
+	"farms/internal/monetize"
 	"farms/internal/sanity"
 )
 
-// Storyboard limits: ~40 s of voice at 130..160 words/min, 5..10 scenes, enough distinct shots.
-const (
-	storyTargetSec = 40
-	storyMinScenes = 5
-	storyMaxScenes = 10
-	storyMinShots  = 6
-	storyMaxShots  = 60 // least-used clean shots offered to the LLM
-)
+const storyMaxShots = 60 // least-used clean shots offered to the LLM
 
 type storyScene struct {
 	Narration string `json:"narration"`
@@ -66,9 +60,6 @@ func (e *Engine) generateStories(ctx context.Context, topicID string, count int,
 	if err != nil {
 		return res, err
 	}
-	if len(pool) < storyMinShots {
-		return res, fmt.Errorf("замало чистих планів (%d < %d): запустіть Scout Footage або позначте шоти як добрі в галереї", len(pool), storyMinShots)
-	}
 	pool = pool[:min(len(pool), storyMaxShots)]
 	feedback, err := e.Store.Feedback(ctx, t.BrandID)
 	if err != nil {
@@ -78,11 +69,21 @@ func (e *Engine) generateStories(ctx context.Context, topicID string, count int,
 	if err != nil {
 		return res, err
 	}
-	minW, maxW := storyTargetSec*130/60, storyTargetSec*160/60
 
 	for i := 0; i < count; i++ {
 		if err := e.checkSpace(ctx); err != nil {
 			return res, err
+		}
+		plan, pErr := e.planVideo(ctx, brand, t.ID, monetize.Slug(t.Query))
+		if pErr != nil {
+			return res, pErr
+		}
+		preset := monetize.PresetFor(plan.Preset)
+		if len(pool) < preset.MinShots {
+			return res, fmt.Errorf("замало чистих планів (%d < %d): запустіть Scout Footage або позначте шоти як добрі в галереї", len(pool), preset.MinShots)
+		}
+		if plan.warning != "" {
+			res.Warnings = append(res.Warnings, plan.warning)
 		}
 		angles, aErr := e.Store.ListTopicAngles(ctx, t.ID)
 		if aErr != nil {
@@ -91,13 +92,17 @@ func (e *Engine) generateStories(ctx context.Context, topicID string, count int,
 		vars := map[string]string{
 			"brand_name": brand.Name, "niche": brand.Niche, "persona_prompt": orDash(brand.PersonaPrompt),
 			"topic": t.Query, "language": t.Language, "fresh_context": freshContext(pool),
-			"used_angles": storyMemory(angles, feedback), "shots": shotMenu(pool), "min_words": fmt.Sprint(minW),
-			"max_words": fmt.Sprint(maxW), "target_sec": fmt.Sprint(storyTargetSec), "min_scenes": fmt.Sprint(storyMinScenes),
-			"max_scenes": fmt.Sprint(storyMaxScenes), "cta_text": orDash(brand.CTAText),
+			"used_angles": storyMemory(angles, feedback), "shots": shotMenu(pool), "min_words": fmt.Sprint(preset.MinWords),
+			"max_words": fmt.Sprint(preset.MaxWords), "target_sec": fmt.Sprint(preset.TargetSec), "min_scenes": fmt.Sprint(preset.MinScenes),
+			"max_scenes": fmt.Sprint(min(preset.MaxScenes, len(pool))), "cta_rule": plan.rule(),
 		}
 		sb, _, gErr := llm.CompleteJSON(ctx, e.LLM, llm.GenerateRequest{Prompt: prompt, Vars: vars},
 			func(s topicStoryboard) (topicStoryboard, error) {
-				return e.validateStoryboard(s, len(pool), t.Language, minW, maxW, angles)
+				if err := plan.check(append(s.narration(), s.HookText, s.CaptionText)...); err != nil {
+					return s, err
+				}
+				s.CaptionText = plan.caption(s.CaptionText)
+				return e.validateStoryboard(s, len(pool), t.Language, preset, angles)
 			})
 		if gErr != nil {
 			return res, fmt.Errorf("сценарій %d/%d: %w", i+1, count, gErr)
@@ -108,7 +113,8 @@ func (e *Engine) generateStories(ctx context.Context, topicID string, count int,
 			sb.ShotIDs[k] = pool[sc.Shot-1].ID
 		}
 		raw, _ := json.Marshal(sb)
-		v, cErr := e.Store.CreateStoryboard(ctx, t, brand.VoiceID, string(raw), hold, e.now())
+		v, cErr := e.Store.CreateStoryboard(ctx, t, db.Storyboard{VoiceID: brand.VoiceID, Script: string(raw),
+			Preset: preset.ID, Hold: hold, CTA: plan.cta}, e.now())
 		if cErr != nil {
 			return res, cErr
 		}
@@ -121,11 +127,20 @@ func (e *Engine) generateStories(ctx context.Context, topicID string, count int,
 	return res, nil
 }
 
-// validateStoryboard enforces structure, shot uniqueness, word budget, a new angle and the
+// narration returns the spoken text of every scene.
+func (s topicStoryboard) narration() []string {
+	out := make([]string, len(s.Scenes))
+	for i, sc := range s.Scenes {
+		out[i] = strings.TrimSpace(sc.Narration)
+	}
+	return out
+}
+
+// validateStoryboard enforces structure, shot uniqueness, the length of the preset, a new angle and the
 // Content Sanity Gate (language, refusals, blacklist euphemisms) on every spoken/on-screen text.
-func (e *Engine) validateStoryboard(s topicStoryboard, shots int, lang string, minW, maxW int, used []db.TopicAngle) (topicStoryboard, error) {
-	if strings.TrimSpace(s.AngleTitle) == "" || len(s.Scenes) < storyMinScenes-1 || len(s.Scenes) > storyMaxScenes+2 {
-		return s, fmt.Errorf("потрібні angle_title і %d..%d сцен, отримано %d", storyMinScenes, storyMaxScenes, len(s.Scenes))
+func (e *Engine) validateStoryboard(s topicStoryboard, shots int, lang string, p monetize.Preset, used []db.TopicAngle) (topicStoryboard, error) {
+	if strings.TrimSpace(s.AngleTitle) == "" || len(s.Scenes) < p.AcceptMinScenes || len(s.Scenes) > p.AcceptMaxScenes {
+		return s, fmt.Errorf("потрібні angle_title і %d..%d сцен, отримано %d", p.MinScenes, p.MaxScenes, len(s.Scenes))
 	}
 	for _, a := range used {
 		if strings.EqualFold(strings.TrimSpace(a.AngleTitle), strings.TrimSpace(s.AngleTitle)) {
@@ -145,8 +160,8 @@ func (e *Engine) validateStoryboard(s topicStoryboard, shots int, lang string, m
 		}
 		words += len(spokenWords(sc.Narration))
 	}
-	if words < minW*8/10 || words > maxW*12/10 {
-		return s, fmt.Errorf("озвучка %d слів, потрібно %d..%d", words, minW, maxW)
+	if words < p.AcceptMinWords || words > p.AcceptMaxWords {
+		return s, fmt.Errorf("озвучка %d слів, потрібно %d..%d", words, p.MinWords, p.MaxWords)
 	}
 	if e.Sanity == nil {
 		return s, nil

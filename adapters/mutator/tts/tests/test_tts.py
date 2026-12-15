@@ -134,7 +134,8 @@ def test_auto_to_cpu_contract(tmp_path, monkeypatch, capsys):
         raise ConnectionError("NoAudioReceived")
 
     class Voice:
-        def synthesize(self, text):
+        def synthesize(self, text, tempo=None):
+            assert tempo is None
             yield types.SimpleNamespace(sample_rate=16000, audio_int16_bytes=b"\x01\x00" * 16000)
 
     monkeypatch.setattr(edge, "synthesize", down)
@@ -155,6 +156,50 @@ def test_auto_to_cpu_contract(tmp_path, monkeypatch, capsys):
         assert ("WARN:" in capsys.readouterr().out) == (provider == "auto")
 
 
+def test_piper_follows_the_requested_tempo(tmp_path):
+    import pytest
+
+    import local_tts
+
+    assert [local_tts.rate_percent(r) for r in ("+0%", "-9%", "+15%")] == [0, -9, 15]
+    with pytest.raises(ValueError):
+        local_tts.rate_percent("fast")
+
+    models = Path(__file__).resolve().parents[4] / "tools/models/piper"
+    try:
+        model = local_tts.model_path(models, "en")
+    except FileNotFoundError:
+        pytest.skip("Piper voices are not installed")
+    text = (
+        "The new map is larger than anything we have seen before, and every street feels alive. "
+        "Nobody expected the weather to change how people drive across the bridge at night. "
+        "Look closely at the beach, because the crowd reacts to every car that passes by."
+    )
+    ms = {}
+    for pct in (-15, 0, 15):
+        words, ms[pct] = local_tts.synthesize_local(text, model, tmp_path / f"{pct}.wav", rate_pct=pct)
+        adapter.validate_words(words, ms[pct])
+    # Two separate runs of the voice differ by a few percent on their own.
+    assert ms[-15] / ms[0] == pytest.approx(100 / 85, abs=0.06)
+    assert ms[15] / ms[0] == pytest.approx(100 / 115, abs=0.06)
+
+
+def test_tempo_search_reaches_the_requested_length(monkeypatch):
+    import pytest
+
+    import local_tts
+
+    # A voice that answers only half of every tempo change, like the English Piper model.
+    monkeypatch.setattr(local_tts, "_speak", lambda v, s, scale, cb: (bytes(round(60000 * (1 + scale) / 2)), [], 1000))
+    normal = local_tts._speak(None, [], 1, None)
+    for pct in (-15, -4, 9, 15):
+        got = len(local_tts._fit_tempo(None, [], pct, normal, None)[0])
+        assert got == pytest.approx(6000000 / (100 + pct), rel=0.01)
+    # A voice that ignores the tempo keeps its normal take instead of looping.
+    monkeypatch.setattr(local_tts, "_speak", lambda v, s, scale, cb: (bytes(60000), [], 1000))
+    assert local_tts._fit_tempo(None, [], 15, normal, None) is normal
+
+
 def test_reject_bad_word_times():
     import pytest
 
@@ -167,6 +212,9 @@ def test_sentence_and_scene_breaks_survive_missing_edge_punctuation():
     from text_clean import mark_sentences, scene_counts
 
     scenes = ["Luxury vacation destination. The brochures", "When the sun sets! Next"]
-    words = [{"word": w} for w in ["Luxury", "vacation", "destination", "The", "brochures", "When", "the", "sun", "sets", "Next"]]
+    words = [
+        {"word": w}
+        for w in ["Luxury", "vacation", "destination", "The", "brochures", "When", "the", "sun", "sets", "Next"]
+    ]
     mark_sentences(scenes, scene_counts(scenes, words), words)
     assert [w["word"] for w in words if w.get("break_before")] == ["The", "When", "Next"]

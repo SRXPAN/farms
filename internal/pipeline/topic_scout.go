@@ -13,9 +13,6 @@ import (
 	"farms/internal/runner"
 )
 
-// DefaultTopicModifiers steer ytsearch towards clean footage (no facecam, no commentary).
-var DefaultTopicModifiers = []string{"official trailer", "gameplay no commentary", "cinematic 4k"}
-
 // ScoutResult summarizes one footage scout + Vision tagging job.
 type ScoutResult struct {
 	Videos     int      `json:"videos"`
@@ -69,18 +66,11 @@ func (e *Engine) scoutTopic(ctx context.Context, topicID string) (ScoutResult, e
 	if err != nil {
 		return res, err
 	}
-	exclude := map[string]bool{}
-	for _, sh := range existing {
-		exclude[sh.SourceURL] = true
+	known, err := e.knownVideos(ctx, t.ID, existing)
+	if err != nil {
+		return res, err
 	}
-	excludeList := make([]string, 0, len(exclude))
-	for u := range exclude {
-		excludeList = append(excludeList, u)
-	}
-	mods := t.SearchModifiers
-	if len(mods) == 0 {
-		mods = DefaultTopicModifiers
-	}
+	mods, perQuery := scoutQuery(t.SearchModifiers, t.ScoutRound)
 	if err := e.Store.SetTopicStatus(ctx, t.ID, db.TopicScouting, "", e.now()); err != nil {
 		return res, err
 	}
@@ -93,9 +83,9 @@ func (e *Engine) scoutTopic(ctx context.Context, topicID string) (ScoutResult, e
 	out, execErr := e.Runner.Execute(ctx, runner.Call{Manifest: manifest, AdapterDir: dir, Request: models.AdapterRequest{
 		JobID: t.ID, Stage: models.StageIngestion, SchemaVersion: "1.1", Workdir: filepath.Join(e.Root, "temp", t.ID, "scout"),
 		Payload: map[string]any{
-			"query": t.Query, "modifiers": mods, "exclude_urls": excludeList, "start_n": len(existing) + 1,
+			"query": t.Query, "modifiers": mods, "exclude_urls": known, "start_n": len(existing) + 1,
 			"shots_dir": filepath.Join(e.Root, "data", "assets", "topics", t.ID, "shots"), "project_root": e.Root,
-			"max_height": e.Config.IngestMaxHeight, "per_query": 2, "max_videos": 3, "min_video_sec": 20, "max_video_sec": 900,
+			"max_height": e.Config.IngestMaxHeight, "per_query": perQuery, "max_videos": 3, "min_video_sec": 20, "max_video_sec": 900,
 			"head_skip_sec": 12, "tail_skip_sec": 12, "shot_min_sec": 2, "shot_max_sec": 5, "max_shots_per_video": 24,
 		},
 	}})
@@ -103,6 +93,14 @@ func (e *Engine) scoutTopic(ctx context.Context, topicID string) (ScoutResult, e
 		reason := strings.TrimSpace(out.ErrorReason)
 		if reason == "" {
 			reason = execErr.Error()
+		}
+		if out.CoreErr == models.CoreErrInvalidMedia {
+			var tried scoutData
+			if out.Result != nil {
+				raw, _ := json.Marshal(out.Result.Data)
+				_ = json.Unmarshal(raw, &tried)
+			}
+			return e.finishEmptySearch(ctx, t.ID, reason, videoURLs(tried.Videos), len(existing) > 0)
 		}
 		_ = e.Store.SetTopicStatus(ctx, t.ID, db.TopicFailed, reason, e.now())
 		return res, fmt.Errorf("footage scout: %s", reason)
@@ -120,6 +118,9 @@ func (e *Engine) scoutTopic(ctx context.Context, topicID string) (ScoutResult, e
 	}
 	inserted, err := e.Store.InsertTopicShots(ctx, t.ID, rows, e.now())
 	if err != nil {
+		return res, err
+	}
+	if err := e.Store.RememberFootage(ctx, t.ID, videoURLs(data.Videos), e.now()); err != nil {
 		return res, err
 	}
 	nToID := make(map[int]string, len(inserted))

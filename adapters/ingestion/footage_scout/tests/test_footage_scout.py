@@ -166,3 +166,25 @@ def test_end_to_end_scout_on_synthetic_trailer(monkeypatch, tmp_path: Path, synt
     assert res.data["sheets"] and Path(res.data["sheets"][0]["path"]).is_file()
     assert res.data["sheets"][0]["first_n"] == 5
     assert not any((tmp_path / "work" / "raw").iterdir()), "raw downloads are deleted after cutting"
+
+
+def test_videos_without_usable_shots_are_reported(monkeypatch, tmp_path: Path) -> None:
+    video = {"id": "short1", "title": "Teaser", "duration": 22.0, "url": "https://youtu.be/short1"}
+    monkeypatch.setattr(scout, "search_candidates", lambda *a, **k: ([video], ""))
+
+    def fake_download(url, dest, max_height):
+        dest.write_bytes(b"raw")
+        return subprocess.CompletedProcess([url], 0, stdout="", stderr="")
+
+    monkeypatch.setattr(scout, "download_video_only", fake_download)
+    monkeypatch.setattr(adapter, "cut_video", lambda *a, **k: [])
+    req = adapter.AdapterRequest(
+        job_id="top_x",
+        stage="ingestion",
+        schema_version="1.1",
+        workdir=str(tmp_path / "work"),
+        payload={"query": "GTA 6", "shots_dir": str(tmp_path / "shots"), "project_root": str(PROJECT_ROOT)},
+    )
+    res = adapter.process_request(req)
+    assert not res.ok and res.error_code == "INVALID_MEDIA"
+    assert [v["url"] for v in res.data["videos"]] == ["https://youtu.be/short1"]
