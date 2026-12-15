@@ -14,6 +14,7 @@ from pydantic import ValidationError
 
 import scout
 import shots
+import stocks
 from protocol import AdapterRequest, AdapterResult, emit, emit_step, force_utf8_stdio
 
 DEFAULT_MODIFIERS = ["official trailer", "gameplay no commentary", "cinematic 4k"]
@@ -37,11 +38,12 @@ def cut_video(
     except Exception as exc:  # noqa: BLE001 — a bad decode must not kill the whole scout
         emit_step(req, "RUNNING", 50, f"PySceneDetect не зміг розібрати відео ({exc}); ріжу рівними шматками")
         scenes = []
+    is_stock = bool(video.get("source") in {"pexels", "pixabay"})
     plan = shots.plan_shots(
         scenes,
         duration,
-        _cfg(p, "head_skip_sec", 12),
-        _cfg(p, "tail_skip_sec", 12),
+        0 if is_stock else _cfg(p, "head_skip_sec", 12),
+        0 if is_stock else _cfg(p, "tail_skip_sec", 12),
         _cfg(p, "shot_min_sec", 2),
         _cfg(p, "shot_max_sec", 5),
         int(_cfg(p, "max_shots_per_video", 24)),
@@ -81,21 +83,38 @@ def process_request(req: AdapterRequest) -> AdapterResult:
         return AdapterResult(ok=True, data={"dry_run": True, "shots": [], "sheets": [], "videos": []})
 
     modifiers = [str(m) for m in (p.get("modifiers") or DEFAULT_MODIFIERS) if str(m).strip()]
+    exclude = set(p.get("exclude_urls") or [])
+    max_videos = int(_cfg(p, "max_videos", 3))
+    max_height = int(_cfg(p, "max_height", 1080))
     emit_step(req, "RUNNING", 3, f"пошук чистого футажу: {query}")
-    candidates, search_err = scout.search_candidates(
+    stock_candidates, stock_warns = stocks.search_stock_candidates(
         query,
-        modifiers,
-        int(_cfg(p, "per_query", 2)),
-        _cfg(p, "min_video_sec", 20),
-        _cfg(p, "max_video_sec", 900),
-        set(p.get("exclude_urls") or []),
+        str(p.get("pexels_api_key") or ""),
+        str(p.get("pixabay_api_key") or ""),
+        max_videos,
+        max_height,
+        exclude,
     )
+    if stock_warns:
+        emit_step(req, "RUNNING", 4, f"стоки: {'; '.join(stock_warns)[:180]}")
+    candidates: list[dict[str, Any]] = list(stock_candidates[:max_videos])
+    search_err = ""
+    if len(candidates) < max_videos:
+        yt_candidates, search_err = scout.search_candidates(
+            query,
+            modifiers,
+            int(_cfg(p, "per_query", 2)),
+            _cfg(p, "min_video_sec", 20),
+            _cfg(p, "max_video_sec", 900),
+            exclude | {c["url"] for c in candidates},
+        )
+        candidates.extend(yt_candidates)
     if not candidates:
         code = scout.classify_error(search_err) if search_err else "INVALID_MEDIA"
         return AdapterResult(
             ok=False, error_code=code, error_reason=search_err or "пошук не знайшов відео потрібної тривалості"
         )
-    candidates = candidates[: int(_cfg(p, "max_videos", 3))]
+    candidates = candidates[:max_videos]
 
     all_shots: list[dict[str, Any]] = []
     videos: list[dict[str, Any]] = []
@@ -104,10 +123,15 @@ def process_request(req: AdapterRequest) -> AdapterResult:
         pct = 5 + 80 * i / len(candidates)
         emit_step(req, "RUNNING", pct, f"завантаження відео без звуку {i + 1}/{len(candidates)}")
         raw = raw_dir / f"{scout.safe_slug(video['id'])}.mp4"
-        proc = scout.download_video_only(video["url"], raw, int(_cfg(p, "max_height", 1080)))
-        if proc.returncode != 0 or not raw.exists():
-            emit_step(req, "RUNNING", pct, f"пропущено відео {i + 1}: {(proc.stderr or '').strip()[:160]}")
-            continue
+        if video.get("source") in {"pexels", "pixabay"} and video.get("download_url"):
+            if not stocks.download_stock_video(str(video["download_url"]), raw):
+                emit_step(req, "RUNNING", pct, f"пропущено стокове відео {i + 1}")
+                continue
+        else:
+            proc = scout.download_video_only(video["url"], raw, max_height)
+            if proc.returncode != 0 or not raw.exists():
+                emit_step(req, "RUNNING", pct, f"пропущено відео {i + 1}: {(proc.stderr or '').strip()[:160]}")
+                continue
         emit_step(req, "RUNNING", pct + 40 / len(candidates), f"нарізка планів 2–5 с, відео {i + 1}")
         cut = cut_video(req, video, raw, shots_dir, thumbs_dir, next_n)
         raw.unlink(missing_ok=True)  # the long download is not kept, only the short silent shots

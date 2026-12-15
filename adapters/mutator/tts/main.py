@@ -18,6 +18,7 @@ from typing import Any
 from pydantic import ValidationError
 
 import edge
+import kokoro_tts
 import local_tts
 from protocol import AdapterRequest, AdapterResult, atomic_finalize, emit, emit_step, force_utf8_stdio
 from text_clean import clean_text, mark_sentences, scene_counts, spoken_tokens
@@ -96,22 +97,49 @@ def _finish(
 
 def run_local(req: AdapterRequest, text: str, failures: list[str]) -> AdapterResult:
     p = req.payload
+    lang = str(p.get("language") or "en").lower().replace("_", "-").split("-")[0]
+    local_override = str(p.get("local_voice") or "").strip()
+    rate_pct = local_tts.rate_percent(str(p.get("rate") or "+0%"))
+    part = Path(req.workdir) / "narration.part.wav"
+
+    # Prioritize open-source CPU kokoro-onnx for en-US when local weights exist (unless a Piper model was explicitly forced).
+    if lang == "en" and not local_override.startswith("en_"):
+        kokoro_dir = Path(str(p.get("kokoro_models_dir") or Path(__file__).resolve().parents[3] / "tools/models/kokoro"))
+        if files := kokoro_tts.model_files(kokoro_dir):
+            kvoice = kokoro_tts.pick_voice(local_override)
+            emit_step(req, "RUNNING", 50, f"локальна озвучка Kokoro-ONNX на CPU ({kvoice})")
+            try:
+                words, dur = kokoro_tts.synthesize_kokoro(
+                    text,
+                    files[0],
+                    files[1],
+                    part,
+                    voice=kvoice,
+                    rate_pct=rate_pct,
+                    scenes=p.get("scenes"),
+                    on_sentence=lambda i, n: emit_step(req, "RUNNING", 50 + 45 * i / n, f"Kokoro: речення {i}/{n}"),
+                )
+                validate_words(words, dur)
+                return _finish(req, part, "narration.wav", words, dur, "kokoro", kvoice, failures)
+            except Exception as exc:  # noqa: BLE001 — fall back to Piper CPU
+                part.unlink(missing_ok=True)
+                failures = [*failures, f"Kokoro: {exc}"]
+
     models_dir = Path(str(p.get("local_models_dir") or Path(__file__).resolve().parents[3] / "tools/models/piper"))
     try:
-        model = local_tts.model_path(models_dir, str(p.get("language") or "en"), str(p.get("local_voice") or ""))
+        model = local_tts.model_path(models_dir, str(p.get("language") or "en"), local_override)
     except FileNotFoundError as exc:
         return AdapterResult(
             ok=False, error_code="TRANSIENT_ERROR", error_reason="; ".join([str(exc), *failures])[:400]
         )
     emit_step(req, "RUNNING", 50, f"локальна озвучка Piper на CPU ({model.stem})")
-    part = Path(req.workdir) / "narration.part.wav"
     try:
         words, dur = local_tts.synthesize_local(
             text,
             model,
             part,
             scenes=p.get("scenes"),
-            rate_pct=local_tts.rate_percent(str(p.get("rate") or "+0%")),
+            rate_pct=rate_pct,
             on_sentence=lambda i, n: emit_step(req, "RUNNING", 50 + 45 * i / n, f"Piper: речення {i}/{n}"),
         )
         validate_words(words, dur)

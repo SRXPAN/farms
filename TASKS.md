@@ -1,6 +1,6 @@
 # TASKS.md — Дорожня карта та прогрес задач
 
-**Активна фаза:** W4 після [аудиту](docs/PRODUCTION_GAP_ANALYSIS.md) · 1.0.0-rc5.
+**Активна фаза:** M2+ після [аудиту](docs/PRODUCTION_GAP_ANALYSIS.md) · 1.0.0-rc6.
 
 > Хвилі оркестратора -> фази: **Хвиля 1** = стабілізація Фази 2 + Gemini/LM Studio + документи (закрито); **Хвиля 2** = Фаза 2.5 Workbench UI (закрито, чекає живого тесту користувача); **Хвиля 3** = Фаза 2.7 Topic-First Autopilot (живий тест пройдено 2026-12-11). Рішення користувача: edge-tts — основний TTS (зовнішній сервіс), `topic_storyboard` і Vision -> Gemini (Vision без текстового fallback), `caption` -> LM Studio, ролики Topic Autopilot зараховуються у ворота MVP (20 відео).
 
@@ -155,6 +155,13 @@
 - [x] Реалізовано Ramp-Up (`WARMING_UP`: 1/2 дні -> 1/день -> цільовий ліміт + автоперехід у `ACTIVE`), повний цикл Meta Graph API (`Create -> Status -> Publish`) у планувальнику та Android-гігієну (суворий UTF-8, перевірка активного профілю, 20-хв слот після перегріву/розряду).
 - [x] Посилено `autostart_loop.ps1`/`install_autostart.ps1` (health-watchdog `/api/info`, збереження `AUTOPILOT_ENABLED`), розширено `diskguard` і `BACKUP_SYNC_CMD`, введено мінімальний env allowlist, перевірку `sender_id` у Telegram та критичні алерти (`backup`, `budget`, `collector`, `digest`) поза тихим режимом.
 - [ ] Живий тест 24/7 на робочому ПК: встановлення `install_autostart.ps1`, перевірка зовнішньої синхронізації `BACKUP_SYNC_CMD`, прогрів реального акаунта `WARMING_UP` та публікація через Meta API.
+
+## M2+ · Авто-інфоприводи ($0) і продакшн-якість
+- [x] Міграція `0013_feeds.sql` та `internal/feeds/` (stdlib Go): 5 безкоштовних джерел (`gamerpower`, `steam_news`, `hackernews`, `reddit_json`, `google_trends_rss`), дедуплікація, створення чернеток тем, UI-картка у вкладці **Topics** (`feeds.js`, `/api/feeds`) і підключення в планувальник.
+- [x] Опційні офіційні B-roll стоки **Pexels** і **Pixabay** у `adapters/ingestion/footage_scout/stocks.py` (`PEXELS_API_KEY`, `PIXABAY_API_KEY` у `.env.example`, `SKIP` у `factory doctor`).
+- [x] Open-source **`kokoro-onnx`** (CPU, без CUDA) у `adapters/mutator/tts/` для `en-US` із fallback на `edge-tts`/`piper` (`tts:kokoro` = `SKIP` без ваг у `tools/models/kokoro/`).
+- [x] Опційні green-screen меми (`data/assets/memes/` + FFmpeg `colorkey`) і легкий CPU smart 9:16 кроп (`smart_crop.py` на `opencv-python-headless`) у `adapters/renderer/ffmpeg_stable_ts/multi_scene.py`.
+- [ ] За бажанням завантажити ваги `kokoro-v1.0.onnx` + `voices-v1.0.bin` у `tools/models/kokoro/`, додати ключі Pexels/Pixabay та перевірити живий рендер із green-screen мемом.
 
 ## Майбутні фази (орієнтир — не реалізувати до відкриття фази)
 Детальні специфікації — у [`docs/future_phases.md`](docs/future_phases.md); читати лише при відкритті відповідної фази.

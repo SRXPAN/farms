@@ -82,6 +82,10 @@ func (e *Engine) renderTopicVariant(ctx context.Context, bootID string, v db.Var
 		extras[a.Kind+"_path"] = a.Path
 		extras[a.Kind+"_sha256"] = a.SHA256
 	}
+	if meme, ok := audioassets.ChooseMeme(e.Root, v.ID); ok {
+		extras["memes_path"] = meme.Path
+		extras["memes_sha256"] = meme.SHA256
+	}
 	renderDir := filepath.Join(e.Root, "adapters", "renderer", "ffmpeg_stable_ts")
 	renderManifest, err := runner.LoadManifest(filepath.Join(renderDir, "adapter.json"))
 	if err != nil {

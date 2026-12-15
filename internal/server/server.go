@@ -120,6 +120,7 @@ func (s *Server) routes() error {
 	s.policyRoutes()
 	s.maintenanceRoutes()
 	s.deviceRoutes()
+	s.feedRoutes()
 	return nil
 }
 

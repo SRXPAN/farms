@@ -10,6 +10,7 @@ import (
 	"farms/internal/analytics"
 	"farms/internal/config"
 	"farms/internal/db"
+	"farms/internal/feeds"
 	"farms/internal/pipeline"
 	"farms/internal/publisher"
 )
@@ -147,6 +148,13 @@ func (l *Loop) cycle(ctx context.Context) {
 		return
 	}
 	l.report(ctx, "channels", c.Poll(ctx))
+	if ctx.Err() == nil {
+		if rep, fErr := (&feeds.Poller{}).PollAll(ctx, o.Store, false, true); fErr != nil {
+			l.report(ctx, "feeds", fErr)
+		} else if len(rep.Errors) > 0 && l.Warn != nil {
+			l.Warn("Feeds · часткові помилки: " + rep.Errors[0])
+		}
+	}
 }
 func (l *Loop) report(ctx context.Context, stage string, err error) {
 	if err == nil || ctx.Err() != nil || errors.Is(err, db.ErrDaemonAlreadyRunning) {

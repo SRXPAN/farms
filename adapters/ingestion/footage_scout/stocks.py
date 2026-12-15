@@ -1,0 +1,173 @@
+"""Optional legal B-roll stock footage via official free Pexels & Pixabay APIs ($0).
+
+If PEXELS_API_KEY / PIXABAY_API_KEY are empty, all functions return immediately with zero network calls.
+"""
+
+from __future__ import annotations
+
+import json
+import os
+import urllib.error
+import urllib.parse
+import urllib.request
+from pathlib import Path
+from typing import Any
+
+USER_AGENT = "FarmOrchestrator/1.0 (+local-footage-scout)"
+MAX_STOCK_BYTES = 150 << 20
+
+
+def _fetch_json(url: str, headers: dict[str, str] | None = None, timeout: int = 15) -> dict[str, Any]:
+    req = urllib.request.Request(url, headers={"User-Agent": USER_AGENT, **(headers or {})})
+    with urllib.request.urlopen(req, timeout=timeout) as resp:
+        if resp.status != 200:
+            raise RuntimeError(f"HTTP {resp.status}")
+        return json.loads(resp.read(4 << 20).decode("utf-8", errors="replace"))
+
+
+def _pick_pexels_file(files: list[dict[str, Any]], max_height: int) -> str:
+    mp4s = [f for f in files if str(f.get("file_type") or "") == "video/mp4" and str(f.get("link") or "").startswith("https://")]
+    if not mp4s:
+        return ""
+    under = [f for f in mp4s if 0 < int(f.get("height") or 0) <= max_height]
+    pool = under or mp4s
+    pool.sort(key=lambda f: int(f.get("height") or 0), reverse=True)
+    return str(pool[0]["link"])
+
+
+def search_pexels(
+    query: str,
+    api_key: str,
+    per_page: int,
+    max_height: int,
+    exclude_urls: set[str],
+    base_url: str = "https://api.pexels.com/videos/search",
+) -> list[dict[str, Any]]:
+    key = api_key.strip()
+    if not key:
+        return []
+    qs = urllib.parse.urlencode({"query": query, "per_page": max(1, min(per_page, 10))})
+    data = _fetch_json(f"{base_url}?{qs}", headers={"Authorization": key})
+    out: list[dict[str, Any]] = []
+    for v in data.get("videos") or []:
+        page_url = str(v.get("url") or "").strip()
+        vid_id = str(v.get("id") or "").strip()
+        if not vid_id or not page_url or page_url in exclude_urls:
+            continue
+        dl = _pick_pexels_file(list(v.get("video_files") or []), max_height)
+        dur = float(v.get("duration") or 0)
+        if not dl or dur < 3:
+            continue
+        out.append(
+            {
+                "id": f"pexels_{vid_id}",
+                "url": page_url,
+                "download_url": dl,
+                "title": f"Pexels B-roll: {query} #{vid_id}",
+                "duration": dur,
+                "source": "pexels",
+            }
+        )
+    return out
+
+
+def _pick_pixabay_file(videos: dict[str, Any], max_height: int) -> str:
+    candidates: list[tuple[int, str]] = []
+    for variant in ("large", "medium", "small", "tiny"):
+        info = videos.get(variant) or {}
+        link = str(info.get("url") or "").strip()
+        h = int(info.get("height") or 0)
+        if link.startswith("https://"):
+            candidates.append((h, link))
+    if not candidates:
+        return ""
+    under = [c for c in candidates if 0 < c[0] <= max_height]
+    pool = under or candidates
+    pool.sort(key=lambda c: c[0], reverse=True)
+    return pool[0][1]
+
+
+def search_pixabay(
+    query: str,
+    api_key: str,
+    per_page: int,
+    max_height: int,
+    exclude_urls: set[str],
+    base_url: str = "https://pixabay.com/api/videos/",
+) -> list[dict[str, Any]]:
+    key = api_key.strip()
+    if not key:
+        return []
+    qs = urllib.parse.urlencode({"key": key, "q": query, "per_page": max(3, min(per_page, 10)), "safesearch": "true"})
+    data = _fetch_json(f"{base_url}?{qs}")
+    out: list[dict[str, Any]] = []
+    for hit in data.get("hits") or []:
+        page_url = str(hit.get("pageURL") or "").strip()
+        hit_id = str(hit.get("id") or "").strip()
+        if not hit_id or not page_url or page_url in exclude_urls:
+            continue
+        dl = _pick_pixabay_file(dict(hit.get("videos") or {}), max_height)
+        dur = float(hit.get("duration") or 0)
+        if not dl or dur < 3:
+            continue
+        tags = str(hit.get("tags") or query).strip()
+        out.append(
+            {
+                "id": f"pixabay_{hit_id}",
+                "url": page_url,
+                "download_url": dl,
+                "title": f"Pixabay B-roll: {tags}",
+                "duration": dur,
+                "source": "pixabay",
+            }
+        )
+    return out
+
+
+def search_stock_candidates(
+    query: str,
+    pexels_key: str,
+    pixabay_key: str,
+    per_source: int,
+    max_height: int,
+    exclude_urls: set[str],
+) -> tuple[list[dict[str, Any]], list[str]]:
+    candidates: list[dict[str, Any]] = []
+    warnings: list[str] = []
+    if pexels_key.strip():
+        try:
+            candidates.extend(search_pexels(query, pexels_key, per_source, max_height, exclude_urls))
+        except (urllib.error.URLError, OSError, ValueError, RuntimeError) as exc:
+            warnings.append(f"pexels: {exc}")
+    if pixabay_key.strip():
+        try:
+            candidates.extend(search_pixabay(query, pixabay_key, per_source, max_height, exclude_urls))
+        except (urllib.error.URLError, OSError, ValueError, RuntimeError) as exc:
+            warnings.append(f"pixabay: {exc}")
+    return candidates, warnings
+
+
+def download_stock_video(download_url: str, dest: Path, timeout: int = 60) -> bool:
+    if not download_url.startswith("https://"):
+        return False
+    req = urllib.request.Request(download_url, headers={"User-Agent": USER_AGENT})
+    part = dest.with_suffix(".mp4.part")
+    total = 0
+    try:
+        with urllib.request.urlopen(req, timeout=timeout) as resp, part.open("wb") as out:
+            if resp.status != 200:
+                return False
+            while chunk := resp.read(262144):
+                total += len(chunk)
+                if total > MAX_STOCK_BYTES:
+                    part.unlink(missing_ok=True)
+                    return False
+                out.write(chunk)
+        if total == 0:
+            part.unlink(missing_ok=True)
+            return False
+        os.replace(part, dest)
+        return True
+    except (urllib.error.URLError, OSError, TimeoutError):
+        part.unlink(missing_ok=True)
+        return False

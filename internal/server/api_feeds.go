@@ -1,0 +1,110 @@
+package server
+
+import (
+	"net/http"
+	"time"
+
+	"farms/internal/feeds"
+	"farms/internal/models"
+)
+
+func (s *Server) feedRoutes() {
+	s.mux.HandleFunc("GET /api/feeds", s.listFeeds)
+	s.mux.HandleFunc("POST /api/feeds", s.addFeed)
+	s.mux.HandleFunc("PUT /api/feeds/{id}", s.updateFeed)
+	s.mux.HandleFunc("DELETE /api/feeds/{id}", s.updateFeed)
+	s.mux.HandleFunc("POST /api/feeds/poll", s.pollFeeds)
+	s.mux.HandleFunc("POST /api/feeds/items/{id}/promote", s.promoteFeedItem)
+	s.mux.HandleFunc("POST /api/feeds/items/{id}/dismiss", s.dismissFeedItem)
+}
+
+func (s *Server) listFeeds(w http.ResponseWriter, r *http.Request) {
+	list, err := s.opts.Store.ListBrandFeeds(r.Context())
+	if err != nil {
+		writeErr(w, 500, err)
+		return
+	}
+	items, err := s.opts.Store.ListFeedItems(r.Context(), r.URL.Query().Get("brand_id"), 50)
+	if err != nil {
+		writeErr(w, 500, err)
+		return
+	}
+	writeJSON(w, 200, map[string]any{"feeds": list, "items": items})
+}
+
+func (s *Server) addFeed(w http.ResponseWriter, r *http.Request) {
+	var body struct {
+		BrandID         string `json:"brand_id"`
+		Provider        string `json:"provider"`
+		Target          string `json:"target"`
+		Geo             string `json:"geo"`
+		PollIntervalMin int    `json:"poll_interval_min"`
+	}
+	if decodeJSON(r, &body) != nil {
+		invalid(w)
+		return
+	}
+	feed, err := s.opts.Store.AddBrandFeed(r.Context(), body.BrandID, body.Provider, body.Target, body.Geo, body.PollIntervalMin, time.Now())
+	if err != nil {
+		writeErr(w, 400, err)
+		return
+	}
+	writeJSON(w, 201, feed)
+}
+
+func (s *Server) updateFeed(w http.ResponseWriter, r *http.Request) {
+	id := r.PathValue("id")
+	if !models.IsValidSafeID(id) {
+		invalid(w)
+		return
+	}
+	action := "DELETE"
+	if r.Method == http.MethodPut {
+		var body struct {
+			Status string `json:"status"`
+		}
+		if decodeJSON(r, &body) != nil || (body.Status != "ACTIVE" && body.Status != "PAUSED") {
+			invalid(w)
+			return
+		}
+		action = body.Status
+	}
+	if err := s.opts.Store.SetBrandFeedStatus(r.Context(), id, action, time.Now()); err != nil {
+		writeErr(w, 400, err)
+		return
+	}
+	writeJSON(w, 200, map[string]string{"id": id, "status": action})
+}
+
+func (s *Server) pollFeeds(w http.ResponseWriter, r *http.Request) {
+	var body struct {
+		AutoDraft bool `json:"auto_draft"`
+	}
+	_ = decodeJSON(r, &body)
+	p := &feeds.Poller{}
+	rep, err := p.PollAll(r.Context(), s.opts.Store, true, body.AutoDraft)
+	if err != nil {
+		writeErr(w, 500, err)
+		return
+	}
+	writeJSON(w, 200, rep)
+}
+
+func (s *Server) promoteFeedItem(w http.ResponseWriter, r *http.Request) {
+	id := r.PathValue("id")
+	top, err := s.opts.Store.PromoteFeedItemToTopic(r.Context(), id, time.Now())
+	if err != nil {
+		writeErr(w, 400, err)
+		return
+	}
+	writeJSON(w, 201, top)
+}
+
+func (s *Server) dismissFeedItem(w http.ResponseWriter, r *http.Request) {
+	id := r.PathValue("id")
+	if err := s.opts.Store.DismissFeedItem(r.Context(), id); err != nil {
+		writeErr(w, 400, err)
+		return
+	}
+	writeJSON(w, 200, map[string]string{"id": id, "status": "DISMISSED"})
+}

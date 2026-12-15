@@ -16,12 +16,14 @@ from types import SimpleNamespace
 from typing import Any
 
 from ass_builder import build_ass
+from smart_crop import detect_focus_x
 
 LOUDNORM = "loudnorm=I=-14:TP=-1.0:LRA=11"
 
 
-def scene_filter(i: int, frames: int) -> str:
-    """One frame in, one out. Smoothstep movement eases in/out at each edit."""
+def scene_filter(i: int, frames: int, focus_x: float = 0.5) -> str:
+    """One frame in, one out. Smoothstep movement eases in/out around subject focus_x."""
+    fx = min(0.85, max(0.15, float(focus_x)))
     progress = f"(on/{max(1, frames - 1)})"
     ease = f"({progress}*{progress}*(3-2*{progress}))"
     modes = [
@@ -32,7 +34,8 @@ def scene_filter(i: int, frames: int) -> str:
     ]
     zoom, x, y = modes[i % len(modes)]
     return (f"[{i}:v]fps=30,trim=end_frame={frames},setpts=PTS-STARTPTS,"
-            "crop=w='min(iw,ih*9/16)':h='min(ih,iw*16/9)',scale=2160:3840,setsar=1,format=yuv420p,"
+            f"crop=w='min(iw,ih*9/16)':h='min(ih,iw*16/9)':x='max(0,min(iw-ow,iw*{fx:.3f}-ow/2))',"
+            "scale=2160:3840,setsar=1,format=yuv420p,"
             f"zoompan=z='{zoom}':x='(iw-iw/zoom)*{x}':y='(ih-ih/zoom)*{y}':d=1:s=1080x1920:fps=30[v{i}]")
 
 
@@ -59,21 +62,35 @@ def mix_audio(cmd: list[str], graph: list[str], n: int, music: str | None,
 
 
 def build_command(scenes: list[dict[str, Any]], audio: str, music: str | None, rel_ass: str,
-                  enc: str, out: Path, sfx: str | None = None) -> list[str]:
+                  enc: str, out: Path, sfx: str | None = None, meme: str | None = None,
+                  focus_xs: list[float] | None = None) -> list[str]:
     n = len(scenes)
     cmd = ["ffmpeg", "-y", "-hide_banner", "-loglevel", "error"]
     durs = [max(0.4, int(s["duration_ms"]) / 1000.0) for s in scenes]
     for s, d in zip(scenes, durs, strict=True):
         cmd += ["-stream_loop", "-1", "-t", f"{d + 0.25:.3f}", "-i", str(s["shot_path"])]
     cmd += ["-i", audio]
-    graph = [scene_filter(i, int(scenes[i].get("frames", round(d * 30)))) for i, d in enumerate(durs)]
+    fxs = focus_xs if focus_xs and len(focus_xs) == n else [0.5] * n
+    graph = [scene_filter(i, int(scenes[i].get("frames", round(d * 30))), fxs[i]) for i, d in enumerate(durs)]
     graph.append("".join(f"[v{i}]" for i in range(n)) + f"concat=n={n}:v=1:a=0[vcat]")
     cuts = [sum(int(s["duration_ms"]) for s in scenes[:j]) / 1000 for j in range(1, n)]
     # Only blend around selected boundaries. No overlap, black fade or change in timeline length.
     enable = "+".join(f"between(t,{t:.3f},{t + .08:.3f})" for t in cuts[::3])
     blend = f"tmix=frames=3:weights='1 2 3':enable='{enable}'," if enable else ""
-    graph.append(f"[vcat]{blend}ass=filename='{rel_ass}':fontsdir='data/assets/fonts'[vout]")
     mix_audio(cmd, graph, n, music, sfx, cuts)
+    video_in = "[vcat]"
+    total_sec = sum(durs)
+    if meme and total_sec >= 3.0:
+        meme_idx = n + 1 + int(bool(music)) + int(bool(sfx and cuts))
+        cmd += ["-i", meme]
+        start_at = min(2.0, total_sec * 0.25)
+        graph.append(
+            f"[{meme_idx}:v]trim=duration=2.5,setpts=PTS-STARTPTS+{start_at:.2f}/TB,"
+            "colorkey=0x00ff00:0.28:0.12,scale=420:-1[meme]"
+        )
+        graph.append("[vcat][meme]overlay=x=W-w-40:y=H-h-340:eof_action=pass:shortest=0[vmeme]")
+        video_in = "[vmeme]"
+    graph.append(f"{video_in}{blend}ass=filename='{rel_ass}':fontsdir='data/assets/fonts'[vout]")
     enc_args = ["-c:v", enc, "-preset", "veryfast", "-crf", "21"] if enc == "libx264" else ["-c:v", enc, "-b:v", "5M"]
     cmd += ["-filter_complex", ";".join(graph), "-map", "[vout]", "-map", "[aout]", *enc_args,
             "-fps_mode", "cfr", "-r", "30", "-pix_fmt", "yuv420p", "-c:a", "aac", "-b:a", "192k", "-ar", "48000",
@@ -126,13 +143,14 @@ def render(req: Any, workdir: Path, project_root: Path, encoders: list[str], h: 
     h.emit_step(req, "RUNNING", 30, f"монтаж {len(scenes)} сцен під голос + караоке-субтитри")
     part = workdir / "video.part.mp4"
     used, last_err = "", ""
+    focus_xs = [detect_focus_x(Path(str(s["shot_path"]))) for s in scenes] if p.get("smart_crop", True) else [0.5] * len(scenes)
     with tempfile.TemporaryDirectory(dir=workdir) as stage:
         try:
-            music, sfx = (checked_copy(p, k, project_root, Path(stage)) for k in ("music", "sfx"))
+            music, sfx, meme = (checked_copy(p, k, project_root, Path(stage)) for k in ("music", "sfx", "memes"))
         except (OSError, ValueError):
-            return h.AdapterResult(ok=False, error_code="INVALID_MEDIA", error_reason="змінився дозволений аудіофайл")
+            return h.AdapterResult(ok=False, error_code="INVALID_MEDIA", error_reason="змінився дозволений медіафайл")
         for enc in encoders:
-            cmd = build_command(scenes, audio, music, rel_ass, enc, part, sfx)
+            cmd = build_command(scenes, audio, music, rel_ass, enc, part, sfx, meme, focus_xs)
             proc = subprocess.run(cmd, cwd=str(project_root), capture_output=True, text=True,
                                   encoding="utf-8", errors="replace", check=False)
             if proc.returncode == 0 and part.exists() and part.stat().st_size > 0:

@@ -135,6 +135,7 @@
       FW.mount('topics-table', tp.topics.length ? el('div', {}, tp.topics.map(t => topicCard(t, brandOf[t.brand_id], tp.drafts[t.id] || [])))
         : el('p', { class: 'empty', text: 'Тем ще немає. Додайте першу тему.' }));
       if (selected) loadGallery();
+      if (FW.feeds) FW.feeds();
     } catch (e) { FW.toast(e.message, 'error'); }
   }
 

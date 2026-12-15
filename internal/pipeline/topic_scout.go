@@ -82,14 +82,21 @@ func (e *Engine) scoutTopic(ctx context.Context, topicID string) (ScoutResult, e
 	if err != nil {
 		return res, err
 	}
+	payload := map[string]any{
+		"query": t.Query, "modifiers": mods, "exclude_urls": known, "start_n": len(existing) + 1,
+		"shots_dir": filepath.Join(e.Root, "data", "assets", "topics", t.ID, "shots"), "project_root": e.Root,
+		"max_height": e.Config.IngestMaxHeight, "per_query": perQuery, "max_videos": 3, "min_video_sec": 20, "max_video_sec": 900,
+		"head_skip_sec": 12, "tail_skip_sec": 12, "shot_min_sec": 2, "shot_max_sec": 5, "max_shots_per_video": 24,
+	}
+	if key, ok := e.Config.LookupSecret("PEXELS_API_KEY"); ok && strings.TrimSpace(key) != "" {
+		payload["pexels_api_key"] = strings.TrimSpace(key)
+	}
+	if key, ok := e.Config.LookupSecret("PIXABAY_API_KEY"); ok && strings.TrimSpace(key) != "" {
+		payload["pixabay_api_key"] = strings.TrimSpace(key)
+	}
 	out, execErr := e.Runner.Execute(ctx, runner.Call{Manifest: manifest, AdapterDir: dir, Request: models.AdapterRequest{
 		JobID: t.ID, Stage: models.StageIngestion, SchemaVersion: "1.1", Workdir: filepath.Join(e.Root, "temp", t.ID, "scout"),
-		Payload: map[string]any{
-			"query": t.Query, "modifiers": mods, "exclude_urls": known, "start_n": len(existing) + 1,
-			"shots_dir": filepath.Join(e.Root, "data", "assets", "topics", t.ID, "shots"), "project_root": e.Root,
-			"max_height": e.Config.IngestMaxHeight, "per_query": perQuery, "max_videos": 3, "min_video_sec": 20, "max_video_sec": 900,
-			"head_skip_sec": 12, "tail_skip_sec": 12, "shot_min_sec": 2, "shot_max_sec": 5, "max_shots_per_video": 24,
-		},
+		Payload: payload,
 	}})
 	if execErr != nil {
 		reason := strings.TrimSpace(out.ErrorReason)

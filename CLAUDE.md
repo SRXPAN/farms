@@ -1,6 +1,6 @@
 # CLAUDE.md — FAST-CORE FRANKENSTEIN CONTENT FACTORY CONSTITUTION
 
-Версія 1.0.0-rc5. Зміни після аудиту описані в розділах 5.6–5.9.
+Версія 1.0.0-rc6. Зміни після аудиту описані в розділах 5.6–5.10.
 
 Ти — Senior Solution Architect та Lead Systems/AI Engineer. Будуємо локальну систему: донор -> нарізка або ремікс -> до 10 брендів -> короткі вертикальні відео (YouTube Shorts, TikTok, Reels, Threads, X).
 
@@ -221,6 +221,13 @@
 - Незалежні stage-локи з heartbeat (`collect`, `produce`, `publish` у `internal/db/stage_lock.go`), один SQL JOIN без N+1 у `ListDueAutoPublications`, звільнення `GPU_LOCK` під час retry-пауз у `internal/llm/transport.go` та взяття `GPU_LOCK` для `h264_amf` у рендері. Розклад у `internal/orchestrator/schedule.go` не виходить за `posting_window_end` після jitter, а квота теми фіксується лише після створення варіанта (`CanRunTopic` -> `MarkTopicRan`).
 - **Ramp-Up (`internal/orchestrator/warmup.go`)**: акаунти `WARMING_UP` поступово підвищують ліміт (`1 пост / 2 дні` -> `1 / день` -> цільовий ліміт) з автопереходом у `ACTIVE` без штучних накруток. **Meta Graph API** (`Create -> Status -> Publish`, `META_MEDIA_BASE_URL`) інтегровано в планувальник. У `adb_android` додано суворий UTF-8 ввід, перевірку активного `@handle` та 20-хв паузу стабілізації (`next_retry_at`) після апаратного перегріву/розряду.
 - **24/7 і безпека:** `scripts/autostart_loop.ps1` перевіряє `/api/info` (watchdog) і перезапускає завислий процес; стан `AUTOPILOT_ENABLED` зберігається в `runtime_state`. `diskguard` чистить `logs/devices`, `logs/publisher`, `autostart.log`, завершений кеш і попереджає про ріст `data/profiles/` та `data/assets/topics/`; опційний `BACKUP_SYNC_CMD` синхронізує перевірений бекап (`SKIP` у `doctor`). Підпроцеси Python отримують мінімальний allowlist env (`toolchain.FilterAllowedEnv`), Telegram-бот перевіряє `sender_id` (`TELEGRAM_ALLOWED_USER_IDS`), а режим тиші не глушить `backup`, `budget`, `collector` і `digest`.
+
+### 5.10. M2+ · Авто-інфоприводи ($0), стоки B-roll, Kokoro CPU та монтаж
+
+- **Авто-інфоприводи (`internal/feeds/`, `0013_feeds.sql`):** чистий Go stdlib опитує 5 безкоштовних відкритих джерел (`gamerpower`, `steam_news`, `hackernews`, `reddit_json`, `google_trends_rss`) із крос-фід дедуплікацією (`title_fp` + `external_id`) і перетворенням свіжих подій у чернетки тем (`PromoteFeedItemToTopic`). Керування й ручне опитування доступні у вкладці **Topics** (`feeds.js`, `/api/feeds`).
+- **Опційні стоки B-roll (`adapters/ingestion/footage_scout/stocks.py`):** при заданих `PEXELS_API_KEY` або `PIXABAY_API_KEY` скаут спочатку підбирає легальні HD-кліпи без звуку, потім добирає через `yt-dlp`; порожні ключі дають чистий `SKIP` у `factory doctor`.
+- **Локальний голос `kokoro-onnx` (CPU):** додано в `uv`-середовище `adapters/mutator/tts` без CUDA (`kokoro_tts.py`). Для `en-US` має пріоритет при наявності `tools/models/kokoro/{kokoro-v1.0.onnx,voices-v1.0.bin}`, інакше автоматично працює `edge-tts` / `piper` (`tts:kokoro` = `SKIP` у `doctor` без ваг).
+- **Green-screen меми та CPU smart-crop:** опційні локальні файли `data/assets/memes/*.{mp4,mov,webm}` накладаються через FFmpeg `colorkey=0x00ff00` до субтитрів (`internal/audioassets/memes.go`, `multi_scene.py`); порожня папка не викликає помилок. `smart_crop.py` (`opencv-python-headless` на CPU) центрує 9:16 кроп за обличчям (Haar) або центром контрастності з fallback на `0.5`.
 
 ## 6. ОБОВ'ЯЗКОВІ ТЕСТИ
 - **Go Core:** переходи 5 машин станів; ідемпотентність унікальних ключів; конкурентний CAS (2 горутини -> рівно один переможець без `database is locked`); `recover_stuck_jobs()`; `AcquireOrdered`; **`proc_windows.go`** (tree kill + закриття pipe-хендлів); watchdog; батч `items[]` + ізоляція часткового збою; абсолютний `workdir`; Re-fanout і мовний фільтр брендів; суворий рендерер промптів; кеш `data/cache/`; Sanity Gate; `ffprobe` валідатор; Drip-Feed по `source_id` + Jitter; ізоляція битого пакета outbox; межі кліпів `<= 60 с`; провайдери LLM (`GPU_LOCK` лише локально, JSON-mode fallback); doctor по обраному провайдеру; захист і медіа Workbench; міграція копії бекапу; пресети тривалості та `>= 61 с`; ротація CTA 80/20 і UTM; QC на реальних файлах (придатний, короткий, тихий, без звуку); відновлення при старті; звіт Telegram і режим тиші.
