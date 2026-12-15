@@ -24,10 +24,10 @@ func TestPollingOffsetAndAllowlist(t *testing.T) {
 			}
 			if p.Offset == 0 {
 				fmt.Fprint(w, `{"ok":true,"result":[
- {"update_id":10,"message":{"chat":{"id":12},"text":"/approve bad"}},
- {"update_id":11,"callback_query":{"data":"reject bad","message":{"chat":{"id":12}}}},
- {"update_id":12,"message":{"chat":{"id":77},"text":"/status"}},
- {"update_id":13,"message":{"chat":{"id":77},"text":"/approve var_test"}}]}`)
+ {"update_id":10,"message":{"chat":{"id":12},"from":{"id":12},"text":"/approve bad"}},
+ {"update_id":11,"callback_query":{"from":{"id":12},"data":"reject bad","message":{"chat":{"id":12}}}},
+ {"update_id":12,"message":{"chat":{"id":77},"from":{"id":77},"text":"/status"}},
+ {"update_id":13,"message":{"chat":{"id":77},"from":{"id":77},"text":"/approve var_test"}}]}`)
 			} else {
 				if p.Offset != 14 {
 					t.Errorf("offset %d", p.Offset)

@@ -61,18 +61,18 @@ func TestMigrationsReaderOnlyAndPartialIndexes(t *testing.T) {
 		"INSERT INTO platform_accounts(id,brand_id,platform,handle,execution_mode,account_status,created_at,updated_at) VALUES('acc_1','brand_01','tiktok','@one','manual_outbox','ACTIVE',?,?)",
 		ts, ts,
 	)
-	if _, err := store.Writer().ExecContext(ctx,
-		"INSERT INTO platform_accounts(id,brand_id,platform,handle,execution_mode,account_status,created_at,updated_at) VALUES('acc_2','brand_01','tiktok','@two','manual_outbox','ACTIVE',?,?)",
-		ts, ts,
-	); err == nil {
-		t.Fatalf("expected partial unique index to block second active account on same brand+platform")
-	}
-
-	execSeed(t, store, "UPDATE platform_accounts SET account_status='BANNED', updated_at=? WHERE id='acc_1'", ts)
+	// W4 (0012): multiple active accounts on the same brand+platform are now allowed.
 	execSeed(t, store,
 		"INSERT INTO platform_accounts(id,brand_id,platform,handle,execution_mode,account_status,created_at,updated_at) VALUES('acc_2','brand_01','tiktok','@two','manual_outbox','ACTIVE',?,?)",
 		ts, ts,
 	)
+	// Duplicate (platform, handle) must still be blocked.
+	if _, err := store.Writer().ExecContext(ctx,
+		"INSERT INTO platform_accounts(id,brand_id,platform,handle,execution_mode,account_status,created_at,updated_at) VALUES('acc_3','brand_01','tiktok','@two','manual_outbox','ACTIVE',?,?)",
+		ts, ts,
+	); err == nil {
+		t.Fatalf("expected unique constraint to block duplicate (platform, handle)")
+	}
 
 	execSeed(t, store,
 		"INSERT INTO sources(id,url,origin_platform,external_id,status,created_at,updated_at) VALUES('src_1','https://yt/1','youtube','ext1','CLIPPED',?,?)",
@@ -90,18 +90,23 @@ func TestMigrationsReaderOnlyAndPartialIndexes(t *testing.T) {
 		"INSERT INTO publications(id,variant_id,account_id,platform,scheduled_at,status,created_at,updated_at) VALUES('pub_1','var_1','acc_1','tiktok',?,'PUBLISHED',?,?)",
 		ts, ts, ts,
 	)
+	// W4 (0012): duplicate active (variant_id, account_id) is blocked, while a second account on the same platform succeeds.
 	if _, err := store.Writer().ExecContext(ctx,
-		"INSERT INTO publications(id,variant_id,account_id,platform,scheduled_at,status,created_at,updated_at) VALUES('pub_2','var_1','acc_2','tiktok',?,'SCHEDULED',?,?)",
+		"INSERT INTO publications(id,variant_id,account_id,platform,scheduled_at,status,created_at,updated_at) VALUES('pub_dup','var_1','acc_1','tiktok',?,'SCHEDULED',?,?)",
 		ts, ts, ts,
 	); err == nil {
-		t.Fatalf("expected partial unique index to block second non-superseded publication")
+		t.Fatalf("expected partial unique index to block second non-superseded publication for same account")
 	}
+	execSeed(t, store,
+		"INSERT INTO publications(id,variant_id,account_id,platform,scheduled_at,status,created_at,updated_at) VALUES('pub_2','var_1','acc_2','tiktok',?,'SCHEDULED',?,?)",
+		ts, ts, ts,
+	)
 
 	if err := store.AdvanceStatus(ctx, TablePublications, "pub_1", "PUBLISHED", "SUPERSEDED", time.Now()); err != nil {
 		t.Fatalf("AdvanceStatus to SUPERSEDED: %v", err)
 	}
 	execSeed(t, store,
-		"INSERT INTO publications(id,variant_id,account_id,platform,scheduled_at,status,created_at,updated_at) VALUES('pub_2','var_1','acc_2','tiktok',?,'SCHEDULED',?,?)",
+		"INSERT INTO publications(id,variant_id,account_id,platform,scheduled_at,status,created_at,updated_at) VALUES('pub_3','var_1','acc_1','tiktok',?,'SCHEDULED',?,?)",
 		ts, ts, ts,
 	)
 }

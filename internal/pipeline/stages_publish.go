@@ -91,10 +91,18 @@ func (e *Engine) scheduleVariant(ctx context.Context, v db.Variant, cache map[st
 	rank := -1
 	platIdx := 0
 	for _, acc := range accounts {
-		if (acc.ExecutionMode != "manual_outbox" && acc.Mode != "camoufox" && acc.Mode != "adb_android") || acc.AccountStatus != string(models.AccountActive) {
+		modeOK := acc.ExecutionMode == "manual_outbox" || acc.ExecutionMode == "official_api" || acc.Mode == "camoufox" || acc.Mode == "adb_android"
+		if !modeOK {
 			continue
 		}
-		queued, qErr := e.Store.HasActivePublication(ctx, v.ID, acc.Platform)
+		wp := orchestrator.EffectiveWarmup(acc.AccountStatus, acc.WarmupStartedAt, acc.WarmupDays, acc.MaxPostsPerDay, e.now())
+		if !wp.Allowed {
+			continue
+		}
+		if wp.ShouldGraduate {
+			_ = e.Store.GraduateWarmupAccount(ctx, acc.ID, e.now())
+		}
+		queued, qErr := e.Store.HasActivePublicationForAccount(ctx, v.ID, acc.ID)
 		if qErr != nil {
 			e.warn(sum, "помилка перевірки черги публікацій", "variant_id", v.ID, "err", qErr)
 			continue
@@ -113,7 +121,7 @@ func (e *Engine) scheduleVariant(ctx context.Context, v db.Variant, cache map[st
 		sched, sErr := orchestrator.ComputeScheduleSlot(orchestrator.ScheduleInput{
 			Now: e.now(), TargetTimezone: brand.TargetTimezone,
 			WindowStart: acc.PostingWindowStart, WindowEnd: acc.PostingWindowEnd,
-			MaxPostsPerDay: acc.MaxPostsPerDay, BrandOrderIndex: rank, PlatformOrderIndex: platIdx,
+			MaxPostsPerDay: wp.MaxPerDay, MinGapDays: wp.MinGapDays, BrandOrderIndex: rank, PlatformOrderIndex: platIdx,
 			MaxBrandsPerDay: maxBrandsPerSourcePerDay, JitterMin: e.Config.JitterMinMinutes, JitterMax: e.Config.JitterMaxMinutes,
 			ExistingDayCounts: dayCounts,
 		}, nil)

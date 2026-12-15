@@ -1,4 +1,4 @@
-﻿#Requires -Version 5.1
+#Requires -Version 5.1
 <#
 .SYNOPSIS
     Реєструє автозапуск Farm Workbench у Планувальнику завдань Windows.
@@ -37,7 +37,8 @@ $trigger.Delay = 'PT30S'
 # Camoufox, відеокодер AMD та LM Studio потребують звичайного сеансу користувача, а не служби.
 $principal = New-ScheduledTaskPrincipal -UserId $user -LogonType Interactive -RunLevel Limited
 $settings = New-ScheduledTaskSettingsSet -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries `
-    -MultipleInstances IgnoreNew -ExecutionTimeLimit ([TimeSpan]::Zero)
+    -MultipleInstances IgnoreNew -ExecutionTimeLimit ([TimeSpan]::Zero) `
+    -RestartCount 3 -RestartInterval (New-TimeSpan -Minutes 1)
 
 if ($PSCmdlet.ShouldProcess("$TaskName ($user)", 'Зареєструвати завдання Планувальника')) {
     Register-ScheduledTask -TaskName $TaskName -Action $action -Trigger $trigger -Principal $principal -Settings $settings `

@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"path/filepath"
+	"strings"
 
 	"farms/internal/audioassets"
 	"farms/internal/db"
@@ -12,6 +13,19 @@ import (
 	"farms/internal/orchestrator"
 	"farms/internal/runner"
 )
+
+// renderLock acquires GPU_LOCK when AMF hardware encoding is selected so FFmpeg AMF and local
+// LM Studio never contend for VRAM/GPU on AMD RX 6600 XT; libx264/NVENC use CPU_RENDER_POOL.
+func renderLock(cfgEncoder, detectedEncoder string) orchestrator.LockKey {
+	enc := strings.ToLower(strings.TrimSpace(cfgEncoder))
+	if enc == "" || enc == "auto" {
+		enc = strings.ToLower(strings.TrimSpace(detectedEncoder))
+	}
+	if enc == "h264_amf" {
+		return orchestrator.GPULock()
+	}
+	return orchestrator.CPURenderLock()
+}
 
 type segment struct {
 	ShotID     string
@@ -76,7 +90,7 @@ func (e *Engine) renderTopicVariant(ctx context.Context, bootID string, v db.Var
 	}
 	bID := v.BrandID
 	out, err := e.Runner.Execute(ctx, runner.Call{Manifest: renderManifest, AdapterDir: renderDir,
-		Locks: []orchestrator.LockKey{orchestrator.CPURenderLock()},
+		Locks: []orchestrator.LockKey{renderLock(e.Config.FFMPEGEncoder, e.Hardware.VideoEncoder)},
 		Request: models.AdapterRequest{JobID: db.TopicSourceID(sb.TopicID), Stage: models.StageRenderer, SchemaVersion: "1.1",
 			Workdir: workdir, BrandID: &bID, Payload: extras}})
 	if err != nil {

@@ -124,6 +124,7 @@ func (l *Loop) Run(ctx context.Context) {
 
 func (l *Loop) cycle(ctx context.Context) {
 	o := l.Options
+	o.StageLock = true
 	c := analytics.Collector{Root: o.Root, Lock: o.LockPath, Store: o.Store, Config: o.Config, Bot: o.Bot}
 	svc := publisher.Service{Root: o.Root, LockPath: o.LockPath, Store: o.Store, Config: o.Config, Bot: o.Bot}
 	// Run reach checks before the next submission. Skip publishing when health cannot be read.
@@ -131,12 +132,12 @@ func (l *Loop) cycle(ctx context.Context) {
 	if err != nil {
 		l.report(ctx, "metrics", err)
 	}
-	if ctx.Err() != nil || errors.Is(err, db.ErrDaemonAlreadyRunning) {
+	if ctx.Err() != nil {
 		return
 	}
-	if err == nil || errors.Is(err, analytics.ErrIncomplete) {
-		_, err = svc.Run(ctx, publisher.Options{})
-		l.report(ctx, "publish", err)
+	if err == nil || errors.Is(err, analytics.ErrIncomplete) || errors.Is(err, db.ErrDaemonAlreadyRunning) {
+		_, pErr := svc.Run(ctx, publisher.Options{})
+		l.report(ctx, "publish", pErr)
 	}
 	if ctx.Err() != nil {
 		return

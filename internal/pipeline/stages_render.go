@@ -171,7 +171,7 @@ func (e *Engine) processMutatedVariants(ctx context.Context, bootID string, sum 
 		out, execErr := e.Runner.Execute(ctx, runner.Call{
 			Manifest:   renderManifest,
 			AdapterDir: renderDir,
-			Locks:      []orchestrator.LockKey{orchestrator.CPURenderLock()},
+			Locks:      []orchestrator.LockKey{renderLock(e.Config.FFMPEGEncoder, e.Hardware.VideoEncoder)},
 			Request: models.AdapterRequest{
 				JobID: clip.SourceID, Stage: models.StageRenderer, SchemaVersion: "1.1",
 				Workdir: filepath.Join(e.Root, "temp", clip.SourceID, v.ID), BrandID: &bID, Payload: payload,

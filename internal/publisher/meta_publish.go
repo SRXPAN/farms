@@ -1,0 +1,109 @@
+package publisher
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"net/url"
+	"strings"
+	"time"
+
+	"farms/internal/db"
+	"farms/internal/meta"
+)
+
+// metaClient abstracts Meta Graph API operations for unit tests and live runs.
+type metaClient interface {
+	Create(ctx context.Context, videoURL, caption string) (string, error)
+	Status(ctx context.Context, containerID string) (string, error)
+	Publish(ctx context.Context, containerID string) (string, error)
+}
+
+func (s Service) metaFor(platform string) (metaClient, error) {
+	if s.metaFactory != nil {
+		return s.metaFactory(platform)
+	}
+	return meta.New(s.Config, platform)
+}
+
+// metaVideoURL resolves the HTTPS video URL required by Meta Graph API.
+// Uses META_MEDIA_BASE_URL/<publication_id>/video.mp4 when configured.
+func (s Service) metaVideoURL(p db.PublicationDetail) (string, error) {
+	base, _ := s.Config.LookupSecret("META_MEDIA_BASE_URL")
+	base = strings.TrimRight(strings.TrimSpace(base), "/")
+	if base == "" {
+		return "", errors.New("META_MEDIA_BASE_URL не задано для official_api")
+	}
+	u, err := url.Parse(base)
+	if err != nil || u.Scheme != "https" || u.Hostname() == "" || u.User != nil {
+		return "", errors.New("META_MEDIA_BASE_URL має бути валідним HTTPS URL")
+	}
+	return base + "/" + p.ID + "/video.mp4", nil
+}
+
+// publishMeta drives the non-blocking 3-step Meta Graph API cycle (Create -> Status -> Publish)
+// across scheduler ticks without blocking other channels while Meta transcodes the container.
+func (s Service) publishMeta(ctx context.Context, a db.PublisherAccount, p db.PublicationDetail) (string, error) {
+	client, err := s.metaFor(a.Platform)
+	if err != nil {
+		return "", err
+	}
+	now := s.now()
+	mc, exists, err := s.Store.GetMetaContainer(ctx, p.ID)
+	if err != nil {
+		return "", err
+	}
+
+	if !exists {
+		videoURL, err := s.metaVideoURL(p)
+		if err != nil {
+			return "", err
+		}
+		caption := strings.TrimSpace(p.CaptionText)
+		containerID, err := client.Create(ctx, videoURL, caption)
+		if err != nil {
+			return "", fmt.Errorf("Meta Create: %w", err)
+		}
+		if err := s.Store.SaveMetaContainer(ctx, p.ID, containerID, "IN_PROGRESS", now.Add(2*time.Minute), now); err != nil {
+			return "", err
+		}
+		// Check status once immediately in case Meta already finished fast; otherwise poll next tick.
+		mc = db.MetaContainer{PublicationID: p.ID, ContainerID: containerID, Status: "IN_PROGRESS"}
+	}
+
+	status, err := client.Status(ctx, mc.ContainerID)
+	if err != nil {
+		_ = s.Store.SaveMetaContainer(context.WithoutCancel(ctx), p.ID, mc.ContainerID, "IN_PROGRESS", now.Add(3*time.Minute), now)
+		return "", fmt.Errorf("Meta Status: %w", err)
+	}
+	switch status {
+	case "IN_PROGRESS":
+		_ = s.Store.SaveMetaContainer(context.WithoutCancel(ctx), p.ID, mc.ContainerID, "IN_PROGRESS", now.Add(2*time.Minute), now)
+		return "IN_PROGRESS", nil
+	case "ERROR", "EXPIRED":
+		reason := "Meta контейнер завершився зі статусом " + status
+		_ = s.Store.FinishMetaPublication(context.WithoutCancel(ctx), p.ID, "", status, "ACTION_REQUIRED", reason, now)
+		s.notify(ctx, "publisher:"+a.ID, "ACTION_REQUIRED · Meta "+status+" · "+a.ID+" · "+p.ID)
+		return "", errors.New(reason)
+	case "PUBLISHED":
+		if err := s.Store.FinishMetaPublication(context.WithoutCancel(ctx), p.ID, mc.ContainerID, "PUBLISHED", "PUBLISHED", "", now); err != nil {
+			return "", err
+		}
+		s.notify(ctx, "posted:"+p.ID, "PUBLISHED · Meta · "+a.ID+" · "+p.ID)
+		return "PUBLISHED", nil
+	case "FINISHED":
+		mediaID, err := client.Publish(ctx, mc.ContainerID)
+		if err != nil {
+			_ = s.Store.FinishMetaPublication(context.WithoutCancel(ctx), p.ID, "", "ERROR", "ACTION_REQUIRED", "Meta Publish: "+err.Error(), now)
+			s.notify(ctx, "publisher:"+a.ID, "ACTION_REQUIRED · Meta Publish · "+a.ID+" · "+p.ID)
+			return "", fmt.Errorf("Meta Publish: %w", err)
+		}
+		if err := s.Store.FinishMetaPublication(context.WithoutCancel(ctx), p.ID, mediaID, "PUBLISHED", "PUBLISHED", "", now); err != nil {
+			return "", err
+		}
+		s.notify(ctx, "posted:"+p.ID, "PUBLISHED · Meta · "+a.ID+" · "+p.ID)
+		return "PUBLISHED", nil
+	default:
+		return "", fmt.Errorf("невідомий статус Meta: %s", status)
+	}
+}

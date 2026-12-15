@@ -42,11 +42,13 @@ func TestAllowlistAndCommands(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, raw := range []string{
-		`{"message":{"chat":{"id":8},"text":"/status"}}`,
-		`{"callback_query":{"message":{"chat":{"id":8}},"data":"approve var1"}}`,
-		`{"message":{"chat":{"id":77},"text":"/status"}}`,
-		`{"message":{"chat":{"id":77},"text":"/approve var1"}}`,
-		`{"callback_query":{"message":{"chat":{"id":77}},"data":"approve var1"}}`,
+		`{"message":{"chat":{"id":8},"from":{"id":8},"text":"/status"}}`,
+		`{"callback_query":{"from":{"id":8},"message":{"chat":{"id":8}},"data":"approve var1"}}`,
+		`{"message":{"chat":{"id":77},"from":{"id":999},"text":"/status"}}`,
+		`{"callback_query":{"from":{"id":999},"message":{"chat":{"id":77}},"data":"approve var1"}}`,
+		`{"message":{"chat":{"id":77},"from":{"id":77},"text":"/status"}}`,
+		`{"message":{"chat":{"id":77},"from":{"id":77},"text":"/approve var1"}}`,
+		`{"callback_query":{"from":{"id":77},"message":{"chat":{"id":77}},"data":"approve var1"}}`,
 	} {
 		var u update
 		if err := json.Unmarshal([]byte(raw), &u); err != nil {

@@ -185,12 +185,54 @@ func (l Layout) extraEnvVars() [][2]string {
 	return pairs
 }
 
+var adapterEnvAllowlist = map[string]bool{
+	"PATH": true, "PATHEXT": true, "SYSTEMROOT": true, "WINDIR": true, "COMSPEC": true,
+	"SYSTEMDRIVE": true, "TEMP": true, "TMP": true, "LOCALAPPDATA": true, "APPDATA": true,
+	"PROGRAMDATA": true, "PROGRAMFILES": true, "PROGRAMFILES(X86)": true, "COMMONPROGRAMFILES": true,
+	"USERPROFILE": true, "HOMEDRIVE": true, "HOMEPATH": true, "USERNAME": true, "COMPUTERNAME": true,
+	"OS": true, "NUMBER_OF_PROCESSORS": true, "PROCESSOR_ARCHITECTURE": true, "PROCESSOR_IDENTIFIER": true,
+	"HOME": true, "LANG": true, "LC_ALL": true, "LC_CTYPE": true,
+	"PYTHONUTF8": true, "PYTHONIOENCODING": true,
+	"UV_PYTHON_INSTALL_DIR": true, "UV_CACHE_DIR": true, "UV_OFFLINE": true,
+	"HF_HOME": true, "HF_HUB_OFFLINE": true, "TRANSFORMERS_OFFLINE": true,
+	"ANDROID_HOME": true, "ANDROID_SDK_ROOT": true, "ADB_PATH": true, "SCRCPY_PATH": true, "FFMPEG_PATH": true,
+}
+
+func isTestBinary() bool {
+	if len(os.Args) == 0 {
+		return false
+	}
+	exe := strings.ToLower(os.Args[0])
+	return strings.HasSuffix(exe, ".test") || strings.HasSuffix(exe, ".test.exe")
+}
+
+// FilterAllowedEnv returns only minimal OS/runtime environment variables safe for adapter subprocesses.
+// All API keys, tokens, proxy credentials, and host secrets are excluded by default.
+func FilterAllowedEnv(src []string) []string {
+	inTest := isTestBinary()
+	out := make([]string, 0, len(src))
+	for _, kv := range src {
+		k, _, ok := strings.Cut(kv, "=")
+		if !ok {
+			continue
+		}
+		upper := strings.ToUpper(strings.TrimSpace(k))
+		if adapterEnvAllowlist[upper] || (inTest && (strings.HasPrefix(upper, "GO_WANT_") || strings.HasPrefix(upper, "PIPE_"))) {
+			out = append(out, kv)
+		}
+	}
+	return out
+}
+
 // Env returns a process environment slice with bundled BinDirs prepended to PATH
 // and default UV_PYTHON_INSTALL_DIR, UV_CACHE_DIR, and HF_HOME populated when unset.
+// When base is empty, the host environment is filtered through FilterAllowedEnv.
 func (l Layout) Env(base []string) []string {
-	env := os.Environ()
+	var env []string
 	if len(base) > 0 {
 		env = append([]string(nil), base...)
+	} else {
+		env = FilterAllowedEnv(os.Environ())
 	}
 	if len(l.BinDirs) > 0 {
 		pathIdx, pathKey, existingPath := -1, "PATH", ""

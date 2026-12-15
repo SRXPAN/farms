@@ -7,20 +7,13 @@ import (
 	"regexp"
 	"strconv"
 	"strings"
+
+	"farms/internal/toolchain"
 )
 
-// AdapterEnv keeps the same isolated environment for metadata and upload processes.
+// AdapterEnv returns the minimal allowlisted environment for Python adapters and auxiliary hooks.
 func AdapterEnv() []string {
-	var env []string
-	for _, kv := range os.Environ() {
-		k, _, _ := strings.Cut(strings.ToUpper(kv), "=")
-		if strings.Contains(k, "PROXY") || strings.Contains(k, "TOKEN") || strings.Contains(k, "SECRET") ||
-			strings.Contains(k, "PASSWORD") || strings.HasSuffix(k, "_KEY") || k == "DEBUG" || k == "PWDEBUG" {
-			continue
-		}
-		env = append(env, kv)
-	}
-	return env
+	return toolchain.FilterAllowedEnv(os.Environ())
 }
 
 var proxyRef = regexp.MustCompile("^PROXY_[A-Z0-9_]{1,80}$")

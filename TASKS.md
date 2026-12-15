@@ -1,6 +1,6 @@
 # TASKS.md — Дорожня карта та прогрес задач
 
-**Активна фаза:** W3 після [аудиту](docs/PRODUCTION_GAP_ANALYSIS.md) · 1.0.0-rc4.
+**Активна фаза:** W4 після [аудиту](docs/PRODUCTION_GAP_ANALYSIS.md) · 1.0.0-rc5.
 
 > Хвилі оркестратора -> фази: **Хвиля 1** = стабілізація Фази 2 + Gemini/LM Studio + документи (закрито); **Хвиля 2** = Фаза 2.5 Workbench UI (закрито, чекає живого тесту користувача); **Хвиля 3** = Фаза 2.7 Topic-First Autopilot (живий тест пройдено 2026-12-11). Рішення користувача: edge-tts — основний TTS (зовнішній сервіс), `topic_storyboard` і Vision -> Gemini (Vision без текстового fallback), `caption` -> LM Studio, ролики Topic Autopilot зараховуються у ворота MVP (20 відео).
 
@@ -148,6 +148,13 @@
 - [x] Cloudflare Worker трекер у `scripts/tracker_worker/` (HMAC `/r/`, дедуплікований `/postback`, курсорний `/events`, тести `node --test`) + локальний синхронізатор `internal/tracker` із `SKIP` у `factory doctor`.
 - [x] Облік токенів/вартості LLM (`llm_usage`, `LLM_MONTHLY_CAP_USD`, модель у ключі кешу), P&L/ROI та форми витрат/виплат/вимірів у Workbench **Analytics** (`economics.js`) і рядок економіки в `/digest`.
 - [ ] Деплой Cloudflare Worker (`scripts/tracker_worker/`) на власному домені, налаштування `TRACKER_*` у `.env` і перевірка збору живих когортних метрик на бойових каналах.
+
+## W4 · Паралельність, 24/7 автономність і захист
+- [x] Міграція `0012_scale_warmup.sql`: знято ліміт 1 акаунт/бренд–платформа (`idx_publications_active_variant_account`), додано `runtime_state`, `stage_leases`, `meta_containers`.
+- [x] Прибрано N+1 і повне читання історії в публікаторі (`ListDueAutoPublications`), введено незалежні stage-локи з heartbeat (`collect`, `produce`, `publish`), виправлено `GPU_LOCK` (ретраї LLM + `h264_amf`), `posting_window` після jitter та відкладене списання квоти тем.
+- [x] Реалізовано Ramp-Up (`WARMING_UP`: 1/2 дні -> 1/день -> цільовий ліміт + автоперехід у `ACTIVE`), повний цикл Meta Graph API (`Create -> Status -> Publish`) у планувальнику та Android-гігієну (суворий UTF-8, перевірка активного профілю, 20-хв слот після перегріву/розряду).
+- [x] Посилено `autostart_loop.ps1`/`install_autostart.ps1` (health-watchdog `/api/info`, збереження `AUTOPILOT_ENABLED`), розширено `diskguard` і `BACKUP_SYNC_CMD`, введено мінімальний env allowlist, перевірку `sender_id` у Telegram та критичні алерти (`backup`, `budget`, `collector`, `digest`) поза тихим режимом.
+- [ ] Живий тест 24/7 на робочому ПК: встановлення `install_autostart.ps1`, перевірка зовнішньої синхронізації `BACKUP_SYNC_CMD`, прогрів реального акаунта `WARMING_UP` та публікація через Meta API.
 
 ## Майбутні фази (орієнтир — не реалізувати до відкриття фази)
 Детальні специфікації — у [`docs/future_phases.md`](docs/future_phases.md); читати лише при відкритті відповідної фази.

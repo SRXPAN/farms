@@ -23,6 +23,7 @@ type Report struct {
 	DryRun   bool
 	FreeGB   float64
 	Blocked  bool
+	Warnings []string
 }
 
 func (r Report) String() string {
@@ -91,6 +92,9 @@ func clean(ctx context.Context, s *db.Store, root string, c config.Config, dry b
 		if err = r.expired(ctx, filepath.Join(data, "cache"), protected, now, true); err != nil {
 			return r, err
 		}
+	}
+	if err = r.cleanQuotas(ctx, root, protected, now); err != nil {
+		return r, err
 	}
 	for _, p := range pubs {
 		if ctx.Err() != nil {

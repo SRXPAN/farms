@@ -39,18 +39,19 @@ type GenerateRequest struct {
 // (OpenAI-compatible API), hybrid cloud+local routing with fallback, Ollama VRAM unloading,
 // and self-correction retries.
 type Client struct {
-	ledger     *db.Store
-	OnFallback func(context.Context, string)
-	cfg        config.Config
-	primary    config.LLMEndpoint
-	local      *config.LLMEndpoint // set only in LLM_ROUTING_MODE=hybrid
-	httpClient *http.Client
-	cache      *Cache
-	redactor   *events.Redactor
-	logger     *slog.Logger
-	now        func() time.Time
-	sleep      func(ctx context.Context, d time.Duration) error
-	gpuAcquire GPUAcquirer
+	ledger           *db.Store
+	OnFallback       func(context.Context, string)
+	OnBudgetExceeded func(context.Context, string)
+	cfg              config.Config
+	primary          config.LLMEndpoint
+	local            *config.LLMEndpoint // set only in LLM_ROUTING_MODE=hybrid
+	httpClient       *http.Client
+	cache            *Cache
+	redactor         *events.Redactor
+	logger           *slog.Logger
+	now              func() time.Time
+	sleep            func(ctx context.Context, d time.Duration) error
+	gpuAcquire       GPUAcquirer
 
 	mu             sync.Mutex
 	rateLimitUntil map[string]time.Time // per endpoint role: a cloud 429 never throttles the local model

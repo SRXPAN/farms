@@ -93,14 +93,8 @@ func chatPayload(ep config.LLMEndpoint, task TaskClass, promptText string, image
 
 // callEndpoint performs one chat completion against ep (no cross-endpoint fallback). keep_alive is
 // never sent here: it is an Ollama-only field handled by UnloadOllama. Local endpoints take
-// GPU_LOCK and fail fast on transport errors (a refused localhost will not recover in seconds).
+// GPU_LOCK strictly around the HTTP round-trip and release it before any retry sleep or backoff.
 func (c *Client) callEndpoint(ctx context.Context, ep config.LLMEndpoint, task TaskClass, promptText string, images []Image) (string, error) {
-	release, err := c.acquireGPUIfLocal(ctx, ep)
-	if err != nil {
-		return "", err
-	}
-	defer release()
-
 	url := strings.TrimRight(ep.BaseURL, "/") + "/chat/completions"
 	opts := optionsFor(ep)
 	const maxAttempts = 4
@@ -124,7 +118,23 @@ func (c *Client) callEndpoint(ctx context.Context, ep config.LLMEndpoint, task T
 		if err := c.checkBudget(ctx, ep); err != nil {
 			return "", &CallError{Role: ep.Role, Err: err}
 		}
+		release, err := c.acquireGPUIfLocal(ctx, ep)
+		if err != nil {
+			return "", err
+		}
 		resp, doErr := c.httpClient.Do(req)
+		var body []byte
+		var readErr error
+		status := 0
+		var retryAfter string
+		if doErr == nil {
+			status = resp.StatusCode
+			retryAfter = resp.Header.Get("Retry-After")
+			body, readErr = io.ReadAll(io.LimitReader(resp.Body, 4*1024*1024))
+			_ = resp.Body.Close()
+		}
+		release()
+
 		if doErr != nil {
 			if err := c.account(ctx, ep, nil, 0); err != nil {
 				return "", err
@@ -140,18 +150,16 @@ func (c *Client) callEndpoint(ctx context.Context, ep config.LLMEndpoint, task T
 			}
 			continue
 		}
-		body, readErr := io.ReadAll(io.LimitReader(resp.Body, 4*1024*1024))
-		_ = resp.Body.Close()
-		if err := c.account(ctx, ep, body, resp.StatusCode); err != nil {
+		if err := c.account(ctx, ep, body, status); err != nil {
 			return "", err
 		}
 		if readErr != nil {
 			return "", &CallError{Role: ep.Role, Unavailable: true, Err: readErr}
 		}
 
-		switch status := resp.StatusCode; {
+		switch {
 		case status == http.StatusTooManyRequests || status == http.StatusServiceUnavailable || status == http.StatusBadGateway:
-			c.extendRateLimit(ep.Role, parseRetryAfter(resp.Header.Get("Retry-After"), c.now(), attempt))
+			c.extendRateLimit(ep.Role, parseRetryAfter(retryAfter, c.now(), attempt))
 			if attempt == maxAttempts-1 {
 				return "", &CallError{Role: ep.Role, Status: status, Unavailable: true,
 					Err: fmt.Errorf("після %d спроб: %s", maxAttempts, c.redactor.Redact(string(body)))}

@@ -138,11 +138,18 @@ func TestRouterADBHardwarePauseAndBreaker(t *testing.T) {
 	}
 	pubs, _ := svc.Store.ListAndroidPublications(ctx, "SCHEDULED")
 	dev, _ := svc.Store.GetDevice(ctx, devID)
-	if len(pubs) != 1 || pubs[0].ID != pubID || dev.Status != "ONLINE" || *dev.BatteryPct != 10 {
-		t.Fatalf("expected SCHEDULED rollback + telemetry update: pubs=%+v dev=%+v", pubs, dev)
+	if len(pubs) != 1 || pubs[0].ID != pubID || pubs[0].NextRetryAt == nil || dev.Status != "ONLINE" || *dev.BatteryPct != 10 {
+		t.Fatalf("expected SCHEDULED rollback + stabilization next_retry_at + telemetry update: pubs=%+v dev=%+v", pubs, dev)
 	}
 
-	// Circuit Breaker on unexpected UI
+	// Immediate retry during 20m stabilization window must stay deferred.
+	if rep2, err2 := svc.Run(ctx, Options{Account: accID}); err2 != nil || rep2.Blocked != 1 {
+		t.Fatalf("expected hardware stabilization deferral: rep=%+v err=%v", rep2, err2)
+	}
+
+	// Advance clock past stabilization cooldown -> Circuit Breaker on unexpected UI.
+	baseNow := svc.now()
+	svc.now = func() time.Time { return baseNow.Add(25 * time.Minute) }
 	shotPath := filepath.Join(svc.Root, "logs", "devices", "PIX123_err.png")
 	svc.executeADB = func(_ context.Context, _ string, _ string, _ []orchestrator.LockKey, _ func(context.Context) error, _ string, _ map[string]any) (map[string]any, error) {
 		_ = os.MkdirAll(filepath.Dir(shotPath), 0o755)

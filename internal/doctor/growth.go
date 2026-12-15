@@ -3,6 +3,7 @@ package doctor
 import (
 	"errors"
 	"fmt"
+	"strings"
 
 	"farms/internal/config"
 	"farms/internal/meta"
@@ -43,5 +44,11 @@ func growthChecks(c config.Config) []Check {
 		}
 		out = append(out, check)
 	}
+	syncCheck := Check{Name: "backup:sync", Status: StatusSKIP, Detail: "BACKUP_SYNC_CMD не налаштовано (опціонально)"}
+	if raw, ok := c.LookupSecret("BACKUP_SYNC_CMD"); ok && strings.TrimSpace(raw) != "" {
+		syncCheck.Status = StatusOK
+		syncCheck.Detail = "BACKUP_SYNC_CMD налаштовано (виконується після backup)"
+	}
+	out = append(out, syncCheck)
 	return out
 }

@@ -21,7 +21,13 @@ func (s *Server) maintenanceRoutes() {
 	if c, err := s.loadConfig(); err == nil {
 		s.bot = telegram.FromConfig(c)
 		settings, _ := c.Digest()
-		s.digest = digest.Loop{Store: s.opts.Store, Root: s.opts.Root, Settings: settings, Send: s.bot.Send}
+		s.digest = digest.Loop{
+			Store:    s.opts.Store,
+			Root:     s.opts.Root,
+			Settings: settings,
+			Send:     s.bot.Send,
+			Alert:    func(ctx context.Context, msg string) { s.bot.Notify(ctx, "digest", msg, "") },
+		}
 	}
 	s.mux.HandleFunc("GET /api/maintenance", s.maintenanceInfo)
 	for _, cmd := range []string{"backup", "cleanup"} {
@@ -73,11 +79,21 @@ func (s *Server) maintain(ctx context.Context, cmd string) (string, error) {
 			}
 			return "", err
 		}
+		if synced, sErr := backup.Sync(ctx, c, path); sErr != nil {
+			s.bot.Notify(ctx, "backup", "Збій зовнішньої синхронізації бекапу: "+sErr.Error(), "")
+			return "", sErr
+		} else if synced {
+			return "Створено та синхронізовано " + filepath.Base(path), nil
+		}
 		return "Створено " + filepath.Base(path), nil
 	}
 	report, err := diskguard.Cleanup(ctx, s.opts.Store, s.opts.Root, s.opts.LockPath, c, false)
 	if err != nil {
 		return "", err
+	}
+	for _, w := range report.Warnings {
+		s.feed.add("warn", "Disk Guard: "+w)
+		s.bot.Notify(ctx, "disk:growth", "Disk Guard · "+w, "")
 	}
 	if report.Blocked {
 		msg := "Disk Guard: старт заблоковано. " + report.String()

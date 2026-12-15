@@ -269,3 +269,42 @@ def test_dump_ui_calibration_and_profile_json_files(tmp_path: Path):
         for step in data["steps"]:
             if step["action"] in {"select_visibility", "wait_for"} or "for_visibility" in step:
                 assert not step.get("optional")
+
+
+def test_cyrillic_input_refuses_silent_ascii_drop():
+    def failing_utf8(cmd: list[str], _timeout: int) -> CommandResult:
+        joined = " ".join(cmd)
+        if "ADB_INPUT_B64" in joined or "clipper.set" in joined:
+            return CommandResult(0, b"Broadcast completed: result=0", b"")
+        return CommandResult(1, b"", b"unsupported")
+
+    client = AdbClient("adb", run_fn=failing_utf8)
+    with pytest.raises(AdbError, match="UTF-8"):
+        client.input_text_safe("R58M123", "Привіт світ")
+
+
+def test_active_profile_mismatch_trips_breaker_before_commit(tmp_path: Path):
+    vid = tmp_path / "clip.mp4"
+    vid.write_bytes(b"mp4")
+    wrong_profile_xml = TIKTOK_EDITOR_XML.replace('text="Next"', 'text="Next" content-desc="@other_account"')
+    fake = FakeAdbEnv(xml_queue=[wrong_profile_xml])
+    events: list[str] = []
+    with pytest.raises(ActionRequiredError, match="other_account"):
+        run_publish_flow(
+            AdbClient("adb", run_fn=fake.run),
+            job_id="pub_mismatch",
+            workdir=tmp_path,
+            serial="R58M123",
+            platform="tiktok",
+            app_package="com.zhiliaoapp.musically",
+            visibility="draft",
+            video_path=vid,
+            title="Hook",
+            description="Cap",
+            expected_handle="@expected_owner",
+            profiles_dir=REPO_ROOT / "config" / "android_profiles",
+            logs_dir=tmp_path / "logs",
+            emit=lambda step, _: events.append(step),
+            sleep_fn=lambda _: None,
+        )
+    assert "publish_commit" not in events

@@ -20,6 +20,7 @@ type ScheduleInput struct {
 	MaxBrandsPerDay    int
 	JitterMin          int
 	JitterMax          int
+	MinGapDays         int // Ramp-Up spacing: e.g. 2 means at most 1 post every 2 local days
 	ExistingDayCounts  map[string]int
 }
 
@@ -79,6 +80,10 @@ func ComputeScheduleSlot(in ScheduleInput, jitterFn func(minMin, maxMin int) int
 	slotStep := winSpan / time.Duration(maxPosts)
 	platformStagger := time.Duration(max(0, in.PlatformOrderIndex)) * 25 * time.Minute
 
+	minGap := in.MinGapDays
+	if minGap < 1 {
+		minGap = 1
+	}
 	for d := dayOffset; d < dayOffset+30; d++ {
 		day := baseDay.AddDate(0, 0, d)
 		dateKey := day.Format("2006-01-02")
@@ -87,6 +92,9 @@ func ComputeScheduleSlot(in ScheduleInput, jitterFn func(minMin, maxMin int) int
 			used = in.ExistingDayCounts[dateKey]
 		}
 		if used >= maxPosts {
+			continue
+		}
+		if minGap > 1 && hasNeighborDayPost(in.ExistingDayCounts, day, minGap-1) {
 			continue
 		}
 
@@ -98,16 +106,39 @@ func ComputeScheduleSlot(in ScheduleInput, jitterFn func(minMin, maxMin int) int
 
 		slotCenter := winStart.Add(time.Duration(used)*slotStep + slotStep/2)
 		candidate := slotCenter.Add(platformStagger).Add(time.Duration(jitter) * time.Minute)
+		if candidate.Before(winStart) {
+			candidate = winStart
+		}
 		if d == 0 && !candidate.After(localNow) {
 			candidate = localNow.Add(5*time.Minute + platformStagger)
-			if candidate.After(winEnd) {
+		}
+		// Never overflow posting_window_end after stagger + jitter.
+		if !candidate.Before(winEnd) {
+			clamped := winEnd.Add(-time.Minute)
+			if clamped.Before(winStart) || (d == 0 && !clamped.After(localNow)) {
 				continue
 			}
+			candidate = clamped
 		}
 		return candidate.UTC(), nil
 	}
 
 	return time.Time{}, fmt.Errorf("не знайдено вільного слота в розкладі протягом 30 днів для %s", tzName)
+}
+
+func hasNeighborDayPost(counts map[string]int, day time.Time, radius int) bool {
+	if len(counts) == 0 || radius <= 0 {
+		return false
+	}
+	for delta := -radius; delta <= radius; delta++ {
+		if delta == 0 {
+			continue
+		}
+		if counts[day.AddDate(0, 0, delta).Format("2006-01-02")] > 0 {
+			return true
+		}
+	}
+	return false
 }
 
 func defaultJitter(minMin, maxMin int) int {

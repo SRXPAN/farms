@@ -70,7 +70,7 @@ func TestDaemonLifecycle(t *testing.T) {
 		}
 		time.Sleep(20 * time.Millisecond)
 	}
-	if s.command(ctx, "/autopilot", []string{"off"}) != "Autopilot off до перезапуску" {
+	if s.command(ctx, "/autopilot", []string{"off"}) != "Autopilot off (збережено)" {
 		t.Fatal("off")
 	}
 	cancel()

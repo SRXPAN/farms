@@ -1,6 +1,6 @@
 # CLAUDE.md — FAST-CORE FRANKENSTEIN CONTENT FACTORY CONSTITUTION
 
-Версія 1.0.0-rc4. Зміни після аудиту описані в розділах 5.6–5.8.
+Версія 1.0.0-rc5. Зміни після аудиту описані в розділах 5.6–5.9.
 
 Ти — Senior Solution Architect та Lead Systems/AI Engineer. Будуємо локальну систему: донор -> нарізка або ремікс -> до 10 брендів -> короткі вертикальні відео (YouTube Shorts, TikTok, Reels, Threads, X).
 
@@ -214,6 +214,13 @@
 - Адаптивний `Shadowban Shield` ігнорує збої колектора (`COLLECTOR_ERROR`), переводить акаунт у `SHADOWBAN_SUSPECTED` при 2 просіданнях проти медіани каналу на тому ж віці та в `COOLDOWN` лише при 3 підтверджених просіданнях. Feedback Loop у `topic_storyboard` порівнює кути за нормалізованою когортою (24h).
 - `0011_economics.sql` додає облік кліків/конверсій (`tracker_events`, `tracker_cursor`), витрат на LLM (`llm_usage`, `usage_share`), фіксованих/проксі витрат (`account_rates`) і виплат (`platform_revenue`). Зовнішній Cloudflare Worker у `scripts/tracker_worker/` підтримує HMAC-підписані редиректи `/r/`, дедупліковані postback `/postback` та курсорний `/events` для `internal/tracker` (якщо змінні `TRACKER_*` не задано — чистий `SKIP` у `factory doctor`).
 - `internal/llm` пише фактичні `prompt_tokens`/`completion_tokens` та `cost_micro` за тарифом (`LLM_PRICED_MODEL`, `LLM_INPUT_USD_PER_MILLION`, `LLM_OUTPUT_USD_PER_MILLION`), блокує запити понад `LLM_MONTHLY_CAP_USD` і включає модель у ключ кешу. Вкладка **Analytics** (`economics.js`) та вечірній `/digest` відображають P&L, ROI, незвірені виклики API і форму ручного запису вимірів/витрат/виплат.
+
+### 5.9. W4 · Паралельність, 24/7 автономність і захист
+
+- `0012_scale_warmup.sql` знімає обмеження «1 акаунт на пару бренд–платформа» (`idx_publications_active_variant_account` за парою `(variant_id, account_id)`), додає `runtime_state`, `stage_leases` і `meta_containers`.
+- Незалежні stage-локи з heartbeat (`collect`, `produce`, `publish` у `internal/db/stage_lock.go`), один SQL JOIN без N+1 у `ListDueAutoPublications`, звільнення `GPU_LOCK` під час retry-пауз у `internal/llm/transport.go` та взяття `GPU_LOCK` для `h264_amf` у рендері. Розклад у `internal/orchestrator/schedule.go` не виходить за `posting_window_end` після jitter, а квота теми фіксується лише після створення варіанта (`CanRunTopic` -> `MarkTopicRan`).
+- **Ramp-Up (`internal/orchestrator/warmup.go`)**: акаунти `WARMING_UP` поступово підвищують ліміт (`1 пост / 2 дні` -> `1 / день` -> цільовий ліміт) з автопереходом у `ACTIVE` без штучних накруток. **Meta Graph API** (`Create -> Status -> Publish`, `META_MEDIA_BASE_URL`) інтегровано в планувальник. У `adb_android` додано суворий UTF-8 ввід, перевірку активного `@handle` та 20-хв паузу стабілізації (`next_retry_at`) після апаратного перегріву/розряду.
+- **24/7 і безпека:** `scripts/autostart_loop.ps1` перевіряє `/api/info` (watchdog) і перезапускає завислий процес; стан `AUTOPILOT_ENABLED` зберігається в `runtime_state`. `diskguard` чистить `logs/devices`, `logs/publisher`, `autostart.log`, завершений кеш і попереджає про ріст `data/profiles/` та `data/assets/topics/`; опційний `BACKUP_SYNC_CMD` синхронізує перевірений бекап (`SKIP` у `doctor`). Підпроцеси Python отримують мінімальний allowlist env (`toolchain.FilterAllowedEnv`), Telegram-бот перевіряє `sender_id` (`TELEGRAM_ALLOWED_USER_IDS`), а режим тиші не глушить `backup`, `budget`, `collector` і `digest`.
 
 ## 6. ОБОВ'ЯЗКОВІ ТЕСТИ
 - **Go Core:** переходи 5 машин станів; ідемпотентність унікальних ключів; конкурентний CAS (2 горутини -> рівно один переможець без `database is locked`); `recover_stuck_jobs()`; `AcquireOrdered`; **`proc_windows.go`** (tree kill + закриття pipe-хендлів); watchdog; батч `items[]` + ізоляція часткового збою; абсолютний `workdir`; Re-fanout і мовний фільтр брендів; суворий рендерер промптів; кеш `data/cache/`; Sanity Gate; `ffprobe` валідатор; Drip-Feed по `source_id` + Jitter; ізоляція битого пакета outbox; межі кліпів `<= 60 с`; провайдери LLM (`GPU_LOCK` лише локально, JSON-mode fallback); doctor по обраному провайдеру; захист і медіа Workbench; міграція копії бекапу; пресети тривалості та `>= 61 с`; ротація CTA 80/20 і UTM; QC на реальних файлах (придатний, короткий, тихий, без звуку); відновлення при старті; звіт Telegram і режим тиші.

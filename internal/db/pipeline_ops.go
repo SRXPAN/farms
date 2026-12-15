@@ -19,6 +19,15 @@ WHERE variant_id = ? AND platform = ? AND status != 'SUPERSEDED'`, variantID, pl
 	return n > 0, err
 }
 
+// HasActivePublicationForAccount reports whether variantID already has a non-SUPERSEDED publication on accountID.
+func (s *Store) HasActivePublicationForAccount(ctx context.Context, variantID, accountID string) (bool, error) {
+	var n int
+	err := s.reader.QueryRowContext(ctx, `
+SELECT COUNT(*) FROM publications
+WHERE variant_id = ? AND account_id = ? AND status != 'SUPERSEDED'`, variantID, accountID).Scan(&n)
+	return n > 0, err
+}
+
 // UpdateSourcePassport persists the enriched triage passport (language, speech density) in
 // sources.triage_json without touching the state machine fields.
 func (s *Store) UpdateSourcePassport(ctx context.Context, id, triageJSON string, now time.Time) error {

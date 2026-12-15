@@ -38,6 +38,7 @@ class Payload(BaseModel):
     video: str = ""
     title: str = ""
     description: str = ""
+    expected_handle: str = ""
     profile_override: str = ""
     profiles_dir: str = ""
     logs_dir: str = ""
@@ -120,6 +121,7 @@ def execute(req: Request, emit, adb: AdbClient | None = None) -> dict:
             video_path=Path(p.video),
             title=p.title,
             description=p.description,
+            expected_handle=p.expected_handle,
             profiles_dir=profiles_dir,
             logs_dir=logs_dir,
             profile_override=p.profile_override,

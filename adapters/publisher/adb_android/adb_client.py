@@ -252,19 +252,28 @@ class AdbClient:
             self.exec_text(["shell", "input", "text", escape_adb_input_text(cleaned)], serial, timeout=15)
             return
         b64 = base64.b64encode(cleaned.encode("utf-8")).decode("ascii")
-        out = self.exec_text(["shell", "am", "broadcast", "-a", "ADB_INPUT_B64", "--es", "msg", b64], serial, timeout=10)
-        if "result=-1" in out:
-            return
-        # Clipboard paste fallback on Android 13+ when ADBKeyboard is not installed.
+        try:
+            out = self.exec_text(["shell", "am", "broadcast", "-a", "ADB_INPUT_B64", "--es", "msg", b64], serial, timeout=10)
+            if "result=-1" in out:
+                return
+        except AdbError:
+            pass
+        # Android 13+ clipboard paste fallback when ADBKeyboard is not installed.
         try:
             self.exec_text(["shell", "cmd", "clipboard", "set", "text", cleaned], serial, timeout=10)
             self.keyevent(serial, "279")
             return
         except AdbError:
             pass
-        ascii_fallback = cleaned.encode("ascii", errors="ignore").decode("ascii").strip()
-        if ascii_fallback:
-            self.exec_text(["shell", "input", "text", escape_adb_input_text(ascii_fallback)], serial, timeout=15)
+        # Clipper broadcast fallback for older Android builds.
+        try:
+            out = self.exec_text(["shell", "am", "broadcast", "-a", "clipper.set", "-e", "text", cleaned], serial, timeout=10)
+            if "result=-1" in out:
+                self.keyevent(serial, "279")
+                return
+        except AdbError:
+            pass
+        raise AdbError("пристрій не підтримує UTF-8/кирилицю: встановіть ADBKeyboard або Android 13+ clipboard")
 
     def capture_screenshot(self, serial: str, dest_png: Path) -> Path:
         raw = self._exec(["exec-out", "screencap", "-p"], serial=serial, timeout=20).stdout

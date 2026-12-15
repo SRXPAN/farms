@@ -65,6 +65,7 @@ type Loop struct {
 	Root     string
 	Settings config.Digest
 	Send     func(context.Context, string) error
+	Alert    func(context.Context, string)
 	Now      func() time.Time
 }
 
@@ -105,6 +106,9 @@ func (l Loop) Tick(ctx context.Context) error {
 		return err
 	}
 	if err := l.Send(ctx, text); err != nil {
+		if l.Alert != nil && now.Hour() >= l.Settings.Hour+2 {
+			l.Alert(ctx, fmt.Sprintf("Пропущено щоденний звіт за %s (%v)", day, err))
+		}
 		return err
 	}
 	return l.Store.MarkDigest(ctx, day, now)

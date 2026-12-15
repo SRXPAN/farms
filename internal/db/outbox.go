@@ -54,10 +54,10 @@ type PublicationDetail struct {
 	RenderManifest string `json:"-"`
 }
 
-// CreateOrGetPublication idempotently creates a SCHEDULED publication for (variant_id, platform) when non-SUPERSEDED.
+// CreateOrGetPublication idempotently creates a SCHEDULED publication for (variant_id, account_id) when non-SUPERSEDED.
 func (s *Store) CreateOrGetPublication(ctx context.Context, p Publication, now time.Time) (Publication, bool, error) {
 	if strings.TrimSpace(p.ID) == "" {
-		p.ID = "pub_" + shortHashHex(p.VariantID+":"+p.Platform+":"+FormatTime(now), 10)
+		p.ID = "pub_" + shortHashHex(p.VariantID+":"+p.AccountID+":"+p.Platform+":"+FormatTime(now), 10)
 	}
 	if !models.IsValidSafeID(p.ID) {
 		return Publication{}, false, fmt.Errorf("небезпечний publication_id %q", p.ID)
@@ -72,8 +72,8 @@ SELECT id, variant_id, account_id, platform, caption_text, commit_point_reached,
        scheduled_at, published_at, external_post_id, post_url, redirect_slug, tracking_url,tracker_origin,
        status, retry_count, error_code, error_reason, created_at, updated_at
 FROM publications
-WHERE variant_id = ? AND platform = ? AND status != 'SUPERSEDED'`
-		existing, sErr := scanPublication(conn.QueryRowContext(ctx, selQ, p.VariantID, p.Platform))
+WHERE variant_id = ? AND account_id = ? AND status != 'SUPERSEDED'`
+		existing, sErr := scanPublication(conn.QueryRowContext(ctx, selQ, p.VariantID, p.AccountID))
 		if sErr == nil {
 			out, existed = existing, true
 			return nil

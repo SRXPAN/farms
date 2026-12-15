@@ -44,7 +44,11 @@ func (c *Client) checkBudget(ctx context.Context, ep config.LLMEndpoint) error {
 	if _, _, valid := c.rates(ep.Model); !ok || !valid || c.ledger == nil {
 		return errors.New("перевірте ціну моделі й місячний ліміт LLM")
 	}
-	return c.ledger.CheckBudget(ctx, c.now(), int64(math.Round(limit*1e6)))
+	err := c.ledger.CheckBudget(ctx, c.now(), int64(math.Round(limit*1e6)))
+	if err != nil && c.OnBudgetExceeded != nil {
+		c.OnBudgetExceeded(ctx, err.Error())
+	}
+	return err
 }
 
 func (c *Client) account(ctx context.Context, ep config.LLMEndpoint, body []byte, status int) error {

@@ -34,8 +34,8 @@ func recorder(t *testing.T, quiet string) (*Bot, *[]string) {
 
 func TestQuietModeKeepsCriticalAlerts(t *testing.T) {
 	ctx := context.Background()
-	keys := []string{"disk", "shield:acc", "publisher:p1", "publisher:recovery", "qc:v1", "posted:p1", "video:v1", "failed:v1", "auto:t1", "generate:t1", "backup", "tts", "llm", "autopilot:topics"}
-	for quiet, want := range map[string]int{"true": 5, "false": len(keys), "": len(keys), "broken": len(keys)} {
+	keys := []string{"disk", "shield:acc", "publisher:p1", "publisher:recovery", "qc:v1", "backup", "budget", "collector", "digest", "posted:p1", "video:v1", "failed:v1", "auto:t1", "generate:t1", "tts", "llm", "autopilot:topics"}
+	for quiet, want := range map[string]int{"true": 9, "false": len(keys), "": len(keys), "broken": len(keys)} {
 		b, texts := recorder(t, quiet)
 		for _, key := range keys {
 			b.Notify(ctx, key, key, "")

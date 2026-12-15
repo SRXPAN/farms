@@ -17,18 +17,19 @@ import (
 	"farms/internal/config"
 )
 
-// critical alerts are delivered at once even in quiet mode: disk space, a suspected shadowban,
-// ACTION_REQUIRED in a studio and failed quality control.
-var critical = []string{"disk", "shield:", "publisher:", "qc:", "device:"}
+// critical alerts are delivered at once even in quiet mode: disk space, shadowban, studio/device
+// ACTION_REQUIRED, QC failures, backup failures, API budget cap, prolonged collector outage, and missed digest.
+var critical = []string{"disk", "shield:", "publisher:", "qc:", "device:", "backup", "budget", "collector", "digest"}
 
 type Bot struct {
-	quiet       bool
-	token, base string
-	chat        int64
-	http        *http.Client
-	mu          sync.Mutex
-	sent        map[string]time.Time
-	state       string
+	quiet          bool
+	token, base    string
+	chat           int64
+	allowedSenders map[int64]bool
+	http           *http.Client
+	mu             sync.Mutex
+	sent           map[string]time.Time
+	state          string
 }
 
 func New(token, chat string) *Bot {
@@ -41,14 +42,58 @@ func New(token, chat string) *Bot {
 		sent: make(map[string]time.Time), state: "налаштовано"}
 }
 
-// FromConfig applies the quiet mode. An invalid setting keeps all alerts on, doctor reports it.
+// FromConfig applies quiet mode and sender allowlist. An invalid quiet setting keeps alerts on.
 func FromConfig(c config.Config) *Bot {
 	b := New(c.TelegramBotToken, c.TelegramChatID)
 	if b != nil {
 		d, _ := c.Digest()
 		b.quiet = d.Quiet
+		if raw, ok := c.LookupSecret("TELEGRAM_ALLOWED_USER_IDS"); ok && strings.TrimSpace(raw) != "" {
+			b.SetAllowedSenders(parseSenderIDs(raw))
+		}
 	}
 	return b
+}
+
+// SetAllowedSenders restricts command execution to explicit Telegram sender user IDs.
+func (b *Bot) SetAllowedSenders(ids []int64) {
+	if b == nil {
+		return
+	}
+	allowed := make(map[int64]bool, len(ids))
+	for _, id := range ids {
+		if id > 0 {
+			allowed[id] = true
+		}
+	}
+	b.mu.Lock()
+	b.allowedSenders = allowed
+	b.mu.Unlock()
+}
+
+func parseSenderIDs(raw string) []int64 {
+	var out []int64
+	for _, part := range strings.Split(raw, ",") {
+		if id, err := strconv.ParseInt(strings.TrimSpace(part), 10, 64); err == nil && id > 0 {
+			out = append(out, id)
+		}
+	}
+	return out
+}
+
+func (b *Bot) senderAllowed(senderID int64) bool {
+	b.mu.Lock()
+	allowed := b.allowedSenders
+	b.mu.Unlock()
+	if len(allowed) > 0 {
+		return allowed[senderID]
+	}
+	// Private chat (positive chat ID): require sender_id == chat_id when no explicit allowlist is set.
+	if b.chat > 0 {
+		return senderID == b.chat
+	}
+	// Group chat without explicit allowlist: require a real user sender_id.
+	return senderID > 0
 }
 
 // String prevents accidental disclosure when formatting the client in a log.
@@ -146,8 +191,12 @@ func (b *Bot) Notify(ctx context.Context, key, text, id string) {
 	}
 }
 
+type sender struct {
+	ID int64 `json:"id"`
+}
 type message struct {
 	Chat struct{ ID int64 }
+	From *sender `json:"from"`
 	Text string
 }
 type update struct {
@@ -155,6 +204,7 @@ type update struct {
 	Message  *message
 	Callback *struct {
 		ID, Data string
+		From     *sender `json:"from"`
 		Message  *message
 	} `json:"callback_query"`
 }
@@ -163,8 +213,15 @@ type Handler func(context.Context, string, []string) string
 
 func (b *Bot) handle(ctx context.Context, u update, fn Handler) {
 	m := u.Message
+	var senderID int64
+	if m != nil && m.From != nil {
+		senderID = m.From.ID
+	}
 	if cb := u.Callback; cb != nil {
 		if cb.Message == nil || cb.Message.Chat.ID != b.chat {
+			return
+		}
+		if cb.From == nil || !b.senderAllowed(cb.From.ID) {
 			return
 		}
 		_ = b.call(ctx, "answerCallbackQuery", map[string]string{"callback_query_id": cb.ID}, nil)
@@ -173,8 +230,9 @@ func (b *Bot) handle(ctx context.Context, u update, fn Handler) {
 		}
 		m = cb.Message
 		m.Text = "/" + cb.Data
+		senderID = cb.From.ID
 	}
-	if m == nil || m.Chat.ID != b.chat || !strings.HasPrefix(m.Text, "/") {
+	if m == nil || m.Chat.ID != b.chat || !b.senderAllowed(senderID) || !strings.HasPrefix(m.Text, "/") {
 		return
 	}
 	parts := strings.Fields(m.Text)

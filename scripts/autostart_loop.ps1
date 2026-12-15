@@ -1,36 +1,102 @@
-﻿#Requires -Version 5.1
+#Requires -Version 5.1
 <#
 .SYNOPSIS
-    Тримає Workbench запущеним. Викликається завданням, яке створює install_autostart.ps1.
+    Тримає Workbench запущеним 24/7 із health-watchdog через /api/info.
 .DESCRIPTION
-    Планувальник Windows не перезапускає програму, що завершилася з кодом помилки, тому це робить цикл.
-    Код 0 означає звичайне завершення або вже запущений Workbench. Тоді цикл закінчується.
+    Запускає factory.exe ui --no-browser, перевіряє здоров'я через GET /api/info раз на 30 с
+    і перезапускає завислий або впалий процес із експоненційною паузою (5..300 с).
+    Код виходу 0 означає штатну зупинку.
 #>
 Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
 
 $root = Split-Path -Parent $PSScriptRoot
 $exe = Join-Path $root 'bin\factory.exe'
+$envFile = Join-Path $root '.env'
 $logs = Join-Path $root 'logs'
+$logFile = Join-Path $logs 'autostart.log'
 $minDelay = 5
 $maxDelay = 300
 $delay = $minDelay
+$graceSec = 45
+$probeIntervalSec = 30
+$maxHealthFails = 3
+
+function Get-HttpAddr {
+    param([string]$Path)
+    $addr = '127.0.0.1:8080'
+    if (Test-Path -LiteralPath $Path -PathType Leaf) {
+        foreach ($line in (Get-Content -LiteralPath $Path -ErrorAction SilentlyContinue)) {
+            $t = $line.Trim()
+            if ($t -match '^HTTP_ADDR\s*=\s*(.+)$') {
+                $val = $Matches[1].Trim().Trim('"').Trim("'")
+                if ($val) { $addr = $val }
+            }
+        }
+    }
+    return $addr
+}
+
+function Write-WatchdogLog {
+    param([string]$Message)
+    try {
+        if ((Test-Path -LiteralPath $logFile) -and ((Get-Item -LiteralPath $logFile).Length -gt 10MB)) {
+            $tail = Get-Content -LiteralPath $logFile -Tail 500 -ErrorAction SilentlyContinue
+            Set-Content -LiteralPath $logFile -Value $tail -Encoding UTF8
+        }
+        $line = '{0:yyyy-MM-dd HH:mm:ss} {1}' -f (Get-Date), $Message
+        Add-Content -LiteralPath $logFile -Value $line -Encoding UTF8
+    } catch { }
+}
+
+function Test-WorkbenchHealth {
+    param([string]$Addr)
+    try {
+        $resp = Invoke-WebRequest -Uri ("http://{0}/api/info" -f $Addr) -UseBasicParsing -TimeoutSec 8 -ErrorAction Stop
+        return ($resp.StatusCode -eq 200)
+    } catch {
+        return $false
+    }
+}
 
 Set-Location -LiteralPath $root
 New-Item -ItemType Directory -Force -Path $logs | Out-Null
+
 while ($true) {
+    $addr = Get-HttpAddr -Path $envFile
     $started = Get-Date
-    & $exe ui --no-browser
-    $code = $LASTEXITCODE
-    if ($code -eq 0) {
+    $proc = Start-Process -FilePath $exe -ArgumentList @('ui', '--no-browser') -WorkingDirectory $root -WindowStyle Hidden -PassThru
+    $fails = 0
+    $hung = $false
+
+    while (-not $proc.HasExited) {
+        Start-Sleep -Seconds $probeIntervalSec
+        $proc.Refresh()
+        if ($proc.HasExited) { break }
+        if (((Get-Date) - $started).TotalSeconds -lt $graceSec) { continue }
+        if (Test-WorkbenchHealth -Addr $addr) {
+            $fails = 0
+        } else {
+            $fails++
+            Write-WatchdogLog ("health-check /api/info не відповів ({0}/{1})" -f $fails, $maxHealthFails)
+            if ($fails -ge $maxHealthFails) {
+                $hung = $true
+                Write-WatchdogLog ("процес PID={0} завис, примусовий перезапуск" -f $proc.Id)
+                try { Stop-Process -Id $proc.Id -Force -ErrorAction SilentlyContinue } catch { }
+                break
+            }
+        }
+    }
+
+    $proc.WaitForExit(5000) | Out-Null
+    $code = if ($hung) { -1 } else { $proc.ExitCode }
+    if (-not $hung -and $code -eq 0) {
         exit 0
     }
-    # Пауза росте, якщо програма падає одразу, і скидається після стабільної роботи.
     if (((Get-Date) - $started).TotalMinutes -ge 10) {
         $delay = $minDelay
     }
-    $line = '{0:yyyy-MM-dd HH:mm:ss} factory.exe завершено з кодом {1}, перезапуск через {2} с' -f (Get-Date), $code, $delay
-    Add-Content -LiteralPath (Join-Path $logs 'autostart.log') -Value $line -Encoding UTF8
+    Write-WatchdogLog ("factory.exe завершено з кодом {0}, перезапуск через {1} с" -f $code, $delay)
     Start-Sleep -Seconds $delay
     $delay = [Math]::Min($delay * 2, $maxDelay)
 }

@@ -11,6 +11,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"time"
 
@@ -99,19 +100,37 @@ func publicURL(raw, platform string) bool {
 	return platform == "youtube" && (host == "youtube.com" || host == "youtu.be" || host == "m.youtube.com") || platform == "tiktok" && host == "tiktok.com"
 }
 
-func (c *Collector) guard(ctx context.Context) (*db.DaemonLock, error) {
-	lock, err := db.AcquireDaemonLock(c.Lock)
+func (c *Collector) guard(ctx context.Context) (*db.StageLease, error) {
+	lease, err := c.Store.AcquireStageLease(ctx, c.Lock, db.StageCollect, 2*time.Minute)
 	if err != nil {
 		return nil, err
 	}
 	if err = diskguard.EnsureLocked(ctx, c.Store, c.Root, c.Config); err != nil {
-		lock.Release()
+		_ = lease.Release()
 		if c.Bot != nil {
 			c.Bot.Notify(ctx, "disk", "Disk Guard · аналітику призупинено", "")
 		}
 		return nil, err
 	}
-	return lock, nil
+	return lease, nil
+}
+
+func (c *Collector) trackOutage(ctx context.Context, failed bool, count int) {
+	if !failed {
+		_ = c.Store.SetRuntimeState(ctx, "collector_consecutive_failures", "0", time.Now())
+		return
+	}
+	if count > 0 {
+		_ = c.Store.SetRuntimeState(ctx, "collector_consecutive_failures", "0", time.Now())
+		return
+	}
+	raw, _, _ := c.Store.GetRuntimeState(ctx, "collector_consecutive_failures")
+	n, _ := strconv.Atoi(strings.TrimSpace(raw))
+	n++
+	_ = c.Store.SetRuntimeState(ctx, "collector_consecutive_failures", strconv.Itoa(n), time.Now())
+	if n >= 3 && c.Bot != nil {
+		c.Bot.Notify(ctx, "collector", fmt.Sprintf("Колектор метрик падає %d циклів поспіль (0 успішних зборів)", n), "")
+	}
 }
 
 func (c *Collector) Collect(ctx context.Context) (int, error) {
@@ -187,8 +206,10 @@ func (c *Collector) Collect(ctx context.Context) (int, error) {
 		}
 	}
 	if len(problems) > 0 {
+		c.trackOutage(ctx, true, count)
 		return count, errors.Join(append(problems, ErrIncomplete)...)
 	}
+	c.trackOutage(ctx, false, count)
 	return count, nil
 }
 

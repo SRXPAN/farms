@@ -2,13 +2,10 @@ package publisher
 
 import (
 	"context"
-
 	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
-	"slices"
-
 	"strings"
 	"time"
 
@@ -18,6 +15,7 @@ import (
 	"farms/internal/devices"
 	"farms/internal/diskguard"
 	"farms/internal/models"
+	"farms/internal/orchestrator"
 )
 
 type Service struct {
@@ -27,9 +25,10 @@ type Service struct {
 	Bot            interface {
 		Notify(context.Context, string, string, string)
 	}
-	execute    func(context.Context, string, request) (outcome, error)
-	executeADB devices.ExecuteFunc
-	now        func() time.Time
+	execute     func(context.Context, string, request) (outcome, error)
+	executeADB  devices.ExecuteFunc
+	metaFactory func(platform string) (metaClient, error)
+	now         func() time.Time
 }
 type Options struct {
 	Account, Publication, Visibility string
@@ -41,7 +40,7 @@ func (r Report) String() string {
 	return fmt.Sprintf("до запуску %d, опубліковано %d, чернеток %d, зупинено %d", r.Due, r.Published, r.Drafts, r.Blocked)
 }
 
-func (s *Service) lock(ctx context.Context, dry bool) (*db.DaemonLock, error) {
+func (s *Service) lock(ctx context.Context, dry bool) (func() error, error) {
 	root, err := filepath.Abs(s.Root)
 	if err != nil {
 		return nil, err
@@ -53,17 +52,17 @@ func (s *Service) lock(ctx context.Context, dry bool) (*db.DaemonLock, error) {
 	if s.execute == nil {
 		s.execute = invoke
 	}
-	lock, err := db.AcquireDaemonLock(s.LockPath)
+	lease, err := s.Store.AcquireStageLease(ctx, s.LockPath, db.StagePublish, 2*time.Minute)
 	if err != nil {
 		return nil, err
 	}
 	if !dry {
 		if err = s.space(ctx); err != nil {
-			lock.Release()
+			_ = lease.Release()
 			return nil, err
 		}
 	}
-	return lock, nil
+	return lease.Release, nil
 }
 
 func (s Service) notify(ctx context.Context, key, msg string) {
@@ -75,13 +74,14 @@ func (s Service) notify(ctx context.Context, key, msg string) {
 func (s Service) space(ctx context.Context) error {
 	err := diskguard.EnsureLocked(ctx, s.Store, s.Root, s.Config)
 	if err != nil {
-		s.notify(ctx, "disk", "Disk Guard: Camoufox зупинено")
+		s.notify(ctx, "disk", "Disk Guard: автопублікацію зупинено")
 	}
 	return err
 }
 
 func (s Service) makeRequest(a db.PublisherAccount, id, action string) (request, error) {
-	if !models.IsValidSafeID(id) || !models.IsValidSafeID(a.ID) || a.Mode != "camoufox" || a.AccountStatus != "ACTIVE" || a.BrandStatus != "ACTIVE" ||
+	wp := orchestrator.EffectiveWarmup(a.AccountStatus, a.WarmupStartedAt, a.WarmupDays, a.MaxPostsPerDay, s.now())
+	if !models.IsValidSafeID(id) || !models.IsValidSafeID(a.ID) || a.Mode != "camoufox" || !wp.Allowed || a.BrandStatus != "ACTIVE" ||
 		a.ProfileDir != "data/profiles/"+a.ID {
 		return request{}, errors.New("потрібен активний акаунт Camoufox з ізольованим профілем")
 	}
@@ -107,11 +107,11 @@ func (s Service) makeRequest(a db.PublisherAccount, id, action string) (request,
 }
 
 func (s Service) Login(ctx context.Context, id string) error {
-	lock, err := s.lock(ctx, false)
+	release, err := s.lock(ctx, false)
 	if err != nil {
 		return err
 	}
-	defer lock.Release()
+	defer func() { _ = release() }()
 	a, err := s.Store.PublisherAccount(ctx, id)
 	if err != nil {
 		return err
@@ -141,17 +141,18 @@ func (s Service) alert(ctx context.Context, id, shot, code string) error {
 
 func (s Service) Run(ctx context.Context, o Options) (Report, error) {
 	var r Report
-	lock, err := s.lock(ctx, o.DryRun)
+	release, err := s.lock(ctx, o.DryRun)
 	if err != nil {
 		return r, err
 	}
-	defer lock.Release()
+	defer func() { _ = release() }()
 	if o.Account != "" {
 		a, err := s.Store.PublisherAccount(ctx, o.Account)
-		if err != nil || (a.Mode != "camoufox" && a.Mode != "adb_android") {
+		isMeta := a.ExecutionMode == "official_api" && (a.Platform == "instagram" || a.Platform == "threads")
+		if err != nil || (a.Mode != "camoufox" && a.Mode != "adb_android" && !isMeta) {
 			return r, errors.New("акаунт автопублікації не знайдено")
 		}
-		if o.Visibility != "" && !db.ValidVisibility(a.Platform, o.Visibility) {
+		if o.Visibility != "" && !isMeta && !db.ValidVisibility(a.Platform, o.Visibility) {
 			return r, errors.New("несумісна видимість")
 		}
 	}
@@ -163,40 +164,34 @@ func (s Service) Run(ctx context.Context, o Options) (Report, error) {
 			return r, err
 		}
 	}
-	pubs, err := s.Store.ListBrowserPublications(ctx, "")
+	// Single SQL JOIN: fetches only SCHEDULED / active Meta PUBLISHING rows with joined account metadata (zero N+1).
+	items, err := s.Store.ListDueAutoPublications(ctx, o.Account, o.Publication)
 	if err != nil {
 		return r, err
 	}
-	androidPubs, err := s.Store.ListAndroidPublications(ctx, "")
-	if err != nil {
-		return r, err
-	}
-	pubs = append(pubs, androidPubs...)
-	slices.SortFunc(pubs, func(a, b db.PublicationDetail) int {
-		if c := strings.Compare(a.ScheduledAt, b.ScheduledAt); c != 0 {
-			return c
-		}
-		return strings.Compare(a.ID, b.ID)
-	})
 	if o.Visibility != "" {
 		if !db.ValidVisibility("youtube", o.Visibility) && !db.ValidVisibility("tiktok", o.Visibility) && !db.ValidVisibility("instagram", o.Visibility) {
 			return r, errors.New("невідома видимість")
 		}
-		for _, p := range pubs {
-			if p.Status == "SCHEDULED" && (o.Account == "" || p.AccountID == o.Account) && (o.Publication == "" || p.ID == o.Publication) && !db.ValidVisibility(p.Platform, o.Visibility) {
+		for _, item := range items {
+			p := item.Detail
+			if item.Account.Mode != "meta_api" && !db.ValidVisibility(p.Platform, o.Visibility) {
 				return r, errors.New("несумісна видимість, уточніть акаунт")
 			}
 		}
 	}
+	recentPosts, err := s.Store.RecentPublishedTimestamps(ctx, s.now().UTC().Add(-48*time.Hour))
+	if err != nil {
+		return r, err
+	}
+	lastPosts, err := s.Store.LastPublishedByAccount(ctx)
+	if err != nil {
+		return r, err
+	}
 	planned := map[string]int{}
 	var problems []error
-	for _, p := range pubs {
-		if o.Account != "" && p.AccountID != o.Account || o.Publication != "" && o.Publication != p.ID {
-			continue
-		}
-		if p.Status != "SCHEDULED" && !(p.Status == "EXPORTED" && o.Publication == p.ID) {
-			continue
-		}
+	for _, item := range items {
+		p, a := item.Detail, item.Account
 		if p.NextRetryAt != nil {
 			retry, e := db.ParseTime(*p.NextRetryAt)
 			if e != nil || retry.After(s.now()) {
@@ -204,10 +199,38 @@ func (s Service) Run(ctx context.Context, o Options) (Report, error) {
 				continue
 			}
 		}
-		a, err := s.Store.PublisherAccount(ctx, p.AccountID)
-		if err != nil {
-			return r, err
+		if a.Mode == "meta_api" {
+			if err = s.allowedWithCache(ctx, a, p.Publication, planned[a.ID], recentPosts[a.ID], lastPosts[a.ID]); err != nil {
+				r.Blocked++
+				if o.Publication != "" {
+					return r, err
+				}
+				continue
+			}
+			if err = audioassets.Check(s.Root, p.RenderManifest); err != nil {
+				r.Blocked++
+				problems = append(problems, fmt.Errorf("%s · %w", p.ID, err))
+				continue
+			}
+			r.Due++
+			if o.DryRun {
+				planned[a.ID]++
+				continue
+			}
+			state, mErr := s.publishMeta(ctx, a, p)
+			if mErr != nil {
+				r.Blocked++
+				problems = append(problems, mErr)
+				continue
+			}
+			if state == "PUBLISHED" {
+				r.Published++
+				recentPosts[a.ID] = append(recentPosts[a.ID], s.now().UTC())
+				lastPosts[a.ID] = s.now().UTC()
+			}
+			continue
 		}
+
 		vis := o.Visibility
 		if vis == "" {
 			vis = p.Visibility
@@ -218,7 +241,7 @@ func (s Service) Run(ctx context.Context, o Options) (Report, error) {
 		if !db.ValidVisibility(p.Platform, vis) {
 			return r, errors.New("несумісна видимість")
 		}
-		if err = s.allowed(ctx, a, p.Publication, planned[a.ID]); err != nil {
+		if err = s.allowedWithCache(ctx, a, p.Publication, planned[a.ID], recentPosts[a.ID], lastPosts[a.ID]); err != nil {
 			r.Blocked++
 			if o.Publication != "" {
 				return r, err
@@ -264,6 +287,8 @@ func (s Service) Run(ctx context.Context, o Options) (Report, error) {
 			problems = append(problems, err)
 			continue
 		}
+		recentPosts[a.ID] = append(recentPosts[a.ID], s.now().UTC())
+		lastPosts[a.ID] = s.now().UTC()
 		if state == "DRAFT_UPLOADED" {
 			r.Drafts++
 		} else {
@@ -277,31 +302,66 @@ func (s Service) Run(ctx context.Context, o Options) (Report, error) {
 }
 
 func (s Service) allowed(ctx context.Context, a db.PublisherAccount, p db.Publication, planned int) error {
+	recent, err := s.Store.RecentPublishedTimestamps(ctx, s.now().UTC().Add(-48*time.Hour))
+	if err != nil {
+		return err
+	}
+	lastMap, err := s.Store.LastPublishedByAccount(ctx)
+	if err != nil {
+		return err
+	}
+	return s.allowedWithCache(ctx, a, p, planned, recent[a.ID], lastMap[a.ID])
+}
+
+func (s Service) allowedWithCache(ctx context.Context, a db.PublisherAccount, p db.Publication, planned int, recent []time.Time, lastPost time.Time) error {
 	loc, err := time.LoadLocation(a.Timezone)
 	if err != nil {
 		return err
 	}
 	now := s.now().In(loc)
+	isMetaPolling := a.Mode == "meta_api" && p.Status == "PUBLISHING" && p.CommitPointReached == 1
 	due, err := db.ParseTime(p.ScheduledAt)
-	if err != nil || due.After(now) || p.CommitPointReached != 0 {
+	if !isMetaPolling && (err != nil || due.After(now) || p.CommitPointReached != 0) {
 		return errors.New("час публікації ще не настав або потрібна перевірка")
 	}
 	if a.HealthStatus != "HEALTHY" && a.HealthStatus != "SHADOWBAN_SUSPECTED" {
 		return errors.New("Shadowban Shield: автоматичну публікацію призупинено")
 	}
-	if (a.Mode != "camoufox" && a.Mode != "adb_android") || a.Session != "ACTIVE" || a.AccountStatus != "ACTIVE" || a.BrandStatus != "ACTIVE" || p.Platform != a.Platform || p.AccountID != a.ID {
+	wp := orchestrator.EffectiveWarmup(a.AccountStatus, a.WarmupStartedAt, a.WarmupDays, a.MaxPostsPerDay, s.now())
+	if !wp.Allowed || a.BrandStatus != "ACTIVE" || p.Platform != a.Platform || p.AccountID != a.ID {
+		return errors.New("потрібен активний акаунт автопублікації")
+	}
+	if a.Mode != "meta_api" && ((a.Mode != "camoufox" && a.Mode != "adb_android") || a.Session != "ACTIVE") {
 		return errors.New("потрібна активна сесія автопублікації")
+	}
+	if wp.ShouldGraduate {
+		_ = s.Store.GraduateWarmupAccount(ctx, a.ID, s.now())
+	}
+	if isMetaPolling {
+		return nil // Finish already-created container even if posting window just closed.
 	}
 	clock := now.Format("15:04")
 	if clock < a.PostingWindowStart || clock >= a.PostingWindowEnd {
 		return errors.New("поза вікном публікації")
 	}
-	n, err := s.Store.PostedToday(ctx, a.ID, now)
-	if err != nil {
-		return err
+	dayStart := time.Date(now.Year(), now.Month(), now.Day(), 0, 0, 0, 0, loc)
+	dayEnd := dayStart.AddDate(0, 0, 1)
+	postedToday := 0
+	for _, ts := range recent {
+		lt := ts.In(loc)
+		if !lt.Before(dayStart) && lt.Before(dayEnd) {
+			postedToday++
+		}
 	}
-	if n+planned >= a.MaxPostsPerDay {
+	if postedToday+planned >= wp.MaxPerDay {
 		return errors.New("вичерпано денний ліміт")
+	}
+	if wp.MinGapDays > 1 && !lastPost.IsZero() {
+		lastLocal := lastPost.In(loc)
+		lastDay := time.Date(lastLocal.Year(), lastLocal.Month(), lastLocal.Day(), 0, 0, 0, 0, loc)
+		if dayStart.Sub(lastDay) < time.Duration(wp.MinGapDays)*24*time.Hour {
+			return errors.New("прогрів акаунта: 1 пост кожні 2 дні")
+		}
 	}
 	return nil
 }

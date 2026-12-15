@@ -1,0 +1,153 @@
+package db
+
+import (
+	"context"
+	"database/sql"
+	"errors"
+	"fmt"
+	"os"
+	"path/filepath"
+	"sync"
+	"time"
+)
+
+const (
+	StageCollect = "collect"
+	StageProduce = "produce"
+	StagePublish = "publish"
+)
+
+// StageLease holds an independent per-stage OS lock plus a SQLite lease with periodic heartbeat.
+type StageLease struct {
+	store *Store
+	file  *DaemonLock
+	stage string
+	owner string
+	stop  context.CancelFunc
+	done  chan struct{}
+	once  sync.Once
+}
+
+func validStage(stage string) bool {
+	return stage == StageCollect || stage == StageProduce || stage == StagePublish
+}
+
+// StageLockPath returns an isolated OS lock path next to lockPath for a pipeline stage.
+func StageLockPath(lockPath, stage string) string {
+	dir := filepath.Dir(lockPath)
+	if dir == "" || dir == "." {
+		dir = "data"
+	}
+	return filepath.Join(dir, "stage_"+stage+".lock")
+}
+
+// AcquireStageLease acquires an exclusive OS lock and SQLite lease for one independent stage
+// (collect, produce, or publish) and refreshes its heartbeat until Release is called.
+func (s *Store) AcquireStageLease(ctx context.Context, lockPath, stage string, ttl time.Duration) (*StageLease, error) {
+	if !validStage(stage) {
+		return nil, fmt.Errorf("невідомий stage %q", stage)
+	}
+	if ttl <= 0 {
+		ttl = 2 * time.Minute
+	}
+	fileLock, err := AcquireDaemonLock(StageLockPath(lockPath, stage))
+	if err != nil {
+		return nil, err
+	}
+
+	now := time.Now().UTC()
+	owner := fmt.Sprintf("pid-%d-%d", os.Getpid(), now.UnixNano())
+	acquired := false
+	err = s.WithWriteTx(ctx, func(c *sql.Conn) error {
+		ts := FormatTime(now)
+		exp := FormatTime(now.Add(ttl))
+		var curOwner, curExp string
+		qErr := c.QueryRowContext(ctx, `SELECT owner_id, expires_at FROM stage_leases WHERE stage=?`, stage).Scan(&curOwner, &curExp)
+		if qErr != nil && !errors.Is(qErr, sql.ErrNoRows) {
+			return qErr
+		}
+		if qErr == nil {
+			if t, pErr := ParseTime(curExp); pErr == nil && t.After(now) && curOwner != owner {
+				return ErrDaemonAlreadyRunning
+			}
+		}
+		_, e := c.ExecContext(ctx, `
+INSERT INTO stage_leases(stage, owner_id, acquired_at, heartbeat_at, expires_at)
+VALUES(?, ?, ?, ?, ?)
+ON CONFLICT(stage) DO UPDATE SET
+	owner_id=excluded.owner_id,
+	acquired_at=excluded.acquired_at,
+	heartbeat_at=excluded.heartbeat_at,
+	expires_at=excluded.expires_at`, stage, owner, ts, ts, exp)
+		if e == nil {
+			acquired = true
+		}
+		return e
+	})
+	if err != nil || !acquired {
+		_ = fileLock.Release()
+		if err != nil {
+			return nil, err
+		}
+		return nil, ErrDaemonAlreadyRunning
+	}
+
+	hbCtx, cancel := context.WithCancel(context.Background())
+	lease := &StageLease{
+		store: s,
+		file:  fileLock,
+		stage: stage,
+		owner: owner,
+		stop:  cancel,
+		done:  make(chan struct{}),
+	}
+	interval := ttl / 3
+	if interval < 50*time.Millisecond {
+		interval = 50 * time.Millisecond
+	}
+	go lease.heartbeat(hbCtx, interval, ttl)
+	return lease, nil
+}
+
+func (l *StageLease) heartbeat(ctx context.Context, interval, ttl time.Duration) {
+	defer close(l.done)
+	ticker := time.NewTicker(interval)
+	defer ticker.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-ticker.C:
+			now := time.Now().UTC()
+			hbCtx, cancel := context.WithTimeout(ctx, 5*time.Second)
+			_ = l.store.WithWriteTx(hbCtx, func(c *sql.Conn) error {
+				_, err := c.ExecContext(hbCtx,
+					`UPDATE stage_leases SET heartbeat_at=?, expires_at=? WHERE stage=? AND owner_id=?`,
+					FormatTime(now), FormatTime(now.Add(ttl)), l.stage, l.owner)
+				return err
+			})
+			cancel()
+		}
+	}
+}
+
+// Release stops the heartbeat, removes the SQLite lease row owned by this caller, and unlocks the OS file.
+func (l *StageLease) Release() error {
+	if l == nil {
+		return nil
+	}
+	var releaseErr error
+	l.once.Do(func() {
+		l.stop()
+		<-l.done
+		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		defer cancel()
+		dbErr := l.store.WithWriteTx(ctx, func(c *sql.Conn) error {
+			_, err := c.ExecContext(ctx, `DELETE FROM stage_leases WHERE stage=? AND owner_id=?`, l.stage, l.owner)
+			return err
+		})
+		fileErr := l.file.Release()
+		releaseErr = errors.Join(dbErr, fileErr)
+	})
+	return releaseErr
+}

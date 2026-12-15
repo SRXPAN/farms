@@ -25,13 +25,14 @@ import (
 // PassOptions configures one locked pipeline pass. It is shared by `factory run` and the
 // Visual Workbench UI so both execute exactly the same code path.
 type PassOptions struct {
-	Bot      *telegram.Bot
-	Root     string
-	Config   config.Config
-	Store    *db.Store
-	LockPath string
-	DryRun   bool
-	Logger   *slog.Logger
+	Bot       *telegram.Bot
+	Root      string
+	Config    config.Config
+	Store     *db.Store
+	LockPath  string
+	StageLock bool // true in scheduler: use independent stage_produce lease instead of global factory.lock
+	DryRun    bool
+	Logger    *slog.Logger
 }
 
 // RunPass takes the single-instance daemon lock, recovers stuck jobs, runs one pass and prunes
@@ -51,9 +52,19 @@ func RunPass(ctx context.Context, o PassOptions) (RunSummary, error) {
 // share it, so they can never process jobs concurrently with each other or with `factory run`.
 func withLockedEngine(ctx context.Context, o PassOptions, fn func(eng *Engine, bootID string) error) error {
 	o.Root = absRoot(o.Root)
-	lock, err := db.AcquireDaemonLock(o.LockPath)
-	if err != nil {
-		return fmt.Errorf("factory.lock зайнятий (інший run/ui вже працює): %w", err)
+	var releaseLock func() error
+	if o.StageLock {
+		lease, err := o.Store.AcquireStageLease(ctx, o.LockPath, db.StageProduce, 2*time.Minute)
+		if err != nil {
+			return fmt.Errorf("stage produce зайнятий: %w", err)
+		}
+		releaseLock = lease.Release
+	} else {
+		lock, err := db.AcquireDaemonLock(o.LockPath)
+		if err != nil {
+			return fmt.Errorf("factory.lock зайнятий (інший run/ui вже працює): %w", err)
+		}
+		releaseLock = lock.Release
 	}
 	if o.Bot == nil {
 		o.Bot = telegram.FromConfig(o.Config)
@@ -61,7 +72,7 @@ func withLockedEngine(ctx context.Context, o PassOptions, fn func(eng *Engine, b
 	if !o.DryRun && o.Bot != nil {
 		defer o.Bot.Changes(ctx, o.Store, time.Now())
 	}
-	defer lock.Release()
+	defer func() { _ = releaseLock() }()
 	if !o.DryRun {
 		if err := diskguard.EnsureLocked(ctx, o.Store, o.Root, o.Config); err != nil {
 			o.Bot.Notify(ctx, "disk", "Disk Guard: запуск заблоковано. Перевірте диск.", "")
@@ -79,6 +90,9 @@ func withLockedEngine(ctx context.Context, o PassOptions, fn func(eng *Engine, b
 	}
 	eng.alert = func(ctx context.Context, key, msg string) { o.Bot.Notify(ctx, key, msg, "") }
 	eng.LLM.OnFallback = func(ctx context.Context, prompt string) { eng.alert(ctx, "llm", "LLM fallback · "+prompt) }
+	eng.LLM.OnBudgetExceeded = func(ctx context.Context, msg string) {
+		eng.alert(ctx, "budget", "LLM бюджет вичерпано · "+msg)
+	}
 	err = fn(eng, bootID)
 	_ = o.Store.CheckpointPassive(ctx)
 	if err != nil {

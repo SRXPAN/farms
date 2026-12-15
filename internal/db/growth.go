@@ -128,8 +128,9 @@ func (s *Store) AutoTopics(ctx context.Context) ([]AutoTopic, error) {
 	return out, rows.Err()
 }
 
-// Reserve a slot under factory.lock. Throttle failed attempts as well as successful runs.
-func (s *Store) ReserveTopic(ctx context.Context, t AutoTopic, now time.Time) (bool, error) {
+// CanRunTopic checks whether an autopilot topic is eligible for a new slot right now
+// WITHOUT deducting its quota before a variant is actually created.
+func (s *Store) CanRunTopic(ctx context.Context, t AutoTopic, now time.Time) (bool, error) {
 	loc, err := time.LoadLocation(t.Zone)
 	if err != nil {
 		return false, err
@@ -148,20 +149,38 @@ func (s *Store) ReserveTopic(ctx context.Context, t AutoTopic, now time.Time) (b
 	if err != nil || n >= t.Posts {
 		return false, err
 	}
-	err = s.growthUpdate(ctx, `UPDATE topics SET last_run_at=? WHERE id=? AND autopilot_enabled=1 AND
- (last_run_at IS NULL OR (last_run_at<? AND last_run_at<=?)) AND posts_per_day=? AND min_clean_shots=?`, FormatTime(now), t.ID, FormatTime(slot), FormatTime(since), t.Posts, t.Min)
-	if errors.Is(err, sql.ErrNoRows) {
-		return false, nil
+	var eligible int
+	err = s.reader.QueryRowContext(ctx, `SELECT count(*) FROM topics WHERE id=? AND autopilot_enabled=1 AND
+ (last_run_at IS NULL OR (last_run_at<? AND last_run_at<=?)) AND posts_per_day=? AND min_clean_shots=?`,
+		t.ID, FormatTime(slot), FormatTime(since), t.Posts, t.Min).Scan(&eligible)
+	return eligible > 0, err
+}
+
+// MarkTopicRan records the topic slot timestamp after a variant has actually been created.
+func (s *Store) MarkTopicRan(ctx context.Context, topicID string, now time.Time) error {
+	return s.growthUpdate(ctx, `UPDATE topics SET last_run_at=? WHERE id=? AND autopilot_enabled=1`, FormatTime(now), topicID)
+}
+
+// Reserve a slot under factory.lock. Retained for compatibility; autopilot uses CanRunTopic + MarkTopicRan.
+func (s *Store) ReserveTopic(ctx context.Context, t AutoTopic, now time.Time) (bool, error) {
+	ok, err := s.CanRunTopic(ctx, t, now)
+	if err != nil || !ok {
+		return false, err
 	}
-	return err == nil, err
+	if err := s.MarkTopicRan(ctx, t.ID, now); errors.Is(err, sql.ErrNoRows) {
+		return false, nil
+	} else if err != nil {
+		return false, err
+	}
+	return true, nil
 }
 
 func (s *Store) ReadyAutoVariants(ctx context.Context) (map[string]bool, error) {
 	return s.idSet(ctx, `SELECT a.variant_id FROM topic_angles a JOIN topics t ON t.id=a.topic_id
  JOIN brands b ON b.id=t.brand_id JOIN variants v ON v.id=a.variant_id
  WHERE t.autopilot_enabled=1 AND b.status='ACTIVE' AND v.status='READY'
- AND EXISTS(SELECT 1 FROM platform_accounts pa WHERE pa.brand_id=b.id AND pa.account_status='ACTIVE'
- AND NOT EXISTS(SELECT 1 FROM publications p WHERE p.variant_id=v.id AND p.platform=pa.platform AND p.status!='SUPERSEDED'))`)
+ AND EXISTS(SELECT 1 FROM platform_accounts pa WHERE pa.brand_id=b.id AND pa.account_status IN ('ACTIVE','WARMING_UP')
+ AND NOT EXISTS(SELECT 1 FROM publications p WHERE p.variant_id=v.id AND p.account_id=pa.id AND p.status!='SUPERSEDED'))`)
 }
 
 // UnfinishedAutoVariants finds videos of autopilot topics waiting in a calm checkpoint after a

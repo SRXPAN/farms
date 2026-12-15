@@ -183,6 +183,7 @@ func (s *Service) Publish(ctx context.Context, req PublishRequest) (PublishOutco
 		"video":            req.VideoPath,
 		"title":            req.Title,
 		"description":      req.Description,
+		"expected_handle":  req.AccountHandle,
 		"profile_override": dev.ProfileOverride,
 		"profiles_dir":     filepath.Join(root, "config", "android_profiles"),
 		"logs_dir":         filepath.Join(root, "logs", "devices"),

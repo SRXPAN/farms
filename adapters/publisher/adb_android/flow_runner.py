@@ -115,6 +115,21 @@ def dump_ui_calibration(adb: AdbClient, serial: str, logs_dir: Path) -> dict[str
     }
 
 
+def _check_active_profile(nodes: list, expected_handle: str) -> str | None:
+    """Detect an obvious active-account handle mismatch on screen before upload/commit."""
+    want = expected_handle.strip().lstrip("@").lower()
+    if not want:
+        return None
+    seen: list[str] = []
+    for node in nodes:
+        for field in (getattr(node, "text", ""), getattr(node, "content_desc", "")):
+            for match in re.findall(r"@([A-Za-z0-9._-]{2,64})", field or ""):
+                seen.append(match.lower())
+    if seen and want not in seen:
+        return f"активний профіль на пристрої ({seen[0]}) не збігається з @{want}"
+    return None
+
+
 def _poll_target(
     adb: AdbClient,
     serial: str,
@@ -127,6 +142,7 @@ def _poll_target(
     optional: bool,
     step_name: str,
     sleep_fn: Callable[[float], None],
+    expected_handle: str = "",
 ) -> tuple[int, int, str] | None:
     attempts = max(1, min(6, (timeout_sec + 1) // 2))
     last_xml = ""
@@ -138,6 +154,8 @@ def _poll_target(
             raise _trip_breaker(adb, serial, logs_dir, f"Помилка UI XML на кроці {step_name}: {exc}", last_xml) from exc
         if blocker := detect_blocker(nodes):
             raise _trip_breaker(adb, serial, logs_dir, blocker, last_xml)
+        if mismatch := _check_active_profile(nodes, expected_handle):
+            raise _trip_breaker(adb, serial, logs_dir, mismatch, last_xml)
         found = find_target(
             nodes,
             selector,
@@ -198,6 +216,7 @@ def run_publish_flow(
     description: str,
     profiles_dir: Path,
     logs_dir: Path,
+    expected_handle: str = "",
     profile_override: str = "",
     min_battery_pct: int = 15,
     max_temp_c: float = 43.0,
@@ -256,6 +275,7 @@ def run_publish_flow(
                 found = _poll_target(
                     adb, serial, logs_dir, sel, screen_size, int(step.get("timeout_sec", 10)),
                     critical=approved, optional=bool(step.get("optional", False)), step_name=step_name, sleep_fn=sleep_fn,
+                    expected_handle=expected_handle,
                 )
                 if found:
                     adb.tap(serial, found[0], found[1])
@@ -264,7 +284,7 @@ def run_publish_flow(
                 text_val = title if step.get("text_field") == "title" else description
                 found = _poll_target(
                     adb, serial, logs_dir, step.get("selector") or {}, screen_size, int(step.get("timeout_sec", 10)),
-                    optional=False, step_name=step_name, sleep_fn=sleep_fn,
+                    optional=False, step_name=step_name, sleep_fn=sleep_fn, expected_handle=expected_handle,
                 )
                 if found:
                     adb.tap(serial, found[0], found[1])
@@ -277,11 +297,11 @@ def run_publish_flow(
                 if not vis_sel or step.get("optional") or approved:
                     raise ActionRequiredError("обов'язковий вибір видимості")
                 if (menu_sel := step.get("open_menu_selector")) and (
-                    menu := _poll_target(adb, serial, logs_dir, menu_sel, screen_size, 8, critical=True, optional=False, step_name=step_name + "_menu", sleep_fn=sleep_fn)
+                    menu := _poll_target(adb, serial, logs_dir, menu_sel, screen_size, 8, critical=True, optional=False, step_name=step_name + "_menu", sleep_fn=sleep_fn, expected_handle=expected_handle)
                 ):
                     adb.tap(serial, menu[0], menu[1])
                     sleep_fn(0.4)
-                opt = _poll_target(adb, serial, logs_dir, vis_sel, screen_size, 8, critical=True, optional=False, step_name=step_name, sleep_fn=sleep_fn)
+                opt = _poll_target(adb, serial, logs_dir, vis_sel, screen_size, 8, critical=True, optional=False, step_name=step_name, sleep_fn=sleep_fn, expected_handle=expected_handle)
                 if opt:
                     adb.tap(serial, opt[0], opt[1])
                     visibility_selected = True

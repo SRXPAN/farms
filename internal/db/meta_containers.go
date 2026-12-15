@@ -1,0 +1,84 @@
+package db
+
+import (
+	"context"
+	"database/sql"
+	"errors"
+	"fmt"
+	"strings"
+	"time"
+)
+
+// MetaContainer tracks one Meta Graph API (Instagram Reels / Threads) media container.
+type MetaContainer struct {
+	PublicationID string
+	ContainerID   string
+	Status        string
+	CreatedAt     string
+	UpdatedAt     string
+}
+
+// GetMetaContainer loads an existing Meta container for publicationID, if created.
+func (s *Store) GetMetaContainer(ctx context.Context, publicationID string) (MetaContainer, bool, error) {
+	var mc MetaContainer
+	err := s.reader.QueryRowContext(ctx,
+		`SELECT publication_id, container_id, status, created_at, updated_at FROM meta_containers WHERE publication_id=?`,
+		publicationID).Scan(&mc.PublicationID, &mc.ContainerID, &mc.Status, &mc.CreatedAt, &mc.UpdatedAt)
+	if errors.Is(err, sql.ErrNoRows) {
+		return MetaContainer{}, false, nil
+	}
+	return mc, err == nil, err
+}
+
+// SaveMetaContainer stores a newly created container and schedules polling via next_retry_at.
+func (s *Store) SaveMetaContainer(ctx context.Context, pubID, containerID, status string, pollAt, now time.Time) error {
+	ts := FormatTime(now)
+	next := FormatTime(pollAt)
+	return s.WithWriteTx(ctx, func(c *sql.Conn) error {
+		if _, err := c.ExecContext(ctx, `
+INSERT INTO meta_containers(publication_id, container_id, status, created_at, updated_at)
+VALUES(?, ?, ?, ?, ?)
+ON CONFLICT(publication_id) DO UPDATE SET
+	container_id=excluded.container_id,
+	status=excluded.status,
+	updated_at=excluded.updated_at`, pubID, containerID, status, ts, ts); err != nil {
+			return err
+		}
+		_, err := c.ExecContext(ctx, `
+UPDATE publications
+SET status='PUBLISHING', commit_point_reached=1, studio_visibility='public',
+    next_retry_at=?, error_code=NULL, error_reason=NULL, updated_at=?
+WHERE id=? AND status IN ('SCHEDULED','PUBLISHING')`, next, ts, pubID)
+		return err
+	})
+}
+
+// FinishMetaPublication records the final Meta Graph API outcome (PUBLISHED or ACTION_REQUIRED).
+func (s *Store) FinishMetaPublication(ctx context.Context, pubID, externalID, containerStatus, state, reason string, now time.Time) error {
+	ts := FormatTime(now)
+	return s.WithWriteTx(ctx, func(c *sql.Conn) error {
+		if _, err := c.ExecContext(ctx,
+			`UPDATE meta_containers SET status=?, updated_at=? WHERE publication_id=?`,
+			containerStatus, ts, pubID); err != nil {
+			return err
+		}
+		switch state {
+		case "PUBLISHED":
+			_, err := c.ExecContext(ctx, `
+UPDATE publications
+SET status='PUBLISHED', studio_visibility='public', external_post_id=NULLIF(?,''), published_at=?,
+    error_code=NULL, error_reason=NULL, worker_boot_id=NULL, locked_at=NULL, next_retry_at=NULL, updated_at=?
+WHERE id=? AND status IN ('SCHEDULED','PUBLISHING')`, strings.TrimSpace(externalID), ts, ts, pubID)
+			return err
+		case "ACTION_REQUIRED":
+			_, err := c.ExecContext(ctx, `
+UPDATE publications
+SET status='ACTION_REQUIRED', error_code='NEEDS_HUMAN', error_reason=?,
+    worker_boot_id=NULL, locked_at=NULL, next_retry_at=NULL, updated_at=?
+WHERE id=? AND status IN ('SCHEDULED','PUBLISHING')`, strings.TrimSpace(reason), ts, pubID)
+			return err
+		default:
+			return fmt.Errorf("invalid meta outcome %q", state)
+		}
+	})
+}

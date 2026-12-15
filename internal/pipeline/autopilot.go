@@ -41,7 +41,7 @@ func RunAutoTopics(ctx context.Context, o PassOptions) error {
 			if err := e.checkSpace(ctx); err != nil {
 				return err
 			}
-			ok, err := e.Store.ReserveTopic(ctx, t, time.Now())
+			ok, err := e.Store.CanRunTopic(ctx, t, time.Now())
 			if err != nil {
 				return err
 			}
@@ -59,15 +59,20 @@ func RunAutoTopics(ctx context.Context, o PassOptions) error {
 				}
 				continue
 			}
+			created := 0
 			err = autoGenerate(ctx, t, func() (int, int, error) {
 				if _, err := e.scoutTopic(ctx, t.ID); err != nil {
 					return 0, 0, err
 				}
 				return e.Store.ShotStock(ctx, t.ID)
 			}, func() error {
-				_, _, err := e.generateAndRender(ctx, boot, t.ID, 1)
+				gen, _, err := e.generateAndRender(ctx, boot, t.ID, 1)
+				created = len(gen.Created)
 				return err
 			})
+			if created > 0 {
+				_ = e.Store.MarkTopicRan(ctx, t.ID, time.Now())
+			}
 			if err != nil {
 				problems = append(problems, fmt.Errorf("%s: automatic generation failed", t.ID))
 				if e.alert != nil {

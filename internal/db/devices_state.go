@@ -133,15 +133,17 @@ WHERE id = ?`, devStatus, devStatus, strings.TrimSpace(reason), strings.TrimSpac
 	})
 }
 
-// RevertAndroidHardwarePause returns a pre-commit publication to SCHEDULED and unlocks the device.
+// RevertAndroidHardwarePause returns a pre-commit publication to SCHEDULED with a stabilization
+// cooldown (next_retry_at = now + 20m) so battery/temperature recover before the next attempt.
 func (s *Store) RevertAndroidHardwarePause(ctx context.Context, pubID, deviceID, reason string, battery *int, tempC *float64, now time.Time) error {
 	ts := FormatTime(now)
+	retryAt := FormatTime(now.Add(20 * time.Minute))
 	return s.WithWriteTx(ctx, func(c *sql.Conn) error {
 		if _, err := c.ExecContext(ctx, `
 UPDATE publications
-SET status='SCHEDULED', error_code=NULL, error_reason=?, worker_boot_id=NULL, locked_at=NULL, updated_at=?
+SET status='SCHEDULED', error_code=NULL, error_reason=?, next_retry_at=?, worker_boot_id=NULL, locked_at=NULL, updated_at=?
 WHERE id=? AND status='PUBLISHING' AND commit_point_reached=0`,
-			strings.TrimSpace(reason), ts, pubID); err != nil {
+			strings.TrimSpace(reason), retryAt, ts, pubID); err != nil {
 			return err
 		}
 		_, err := c.ExecContext(ctx, `

@@ -19,6 +19,9 @@ func (s *Server) prepareLoop() {
 		s.feed.add("warn", err.Error())
 		return
 	}
+	if saved, ok, err := s.opts.Store.GetRuntimeState(context.Background(), "autopilot_enabled"); err == nil && ok {
+		g.Enabled = saved == "true"
+	}
 	s.loop = scheduler.New(opts, g, func(text string) { s.feed.add("warn", text); s.opts.Logger.Warn(text) })
 }
 
@@ -50,8 +53,14 @@ func (s *Server) growthCommand(ctx context.Context, cmd string, args []string) s
 		if len(args) != 1 || args[0] != "on" && args[0] != "off" {
 			return "/autopilot on|off"
 		}
-		s.loop.Set(args[0] == "on")
-		return "Autopilot " + args[0] + " до перезапуску"
+		enabled := args[0] == "on"
+		s.loop.Set(enabled)
+		val := "false"
+		if enabled {
+			val = "true"
+		}
+		_ = s.opts.Store.SetRuntimeState(ctx, "autopilot_enabled", val, time.Now())
+		return "Autopilot " + args[0] + " (збережено)"
 	case "/reset":
 		if len(args) != 1 {
 			return "/reset <account_id>"
