@@ -6,11 +6,11 @@ import (
 	"fmt"
 	"io"
 	"log/slog"
+	"net"
 	"os"
-	"os/exec"
 	"os/signal"
 	"path/filepath"
-	"runtime"
+	"strconv"
 	"strings"
 	"syscall"
 
@@ -29,10 +29,15 @@ func runUI(args []string, stdout, stderr io.Writer, logger *slog.Logger) int {
 	dbPath := fs.String("db", "data/factory.db", "шлях до factory.db")
 	addr := fs.String("addr", "", "адреса UI (за замовчуванням HTTP_ADDR з .env або 127.0.0.1:8080)")
 	noBrowser := fs.Bool("no-browser", false, "не відкривати браузер автоматично")
-	if err := fs.Parse(args); err != nil {
+	if err := fs.Parse(args); err != nil || fs.NArg() != 0 {
 		return 2
 	}
 
+	if !wasFlagSet(fs, "root") {
+		if exe, e := os.Executable(); e == nil {
+			*root = uiRoot(".", exe)
+		}
+	}
 	absRoot, err := filepath.Abs(*root)
 	if err != nil {
 		logger.Error("некоректний --root", "err", err)
@@ -55,9 +60,19 @@ func runUI(args []string, stdout, stderr io.Writer, logger *slog.Logger) int {
 	if listen == "" {
 		listen = "127.0.0.1:8080"
 	}
-	if err := server.ValidateLoopbackAddr(listen); err != nil {
+	id := uiInstance(absRoot, resolvedEnv, *dbPath, wasFlagSet(fs, "db"))
+	ln, existing, err := bindUI(listen, id, !wasFlagSet(fs, "addr"))
+	if err != nil {
 		logger.Error("UI не запущено", "err", err)
 		return 1
+	}
+	if existing != "" {
+		announceUI(stdout, stderr, existing, *noBrowser, true)
+		return 0
+	}
+	defer ln.Close()
+	if _, port, _ := net.SplitHostPort(listen); port != "0" && port != strconv.Itoa(ln.Addr().(*net.TCPAddr).Port) {
+		fmt.Fprintf(stderr, "Порт %s зайнятий. Обрано %s.\n", port, ln.Addr())
 	}
 
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
@@ -78,17 +93,14 @@ func runUI(args []string, stdout, stderr io.Writer, logger *slog.Logger) int {
 	}
 
 	srv, err := server.New(server.Options{
-		Root: absRoot, EnvPath: resolvedEnv, Store: store, LockPath: lockPath, Logger: uiLog, Version: Version,
+		Root: absRoot, EnvPath: resolvedEnv, Store: store, LockPath: lockPath, Logger: uiLog, Version: Version, Instance: id,
 	})
 	if err != nil {
 		logger.Error("не вдалося створити UI", "err", err)
 		return 1
 	}
-	err = srv.ListenAndServe(ctx, listen, func(url string) {
-		_, _ = fmt.Fprintf(stdout, "Visual Workbench: %s  (Ctrl+C — зупинити)\n", url)
-		if !*noBrowser {
-			openBrowser(url)
-		}
+	err = srv.Serve(ctx, ln, func(url string) {
+		announceUI(stdout, stderr, url, *noBrowser, false)
 	})
 	if err != nil {
 		logger.Error("UI зупинено з помилкою", "err", err)
@@ -97,15 +109,15 @@ func runUI(args []string, stdout, stderr io.Writer, logger *slog.Logger) int {
 	return 0
 }
 
-func openBrowser(url string) {
-	var cmd *exec.Cmd
-	switch runtime.GOOS {
-	case "windows":
-		cmd = exec.Command("rundll32", "url.dll,FileProtocolHandler", url)
-	case "darwin":
-		cmd = exec.Command("open", url)
-	default:
-		cmd = exec.Command("xdg-open", url)
+func announceUI(stdout, stderr io.Writer, url string, noBrowser, existing bool) {
+	hint := "залиште це вікно відкритим, Ctrl+C зупинить сервер"
+	if existing {
+		hint = "уже запущено"
 	}
-	_ = cmd.Start()
+	fmt.Fprintf(stdout, "Visual Workbench: %s  (v%s · %s)\n", url, Version, hint)
+	if !noBrowser {
+		if err := openBrowser(url); err != nil {
+			fmt.Fprintf(stderr, "Браузер не відкрився. Перейдіть за посиланням %s (%v)\n", url, err)
+		}
+	}
 }

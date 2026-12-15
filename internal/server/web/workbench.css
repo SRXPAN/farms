@@ -4,6 +4,7 @@
 .card, .brand-mark, .grid > div { min-width: 0; overflow-wrap: anywhere; }
 .topbar-meta, .brand-mark > div, .scene > div, .scene label { min-width: 0; }
 .btn:disabled { cursor: not-allowed; }
+.pill.offline { color: var(--warn); background: var(--warn-bg); }
 [hidden] { display: none !important; }
 .tabs button:hover { color: var(--text); }
 summary { cursor: pointer; font-weight: 500; }

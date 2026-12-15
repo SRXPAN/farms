@@ -143,6 +143,22 @@ FW.showTab = function (name) {
 
 function connectEvents() {
   const es = new EventSource('/api/events/stream');
+  let disconnected = false;
+  es.onerror = () => {
+    if (disconnected) return;
+    disconnected = true;
+    const pill = document.getElementById('run-pill');
+    pill.textContent = 'Немає зв’язку · запустіть start_factory.bat';
+    pill.classList.remove('running');
+    pill.classList.add('offline');
+  };
+  es.onopen = () => {
+    if (!disconnected) return;
+    disconnected = false;
+    document.getElementById('run-pill').classList.remove('offline');
+    loadInfo();
+    FW.emit('refresh');
+  };
   es.addEventListener('pipeline', (e) => FW.emit('pipeline', JSON.parse(e.data)));
   es.addEventListener('log', (e) => FW.emit('log', JSON.parse(e.data)));
   es.addEventListener('run', (e) => {

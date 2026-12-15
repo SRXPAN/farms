@@ -79,6 +79,10 @@ func clean(ctx context.Context, s *db.Store, root string, c config.Config, dry b
 	if err != nil {
 		return r, err
 	}
+	pubs, err := publishedPackages(ctx, s)
+	if err != nil {
+		return r, err
+	}
 	if err = r.expired(ctx, filepath.Join(root, "temp"), protected, now, false); err != nil {
 		return r, err
 	}
@@ -87,10 +91,6 @@ func clean(ctx context.Context, s *db.Store, root string, c config.Config, dry b
 		if err = r.expired(ctx, filepath.Join(data, "cache"), protected, now, true); err != nil {
 			return r, err
 		}
-	}
-	pubs, err := s.ListOutboxPublications(ctx, "PUBLISHED")
-	if err != nil {
-		return r, err
 	}
 	for _, p := range pubs {
 		if ctx.Err() != nil {
@@ -118,6 +118,36 @@ func clean(ctx context.Context, s *db.Store, root string, c config.Config, dry b
 	r.FreeGB = float64(free) / (1 << 30)
 	r.Blocked = r.FreeGB < float64(minGB(c))
 	return r, err
+}
+
+// Cleanup can run before the first UI upgrade. Read only the path and expiry
+// fields, without migrating a user's database during a dry run.
+func publishedPackages(ctx context.Context, s *db.Store) ([]db.PublicationDetail, error) {
+	var hasMode bool
+	if err := s.Reader().QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM pragma_table_info('platform_accounts') WHERE name='publish_mode')`).Scan(&hasMode); err != nil {
+		return nil, err
+	}
+	q := `SELECT p.id,p.account_id,p.scheduled_at,p.published_at,b.target_timezone
+ FROM publications p JOIN variants v ON v.id=p.variant_id
+ JOIN brands b ON b.id=v.brand_id JOIN platform_accounts a ON a.id=p.account_id
+ WHERE p.status='PUBLISHED' AND a.execution_mode='manual_outbox'`
+	if hasMode {
+		q += " AND a.publish_mode='manual_outbox'"
+	}
+	rows, err := s.Reader().QueryContext(ctx, q)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var pubs []db.PublicationDetail
+	for rows.Next() {
+		var p db.PublicationDetail
+		if err = rows.Scan(&p.ID, &p.AccountID, &p.ScheduledAt, &p.PublishedAt, &p.TargetTimezone); err != nil {
+			return nil, err
+		}
+		pubs = append(pubs, p)
+	}
+	return pubs, rows.Err()
 }
 
 func (r *Report) expired(ctx context.Context, temp string, protected map[string]bool, now time.Time, partsOnly bool) error {

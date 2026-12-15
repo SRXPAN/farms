@@ -40,7 +40,6 @@ type Recipe struct {
 
 // Catalog holds validated recipes loaded from config/recipes/*.json.
 type Catalog struct {
-	byID         map[string]Recipe
 	bySourceType map[string]Recipe
 }
 
@@ -72,22 +71,20 @@ func LoadDir(dir string) (*Catalog, error) {
 		return nil, fmt.Errorf("у %s не знайдено жодного JSON-рецепта", dir)
 	}
 
-	cat := &Catalog{
-		byID:         make(map[string]Recipe, len(matches)),
-		bySourceType: make(map[string]Recipe, len(matches)),
-	}
+	cat := &Catalog{bySourceType: make(map[string]Recipe, len(matches))}
+	ids := make(map[string]bool, len(matches))
 	for _, path := range matches {
 		r, err := loadFile(path)
 		if err != nil {
 			return nil, err
 		}
-		if _, exists := cat.byID[r.RecipeID]; exists {
+		if ids[r.RecipeID] {
 			return nil, fmt.Errorf("дубльований recipe_id %q (%s)", r.RecipeID, path)
 		}
 		if _, exists := cat.bySourceType[r.SourceType]; exists {
 			return nil, fmt.Errorf("дубльований source_type %q (%s)", r.SourceType, path)
 		}
-		cat.byID[r.RecipeID] = r
+		ids[r.RecipeID] = true
 		cat.bySourceType[r.SourceType] = r
 	}
 	return cat, nil
@@ -146,15 +143,6 @@ func (c *Catalog) MatchSourceType(sourceType string) (Recipe, error) {
 		return Recipe{}, fmt.Errorf("%w: %s", ErrUnsupportedSource, sourceType)
 	}
 	return r, nil
-}
-
-// Get returns a recipe by recipe_id.
-func (c *Catalog) Get(recipeID string) (Recipe, bool) {
-	if c == nil {
-		return Recipe{}, false
-	}
-	r, ok := c.byID[recipeID]
-	return r, ok
 }
 
 // PlanFanout computes missing (clip_id, brand_id) pairs for active brands (Re-fanout safe)

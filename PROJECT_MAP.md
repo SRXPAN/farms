@@ -18,7 +18,7 @@
 
 | Пакет | Опис | Файли | Тести |
 |---|---|---|---|
-| `farms/cmd/factory` | Command factory is the Fast-Core Frankenstein Content Factory CLI entrypoint. | `cli_growth.go`, `cli_maintenance.go`, `cli_ops.go`, `cli_outbox.go`, `cli_publisher.go`, `cli_registry.go`, `cli_run.go`, `cli_source.go`, `cli_ui.go`, `main.go` | так |
+| `farms/cmd/factory` | Command factory is the Fast-Core Frankenstein Content Factory CLI entrypoint. | `cli_growth.go`, `cli_maintenance.go`, `cli_ops.go`, `cli_outbox.go`, `cli_publisher.go`, `cli_registry.go`, `cli_run.go`, `cli_source.go`, `cli_ui.go`, `main.go`, `ui_other.go`, `ui_start.go`, `ui_windows.go` | так |
 | `farms/internal/analytics` | Package analytics collects bounded public snapshots via the managed ingestion adapter. | `collect.go` | так |
 | `farms/internal/backup` | Package backup creates standalone SQLite snapshots from a live WAL database. | `backup.go` | так |
 | `farms/internal/config` | Package config loads, validates, and redacts runtime configuration from .env files and process environment variables. | `config.go`, `dotenv.go`, `growth.go`, `llm.go` | так |
@@ -111,6 +111,8 @@ go build -o bin\factory.exe .\cmd\factory
 # Workbench UI 2.0 на HTTP_ADDR (127.0.0.1:8080)
 .\bin\factory.exe ui            # або подвійний клік по start_factory.bat
 ```
+
+Для запуску залиште вікно сервера відкритим. Повторна команда відкриє наявний Workbench для тієї ж бази й конфігурації. Якщо на адресі з `HTTP_ADDR` працює інша програма, Workbench перевірить до п’яти наступних локальних портів і виведе адресу в терміналі. Явний `--addr` фіксує порт. Значення `--addr 127.0.0.1:0` дозволяє системі вибрати вільний порт.
 
 Python-адаптери (офлайн, із портативним Python):
 

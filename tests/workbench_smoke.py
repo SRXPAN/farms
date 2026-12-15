@@ -252,6 +252,17 @@ def main(root):
     try:
         url = proc.stdout.readline().split()[2]
         assert url.startswith("http://127.0.0.1:")
+        again = subprocess.run(
+            [BASE / "bin/factory.exe", "ui", "--addr", url.split("/")[2], "--no-browser"],
+            cwd=root,
+            env=env,
+            capture_output=True,
+            encoding="utf8",
+            timeout=10,
+            check=True,
+        )
+        assert url in again.stdout and "уже запущено" in again.stdout
+        print("Reopen OK", flush=True)
         with sync_playwright() as pw:
             browser = pw.chromium.launch(channel="msedge", headless=True)
             page = browser.new_page()

@@ -32,7 +32,6 @@ func ParseTime(s string) (time.Time, error) {
 type Store struct {
 	writer *sql.DB
 	reader *sql.DB
-	path   string
 }
 
 // Open initializes the SQLite database with WAL mode, foreign keys, busy_timeout,
@@ -86,7 +85,6 @@ func Open(dbPath string) (*Store, error) {
 	return &Store{
 		writer: writer,
 		reader: reader,
-		path:   absPath,
 	}, nil
 }
 

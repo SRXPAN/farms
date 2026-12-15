@@ -22,7 +22,6 @@ import (
 var createProcMu sync.Mutex
 
 type managedProc struct {
-	pid    int
 	stdin  *os.File
 	stdout *os.File
 	stderr *os.File
@@ -144,7 +143,6 @@ func spawnManaged(argv []string, workdir string, env []string) (*managedProc, er
 	_ = windows.CloseHandle(pi.Thread)
 
 	return &managedProc{
-		pid:        int(pi.ProcessId),
 		stdin:      os.NewFile(uintptr(stdinW), "stdin"),
 		stdout:     os.NewFile(uintptr(stdoutR), "stdout"),
 		stderr:     os.NewFile(uintptr(stderrR), "stderr"),
@@ -177,7 +175,6 @@ func attachToKillOnCloseJob(proc windows.Handle) (windows.Handle, error) {
 	return job, nil
 }
 
-func (p *managedProc) PID() int              { return p.pid }
 func (p *managedProc) Stdin() io.WriteCloser { return p.stdin }
 func (p *managedProc) Stdout() io.ReadCloser { return p.stdout }
 func (p *managedProc) Stderr() io.ReadCloser { return p.stderr }

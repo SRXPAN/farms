@@ -5,12 +5,41 @@ import (
 	"os"
 	"path/filepath"
 	"testing"
+	"testing/fstest"
 	"time"
 
 	"farms/internal/config"
 	"farms/internal/db"
 	"farms/migrations"
 )
+
+func TestCleanupBeforeWorkbenchUpgrade(t *testing.T) {
+	root := t.TempDir()
+	ctx := context.Background()
+	s, err := db.Open(filepath.Join(root, "data", "factory.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.Close()
+	old := fstest.MapFS{}
+	for _, name := range []string{"0001_init.sql", "0002_topics.sql"} {
+		data, err := migrations.FS.ReadFile(name)
+		if err != nil {
+			t.Fatal(err)
+		}
+		old[name] = &fstest.MapFile{Data: data}
+	}
+	if err = s.MigrateFS(ctx, old); err != nil {
+		t.Fatal(err)
+	}
+	if _, err = Cleanup(ctx, s, root, filepath.Join(root, "data", "factory.lock"), config.Config{}, true); err != nil {
+		t.Fatal(err)
+	}
+	var applied int
+	if err = s.Reader().QueryRow("SELECT count(*) FROM schema_migrations").Scan(&applied); err != nil || applied != 2 {
+		t.Fatal(applied, err)
+	}
+}
 
 func TestPublishedRetention(t *testing.T) {
 	ctx := context.Background()
@@ -79,5 +108,12 @@ func TestPublishedRetention(t *testing.T) {
 		t.Fatal(err)
 	}
 	check(true, 1)
+	if _, err = s.Writer().Exec("UPDATE platform_accounts SET publish_mode='camoufox'"); err != nil {
+		t.Fatal(err)
+	}
+	check(false, 0)
+	if _, err = s.Writer().Exec("UPDATE platform_accounts SET publish_mode='manual_outbox'"); err != nil {
+		t.Fatal(err)
+	}
 	check(false, 1)
 }

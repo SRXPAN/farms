@@ -1,0 +1,103 @@
+package main
+
+import (
+	"crypto/sha256"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"net"
+	"net/http"
+	"os"
+	"path/filepath"
+	"runtime"
+	"strconv"
+	"strings"
+	"time"
+
+	"farms/internal/server"
+)
+
+// Respect explicit roots and self-contained test workspaces. Starting bin/factory.exe
+// from another shell directory must not silently create a second, empty database.
+func uiRoot(cwd, exe string) string {
+	hasProject := func(dir string) bool {
+		_, dbErr := os.Stat(filepath.Join(dir, "data", "factory.db"))
+		_, envErr := os.Stat(filepath.Join(dir, ".env"))
+		_, cfgErr := os.Stat(filepath.Join(dir, "config"))
+		return dbErr == nil || envErr == nil && cfgErr == nil
+	}
+	bin := filepath.Dir(exe)
+	if strings.EqualFold(filepath.Base(bin), "bin") && !hasProject(cwd) && hasProject(filepath.Dir(bin)) {
+		return filepath.Dir(bin)
+	}
+	return cwd
+}
+
+func uiInstance(root, env, db string, explicitDB bool) string {
+	if !explicitDB {
+		db = filepath.Join(root, "data", "factory.db")
+	}
+	if absolute, err := filepath.Abs(db); err == nil {
+		db = absolute
+	}
+	key := filepath.Clean(root) + "\x00" + filepath.Clean(env) + "\x00" + filepath.Clean(db)
+	if runtime.GOOS == "windows" {
+		key = strings.ToLower(key)
+	}
+	return fmt.Sprintf("%x", sha256.Sum256([]byte(key)))
+}
+
+// Only probe local listeners, without proxies, redirects, cookies or credentials.
+// A response can identify a matching instance but never supplies the browser URL.
+func sameUI(url, id string) bool {
+	client := http.Client{
+		Timeout:       900 * time.Millisecond,
+		Transport:     &http.Transport{DisableKeepAlives: true},
+		CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
+	}
+	resp, err := client.Get(url + "api/info")
+	if err != nil {
+		return false
+	}
+	defer resp.Body.Close()
+	var info struct {
+		Version  string `json:"version"`
+		Instance string `json:"workbench_instance"`
+	}
+	return resp.StatusCode == http.StatusOK && json.NewDecoder(io.LimitReader(resp.Body, 64<<10)).Decode(&info) == nil &&
+		info.Instance == id && info.Version == Version
+}
+
+func bindUI(addr, id string, allowFallback bool) (net.Listener, string, error) {
+	if err := server.ValidateLoopbackAddr(addr); err != nil {
+		return nil, "", err
+	}
+	host, raw, _ := net.SplitHostPort(addr)
+	if strings.EqualFold(host, "localhost") {
+		host = "127.0.0.1"
+	}
+	port, err := strconv.Atoi(raw)
+	if err != nil || port < 0 || port > 65535 {
+		return nil, "", fmt.Errorf("некоректний порт %q", raw)
+	}
+	last := port
+	if allowFallback && port != 0 {
+		last = min(65535, port+5)
+	}
+	for n := port; n <= last; n++ {
+		target := net.JoinHostPort(host, strconv.Itoa(n))
+		ln, listenErr := net.Listen("tcp", target)
+		if listenErr == nil {
+			return ln, "", nil
+		}
+		if !errors.Is(listenErr, addrInUse) && !errors.Is(listenErr, os.ErrPermission) {
+			return nil, "", listenErr
+		}
+		url := "http://" + target + "/"
+		if sameUI(url, id) {
+			return nil, url, nil
+		}
+	}
+	return nil, "", fmt.Errorf("порт %s недоступний. Виберіть вільний через ui --addr 127.0.0.1:0", addr)
+}

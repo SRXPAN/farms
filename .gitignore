@@ -2,6 +2,8 @@
 data/factory.db*
 data/factory.lock
 data/backup.lock
+data/scheduler.lock
+data/cache/
 data/browser_profiles/
 data/profiles/
 data/assets/*
@@ -14,8 +16,6 @@ tools/*
 !tools/README.md
 adapters/*/.venv/
 adapters/**/.venv/
-ui/node_modules/
-ui/dist/
 bin/
 .cache/
 *.exe

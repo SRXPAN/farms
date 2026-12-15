@@ -14,6 +14,7 @@ import (
 
 type infoResponse struct {
 	Version        string   `json:"version"`
+	Instance       string   `json:"workbench_instance,omitempty"`
 	Root           string   `json:"root"`
 	EnvPath        string   `json:"env_path"`
 	ConfigErrors   []string `json:"config_errors"`
@@ -32,7 +33,7 @@ type infoResponse struct {
 
 // handleInfo reports the active configuration (never the API key itself).
 func (s *Server) handleInfo(w http.ResponseWriter, _ *http.Request) {
-	resp := infoResponse{Version: s.opts.Version, Root: s.opts.Root, EnvPath: s.opts.EnvPath, Providers: config.LLMProviders}
+	resp := infoResponse{Version: s.opts.Version, Instance: s.opts.Instance, Root: s.opts.Root, EnvPath: s.opts.EnvPath, Providers: config.LLMProviders}
 	cfg, err := s.loadConfig()
 	if err != nil {
 		resp.ConfigErrors = []string{err.Error()}

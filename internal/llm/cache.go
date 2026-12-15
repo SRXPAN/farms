@@ -83,17 +83,6 @@ func (c *Cache) LoadTranscript(sourceID string, dst any, validate func() error) 
 	return true, nil
 }
 
-// SaveTranscript atomically writes data/cache/{source_id}/transcript.json.
-func (c *Cache) SaveTranscript(sourceID string, data []byte) error {
-	if c == nil {
-		return nil
-	}
-	if !models.IsValidSafeID(sourceID) {
-		return fmt.Errorf("некоректний source_id %q для кешу", sourceID)
-	}
-	return WriteAtomic(filepath.Join(c.RootDir, sourceID, "transcript.json"), data)
-}
-
 // LoadLLM reads a cached LLM response from data/cache/{source_id}/llm/{key}.json.
 func (c *Cache) LoadLLM(sourceID, key string) ([]byte, bool) {
 	if c == nil || !models.IsValidSafeID(sourceID) || !models.IsValidSafeID(key) {

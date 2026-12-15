@@ -219,7 +219,7 @@ func printUsage(w io.Writer) {
   run       Запустити одноразовий конвеєр обробки (--dry-run)
   status    Показати стан демона, лічильники статусів та проблемні задачі (--json)
   retry     Повторити збійну задачу: retry [--force-reupload] <source|clip|variant|publication> <id>
-  ui        Visual Workbench у браузері (HTTP_ADDR, дефолт 127.0.0.1:8080)
+  ui        Workbench 2.0 у браузері (HTTP_ADDR, стандартно 127.0.0.1:8080)
             Прапорці: --root . --env .env --addr <host:port> --no-browser
   version   Показати версію програми
   help      Показати цю довідку

@@ -28,9 +28,6 @@ func (c *Client) acquireGPUIfLocal(ctx context.Context, ep config.LLMEndpoint) (
 	return c.gpuAcquire(ctx)
 }
 
-// HasLocal reports whether hybrid routing configured a local LM Studio endpoint.
-func (c *Client) HasLocal() bool { return c.local != nil }
-
 // TestResult is the outcome of a live LLM round-trip used by the Workbench test buttons.
 type TestResult struct {
 	Role      string `json:"role"`

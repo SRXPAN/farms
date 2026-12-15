@@ -54,7 +54,6 @@ func spawnManaged(argv []string, workdir string, env []string) (*managedProc, er
 	}, nil
 }
 
-func (p *managedProc) PID() int              { return p.cmd.Process.Pid }
 func (p *managedProc) Stdin() io.WriteCloser { return p.stdin }
 func (p *managedProc) Stdout() io.ReadCloser { return p.stdout }
 func (p *managedProc) Stderr() io.ReadCloser { return p.stderr }

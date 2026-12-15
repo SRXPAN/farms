@@ -35,6 +35,7 @@ type Options struct {
 	LockPath string
 	Logger   *slog.Logger
 	Version  string
+	Instance string // Non-secret identifier for reopening the same local UI.
 }
 
 // Server is the Workbench HTTP handler with in-process pipeline run state.
@@ -131,7 +132,7 @@ func staticHandler(fsys fs.FS) http.Handler {
 		if ct, ok := staticTypes[ext]; ok {
 			w.Header().Set("Content-Type", ct)
 		}
-		w.Header().Set("Cache-Control", "no-cache")
+		w.Header().Set("Cache-Control", "no-store")
 		w.Header().Set("Content-Security-Policy",
 			"default-src 'self'; img-src 'self' data:; media-src 'self' blob:; style-src 'self'; script-src 'self'; connect-src 'self'; frame-ancestors 'none'")
 		files.ServeHTTP(w, r)
@@ -143,15 +144,11 @@ func (s *Server) Handler() http.Handler {
 	return s.guard(s.mux)
 }
 
-// ListenAndServe serves the Workbench on a loopback addr until ctx is cancelled. onReady is called
-// with the UI URL once the port is bound (used to open the browser).
-func (s *Server) ListenAndServe(ctx context.Context, addr string, onReady func(url string)) error {
-	if err := ValidateLoopbackAddr(addr); err != nil {
+// Serve accepts an already reserved local port. CLI startup checks for an existing
+// instance before opening the database or acquiring any background locks.
+func (s *Server) Serve(ctx context.Context, ln net.Listener, onReady func(url string)) error {
+	if err := ValidateLoopbackAddr(ln.Addr().String()); err != nil {
 		return err
-	}
-	ln, err := net.Listen("tcp", addr)
-	if err != nil {
-		return fmt.Errorf("не вдалося відкрити %s (порт зайнятий?): %w", addr, err)
 	}
 	srv := &http.Server{
 		Handler:           s.Handler(),
@@ -160,9 +157,6 @@ func (s *Server) ListenAndServe(ctx context.Context, addr string, onReady func(u
 	}
 	url := "http://" + ln.Addr().String() + "/"
 	s.feed.add("info", "Workbench запущено: "+url)
-	if onReady != nil {
-		onReady(url)
-	}
 	stop := func() {}
 	owner, lockErr := db.AcquireDaemonLock(filepath.Join(s.opts.Root, "data", "scheduler.lock"))
 	if lockErr == nil {
@@ -174,6 +168,9 @@ func (s *Server) ListenAndServe(ctx context.Context, addr string, onReady func(u
 	defer func() { stop(); s.run.wait() }()
 	errCh := make(chan error, 1)
 	go func() { errCh <- srv.Serve(ln) }()
+	if onReady != nil {
+		onReady(url)
+	}
 	select {
 	case <-ctx.Done():
 		shutdownCtx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
