@@ -173,7 +173,7 @@
 
   function publish(p) {
     if (['CANCELLED', 'SUPERSEDED', 'PUBLISHED', 'DRAFT_UPLOADED'].includes(p.status)) return p.studio_visibility || '';
-    if (p.health_status && p.health_status !== 'HEALTHY' && ['SCHEDULED', 'EXPORTED'].includes(p.status)) return FW.badge(p.health_status);
+    if (p.health_status === 'COOLDOWN' && ['SCHEDULED', 'EXPORTED'].includes(p.status)) return FW.badge(p.health_status);
     if (p.status === 'ACTION_REQUIRED' || ((p.publish_mode === 'camoufox' || p.publish_mode === 'adb_android') && p.session_status === 'ACTION_REQUIRED')) {
       const box = el('div', { text: 'Перевірте результат у Studio / на пристрої та сесію акаунта. ' });
       if (p.screenshot) box.append(el('a', { href: '/media/publisher/' + p.account_id, target: '_blank', rel: 'noopener', text: 'Останній скріншот акаунта' }));
@@ -218,6 +218,10 @@
         { label: 'Рекомендований час', render: (p) => FW.fmtTime(p.scheduled_at) },
         { label: 'Studio', render: publish },
         { label: 'URL / помилка', cls: 'err', render: (p) => (p.post_url ? el('a', { href: p.post_url, target: '_blank', rel: 'noopener', text: p.post_url }) : p.error_reason) },
+      { label: 'CTA', render: p => p.tracking_url ? FW.action('Копіювати', async () => {
+        await navigator.clipboard.writeText(p.tracking_url);
+        FW.toast('Посилання скопійовано');
+      }) : '—' },
         { label: '', render: (p) => (p.status === 'FAILED' ? FW.retryButton('publication', p.id) : '') },
       ], pubs, 'Публікацій ще немає.'));
     } catch (e) { FW.toast(e.message, 'error'); }

@@ -10,6 +10,7 @@ import (
 	"farms/internal/models"
 	"farms/internal/orchestrator"
 	"farms/internal/outbox"
+	"farms/internal/tracker"
 )
 
 // maxBrandsPerSourcePerDay caps how many variants of one donor may be scheduled per day
@@ -74,6 +75,19 @@ func (e *Engine) scheduleVariant(ctx context.Context, v db.Variant, cache map[st
 	var capOut captionLLMOutput
 	_ = json.Unmarshal([]byte(v.ScriptJSON), &capOut)
 
+	tracking, err := tracker.New(e.Config)
+	if err != nil {
+		e.warn(sum, "налаштування трекера", "err", err)
+		return
+	}
+	var offer string
+	if tracking.Origin != "" {
+		offer, err = e.Store.VariantOffer(ctx, v.ID)
+		if err != nil {
+			e.warn(sum, "не вдалося прочитати офер", "err", err)
+			return
+		}
+	}
 	rank := -1
 	platIdx := 0
 	for _, acc := range accounts {
@@ -107,10 +121,15 @@ func (e *Engine) scheduleVariant(ctx context.Context, v db.Variant, cache map[st
 			e.warn(sum, "слот розкладу не знайдено, варіант лишається READY", "variant_id", v.ID, "account_id", acc.ID, "err", sErr)
 			continue
 		}
-		if _, _, cErr := e.Store.CreateOrGetPublication(ctx, db.Publication{
+		pub := db.Publication{
 			VariantID: v.ID, AccountID: acc.ID, Platform: acc.Platform,
 			CaptionText: capOut.CaptionText, ScheduledAt: db.FormatTime(sched),
-		}, e.now()); cErr != nil {
+		}
+		if err = tracking.Attach(&pub, v.BrandID, brand.OfferURL, offer); err != nil {
+			e.warn(sum, "не вдалося прив'язати офер", "variant_id", v.ID, "err", err)
+			continue
+		}
+		if _, _, cErr := e.Store.CreateOrGetPublication(ctx, pub, e.now()); cErr != nil {
 			e.warn(sum, "не вдалося створити публікацію", "variant_id", v.ID, "account_id", acc.ID, "err", cErr)
 			continue
 		}

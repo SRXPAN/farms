@@ -1,0 +1,83 @@
+package llm
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"math"
+	"strconv"
+	"time"
+
+	"farms/internal/config"
+	"farms/internal/db"
+)
+
+type billingKey struct{}
+
+func (c *Client) WithLedger(s *db.Store) *Client {
+	c.ledger = s
+	return c
+}
+
+func (c *Client) price(key string) (float64, bool) {
+	raw, ok := c.cfg.LookupSecret(key)
+	n, err := strconv.ParseFloat(raw, 64)
+	return n, ok && err == nil && n >= 0 && n <= 100000 && !math.IsNaN(n)
+}
+
+func (c *Client) rates(model string) (float64, float64, bool) {
+	name, _ := c.cfg.LookupSecret("LLM_PRICED_MODEL")
+	in, ok := c.price("LLM_INPUT_USD_PER_MILLION")
+	out, ok2 := c.price("LLM_OUTPUT_USD_PER_MILLION")
+	return in, out, ok && ok2 && name == model
+}
+
+func (c *Client) checkBudget(ctx context.Context, ep config.LLMEndpoint) error {
+	if ep.IsLocal() {
+		return nil
+	}
+	if _, set := c.cfg.LookupSecret("LLM_MONTHLY_CAP_USD"); !set {
+		return nil
+	}
+	limit, ok := c.price("LLM_MONTHLY_CAP_USD")
+	if _, _, valid := c.rates(ep.Model); !ok || !valid || c.ledger == nil {
+		return errors.New("перевірте ціну моделі й місячний ліміт LLM")
+	}
+	return c.ledger.CheckBudget(ctx, c.now(), int64(math.Round(limit*1e6)))
+}
+
+func (c *Client) account(ctx context.Context, ep config.LLMEndpoint, body []byte, status int) error {
+	if c.ledger == nil {
+		return nil
+	}
+	var result struct {
+		Usage struct {
+			Input  *int64 `json:"prompt_tokens"`
+			Output *int64 `json:"completion_tokens"`
+		} `json:"usage"`
+	}
+	brands, _ := ctx.Value(billingKey{}).([]string)
+	u := db.Usage{At: c.now(), Brands: brands, Model: ep.Model, Local: ep.IsLocal(), Success: status >= 200 && status < 300}
+	in, out, priced := c.rates(ep.Model)
+	if json.Unmarshal(body, &result) == nil {
+		a, b := result.Usage.Input, result.Usage.Output
+		if a != nil && b != nil && *a >= 0 && *b >= 0 && *a < 100000000 && *b < 100000000 {
+			u.Input, u.Output = a, b
+			if priced {
+				cost := int64(math.Round(float64(*a)*in + float64(*b)*out))
+				u.Micro = &cost
+			}
+		}
+	}
+	if u.Local {
+		u.Micro = new(int64)
+	}
+	// Cancellation doesn't erase a request already sent to a provider.
+	saved, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
+	defer cancel()
+	if err := c.ledger.RecordUsage(saved, u); err != nil {
+		return fmt.Errorf("облік LLM: %w", err)
+	}
+	return nil
+}

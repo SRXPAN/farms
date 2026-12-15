@@ -121,8 +121,14 @@ func (c *Client) callEndpoint(ctx context.Context, ep config.LLMEndpoint, task T
 			req.Header.Set("Authorization", "Bearer "+ep.APIKey)
 		}
 
+		if err := c.checkBudget(ctx, ep); err != nil {
+			return "", &CallError{Role: ep.Role, Err: err}
+		}
 		resp, doErr := c.httpClient.Do(req)
 		if doErr != nil {
+			if err := c.account(ctx, ep, nil, 0); err != nil {
+				return "", err
+			}
 			if ctx.Err() != nil {
 				return "", ctx.Err()
 			}
@@ -136,6 +142,9 @@ func (c *Client) callEndpoint(ctx context.Context, ep config.LLMEndpoint, task T
 		}
 		body, readErr := io.ReadAll(io.LimitReader(resp.Body, 4*1024*1024))
 		_ = resp.Body.Close()
+		if err := c.account(ctx, ep, body, resp.StatusCode); err != nil {
+			return "", err
+		}
 		if readErr != nil {
 			return "", &CallError{Role: ep.Role, Unavailable: true, Err: readErr}
 		}

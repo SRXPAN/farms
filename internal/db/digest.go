@@ -48,9 +48,9 @@ func (s *Store) Digest(ctx context.Context, since, now time.Time) (Digest, error
  (SELECT views FROM publication_metrics WHERE publication_id=p.id AND views IS NOT NULL AND collected_at<? ORDER BY collected_at DESC,id DESC LIMIT 1) earlier
  FROM publications p WHERE status='PUBLISHED' AND studio_visibility='public')`, []any{from}, []any{&d.Views, &d.NewViews}},
 		{`SELECT coalesce(sum(latest),0),coalesce(sum(latest-coalesce(earlier,0)),0) FROM (SELECT
- (SELECT clicks FROM publication_metrics WHERE publication_id=p.id ORDER BY collected_at DESC,id DESC LIMIT 1) latest,
- (SELECT clicks FROM publication_metrics WHERE publication_id=p.id AND collected_at<? ORDER BY collected_at DESC,id DESC LIMIT 1) earlier
- FROM publications p WHERE status='PUBLISHED' AND studio_visibility='public')`, []any{from}, []any{&d.Clicks, &d.NewClicks}},
+ pc.clicks latest, CASE WHEN pc.tracked THEN (SELECT count(*) FROM tracker_events WHERE origin=p.tracker_origin AND slug=p.redirect_slug AND kind='click' AND occurred_at>=p.published_at AND occurred_at<?)
+ ELSE (SELECT clicks FROM publication_metrics WHERE publication_id=p.id AND (origin='manual' OR origin='legacy') AND collected_at<? ORDER BY collected_at DESC,id DESC LIMIT 1) END earlier
+ FROM publications p JOIN public_clicks pc ON p.id=pc.id)`, []any{from, from}, []any{&d.Clicks, &d.NewClicks}},
 		{"SELECT coalesce(sum(status='REVIEW_BUFFER'),0),coalesce(sum(status IN ('FAILED','QUARANTINE')),0) FROM variants", nil, []any{&d.Review, &d.Stuck}},
 		{`SELECT coalesce(sum(status='SCHEDULED'),0),coalesce(sum(status IN ('ACTION_REQUIRED','NEEDS_HUMAN')),0)
  FROM publications`, nil, []any{&d.Queued, &d.Check}},
@@ -65,7 +65,7 @@ func (s *Store) Digest(ctx context.Context, since, now time.Time) (Digest, error
 	}
 	d.Accounts = len(health)
 	for _, h := range health {
-		if h.Status != "HEALTHY" {
+		if h.Status == "COOLDOWN" {
 			d.Paused = append(d.Paused, h.ID)
 		}
 	}

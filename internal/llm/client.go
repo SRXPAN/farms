@@ -16,6 +16,7 @@ import (
 	"time"
 
 	"farms/internal/config"
+	"farms/internal/db"
 	"farms/internal/events"
 	"farms/internal/sanity"
 )
@@ -23,6 +24,7 @@ import (
 // GenerateRequest configures a strict prompt-driven JSON completion with optional disk cache.
 // Prompt.ID also selects the task class (see TaskClassOf) and therefore the hybrid route.
 type GenerateRequest struct {
+	Brands []string
 	// ModelUsed receives the successful endpoint model, including fallback. Cache hits make no call.
 	ModelUsed          *string
 	SourceID           string
@@ -37,6 +39,7 @@ type GenerateRequest struct {
 // (OpenAI-compatible API), hybrid cloud+local routing with fallback, Ollama VRAM unloading,
 // and self-correction retries.
 type Client struct {
+	ledger     *db.Store
 	OnFallback func(context.Context, string)
 	cfg        config.Config
 	primary    config.LLMEndpoint
@@ -123,6 +126,7 @@ func CompleteJSON[T any](
 	validate func(T) (T, error),
 ) (T, bool, error) {
 	var zero T
+	ctx = context.WithValue(ctx, billingKey{}, req.Brands)
 	baseVars := maps.Clone(req.Vars)
 	if baseVars == nil {
 		baseVars = map[string]string{}
@@ -135,7 +139,12 @@ func CompleteJSON[T any](
 		return zero, false, err
 	}
 
-	cacheKey := CacheKey(req.Prompt, baseRendered+imagesDigest(req.Images))
+	task := TaskClassOf(req.Prompt.ID)
+	if len(req.Images) > 0 {
+		task = TaskVision
+	}
+	firstEp, _ := c.route(task)
+	cacheKey := CacheKey(req.Prompt, firstEp.Model+"\n"+baseRendered+imagesDigest(req.Images))
 	if req.SourceID != "" && c.cache != nil {
 		if raw, ok := c.cache.LoadLLM(req.SourceID, cacheKey); ok {
 			var cached T

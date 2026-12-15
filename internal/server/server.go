@@ -115,6 +115,7 @@ func (s *Server) routes() error {
 	s.mux.HandleFunc("POST /api/publications/{id}/open-folder", s.handleOpenFolder)
 	s.mux.HandleFunc("GET /media/variant/{id}/{kind}", s.handleMedia)
 	s.workbenchRoutes()
+	s.economyRoutes()
 	s.topicRoutes()
 	s.policyRoutes()
 	s.maintenanceRoutes()

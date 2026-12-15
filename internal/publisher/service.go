@@ -286,7 +286,7 @@ func (s Service) allowed(ctx context.Context, a db.PublisherAccount, p db.Public
 	if err != nil || due.After(now) || p.CommitPointReached != 0 {
 		return errors.New("час публікації ще не настав або потрібна перевірка")
 	}
-	if a.HealthStatus != "HEALTHY" {
+	if a.HealthStatus != "HEALTHY" && a.HealthStatus != "SHADOWBAN_SUSPECTED" {
 		return errors.New("Shadowban Shield: автоматичну публікацію призупинено")
 	}
 	if (a.Mode != "camoufox" && a.Mode != "adb_android") || a.Session != "ACTIVE" || a.AccountStatus != "ACTIVE" || a.BrandStatus != "ACTIVE" || p.Platform != a.Platform || p.AccountID != a.ID {

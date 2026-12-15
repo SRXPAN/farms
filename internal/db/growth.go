@@ -19,6 +19,8 @@ type Channel struct {
 	Minutes     int    `json:"poll_interval_min"`
 	BrandActive bool   `json:"brand_active"`
 	Paused      bool   `json:"paused"`
+	RetryAt     string `json:"retry_at,omitempty"`
+	Failures    int    `json:"poll_failures"`
 }
 
 var channelPattern = regexp.MustCompile(`^https://(?:www\.)?(youtube\.com|tiktok\.com)/(@[A-Za-z0-9._-]{1,100}|channel/[A-Za-z0-9_-]+)(/videos)?/?$`)
@@ -49,7 +51,7 @@ func (s *Store) AddChannel(ctx context.Context, brand, raw string, minutes int) 
 }
 
 func (s *Store) Channels(ctx context.Context) ([]Channel, error) {
-	rows, err := s.reader.QueryContext(ctx, `SELECT c.id,c.brand_id,c.platform,c.channel_url,coalesce(c.last_polled_at,''),CASE WHEN b.status='ACTIVE' THEN c.status ELSE 'PAUSED' END,c.poll_interval_min,b.status='ACTIVE',c.status='PAUSED' FROM source_channels c JOIN brands b ON b.id=c.brand_id ORDER BY last_polled_at,c.id`)
+	rows, err := s.reader.QueryContext(ctx, `SELECT c.id,c.brand_id,c.platform,c.channel_url,coalesce(c.last_polled_at,''),CASE WHEN b.status='ACTIVE' THEN c.status ELSE 'PAUSED' END,c.poll_interval_min,b.status='ACTIVE',c.status='PAUSED',coalesce(c.retry_at,''),c.poll_failures FROM source_channels c JOIN brands b ON b.id=c.brand_id ORDER BY last_polled_at,c.id`)
 	if err != nil {
 		return nil, err
 	}
@@ -57,7 +59,7 @@ func (s *Store) Channels(ctx context.Context) ([]Channel, error) {
 	var out []Channel
 	for rows.Next() {
 		var v Channel
-		if err = rows.Scan(&v.ID, &v.Brand, &v.Platform, &v.URL, &v.Last, &v.Status, &v.Minutes, &v.BrandActive, &v.Paused); err != nil {
+		if err = rows.Scan(&v.ID, &v.Brand, &v.Platform, &v.URL, &v.Last, &v.Status, &v.Minutes, &v.BrandActive, &v.Paused, &v.RetryAt, &v.Failures); err != nil {
 			return nil, err
 		}
 		out = append(out, v)
@@ -90,7 +92,7 @@ func (s *Store) SetChannel(ctx context.Context, id, status string) error {
 }
 
 func (s *Store) MarkPoll(ctx context.Context, id string, now time.Time) error {
-	return s.growthUpdate(ctx, "UPDATE source_channels SET last_polled_at=? WHERE id=? AND status='ACTIVE'", FormatTime(now), id)
+	return s.growthUpdate(ctx, "UPDATE source_channels SET last_polled_at=?,retry_at=NULL,poll_failures=0 WHERE id=? AND status='ACTIVE'", FormatTime(now), id)
 }
 
 func (s *Store) SetAutoTopic(ctx context.Context, id string, on bool, posts, minShots int, sharing ...bool) error {

@@ -1,6 +1,6 @@
 # CLAUDE.md — FAST-CORE FRANKENSTEIN CONTENT FACTORY CONSTITUTION
 
-Версія 1.0.0-rc3. Зміни після аудиту описані в розділах 5.6–5.7.
+Версія 1.0.0-rc4. Зміни після аудиту описані в розділах 5.6–5.8.
 
 Ти — Senior Solution Architect та Lead Systems/AI Engineer. Будуємо локальну систему: донор -> нарізка або ремікс -> до 10 брендів -> короткі вертикальні відео (YouTube Shorts, TikTok, Reels, Threads, X).
 
@@ -207,6 +207,13 @@
   {"file":"sfx/example.wav","sha256":"REPLACE_WITH_FILE_SHA256","commercial_sync_and_distribution":false}
 ]
 ```
+
+### 5.8. W3 · Когортна аналітика, Shield і локальна економіка
+
+- `0010_observations.sql` додає фіксовані вікові когорти (`2h`, `6h`, `24h`, `72h`, `7d`, `30d`), таблицю `cohort_samples` із пріоритетом ручного виміру власника (`owner`) та незмінний знімок публікації `publication_snapshot` (захищений тригером). `yt-dlp` використовує проксі відповідного акаунта; при збої колектора оновлення відкладається з ізольованим backoff (`DeferCollection`) без перезапису `last_polled_at`.
+- Адаптивний `Shadowban Shield` ігнорує збої колектора (`COLLECTOR_ERROR`), переводить акаунт у `SHADOWBAN_SUSPECTED` при 2 просіданнях проти медіани каналу на тому ж віці та в `COOLDOWN` лише при 3 підтверджених просіданнях. Feedback Loop у `topic_storyboard` порівнює кути за нормалізованою когортою (24h).
+- `0011_economics.sql` додає облік кліків/конверсій (`tracker_events`, `tracker_cursor`), витрат на LLM (`llm_usage`, `usage_share`), фіксованих/проксі витрат (`account_rates`) і виплат (`platform_revenue`). Зовнішній Cloudflare Worker у `scripts/tracker_worker/` підтримує HMAC-підписані редиректи `/r/`, дедупліковані postback `/postback` та курсорний `/events` для `internal/tracker` (якщо змінні `TRACKER_*` не задано — чистий `SKIP` у `factory doctor`).
+- `internal/llm` пише фактичні `prompt_tokens`/`completion_tokens` та `cost_micro` за тарифом (`LLM_PRICED_MODEL`, `LLM_INPUT_USD_PER_MILLION`, `LLM_OUTPUT_USD_PER_MILLION`), блокує запити понад `LLM_MONTHLY_CAP_USD` і включає модель у ключ кешу. Вкладка **Analytics** (`economics.js`) та вечірній `/digest` відображають P&L, ROI, незвірені виклики API і форму ручного запису вимірів/витрат/виплат.
 
 ## 6. ОБОВ'ЯЗКОВІ ТЕСТИ
 - **Go Core:** переходи 5 машин станів; ідемпотентність унікальних ключів; конкурентний CAS (2 горутини -> рівно один переможець без `database is locked`); `recover_stuck_jobs()`; `AcquireOrdered`; **`proc_windows.go`** (tree kill + закриття pipe-хендлів); watchdog; батч `items[]` + ізоляція часткового збою; абсолютний `workdir`; Re-fanout і мовний фільтр брендів; суворий рендерер промптів; кеш `data/cache/`; Sanity Gate; `ffprobe` валідатор; Drip-Feed по `source_id` + Jitter; ізоляція битого пакета outbox; межі кліпів `<= 60 с`; провайдери LLM (`GPU_LOCK` лише локально, JSON-mode fallback); doctor по обраному провайдеру; захист і медіа Workbench; міграція копії бекапу; пресети тривалості та `>= 61 с`; ротація CTA 80/20 і UTM; QC на реальних файлах (придатний, короткий, тихий, без звуку); відновлення при старті; звіт Telegram і режим тиші.

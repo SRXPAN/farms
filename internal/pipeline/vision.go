@@ -61,7 +61,7 @@ func (e *Engine) tagSheet(ctx context.Context, t db.Topic, sh db.VisionSheet, pr
 	// Persist a valid subset before asking only about omitted numbers. No cache of partial replies.
 	for attempt := 0; attempt < 2 && len(sh.IDs) > 0; attempt++ {
 		requested := fmt.Sprint(slices.Sorted(maps.Keys(sh.IDs)))
-		reply, _, err := llm.CompleteJSON(ctx, e.LLM, llm.GenerateRequest{
+		reply, _, err := llm.CompleteJSON(ctx, e.LLM, llm.GenerateRequest{Brands: []string{t.BrandID},
 			Prompt: prompt, Images: images, MaxSelfCorrections: 1,
 			Vars: map[string]string{"topic": t.Query, "first_n": fmt.Sprint(sh.FirstN), "last_n": fmt.Sprint(sh.FirstN + sh.Count - 1), "requested": requested},
 		}, func(r visionResult) (visionResult, error) {

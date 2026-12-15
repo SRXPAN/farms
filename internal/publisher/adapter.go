@@ -7,11 +7,8 @@ import (
 	"fmt"
 	"io"
 	"log/slog"
-	"net/url"
 	"os"
 	"path/filepath"
-	"strconv"
-	"strings"
 	"time"
 
 	"farms/internal/config"
@@ -29,32 +26,11 @@ func proxy(c config.Config, a db.PublisherAccount) (string, error) {
 	if err := a.PublisherSettings.Validate(a.Platform); err != nil {
 		return "", err
 	}
-	raw, ok := c.LookupSecret(a.ProxyKey)
-	u, err := url.Parse(raw)
-	if !ok || err != nil || u.Hostname() == "" || u.RawQuery != "" || u.Fragment != "" || u.Path != "" ||
-		(u.Scheme != "http" && u.Scheme != "https" && u.Scheme != "socks5") {
-		return "", errors.New("перевірте налаштування proxy у .env")
-	}
-	port, err := strconv.Atoi(u.Port())
-	if err != nil || port < 1 || port > 65535 {
-		return "", errors.New("некоректний порт proxy")
-	}
-	return raw, nil
+	return c.Proxy(a.ProxyKey)
 }
 
 // No inherited publisher credentials in uv, Playwright or browser environments.
-func safeEnv() []string {
-	var env []string
-	for _, kv := range os.Environ() {
-		key, _, _ := strings.Cut(strings.ToUpper(kv), "=")
-		if strings.Contains(key, "PROXY") || strings.Contains(key, "TOKEN") || strings.Contains(key, "SECRET") ||
-			strings.Contains(key, "PASSWORD") || strings.HasSuffix(key, "_KEY") || key == "DEBUG" || key == "PWDEBUG" {
-			continue
-		}
-		env = append(env, kv)
-	}
-	return env
-}
+func safeEnv() []string { return config.AdapterEnv() }
 
 type request struct {
 	handle, id, platform, action, profile, visibility, video, title, description, proxy, shot string

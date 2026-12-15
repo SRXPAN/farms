@@ -67,6 +67,21 @@ def test_strips_proxy_env_and_passes_empty_proxy(monkeypatch, tmp_path: Path) ->
         assert key not in env
 
 
+def test_metadata_proxy_is_only_passed_by_stdin(monkeypatch, tmp_path):
+    proxy = "http://login:unique-test-credential@127.0.0.1:8123"
+    monkeypatch.setenv("HTTPS_PROXY", proxy)
+
+    def invoke(cmd, **kwargs):
+        assert cmd[cmd.index("--config-locations") + 1] == "-"
+        assert proxy not in str(cmd) and proxy not in str(kwargs["env"])
+        assert proxy in kwargs["input"]
+        return subprocess.CompletedProcess(cmd, 1, stdout="", stderr=proxy)
+
+    monkeypatch.setattr(adapter.subprocess, "run", invoke)
+    result = adapter.process_request(_make_req(tmp_path, mode="metrics", proxy=proxy))
+    assert not result.ok and proxy not in result.model_dump_json()
+
+
 def test_rejects_live_silent_and_overlong(monkeypatch, tmp_path: Path) -> None:
     cases = [
         {"title": "Live", "is_live": True, "duration": 60, "acodec": "aac"},

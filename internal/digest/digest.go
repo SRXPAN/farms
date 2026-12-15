@@ -35,7 +35,7 @@ func Text(ctx context.Context, store *db.Store, root string, now time.Time) (str
 	if len(d.Paused) > 0 {
 		shield = fmt.Sprintf("на паузі %d з %d · %s", len(d.Paused), d.Accounts, strings.Join(d.Paused, ", "))
 	}
-	return strings.Join([]string{
+	lines := []string{
 		"Звіт за добу · " + now.Format("02.01.2006 15:04"),
 		fmt.Sprintf("Створено %d · QC пройшли %d, не пройшли %d", d.Generated, d.Passed, d.Failed),
 		fmt.Sprintf("Опубліковано %d public · private %d · unlisted %d · невідомо %d · чернетки %d · у розкладі %d", d.Published, d.Private, d.Unlisted, d.Unknown, d.Drafts, d.Queued),
@@ -43,8 +43,20 @@ func Text(ctx context.Context, store *db.Store, root string, now time.Time) (str
 		"Shield · " + shield,
 		fmt.Sprintf("Автопілот · тем %d, без ручного схвалення %d", d.AutoTopics, d.HandsOff),
 		fmt.Sprintf("Потрібна увага · на схваленні %d, з помилкою %d, перевірити у Studio %d", d.Review, d.Stuck, d.Check),
-		"Диск · " + disk + " · бекап " + saved,
-	}, "\n"), nil
+	}
+	if econ, eErr := store.Economics(ctx, now.UTC().Format("2006-01"), now); eErr == nil {
+		var revCents int64
+		for _, a := range econ.Accounts {
+			revCents += a.CPA + a.Payout
+		}
+		econLine := fmt.Sprintf("Економіка (%s) · API $%.4f (%d викл.) · дохід $%.2f", econ.Month, float64(econ.API)/1e6, econ.Calls, float64(revCents)/100)
+		if econ.Unknown > 0 {
+			econLine += fmt.Sprintf(" · незвірених API %d", econ.Unknown)
+		}
+		lines = append(lines, econLine)
+	}
+	lines = append(lines, "Диск · "+disk+" · бекап "+saved)
+	return strings.Join(lines, "\n"), nil
 }
 
 // Loop delivers the report. It is used in quiet mode only.

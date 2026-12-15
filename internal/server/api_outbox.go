@@ -71,13 +71,14 @@ func (s *Server) handlePublications(w http.ResponseWriter, r *http.Request) {
 		ErrorCode   string `json:"error_code"`
 		Visibility  string `json:"studio_visibility"`
 		ErrorReason string `json:"error_reason"`
+		TrackingURL string `json:"tracking_url"`
 	}
 	out := make([]row, 0, len(pubs))
 	for _, p := range pubs {
 		dir, _, _, _ := outbox.PackageDir(s.opts.Root, p)
 		a := byID[p.AccountID]
 		out = append(out, row{a.PublisherSettings, a.HealthStatus, a.Session, a.Screenshot != "", p.ID, p.VariantID, p.AccountID, p.Platform, p.Handle, p.BrandName, p.Status,
-			p.ScheduledAt, deref(p.PostURL), dir, p.CaptionText, deref(p.ErrorCode), p.Visibility, deref(p.ErrorReason)})
+			p.ScheduledAt, deref(p.PostURL), dir, p.CaptionText, deref(p.ErrorCode), p.Visibility, deref(p.ErrorReason), p.TrackingURL})
 	}
 	writeJSON(w, http.StatusOK, out)
 }

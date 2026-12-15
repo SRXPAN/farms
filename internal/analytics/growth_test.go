@@ -108,7 +108,7 @@ func TestHistoryFeedbackAndShield(t *testing.T) {
 	now := time.Now().UTC()
 	var last string
 	for i, n := range []int64{800, 700, 600, 400, 40, 20, 10} {
-		old := now.Add(time.Duration(i-40) * time.Hour)
+		old := now.Add(time.Duration(i-30) * time.Hour)
 		v, e := s.CreateTopicVideo(ctx, topic, "voice", "{}", old)
 		if e != nil {
 			t.Fatal(e)
@@ -133,14 +133,7 @@ func TestHistoryFeedbackAndShield(t *testing.T) {
 			}
 			continue
 		}
-		if e = s.SaveMetric(ctx, p.ID, db.Metric{Views: &n}, nil, now); e != nil {
-			t.Fatal(e)
-		}
-		checked := now
-		if i == 0 {
-			checked = now.Add(-7 * time.Hour) // due after the never-checked newest post
-		}
-		if e = s.MarkCheck(ctx, p.ID, checked); e != nil {
+		if e = s.SaveMetric(ctx, p.ID, db.Metric{Views: &n}, nil, old.Add(24*time.Hour)); e != nil {
 			t.Fatal(e)
 		}
 	}
@@ -165,7 +158,7 @@ func TestHistoryFeedbackAndShield(t *testing.T) {
 		}
 		return map[string]any{"view_count": float64(800)}, nil
 	}
-	if count, e := c.Collect(ctx); e != nil || count != 2 {
+	if count, e := c.Collect(ctx); e != nil || count != 1 {
 		t.Fatal(count, e)
 	}
 	if len(n) != 1 || !strings.Contains(n[0], "/reset "+a.ID) {

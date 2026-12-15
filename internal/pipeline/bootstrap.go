@@ -146,7 +146,7 @@ func BuildEngine(ctx context.Context, root string, cfg config.Config, store *db.
 	cache := llm.NewCache(filepath.Join(root, "data", "cache"))
 	bus := events.NewBus(store, redactor)
 	pools := orchestrator.NewPools(1, 2, 2)
-	client := llm.NewClient(cfg, cache, redactor).WithLogger(logger).WithGPULock(func(ctx context.Context) (func(), error) {
+	client := llm.NewClient(cfg, cache, redactor).WithLedger(store).WithLogger(logger).WithGPULock(func(ctx context.Context) (func(), error) {
 		return pools.AcquireOrdered(ctx, orchestrator.GPULock())
 	})
 	return &Engine{

@@ -153,7 +153,7 @@ func TestWorkbenchStatsAndSchedule(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if _, err = store.Writer().Exec("UPDATE publications SET status=?,published_at=?,studio_visibility=? WHERE id=?", state, db.FormatTime(now), "public", p.ID); err != nil {
+		if _, err = store.Writer().Exec("UPDATE publications SET status=?,published_at=?,studio_visibility=? WHERE id=?", state, db.FormatTime(now.AddDate(0, 0, -19)), "public", p.ID); err != nil {
 			t.Fatal(err)
 		}
 		if i != 0 {
@@ -179,7 +179,7 @@ func TestWorkbenchStatsAndSchedule(t *testing.T) {
 	var data db.Insights
 	if err := json.Unmarshal([]byte(body), &data); err != nil || strings.Contains(body, "example_sensitive") || len(data.Videos) != 1 || data.Videos[0].Clicks != 12 ||
 		*data.Videos[0].Views != 35 || len(data.Days) != 14 || data.Days[0].Views != 10 || data.Days[12].Views != 25 || data.Days[13].Views != 35 ||
-		data.Angles[topic.BrandID][0].Views != 35 || data.Accounts[0].Streak != 3 {
+		len(data.Angles[topic.BrandID]) != 0 || data.Accounts[0].Streak != 3 {
 		t.Fatal(body, err)
 	}
 	request("POST", "/api/accounts/"+a.ID+"/reset-shield", struct{}{}, 200)

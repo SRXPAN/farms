@@ -148,7 +148,7 @@ func (e *Engine) fanoutSourceClips(
 		}
 		bounds := e.clipBoundsFor(recipe)
 		clipCount := max(plan.AdditionalClipsNeeded, min(len(activeBrandIDs)+2, 5))
-		extracted, _, gErr := llm.CompleteJSON(ctx, e.LLM, llm.GenerateRequest{
+		extracted, _, gErr := llm.CompleteJSON(ctx, e.LLM, llm.GenerateRequest{Brands: activeBrandIDs,
 			SourceID: src.ID,
 			Prompt:   prompt,
 			Vars: map[string]string{

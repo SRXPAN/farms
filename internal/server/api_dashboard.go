@@ -105,7 +105,7 @@ func (s *Server) handleLLMTest(w http.ResponseWriter, r *http.Request) {
 	}
 	ctx, cancel := context.WithTimeout(r.Context(), 90*time.Second)
 	defer cancel()
-	client := llm.NewClient(cfg, nil, events.NewRedactor(cfg.SecretValues()...))
+	client := llm.NewClient(cfg, nil, events.NewRedactor(cfg.SecretValues()...)).WithLedger(s.opts.Store)
 	res, err := client.TestCompletion(ctx, body.Target)
 	if err != nil {
 		s.feed.add("error", "Тест LLM ["+res.Role+"] не пройдено: "+err.Error())

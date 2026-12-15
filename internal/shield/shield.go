@@ -16,7 +16,7 @@ type Alerts interface {
 func Check(ctx context.Context, s *db.Store, bot Alerts, id string, minViews int, now time.Time) error {
 	views, err := s.CheckHealth(ctx, id, minViews, now)
 	if err == nil && len(views) > 0 && bot != nil {
-		bot.Notify(ctx, "shield:"+id, fmt.Sprintf("Shadowban Shield · %s · перегляди після 24 год %v < %d. Пауза 48 год. Зняти вручну /reset %s", id, views, minViews, id), "")
+		bot.Notify(ctx, "shield:"+id, fmt.Sprintf("Shadowban Shield · %s · перегляди за 24 год %v нижче порога каналу. Перевірте доступність і дані Studio. Пауза 48 год. Зняти вручну /reset %s", id, views, id), "")
 	}
 	return err
 }

@@ -1,0 +1,8 @@
+name = "farm-tracker"
+main = "worker.mjs"
+compatibility_date = "2025-04-01"
+
+[[d1_databases]]
+binding = "DB"
+database_name = "farm-events"
+database_id = "REPLACE_WITH_D1_ID"

@@ -69,7 +69,7 @@ func (e *Engine) processPendingVariants(ctx context.Context, bootID string, sum 
 		clipText := e.sliceTranscriptText(clip)
 
 		var model string
-		capOut, _, gErr := llm.CompleteJSON(ctx, e.LLM, llm.GenerateRequest{
+		capOut, _, gErr := llm.CompleteJSON(ctx, e.LLM, llm.GenerateRequest{Brands: []string{v.BrandID},
 			ModelUsed: &model,
 			SourceID:  clip.SourceID,
 			Prompt:    prompt,

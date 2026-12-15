@@ -25,6 +25,8 @@ type Publication struct {
 	ExternalPostID     *string `json:"external_post_id,omitempty"`
 	PostURL            *string `json:"post_url,omitempty"`
 	RedirectSlug       *string `json:"redirect_slug,omitempty"`
+	TrackingURL        string  `json:"tracking_url,omitempty"`
+	TrackerOrigin      string  `json:"-"`
 	Status             string  `json:"status"`
 	RetryCount         int     `json:"retry_count"`
 	ErrorCode          *string `json:"error_code,omitempty"`
@@ -67,7 +69,7 @@ func (s *Store) CreateOrGetPublication(ctx context.Context, p Publication, now t
 	err := s.WithWriteTx(ctx, func(conn *sql.Conn) error {
 		const selQ = `
 SELECT id, variant_id, account_id, platform, caption_text, commit_point_reached,
-       scheduled_at, published_at, external_post_id, post_url, redirect_slug,
+       scheduled_at, published_at, external_post_id, post_url, redirect_slug, tracking_url,tracker_origin,
        status, retry_count, error_code, error_reason, created_at, updated_at
 FROM publications
 WHERE variant_id = ? AND platform = ? AND status != 'SUPERSEDED'`
@@ -82,9 +84,9 @@ WHERE variant_id = ? AND platform = ? AND status != 'SUPERSEDED'`
 
 		const insQ = `
 INSERT INTO publications(
-    id, variant_id, account_id, platform, caption_text, scheduled_at, redirect_slug, status, created_at, updated_at
-) VALUES(?, ?, ?, ?, ?, ?, ?, 'SCHEDULED', ?, ?)`
-		if _, iErr := conn.ExecContext(ctx, insQ, p.ID, p.VariantID, p.AccountID, p.Platform, p.CaptionText, p.ScheduledAt, p.RedirectSlug, ts, ts); iErr != nil {
+    id, variant_id, account_id, platform, caption_text, scheduled_at, redirect_slug, tracking_url, tracker_origin, status, created_at, updated_at
+) VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, 'SCHEDULED', ?, ?)`
+		if _, iErr := conn.ExecContext(ctx, insQ, p.ID, p.VariantID, p.AccountID, p.Platform, p.CaptionText, p.ScheduledAt, p.RedirectSlug, p.TrackingURL, p.TrackerOrigin, ts, ts); iErr != nil {
 			return iErr
 		}
 		p.Status, p.CreatedAt, p.UpdatedAt = string(models.PubScheduled), ts, ts
@@ -152,9 +154,9 @@ func (s *Store) ListAndroidPublications(ctx context.Context, status string) ([]P
 func (s *Store) listPublications(ctx context.Context, statusFilter, mode string) ([]PublicationDetail, error) {
 	q := `
 SELECT p.id, p.variant_id, p.account_id, p.platform, p.caption_text, p.commit_point_reached,
-       p.scheduled_at, p.published_at, p.external_post_id, p.post_url, p.redirect_slug,
+       p.scheduled_at, p.published_at, p.external_post_id, p.post_url, p.redirect_slug,p.tracking_url,p.tracker_origin,
        p.status, p.retry_count, p.error_code, p.error_reason, p.created_at, p.updated_at,p.next_retry_at,coalesce(p.studio_visibility,''),
-       b.id, b.name, b.target_timezone, v.resolved_offer_url,
+       b.id, b.name, b.target_timezone, coalesce(nullif(p.tracking_url,''),v.resolved_offer_url),
        CASE v.cta_applied WHEN 1 THEN pa.cta_mode ELSE 'none' END,
        CASE v.cta_applied WHEN 1 THEN COALESCE(NULLIF(pa.cta_text_override, ''), b.cta_text) ELSE '' END,
        pa.handle, pa.execution_mode,
@@ -184,7 +186,7 @@ WHERE (CASE WHEN adb.device_id IS NOT NULL THEN 'adb_android' ELSE pa.publish_mo
 		var d PublicationDetail
 		err := rows.Scan(
 			&d.ID, &d.VariantID, &d.AccountID, &d.Platform, &d.CaptionText, &d.CommitPointReached,
-			&d.ScheduledAt, &d.PublishedAt, &d.ExternalPostID, &d.PostURL, &d.RedirectSlug,
+			&d.ScheduledAt, &d.PublishedAt, &d.ExternalPostID, &d.PostURL, &d.RedirectSlug, &d.TrackingURL, &d.TrackerOrigin,
 			&d.Status, &d.RetryCount, &d.ErrorCode, &d.ErrorReason, &d.CreatedAt, &d.UpdatedAt, &d.NextRetryAt, &d.Visibility,
 			&d.BrandID, &d.BrandName, &d.TargetTimezone, &d.OfferURL,
 			&d.CTAMode, &d.CTAText,
@@ -204,7 +206,7 @@ func scanPublication(r rowScanner) (Publication, error) {
 	var p Publication
 	err := r.Scan(
 		&p.ID, &p.VariantID, &p.AccountID, &p.Platform, &p.CaptionText, &p.CommitPointReached,
-		&p.ScheduledAt, &p.PublishedAt, &p.ExternalPostID, &p.PostURL, &p.RedirectSlug,
+		&p.ScheduledAt, &p.PublishedAt, &p.ExternalPostID, &p.PostURL, &p.RedirectSlug, &p.TrackingURL, &p.TrackerOrigin,
 		&p.Status, &p.RetryCount, &p.ErrorCode, &p.ErrorReason, &p.CreatedAt, &p.UpdatedAt,
 	)
 	return p, err

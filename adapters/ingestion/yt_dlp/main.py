@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import json
 import os
+import shlex
 import subprocess
 import sys
 from datetime import UTC, datetime
@@ -92,7 +93,14 @@ def direct_env() -> dict[str, str]:
     return env
 
 
-def run_ytdlp(args: list[str]) -> subprocess.CompletedProcess[str]:
+def run_ytdlp(args: list[str], proxy: str = "") -> subprocess.CompletedProcess[str]:
+    # yt-dlp consumes --config-locations - from stdin. Never put credentials in argv.
+    if proxy:
+        if any(ch in proxy for ch in "\r\n\x00") or not proxy.startswith(("http://", "https://", "socks5://")):
+            raise ValueError("invalid proxy")
+        cmd = ["yt-dlp", "--config-locations", "-", "--ignore-config", "--no-playlist", *args]
+        return subprocess.run(cmd, input=f"--proxy {shlex.quote(proxy)}\n", env=direct_env(), capture_output=True,
+                              text=True, encoding="utf-8", errors="replace", check=False)
     cmd = ["yt-dlp", "--proxy", "", "--no-playlist", *args]
     return subprocess.run(cmd, env=direct_env(), capture_output=True, text=True, check=False)
 
@@ -278,7 +286,9 @@ def process_request(req: AdapterRequest) -> AdapterResult:
         from growth import extract
 
         try:
-            return AdapterResult(ok=True, data=extract(mode, str(req.payload["url"]), run_ytdlp))
+            proxy = str(req.payload.get("proxy") or "")
+            result = extract(mode, str(req.payload["url"]), lambda args: run_ytdlp(args, proxy))
+            return AdapterResult(ok=True, data=result)
         except (ValueError, KeyError, TypeError, AttributeError, OSError):
             return AdapterResult(ok=False, error_code="TRANSIENT_ERROR", error_reason="metadata unavailable")
     if mode == "cut_section":
@@ -300,8 +310,8 @@ def main() -> int:
         res = process_request(req)
         emit(res)
         return 0 if res.ok else 1
-    except (ValidationError, OSError, ValueError, RuntimeError) as exc:
-        emit(AdapterResult(ok=False, error_code="TRANSIENT_ERROR", error_reason=str(exc)))
+    except (ValidationError, OSError, ValueError, RuntimeError):
+        emit(AdapterResult(ok=False, error_code="TRANSIENT_ERROR", error_reason="adapter input or runtime error"))
         return 1
 
 

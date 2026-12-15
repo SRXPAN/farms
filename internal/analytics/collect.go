@@ -22,6 +22,7 @@ import (
 	"farms/internal/runner"
 	"farms/internal/shield"
 	"farms/internal/toolchain"
+	"farms/internal/tracker"
 )
 
 var ErrIncomplete = errors.New("partial metrics")
@@ -35,7 +36,10 @@ type Collector struct {
 	next       time.Time
 }
 
-func (c *Collector) read(ctx context.Context, mode, raw string) (map[string]any, error) {
+func (c *Collector) read(ctx context.Context, mode, raw, proxy string) (map[string]any, error) {
+	if c.fetch != nil {
+		return c.fetch(ctx, mode, raw)
+	}
 	if d := time.Until(c.next); d > 0 {
 		select {
 		case <-ctx.Done():
@@ -44,9 +48,6 @@ func (c *Collector) read(ctx context.Context, mode, raw string) (map[string]any,
 		}
 	}
 	defer func() { c.next = time.Now().Add(4 * time.Second) }()
-	if c.fetch != nil {
-		return c.fetch(ctx, mode, raw)
-	}
 	root, err := filepath.Abs(c.Root)
 	if err != nil {
 		return nil, err
@@ -68,8 +69,8 @@ func (c *Collector) read(ctx context.Context, mode, raw string) (map[string]any,
 	r := runner.New(nil, nil, events.NewRedactor(c.Config.SecretValues()...), slog.New(slog.NewTextHandler(io.Discard, nil))).WithToolchain(toolchain.Resolve(root))
 	ctx, cancel := context.WithTimeout(ctx, 90*time.Second)
 	defer cancel()
-	out, err := r.Execute(ctx, runner.Call{Manifest: manifest, AdapterDir: dir, Request: models.AdapterRequest{
-		JobID: "read_" + mode, Stage: models.StageIngestion, SchemaVersion: "1.1", Workdir: work, Payload: map[string]any{"mode": mode, "url": raw}}})
+	out, err := r.Execute(ctx, runner.Call{Manifest: manifest, AdapterDir: dir, Env: config.AdapterEnv(), Request: models.AdapterRequest{
+		JobID: "read_" + mode, Stage: models.StageIngestion, SchemaVersion: "1.1", Workdir: work, Payload: map[string]any{"mode": mode, "url": raw, "proxy": proxy}}})
 	if err != nil || out.Result == nil {
 		return nil, errors.New("yt-dlp: metadata unavailable")
 	}
@@ -83,7 +84,7 @@ func parse(data map[string]any) (db.Metric, error) {
 		Comments *int64 `json:"comment_count"`
 	}
 	b, err := json.Marshal(data)
-	if err != nil || json.Unmarshal(b, &v) != nil || v.Views == nil || *v.Views < 0 {
+	if err != nil || json.Unmarshal(b, &v) != nil || v.Views == nil || *v.Views < 0 || v.Likes != nil && *v.Likes < 0 || v.Comments != nil && *v.Comments < 0 {
 		return db.Metric{}, errors.New("missing or invalid views")
 	}
 	return db.Metric{Views: v.Views, Likes: v.Likes, Comments: v.Comments}, nil
@@ -130,31 +131,41 @@ func (c *Collector) Collect(ctx context.Context) (int, error) {
 	count := 0
 	checked := make(map[string]bool)
 	var problems []error
-	failures := 0
+	tracking, trackErr := tracker.New(c.Config)
+	if trackErr == nil {
+		trackErr = tracking.Sync(ctx, c.Store)
+	}
+	if trackErr != nil {
+		problems = append(problems, trackErr)
+	}
+	failures := map[string]int{}
 	for _, p := range targets {
-		if ctx.Err() != nil {
-			return count, ctx.Err()
-		}
-		if err = c.Store.MarkCheck(ctx, p.ID, time.Now()); err != nil {
+		if err := ctx.Err(); err != nil {
 			return count, err
 		}
-		if !publicURL(p.URL, p.Platform) {
-			problems = append(problems, fmt.Errorf("%s: unsupported public URL", p.ID))
+		if failures[p.Account] >= 3 {
 			continue
 		}
-		data, e := c.read(ctx, "metrics", p.URL)
-		m, bad := parse(data)
-		if e != nil || bad != nil {
-			problems = append(problems, fmt.Errorf("%s: немає метрик", p.ID))
-			failures++
-			if failures >= 3 {
-				break
+		proxy, err := c.Config.Proxy(p.ProxyKey)
+		var m db.Metric
+		if err == nil && publicURL(p.URL, p.Platform) {
+			var data map[string]any
+			data, err = c.read(ctx, "metrics", p.URL, proxy)
+			if err == nil {
+				m, err = parse(data)
+			}
+		}
+		if err != nil || m.Views == nil {
+			failures[p.Account]++
+			problems = append(problems, fmt.Errorf("%s · немає метрик", p.ID))
+			if err := c.Store.DeferCollection(ctx, p.ID, p.Failures, false, time.Now()); err != nil {
+				return count, err
 			}
 			continue
 		}
-		failures = 0
 		if err = c.Store.SaveMetric(ctx, p.ID, m, nil, time.Now()); err != nil {
-			return count, err
+			problems = append(problems, fmt.Errorf("%s · запис метрик не вдався", p.ID))
+			continue
 		}
 		count++
 		// A slow or failed request for the next video must not delay a pause.
@@ -168,7 +179,7 @@ func (c *Collector) Collect(ctx context.Context) (int, error) {
 		return count, err
 	}
 	for _, a := range accounts {
-		if checked[a.ID] {
+		if checked[a.ID] || failures[a.ID] > 0 {
 			continue
 		}
 		if err = shield.Check(ctx, c.Store, c.Bot, a.ID, g.MinViews, time.Now()); err != nil {
@@ -203,33 +214,40 @@ func (c *Collector) poll(ctx context.Context, manual bool) error {
 			return ctx.Err()
 		}
 		last, _ := db.ParseTime(ch.Last)
-		if ch.Status != "ACTIVE" || !manual && time.Since(last) < time.Duration(ch.Minutes)*time.Minute {
+		retry, _ := db.ParseTime(ch.RetryAt)
+		if ch.Status != "ACTIVE" || !manual && (retry.After(time.Now()) || time.Since(last) < time.Duration(ch.Minutes)*time.Minute) {
 			continue
 		}
 		if checked >= 5 {
 			break
 		}
 		checked++
-		if err = c.Store.MarkPoll(ctx, ch.ID, time.Now()); err != nil {
-			return err
+		var data map[string]any
+		var readErr error
+		if publicURL(ch.URL, ch.Platform) {
+			data, readErr = c.read(ctx, "channel", ch.URL, "")
 		}
-		if !publicURL(ch.URL, ch.Platform) {
-			continue
+		videos, valid := data["videos"].([]any)
+		if valid && readErr == nil {
+			for _, item := range videos {
+				raw, _ := item.(string)
+				if !publicURL(raw, ch.Platform) {
+					valid = false
+					continue
+				}
+				if _, _, e := c.Store.AddChannelSource(ctx, raw, ch, time.Now()); e != nil {
+					valid = false
+				}
+			}
 		}
-		data, e := c.read(ctx, "channel", ch.URL)
-		if e != nil {
+		if !valid || readErr != nil {
 			problems = append(problems, fmt.Errorf("%s: poll failed", ch.ID))
-			continue
+			err = c.Store.DeferCollection(ctx, ch.ID, ch.Failures, true, time.Now())
+		} else {
+			err = c.Store.MarkPoll(ctx, ch.ID, time.Now())
 		}
-		videos, _ := data["videos"].([]any)
-		for _, item := range videos {
-			raw, _ := item.(string)
-			if !publicURL(raw, ch.Platform) {
-				continue
-			}
-			if _, _, e = c.Store.AddChannelSource(ctx, raw, ch, time.Now()); e != nil {
-				problems = append(problems, fmt.Errorf("%s: insert failed", ch.ID))
-			}
+		if err != nil {
+			problems = append(problems, err)
 		}
 	}
 	return errors.Join(problems...)

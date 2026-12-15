@@ -104,7 +104,7 @@ func (e *Engine) generateStories(ctx context.Context, topicID string, count int,
 			"max_scenes": fmt.Sprint(min(preset.MaxScenes, len(pool))), "cta_rule": plan.rule(),
 		}
 		var model string
-		sb, _, gErr := llm.CompleteJSON(ctx, e.LLM, llm.GenerateRequest{ModelUsed: &model, Prompt: prompt, Vars: vars},
+		sb, _, gErr := llm.CompleteJSON(ctx, e.LLM, llm.GenerateRequest{Brands: []string{t.BrandID}, ModelUsed: &model, Prompt: prompt, Vars: vars},
 			func(s topicStoryboard) (topicStoryboard, error) {
 				if err := plan.check(append(s.narration(), s.HookText, s.CaptionText)...); err != nil {
 					return s, err

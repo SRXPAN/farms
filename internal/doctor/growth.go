@@ -6,6 +6,7 @@ import (
 
 	"farms/internal/config"
 	"farms/internal/meta"
+	"farms/internal/tracker"
 )
 
 func growthChecks(c config.Config) []Check {
@@ -23,6 +24,14 @@ func growthChecks(c config.Config) []Check {
 		digest.Detail = "режим тиші вимкнено, звіт за командою /digest"
 	}
 	out := []Check{auto, digest}
+	tr, trErr := tracker.New(c)
+	trCheck := Check{Name: "tracker", Status: StatusSKIP, Detail: "трекер не налаштовано (опціонально)"}
+	if trErr != nil {
+		trCheck.Status, trCheck.Detail = StatusWARN, trErr.Error()
+	} else if tr.Origin != "" {
+		trCheck.Status, trCheck.Detail = StatusOK, tr.Origin+" (налаштовано, без мережевого запиту)"
+	}
+	out = append(out, trCheck)
 	for _, platform := range []string{"instagram", "threads"} {
 		check := Check{Name: "meta:" + platform, Status: StatusOK, Detail: "конфігурація наявна, без мережевого запиту"}
 		if _, err := meta.New(c, platform); err != nil {
