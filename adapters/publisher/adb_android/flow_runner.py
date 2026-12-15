@@ -77,32 +77,33 @@ def _trip_breaker(
     xml_text: str = "",
 ) -> ActionRequiredError:
     png_path, xml_path = _artifact_paths(logs_dir, serial)
-    saved_png = ""
-    saved_xml = ""
     try:
+        xml_text = xml_text or adb.dump_ui_xml(serial)
+        if _sensitive(xml_text):
+            return ActionRequiredError(reason)
+        xml_path.parent.mkdir(parents=True, exist_ok=True)
+        xml_path.write_text(xml_text, encoding="utf-8")
         adb.capture_screenshot(serial, png_path)
-        saved_png = str(png_path)
-    except AdbError:
-        pass
-    try:
-        if xml_text:
-            xml_path.parent.mkdir(parents=True, exist_ok=True)
-            xml_path.write_text(xml_text, encoding="utf-8")
-            saved_xml = str(xml_path)
-        else:
-            adb.dump_ui_xml(serial, xml_path)
-            saved_xml = str(xml_path)
-    except AdbError:
-        pass
-    return ActionRequiredError(reason, screenshot=saved_png, xml_path=saved_xml)
+    except (AdbError, OSError, ValueError):
+        return ActionRequiredError(reason)
+    return ActionRequiredError(reason, screenshot=str(png_path), xml_path=str(xml_path))
 
+
+def _sensitive(xml_text: str) -> bool:
+    return bool(
+        not xml_text or detect_blocker(parse_ui_tree(xml_text))
+        or re.search(r'password="true"|one.time.code|verification.code|two.factor|access_token|api_key', xml_text, re.IGNORECASE)
+    )
 
 def dump_ui_calibration(adb: AdbClient, serial: str, logs_dir: Path) -> dict[str, Any]:
     serial = validate_serial(serial)
     bat, temp = adb.get_battery_and_temp(serial)
     png_path, xml_path = _artifact_paths(logs_dir, serial)
+    xml_text = adb.dump_ui_xml(serial)
+    if _sensitive(xml_text):
+        raise ActionRequiredError("Закрийте екран входу або перевірки перед калібруванням")
     adb.capture_screenshot(serial, png_path)
-    adb.dump_ui_xml(serial, xml_path)
+    xml_path.write_text(xml_text, encoding="utf-8")
     return {
         "status": "OK",
         "serial": serial,
@@ -121,6 +122,7 @@ def _poll_target(
     screen_size: tuple[int, int],
     timeout_sec: int,
     *,
+    critical: bool = False,
     optional: bool,
     step_name: str,
     sleep_fn: Callable[[float], None],
@@ -139,7 +141,7 @@ def _poll_target(
             nodes,
             selector,
             screen_size,
-            allow_fallback=(idx == attempts - 1 and not optional),
+            critical=critical,
         )
         if found is not None:
             return found
@@ -170,6 +172,15 @@ def _check_hardware_limits(
             temp,
         )
     return bat, temp
+
+
+def wait_for_approval(workdir: Path, timeout: float = 10.0) -> None:
+    deadline = time.monotonic() + timeout
+    while time.monotonic() < deadline:
+        if (workdir / "approved").is_file():
+            return
+        time.sleep(0.05)
+    raise ActionRequiredError("публікацію не підтверджено Go commit point")
 
 
 def run_publish_flow(
@@ -206,6 +217,10 @@ def run_publish_flow(
     screen_size = adb.get_screen_size(serial)
     remote_path = adb.push_video(serial, video_path, f"farm_{job_id}.mp4")
 
+    approved = False
+    visibility_selected = visibility == "draft"
+    submitted = False
+    confirmed = False
     steps = profile.get("steps") or []
     try:
         total = max(1, len(steps))
@@ -214,9 +229,11 @@ def run_publish_flow(
             step_name = step.get("name", action)
             pct = round(35 + (i / total) * 55, 1)
             if action == "commit_point":
+                if approved or not visibility_selected or (workdir / "approved").exists():
+                    raise ActionRequiredError("небезпечний стан commit point")
                 emit("publish_commit", pct)
-                if not (workdir / "approved").is_file():
-                    raise ActionRequiredError("публікацію не підтверджено Go commit point")
+                wait_for_approval(workdir)
+                approved = True
                 continue
 
             emit(f"ADB крок: {step_name}", pct)
@@ -226,13 +243,22 @@ def run_publish_flow(
             elif action == "share_video":
                 adb.share_video(serial, remote_path, pkg)
             elif action == "tap":
-                sel = (step.get("for_visibility") or {}).get(visibility) or (step.get("for_visibility") or {}).get("default") or step.get("selector") or {}
+                choices = step.get("for_visibility") or {}
+                if choices and not approved:
+                    raise ActionRequiredError("відсутній commit point")
+                if approved:
+                    sel = choices.get(visibility) or (choices.get("default") if visibility != "draft" else None)
+                    if submitted or not sel or step.get("optional"):
+                        raise ActionRequiredError("некоректний профіль підтвердження")
+                else:
+                    sel = step.get("selector") or {}
                 found = _poll_target(
                     adb, serial, logs_dir, sel, screen_size, int(step.get("timeout_sec", 10)),
-                    optional=bool(step.get("optional", False)), step_name=step_name, sleep_fn=sleep_fn,
+                    critical=approved, optional=bool(step.get("optional", False)), step_name=step_name, sleep_fn=sleep_fn,
                 )
                 if found:
                     adb.tap(serial, found[0], found[1])
+                    submitted = approved
             elif action == "input_text":
                 text_val = title if step.get("text_field") == "title" else description
                 found = _poll_target(
@@ -245,27 +271,38 @@ def run_publish_flow(
                     adb.input_text_safe(serial, text_val)
             elif action == "select_visibility":
                 vis_sel = (step.get("selectors") or {}).get(visibility)
-                if vis_sel is None:
+                if visibility == "draft":
                     continue
+                if not vis_sel or step.get("optional") or approved:
+                    raise ActionRequiredError("обов'язковий вибір видимості")
                 if (menu_sel := step.get("open_menu_selector")) and (
-                    menu := _poll_target(adb, serial, logs_dir, menu_sel, screen_size, 8, optional=True, step_name=step_name + "_menu", sleep_fn=sleep_fn)
+                    menu := _poll_target(adb, serial, logs_dir, menu_sel, screen_size, 8, critical=True, optional=False, step_name=step_name + "_menu", sleep_fn=sleep_fn)
                 ):
                     adb.tap(serial, menu[0], menu[1])
                     sleep_fn(0.4)
-                opt = _poll_target(adb, serial, logs_dir, vis_sel, screen_size, 8, optional=True, step_name=step_name, sleep_fn=sleep_fn)
+                opt = _poll_target(adb, serial, logs_dir, vis_sel, screen_size, 8, critical=True, optional=False, step_name=step_name, sleep_fn=sleep_fn)
                 if opt:
                     adb.tap(serial, opt[0], opt[1])
+                    visibility_selected = True
             elif action == "wait_for":
+                selector = step.get("draft_selector" if visibility == "draft" else "selector")
+                if submitted and (not selector or step.get("optional")):
+                    raise ActionRequiredError("потрібне підтвердження результату")
                 _poll_target(
-                    adb, serial, logs_dir, step.get("selector") or {}, screen_size, int(step.get("timeout_sec", 10)),
-                    optional=bool(step.get("optional", False)), step_name=step_name, sleep_fn=sleep_fn,
+                    adb, serial, logs_dir, selector or {}, screen_size, int(step.get("timeout_sec", 10)),
+                    optional=False, step_name=step_name, sleep_fn=sleep_fn,
                 )
+                confirmed = submitted
             else:
                 raise ActionRequiredError(f"невідомий крок профілю {action!r}")
 
-        emit("Публікацію на пристрої завершено", 98)
+        if not confirmed:
+            raise ActionRequiredError("не отримано підтвердження")
+        if visibility != "draft":
+            raise _trip_breaker(adb, serial, logs_dir, "Перевірте результат на пристрої та підтвердьте URL вручну")
+        emit("Чернетку збережено", 98)
         return {
-            "status": "DRAFT_UPLOADED" if visibility == "draft" else "PUBLISHED",
+            "status": "DRAFT_UPLOADED",
             "battery_pct": bat,
             "temperature_c": temp,
         }

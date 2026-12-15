@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import random
+import re
 import time
 from pathlib import Path
 from urllib.parse import unquote, urlsplit
@@ -13,15 +14,29 @@ SITES = {"youtube": "https://studio.youtube.com/?hl=en", "tiktok": "https://www.
 
 
 class ActionRequired(Exception):
-    pass
+    def __init__(self, code="SELECTOR_CHANGED"):
+        super().__init__(code)
+        self.code = code
+
+
+def failure(exc):
+    if isinstance(exc, ActionRequired):
+        return exc.code
+    if any(x in str(exc).upper() for x in ("PROXY", "TUNNEL_CONNECTION_FAILED", "SOCKS")):
+        return "PROXY_ERROR"
+    return "SELECTOR_CHANGED" if type(exc).__name__ == "TimeoutError" else "ADAPTER_ERROR"
 
 
 def proxy_options(raw: str) -> dict:
     if not raw:
         return {}
-    u = urlsplit(raw)
-    if u.scheme not in {"http", "https", "socks5"} or not u.hostname or not u.port:
-        raise ActionRequired
+    try:
+        u = urlsplit(raw)
+        port = u.port
+    except ValueError:
+        raise ActionRequired("PROXY_ERROR") from None
+    if u.scheme not in {"http", "https", "socks5"} or not u.hostname or not port:
+        raise ActionRequired("PROXY_ERROR")
     proxy = {"server": f"{u.scheme}://{u.netloc.rsplit('@', 1)[-1]}"}
     if u.username is not None:
         proxy.update(username=unquote(u.username), password=unquote(u.password or ""))
@@ -61,13 +76,49 @@ class Studio:
 
     def check(self):
         url = urlsplit(self.page.url)
+        if self.page.locator('[id*="captcha" i]:visible, iframe[src*="captcha" i]:visible').first.is_visible():
+            raise ActionRequired("CAPTCHA")
         if (
             url.scheme != "https"
             or url.hostname != urlsplit(SITES[self.platform]).hostname
             or any(x in url.path.lower() for x in ("/login", "/signin", "/challenge", "/verify"))
             or self.page.locator(CHALLENGE).first.is_visible()
         ):
-            raise ActionRequired
+            raise ActionRequired("AUTH_EXPIRED")
+        lang = self.page.locator("html").get_attribute("lang") or ""
+        if lang and not re.match(r"^en(?:-|$)", lang, re.IGNORECASE):
+            raise ActionRequired("LOCALE_MISMATCH")
+
+    def verify_account(self, expected):
+        self.check()
+        expected = expected.strip()
+        if not expected:
+            raise ActionRequired("IDENTITY_UNVERIFIED")
+        if self.platform == "youtube" and re.fullmatch(r"UC[\w-]{22}", expected):
+            path = urlsplit(self.page.url).path.split("/")
+            if path[1:3] != ["channel", expected]:
+                raise ActionRequired("ACCOUNT_MISMATCH")
+            self.channel_id = expected
+            return
+
+        # Inspect only the active user menu, never video text or the account switcher.
+        if self.platform == "youtube":
+            avatar = "#avatar-btn:visible, ytcp-header #avatar:visible"
+            identity = "ytd-active-account-header-renderer #channel-handle:visible, ytcp-account-menu #channel-handle:visible"
+        else:
+            avatar = '[data-e2e="profile-icon"]:visible, [data-e2e="nav-profile"]:visible'
+            identity = '[data-e2e="profile-username"]:visible, [data-e2e="profile-menu"] a[href^="/@"]:visible'
+        if not self.visible(identity):
+            self.click(avatar)
+        loc = self.find(identity, 8)
+        if self.page.locator(identity).count() != 1:
+            raise ActionRequired("IDENTITY_UNVERIFIED")
+        href = loc.get_attribute("href") or ""
+        actual = urlsplit(href).path.strip("/") if href else loc.inner_text().strip()
+        if not actual.startswith("@") or actual.casefold() != ("@" + expected.removeprefix("@")).casefold():
+            raise ActionRequired("ACCOUNT_MISMATCH")
+        self.page.keyboard.press("Escape")
+        self.check()
 
     def wait(self, test, seconds=30, login=False):
         end = time.monotonic() + seconds
@@ -81,6 +132,9 @@ class Studio:
                 self.event("Очікування входу власника" if login else "Обробка у Studio", 15 if login else 60)
                 self.last = time.monotonic()
             self.page.wait_for_timeout(450)
+        if login:
+            self.check()
+            raise ActionRequired("AUTH_EXPIRED")
         raise ActionRequired
 
     def open(self, session, login):
@@ -115,6 +169,9 @@ class Studio:
     def file(self, selector, path):
         loc = self.page.locator(selector).first
         self.wait(loc.count)
+        self.check()
+        if hasattr(self, "channel_id") and urlsplit(self.page.url).path.split("/")[1:3] != ["channel", self.channel_id]:
+            raise ActionRequired("ACCOUNT_MISMATCH")
         loc.set_input_files(path, timeout=60000)
 
     def type_text(self, selector, text):

@@ -32,7 +32,9 @@ type RecoveryReport struct {
 }
 
 func validateTransition(table EntityTable, from, to string) error {
-	switch table {
+	if table==TablePublications && from=="ACTION_REQUIRED" {return errors.New("потрібне явне рішення щодо слота")}
+ if table==TableVariants && from=="REVIEW_BUFFER" && to=="READY" {return errors.New("використайте Approve із перевіркою QC")}
+ switch table {
 	case TableSources:
 		if !models.CanTransitionSource(models.SourceStatus(from), models.SourceStatus(to)) {
 			return fmt.Errorf("неприпустимий перехід sources: %s -> %s", from, to)

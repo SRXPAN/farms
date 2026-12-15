@@ -13,6 +13,7 @@ import (
 
 // Variant mirrors one row in variants.
 type Variant struct {
+ RenderManifest string `json:"render_manifest"`
 	ID             string   `json:"id"`
 	ClipID         string   `json:"clip_id"`
 	BrandID        string   `json:"brand_id"`
@@ -54,7 +55,7 @@ func (s *Store) CreateOrGetVariant(ctx context.Context, v Variant, now time.Time
 		const selQ = `
 SELECT id, clip_id, brand_id, recipe_id, language, hook_type, voice_id, template_id,
        script_json, tts_duration_sec, video_path, cover_path, duration_sec, status,
-       retry_count, created_at, updated_at
+       retry_count, created_at, updated_at,render_manifest
 FROM variants WHERE clip_id = ? AND brand_id = ?`
 		existing, sErr := scanVariant(conn.QueryRowContext(ctx, selQ, v.ClipID, v.BrandID))
 		if sErr == nil {
@@ -85,7 +86,7 @@ func (s *Store) ListVariantsBySource(ctx context.Context, sourceID string) ([]Va
 	const q = `
 SELECT v.id, v.clip_id, v.brand_id, v.recipe_id, v.language, v.hook_type, v.voice_id,
        v.template_id, v.script_json, v.tts_duration_sec, v.video_path, v.cover_path,
-       v.duration_sec, v.status, v.retry_count, v.created_at, v.updated_at
+       v.duration_sec, v.status, v.retry_count, v.created_at, v.updated_at,v.render_manifest
 FROM variants v
 JOIN source_clips c ON c.id = v.clip_id
 WHERE c.source_id = ?
@@ -98,7 +99,7 @@ func (s *Store) ListVariantsByStatus(ctx context.Context, status string, now tim
 	const q = `
 SELECT id, clip_id, brand_id, recipe_id, language, hook_type, voice_id, template_id,
        script_json, tts_duration_sec, video_path, cover_path, duration_sec, status,
-       retry_count, created_at, updated_at
+       retry_count, created_at, updated_at,render_manifest
 FROM variants WHERE status = ? AND storyboard_hold=0 AND (next_retry_at IS NULL OR next_retry_at <= ?)
 ORDER BY created_at ASC, id ASC`
 	return queryVariants(ctx, s.reader, q, status, FormatTime(now))
@@ -125,22 +126,34 @@ WHERE id = ? AND status = 'MUTATING' RETURNING brand_id`, hookType, scriptJSON, 
 // SaveVariantRender persists rendered video/cover paths and transitions RENDERING -> RENDERED.
 // A new file always needs a new quality check.
 func (s *Store) SaveVariantRender(ctx context.Context, id, videoPath, coverPath string, durationSec float64, now time.Time) error {
-	var cov any
+	return s.SaveRenderManifest(ctx,id,videoPath,coverPath,durationSec,"{}",now)
+}
+
+func (s *Store) SaveRenderManifest(ctx context.Context,id,videoPath,coverPath string,durationSec float64,manifest string,now time.Time)error{
+ var cov any
 	if strings.TrimSpace(coverPath) != "" {
 		cov = coverPath
 	}
 	return s.updateVariantStep(ctx, `
 UPDATE variants
-SET video_path = ?, cover_path = ?, duration_sec = ?, status = 'RENDERED', qc_status = 'PENDING', qc_report = '{}',
+SET render_manifest=?,tts_duration_sec=json_extract(?,'$.tts_seconds'),video_path = ?, cover_path = ?, duration_sec = ?, status = 'RENDERED', qc_status = 'PENDING', qc_report = '{}',
     worker_boot_id = NULL, locked_at = NULL, error_code = NULL, error_reason = NULL, updated_at = ?
-WHERE id = ? AND status = 'RENDERING' RETURNING id`, videoPath, cov, durationSec, FormatTime(now), id)
+WHERE id = ? AND status = 'RENDERING' RETURNING id`,manifest,manifest, videoPath, cov, durationSec, FormatTime(now), id)
 }
 
 // ApproveVariant transitions a variant from REVIEW_BUFFER -> READY.
 func (s *Store) ApproveVariant(ctx context.Context, id string, now time.Time) error {
-	return s.updateVariantStep(ctx, `
+ return s.ApproveVariantWithForce(ctx,id,now,false)
+}
+
+func (s *Store) ApproveVariantWithForce(ctx context.Context,id string,now time.Time,force bool)error{
+ err:=s.updateVariantStep(ctx, `
 UPDATE variants SET status = 'READY', updated_at = ?
-WHERE id = ? AND status = 'REVIEW_BUFFER' RETURNING id`, FormatTime(now), id)
+WHERE id = ? AND status = 'REVIEW_BUFFER' AND (qc_status!='FAILED' OR ?) RETURNING id`, FormatTime(now), id,force)
+ if !force && errors.Is(err,errVariantState){
+ return errors.New("потрібен REVIEW_BUFFER. Для QC FAILED перегляньте причини і явно підтвердьте force=true")
+ }
+ return err
 }
 
 var errVariantState = errors.New("варіант у потрібному статусі не знайдено")
@@ -177,6 +190,6 @@ func scanVariant(r rowScanner) (Variant, error) {
 	var v Variant
 	err := r.Scan(&v.ID, &v.ClipID, &v.BrandID, &v.RecipeID, &v.Language, &v.HookType, &v.VoiceID,
 		&v.TemplateID, &v.ScriptJSON, &v.TTSDurationSec, &v.VideoPath, &v.CoverPath,
-		&v.DurationSec, &v.Status, &v.RetryCount, &v.CreatedAt, &v.UpdatedAt)
+		&v.DurationSec, &v.Status, &v.RetryCount, &v.CreatedAt, &v.UpdatedAt,&v.RenderManifest)
 	return v, err
 }

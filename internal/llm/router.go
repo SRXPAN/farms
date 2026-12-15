@@ -81,7 +81,7 @@ func shouldFallback(from config.LLMEndpoint, err error) bool {
 
 // complete sends a rendered prompt through the routed endpoint, falling back once in hybrid mode
 // (never for Vision prompts, which carry images).
-func (c *Client) complete(ctx context.Context, promptID, prompt string, images []Image) (string, error) {
+func (c *Client) complete(ctx context.Context, promptID, prompt string, images []Image) (string,string, error) {
 	task := TaskClassOf(promptID)
 	if len(images) > 0 {
 		task = TaskVision
@@ -89,7 +89,7 @@ func (c *Client) complete(ctx context.Context, promptID, prompt string, images [
 	first, second := c.route(task)
 	out, err := c.callEndpoint(ctx, first, task, prompt, images)
 	if err == nil || second == nil || !shouldFallback(first, err) {
-		return out, err
+		return out,first.Model, err
 	}
 	if c.OnFallback != nil {
 		c.OnFallback(ctx, promptID)
@@ -101,7 +101,7 @@ func (c *Client) complete(ctx context.Context, promptID, prompt string, images [
 	}
 	out, err2 := c.callEndpoint(ctx, *second, task, prompt, images)
 	if err2 != nil {
-		return "", fmt.Errorf("%v; fallback %s: %w", err, second.Role, err2)
+		return "","", fmt.Errorf("%v; fallback %s: %w", err, second.Role, err2)
 	}
-	return out, nil
+	return out,second.Model, nil
 }

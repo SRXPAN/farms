@@ -27,7 +27,7 @@ func ffprobeByFile(_ context.Context, name string, args ...string) (string, erro
 	case strings.HasSuffix(path, "audio.webm"):
 		return `{"streams":[{"codec_type":"audio"}],"format":{"duration":"600.0"}}`, nil
 	default:
-		return `{"streams":[{"codec_type":"video","width":1080,"height":1920},{"codec_type":"audio"}],"format":{"duration":"30.0"}}`, nil
+		return `{"streams":[{"codec_type":"video","width":1080,"height":1920,"duration":"30.0"},{"codec_type":"audio","duration":"30.0"}],"format":{"duration":"30.0"}}`, nil
 	}
 }
 

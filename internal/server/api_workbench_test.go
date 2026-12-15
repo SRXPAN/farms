@@ -153,7 +153,7 @@ func TestWorkbenchStatsAndSchedule(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if _, err = store.Writer().Exec("UPDATE publications SET status=?,published_at=?,studio_visibility=? WHERE id=?", state, db.FormatTime(now), "unlisted", p.ID); err != nil {
+		if _, err = store.Writer().Exec("UPDATE publications SET status=?,published_at=?,studio_visibility=? WHERE id=?", state, db.FormatTime(now), "public", p.ID); err != nil {
 			t.Fatal(err)
 		}
 		if i != 0 {
@@ -189,7 +189,7 @@ func TestWorkbenchStatsAndSchedule(t *testing.T) {
 	request("GET", "/api/calendar", nil, 400)
 	body = request("GET", "/api/calendar?start="+db.FormatTime(start)+"&end="+db.FormatTime(end), nil, 200)
 	var slots []db.Slot
-	if err := json.Unmarshal([]byte(body), &slots); err != nil || len(slots) != 4 || slots[0].Visibility != "unlisted" ||
+	if err := json.Unmarshal([]byte(body), &slots); err != nil || len(slots) != 4 || slots[0].Visibility != "public" ||
 		slots[1].Previous != slots[0].Scheduled || slots[1].Status != "ACTION_REQUIRED" || !slots[1].Screenshot || strings.Contains(body, "hidden.png") {
 		t.Fatal(body, err)
 	}

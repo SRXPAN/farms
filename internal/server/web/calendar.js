@@ -10,7 +10,7 @@
     const confirmPost = action('Publish Confirm', async () => {
       const url = prompt('Посилання на опубліковане відео для ' + p.handle);
       if (!url) return;
-      await api('POST', '/api/publications/' + p.id + '/confirm', { url: url.trim() });
+      if (!await FW.confirmPost(p.id, url)) return;
       FW.emit('refresh');
     });
     return el('div', { class: 'slot' },
@@ -57,9 +57,9 @@
       const review = vs.filter(v => v.status === 'REVIEW_BUFFER');
       const approvals = el('details', { class: 'review', open: review.length > 0 },
         el('summary', { text: 'Очікують схвалення до планування · ' + review.length }),
-        review.map(v => el('div', { class: 'row wrap' }, v.brand_name + ' · ' + v.id, FW.editButton(v),
+        review.map(v => el('div', { class: 'row wrap' }, v.brand_name + ' · ' + v.id, FW.qualityBadges(v), FW.editButton(v),
           action('Approve', async () => {
-            await api('POST', '/api/variants/' + v.id + '/approve');
+            if (!await FW.approve(v)) return;
             FW.toast('Схвалено. Для планування натисніть Export to Outbox.', 'ok');
             FW.emit('refresh');
           }))));

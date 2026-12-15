@@ -13,6 +13,8 @@ import (
 )
 
 type infoResponse struct {
+ BuildInfo
+ Migration string `json:"db_migration"`
 	Version        string   `json:"version"`
 	Instance       string   `json:"workbench_instance,omitempty"`
 	Root           string   `json:"root"`
@@ -32,9 +34,13 @@ type infoResponse struct {
 }
 
 // handleInfo reports the active configuration (never the API key itself).
-func (s *Server) handleInfo(w http.ResponseWriter, _ *http.Request) {
+func (s *Server) handleInfo(w http.ResponseWriter, r *http.Request) {
 	resp := infoResponse{Version: s.opts.Version, Instance: s.opts.Instance, Root: s.opts.Root, EnvPath: s.opts.EnvPath, Providers: config.LLMProviders}
-	cfg, err := s.loadConfig()
+	resp.BuildInfo = Build()
+ if err:=s.opts.Store.Reader().QueryRowContext(r.Context(),"SELECT coalesce(max(version),'') FROM schema_migrations").Scan(&resp.Migration);err!=nil{
+ writeErr(w,500,err);return
+ }
+ cfg, err := s.loadConfig()
 	if err != nil {
 		resp.ConfigErrors = []string{err.Error()}
 		writeJSON(w, http.StatusOK, resp)

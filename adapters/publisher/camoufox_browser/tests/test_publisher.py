@@ -24,7 +24,7 @@ def test_youtube(visibility):
         "true" if name == "aria-checked" else "https://youtu.be/abcd1234XYZ"
     )
     ui.submit.side_effect = lambda _, verify: verify()
-    p = SimpleNamespace(video="a.mp4", title="Example", description="#shorts", visibility=visibility)
+    p = SimpleNamespace(expected_handle="@demo", video="a.mp4", title="Example", description="#shorts", visibility=visibility)
     assert youtube.upload(ui, p)["published_url"].endswith("/shorts/abcd1234XYZ")
     ui.click.assert_any_call(YT["audience"])
     assert visibility.upper() in ui.click.call_args.args[0]
@@ -40,7 +40,7 @@ def test_tiktok(visibility):
     ui.submit.side_effect = lambda _, verify: verify()
     ui.find.return_value.inner_text.return_value = "Everyone" if visibility == "public" else "Only you"
     ui.find.return_value.get_attribute.return_value = "https://www.tiktok.com/@demo/video/123?x=1"
-    p = SimpleNamespace(video="a.mp4", description="Test #short", visibility=visibility)
+    p = SimpleNamespace(expected_handle="@demo", video="a.mp4", description="Test #short", visibility=visibility)
     result = tiktok.upload(ui, p)
     ui.submit.assert_called_once()
     if visibility == "draft":
@@ -73,15 +73,47 @@ def test_breaker(tmp_path, monkeypatch, url, challenge):
         schema_version="1.1",
         workdir=tmp_path,
         payload=main.Payload(
-            action="publish", platform="youtube", profile=str(tmp_path), video=str(video), screenshot=str(shot)
+            expected_handle="@demo", action="publish", platform="youtube", profile=str(tmp_path), video=str(video), screenshot=str(shot)
         ),
     )
     events = []
-    assert main.execute(req, events.append) == {"status": "ACTION_REQUIRED", "screenshot": str(shot)}
-    assert shot.read_bytes() == b"png"
+    assert main.execute(req, events.append) == {
+        "status": "ACTION_REQUIRED", "screenshot": "",
+        "error_code": "CAPTCHA" if challenge else "AUTH_EXPIRED",
+    }
+    assert not shot.exists()  # Never persist a login form or a challenge.
     assert not list(tmp_path.glob("*.part"))
     launch.return_value.__exit__.assert_called_once()
     assert [e["step_label"] for e in events] == ["Camoufox"]
+
+
+@pytest.mark.parametrize("module,platform", [(tiktok, "tiktok"), (youtube, "youtube")])
+def test_wrong_profile_never_receives_file(module, platform, tmp_path):
+    page = MagicMock()
+    page.url = browser.SITES[platform]
+    page.locator.return_value.first.is_visible.return_value = True
+    page.locator.return_value.count.return_value = 1
+    ui = browser.Studio(page, platform, MagicMock(), tmp_path)
+    ui.check = MagicMock()
+    identity = page.locator.return_value.first
+    identity.get_attribute.return_value = ""
+    identity.inner_text.return_value = "@another"
+    with pytest.raises(browser.ActionRequired, match="ACCOUNT_MISMATCH"):
+        module.upload(ui, SimpleNamespace(expected_handle="@demo", video="test.mp4"))
+    identity.set_input_files.assert_not_called()
+    identity.inner_text.return_value = "@Demo"
+    ui.verify_account("@demo")
+
+
+def test_failure_codes(tmp_path):
+    page = MagicMock()
+    page.url = browser.SITES["youtube"]
+    page.locator.return_value.first.is_visible.return_value = False
+    page.locator.return_value.get_attribute.return_value = "de-DE"
+    with pytest.raises(browser.ActionRequired, match="LOCALE_MISMATCH"):
+        browser.Studio(page, "youtube", None, tmp_path).check()
+    assert browser.failure(Exception("ERR_PROXY_CONNECTION_FAILED with credentials")) == "PROXY_ERROR"
+    assert browser.failure(browser.ActionRequired()) == "SELECTOR_CHANGED"
 
 
 def test_proxy_and_jsonl():
@@ -103,8 +135,9 @@ def test_proxy_and_jsonl():
 
 def test_submit_waits_for_commit(tmp_path):
     page = MagicMock()
-    page.url = "https://studio.youtube.com/"
+    page.url = "https://studio.youtube.com/channel/UC1234567890123456789012"
     page.locator.return_value.first.is_visible.return_value = False
+    page.locator.return_value.get_attribute.return_value = "en"
 
     def emit(label, pct):
         assert label == "publish_commit"
@@ -123,9 +156,9 @@ def test_submit_waits_for_commit(tmp_path):
 def test_manual_login(tmp_path, monkeypatch):
     launch = MagicMock()
     page = launch.return_value.__enter__.return_value.new_page.return_value
-    page.url = "https://studio.youtube.com/"
+    page.url = "https://studio.youtube.com/channel/UC1234567890123456789012"
     page.locator.side_effect = lambda selector: SimpleNamespace(
-        first=SimpleNamespace(is_visible=lambda: selector == YT["session"])
+        first=SimpleNamespace(is_visible=lambda: selector == YT["session"]), get_attribute=lambda _: "en"
     )
     monkeypatch.setattr(browser, "launch", launch)
     req = main.Request(
@@ -134,7 +167,7 @@ def test_manual_login(tmp_path, monkeypatch):
         schema_version="1.1",
         workdir=tmp_path,
         payload=main.Payload(
-            action="login", platform="youtube", profile=str(tmp_path), screenshot=str(tmp_path / "shot.png")
+            expected_handle="UC1234567890123456789012", action="login", platform="youtube", profile=str(tmp_path), screenshot=str(tmp_path / "shot.png")
         ),
     )
     assert main.execute(req, lambda _: None) == {"status": "ACTIVE"}

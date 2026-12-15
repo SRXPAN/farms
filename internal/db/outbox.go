@@ -35,6 +35,7 @@ type Publication struct {
 
 // PublicationDetail combines publication fields with brand/account/variant metadata for outbox export (never proxies).
 type PublicationDetail struct {
+ Visibility string `json:"studio_visibility"`
 	NextRetryAt *string `json:"next_retry_at,omitempty"`
 	Publication
 	BrandID        string
@@ -104,7 +105,7 @@ func (s *Store) AccountScheduledCountsByLocalDate(ctx context.Context, accountID
 
 	rows, err := s.reader.QueryContext(ctx, `
 SELECT scheduled_at FROM publications
-WHERE account_id = ? AND status NOT IN ('SUPERSEDED', 'FAILED')`, accountID)
+WHERE account_id = ? AND status NOT IN ('SUPERSEDED', 'FAILED', 'CANCELLED')`, accountID)
 	if err != nil {
 		return nil, err
 	}
@@ -130,24 +131,7 @@ func (s *Store) MarkPublicationExported(ctx context.Context, pubID string, now t
 
 // ConfirmPublication marks an EXPORTED publication as PUBLISHED and records post_url and published_at.
 func (s *Store) ConfirmPublication(ctx context.Context, pubID, postURL string, now time.Time) error {
-	postURL = strings.TrimSpace(postURL)
-	if postURL == "" {
-		return errors.New("необхідно вказати --url опублікованого відео")
-	}
-	ts := FormatTime(now)
-	return s.WithWriteTx(ctx, func(conn *sql.Conn) error {
-		const q = `
-UPDATE publications
-SET status = 'PUBLISHED', post_url = ?, published_at = ?, updated_at = ?
-WHERE id = ? AND status = 'EXPORTED'
-RETURNING id`
-		var retID string
-		err := conn.QueryRowContext(ctx, q, postURL, ts, ts, pubID).Scan(&retID)
-		if errors.Is(err, sql.ErrNoRows) {
-			return fmt.Errorf("публікацію %q у статусі EXPORTED не знайдено", pubID)
-		}
-		return err
-	})
+return s.confirmPost(ctx,pubID,postURL,"","EXPORTED",now)
 }
 
 // ListOutboxPublications returns manual_outbox publications with variant/brand/account details.
@@ -168,7 +152,7 @@ func (s *Store) listPublications(ctx context.Context, statusFilter, mode string)
 	q := `
 SELECT p.id, p.variant_id, p.account_id, p.platform, p.caption_text, p.commit_point_reached,
        p.scheduled_at, p.published_at, p.external_post_id, p.post_url, p.redirect_slug,
-       p.status, p.retry_count, p.error_code, p.error_reason, p.created_at, p.updated_at,p.next_retry_at,
+       p.status, p.retry_count, p.error_code, p.error_reason, p.created_at, p.updated_at,p.next_retry_at,coalesce(p.studio_visibility,''),
        b.id, b.name, b.target_timezone, v.resolved_offer_url,
        CASE v.cta_applied WHEN 1 THEN pa.cta_mode ELSE 'none' END,
        CASE v.cta_applied WHEN 1 THEN COALESCE(NULLIF(pa.cta_text_override, ''), b.cta_text) ELSE '' END,
@@ -200,7 +184,7 @@ WHERE (CASE WHEN adb.device_id IS NOT NULL THEN 'adb_android' ELSE pa.publish_mo
 		err := rows.Scan(
 			&d.ID, &d.VariantID, &d.AccountID, &d.Platform, &d.CaptionText, &d.CommitPointReached,
 			&d.ScheduledAt, &d.PublishedAt, &d.ExternalPostID, &d.PostURL, &d.RedirectSlug,
-			&d.Status, &d.RetryCount, &d.ErrorCode, &d.ErrorReason, &d.CreatedAt, &d.UpdatedAt, &d.NextRetryAt,
+			&d.Status, &d.RetryCount, &d.ErrorCode, &d.ErrorReason, &d.CreatedAt, &d.UpdatedAt, &d.NextRetryAt,&d.Visibility,
 			&d.BrandID, &d.BrandName, &d.TargetTimezone, &d.OfferURL,
 			&d.CTAMode, &d.CTAText,
 			&d.Handle, &d.ExecutionMode,

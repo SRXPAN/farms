@@ -121,7 +121,7 @@ func runPublish(args []string, stdout, stderr io.Writer, logger *slog.Logger) in
 		return browserCommand(false, args, stdout, stderr)
 	}
 	if len(args) == 0 || args[0] != "confirm" {
-		_, _ = fmt.Fprintln(stderr, "Використання: factory publish confirm <publication_id> --url <post_url>")
+		_, _ = fmt.Fprintln(stderr, "Використання: factory publish confirm <publication_id> --url <post_url> [--visibility public|unlisted|private]")
 		return 2
 	}
 	fs := flag.NewFlagSet("publish confirm", flag.ContinueOnError)
@@ -129,14 +129,15 @@ func runPublish(args []string, stdout, stderr io.Writer, logger *slog.Logger) in
 
 	root := fs.String("root", ".", "коренева директорія")
 	dbPath := fs.String("db", "data/factory.db", "шлях до factory.db")
-	postURL := fs.String("url", "", "публічне посилання на опубліковане відео")
+	visibility:=fs.String("visibility","","фактична видимість (public, unlisted, private), без неї пост не потрапить у публічні KPI")
+ postURL := fs.String("url", "", "публічне посилання на опубліковане відео")
 
-	reordered := reorderFlagsBeforePositional(args[1:], map[string]bool{"root": true, "db": true, "url": true})
+	reordered := reorderFlagsBeforePositional(args[1:], map[string]bool{"root": true, "db": true, "url": true,"visibility":true})
 	if err := fs.Parse(reordered); err != nil {
 		return 2
 	}
 	if fs.NArg() != 1 || strings.TrimSpace(*postURL) == "" {
-		_, _ = fmt.Fprintln(stderr, "Використання: factory publish confirm <publication_id> --url <post_url>")
+		_, _ = fmt.Fprintln(stderr, "Використання: factory publish confirm <publication_id> --url <post_url> [--visibility public|unlisted|private]")
 		return 2
 	}
 
@@ -149,16 +150,17 @@ func runPublish(args []string, stdout, stderr io.Writer, logger *slog.Logger) in
 	defer func() { _ = store.Close() }()
 
 	pubID := fs.Arg(0)
-	if err := store.ConfirmPublication(ctx, pubID, *postURL, time.Now()); err != nil {
+	if err := store.ConfirmExport(ctx,pubID,*postURL,*visibility,time.Now()); err != nil {
 		logger.Error("помилка підтвердження публікації", "pub_id", pubID, "err", err)
 		return 1
 	}
-	_, _ = fmt.Fprintf(stdout, "Підтверджено публікацію %s -> PUBLISHED (%s)\n", pubID, strings.TrimSpace(*postURL))
+	_, _ = fmt.Fprintf(stdout, "Підтверджено публікацію %s -> PUBLISHED\n", pubID)
 	return 0
 }
 
 func runApprove(args []string, stdout, stderr io.Writer, logger *slog.Logger) int {
 	fs := flag.NewFlagSet("approve", flag.ContinueOnError)
+ force:=fs.Bool("force",false,"явно схвалити навіть QC FAILED")
 	fs.SetOutput(stderr)
 
 	root := fs.String("root", ".", "коренева директорія")
@@ -181,7 +183,7 @@ func runApprove(args []string, stdout, stderr io.Writer, logger *slog.Logger) in
 	defer func() { _ = store.Close() }()
 
 	varID := fs.Arg(0)
-	if err := store.ApproveVariant(ctx, varID, time.Now()); err != nil {
+	if err := store.ApproveVariantWithForce(ctx,varID,time.Now(),*force); err != nil {
 		logger.Error("помилка схвалення варіанта", "variant_id", varID, "err", err)
 		return 1
 	}

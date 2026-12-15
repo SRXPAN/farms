@@ -141,8 +141,7 @@ class AdbClient:
         cmd.extend(args)
         res = self._run(cmd, timeout)
         if res.returncode != 0:
-            err = res.stderr.decode("utf-8", errors="replace").strip()
-            raise AdbError(err or f"adb завершився з кодом {res.returncode}")
+            raise AdbError(f"adb завершився з кодом {res.returncode}")
         return res
 
     def exec_text(self, args: list[str], serial: str | None = None, timeout: int = 20) -> str:

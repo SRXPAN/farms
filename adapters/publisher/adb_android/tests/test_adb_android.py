@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import subprocess
 import sys
 from pathlib import Path
 
@@ -13,7 +14,7 @@ REPO_ROOT = ADAPTER_DIR.parents[2]
 sys.path.insert(0, str(ADAPTER_DIR))
 
 from adb_client import AdbClient, AdbError, CommandResult, validate_serial
-from flow_runner import ActionRequiredError, HardwarePauseError, run_publish_flow
+from flow_runner import ActionRequiredError, HardwarePauseError, run_publish_flow, wait_for_approval
 from main import Payload, Request, execute
 from ui_tree import detect_blocker, find_target, parse_ui_tree
 
@@ -137,9 +138,10 @@ def test_ui_tree_matching_cyrillic_and_dtd_guard():
     nodes = parse_ui_tree(TIKTOK_POST_XML)
     assert detect_blocker(nodes) is None
     assert find_target(nodes, {"any_of": [{"resource_id_regex": "btn_post"}]}, (1080, 2400))[:2] == (780, 2170)
-    assert find_target(nodes, {"any_of": [{"text": "Nope"}], "fallback_pct": {"x_pct": 50, "y_pct": 50}}, (1080, 2400)) == (
-        540, 1200, "fallback_pct(50%,50%)"
-    )
+    selector = {"any_of": [{"text": "Nope"}], "fallback_pct": {"x_pct": 50, "y_pct": 50}}
+    assert find_target(nodes, selector, (1080, 2400), critical=True) is None
+    selector = {"any_of": [{"text": "Post"}]}
+    assert find_target(nodes + nodes, selector, (1080, 2400), critical=True) is None
 
     fake = FakeAdbEnv()
     client = AdbClient("adb", run_fn=fake.run)
@@ -147,17 +149,28 @@ def test_ui_tree_matching_cyrillic_and_dtd_guard():
     assert any("ADB_INPUT_B64" in " ".join(c) for c in fake.calls)
 
 
+def test_approval_times_out(tmp_path):
+    with pytest.raises(ActionRequiredError, match="commit point"):
+        wait_for_approval(tmp_path, 0.1)
+
+
 def test_publish_tiktok_draft_push_media_scan_and_cleanup(tmp_path: Path):
     vid = tmp_path / "video.mp4"
     vid.write_bytes(b"mp4data")
-    fake = FakeAdbEnv(xml_queue=[TIKTOK_EDITOR_XML, TIKTOK_POST_XML, TIKTOK_POST_XML, TIKTOK_POST_XML, TIKTOK_POST_XML])
+    saved = TIKTOK_POST_XML.replace('text="Drafts"', 'text="Saved to drafts"')
+    fake = FakeAdbEnv(xml_queue=[TIKTOK_EDITOR_XML, TIKTOK_POST_XML, TIKTOK_POST_XML, saved])
     client = AdbClient("adb", run_fn=fake.run)
     events: list[str] = []
+    children = []
 
     def on_emit(label: str, pct: float) -> None:
         events.append(label)
         if label == "publish_commit":
-            (tmp_path / "approved").write_text("ok", encoding="utf-8")
+            # A separate process acknowledges only after the event, as the Go parent does.
+            children.append(subprocess.Popen(
+                [sys.executable, "-c", "import time, pathlib; time.sleep(.25); pathlib.Path('approved').touch()"],
+                cwd=tmp_path,
+            ))
 
     res = run_publish_flow(
         client,
@@ -177,6 +190,7 @@ def test_publish_tiktok_draft_push_media_scan_and_cleanup(tmp_path: Path):
     )
     assert res["status"] == "DRAFT_UPLOADED"
     assert "publish_commit" in events
+    assert len(children) == 1 and children[0].wait(timeout=5) == 0
     joined = [" ".join(c) for c in fake.calls]
     assert any("push " in s and "/sdcard/Movies/Farm/farm_pub_ok.mp4" in s for s in joined)
     assert sum("MEDIA_SCANNER_SCAN_FILE" in s for s in joined) == 2
@@ -184,7 +198,7 @@ def test_publish_tiktok_draft_push_media_scan_and_cleanup(tmp_path: Path):
 
 
 @pytest.mark.parametrize("bad_xml", [CAPTCHA_XML, LOGIN_XML])
-def test_circuit_breaker_saves_screenshot_xml_and_cleans_phone(tmp_path: Path, bad_xml: str):
+def test_circuit_breaker_skips_sensitive_artifacts_and_cleans_phone(tmp_path: Path, bad_xml: str):
     vid = tmp_path / "video.mp4"
     vid.write_bytes(b"mp4data")
     fake = FakeAdbEnv(xml_queue=[bad_xml])
@@ -207,9 +221,27 @@ def test_circuit_breaker_saves_screenshot_xml_and_cleans_phone(tmp_path: Path, b
             emit=lambda *_: None,
             sleep_fn=lambda *_: None,
         )
-    assert Path(exc.value.screenshot).is_file()
-    assert Path(exc.value.xml_path).is_file()
+    assert not exc.value.screenshot and not exc.value.xml_path
+    assert not list(tmp_path.rglob("*.png")) and not list(tmp_path.rglob("*.xml"))
     assert any("rm -f /sdcard/Movies/Farm/farm_pub_blk.mp4" in " ".join(c) for c in fake.calls)
+
+
+@pytest.mark.parametrize("visibility", ["public", "private"])
+def test_missing_visibility_never_commits(tmp_path, visibility):
+    vid = tmp_path / "clip.mp4"
+    vid.touch()
+    xml = TIKTOK_POST_XML.replace('text="Everyone"', 'text="Other"')
+    fake = FakeAdbEnv(xml_queue=[TIKTOK_EDITOR_XML, xml])
+    events = []
+    with pytest.raises(ActionRequiredError, match="visibility"):
+        run_publish_flow(
+            AdbClient("adb", run_fn=fake.run), job_id="pub_missing", workdir=tmp_path, serial="R58M123",
+            platform="tiktok", app_package="com.zhiliaoapp.musically", visibility=visibility, video_path=vid,
+            title="Demo", description="Test", profiles_dir=REPO_ROOT / "config" / "android_profiles",
+            logs_dir=tmp_path / "logs", emit=lambda step, _: events.append(step), sleep_fn=lambda _: None,
+        )
+    assert "publish_commit" not in events
+    assert not any("tap 780 2170" in " ".join(c) for c in fake.calls)
 
 
 def test_dump_ui_calibration_and_profile_json_files(tmp_path: Path):
@@ -233,3 +265,7 @@ def test_dump_ui_calibration_and_profile_json_files(tmp_path: Path):
     for p in ("tiktok", "youtube", "instagram"):
         data = json.loads((REPO_ROOT / "config" / "android_profiles" / f"{p}_default.json").read_text(encoding="utf-8"))
         assert data["platform"] == p and len(data["steps"]) >= 6
+        assert "fallback_pct" not in json.dumps(data)
+        for step in data["steps"]:
+            if step["action"] in {"select_visibility", "wait_for"} or "for_visibility" in step:
+                assert not step.get("optional")

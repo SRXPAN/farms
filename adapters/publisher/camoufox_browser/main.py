@@ -20,6 +20,7 @@ from studio.selectors import TT, YT
 
 class Payload(BaseModel):
     model_config = ConfigDict(extra="forbid")
+    expected_handle: str = Field(min_length=1, max_length=128)
     action: Literal["login", "publish"]
     platform: Literal["youtube", "tiktok"]
     profile: str
@@ -90,10 +91,13 @@ def execute(req: Request, emit):
             ui = browser.Studio(page, p.platform, event, req.workdir)
             ui.open((YT if p.platform == "youtube" else TT)["session"], p.action == "login")
             if p.action == "login":
+                ui.verify_account(p.expected_handle)
                 return {"status": "ACTIVE"}
             return (youtube if p.platform == "youtube" else tiktok).upload(ui, p)
-        except Exception:  # noqa: BLE001 - never expose browser credentials
-            return {"status": "ACTION_REQUIRED", "screenshot": screenshot(page, Path(p.screenshot))}
+        except Exception as exc:  # noqa: BLE001 - never expose browser credentials
+            code = browser.failure(exc)
+            shot = "" if p.action == "login" or code in {"AUTH_EXPIRED", "CAPTCHA", "ACCOUNT_MISMATCH"} else screenshot(page, Path(p.screenshot))
+            return {"status": "ACTION_REQUIRED", "error_code": code, "screenshot": shot}
 
 
 def main():
@@ -107,8 +111,8 @@ def main():
     try:
         with contextlib.redirect_stdout(sys.stderr):
             data = execute(Request.model_validate_json(sys.stdin.read()), emit)
-    except Exception:  # noqa: BLE001 - never expose browser credentials
-        data = {"status": "ACTION_REQUIRED"}
+    except Exception as exc:  # noqa: BLE001 - never expose browser credentials
+        data = {"status": "ACTION_REQUIRED", "error_code": browser.failure(exc)}
     ok = data["status"] != "ACTION_REQUIRED"
     result = {"type": "result", "ok": ok, "data": data}
     if not ok:

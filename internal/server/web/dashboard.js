@@ -5,6 +5,9 @@
   function renderConfig(info) {
     const hybrid = info.llm_routing_mode === 'hybrid';
     const rows = [
+      ['Factory', 'v' + info.version + ' · ' + (info.git_commit || 'невідомий коміт')],
+      ['vcs.modified', String(info.vcs_modified ?? 'невідомо')],
+      ['Міграція БД', info.db_migration || '—'],
       ['Маршрутизація', hybrid ? 'hybrid: extract_clips → хмара, caption → локально (з fallback)' : 'single: усі задачі → один провайдер'],
       [hybrid ? 'Cloud LLM' : 'LLM провайдер', (info.llm_provider || '—') + ' · ' + (info.llm_model || '—')],
       ['Endpoint', info.llm_base_url || '—'],
@@ -62,7 +65,7 @@
         : el('div', { class: 'row wrap' }, Object.entries(r.m).map(([s, n]) => el('span', {}, FW.badge(s), ' ', String(n))))) },
     ], rows, 'Ще немає даних — додайте бренди та донора'));
     const published = (counts && counts.publications && counts.publications.PUBLISHED) || 0;
-    document.getElementById('gate-text').textContent = published + ' / 20';
+    document.getElementById('gate-text').textContent = published + ' / 20 public';
     document.getElementById('gate-bar').style.width = Math.min(100, (published / 20) * 100) + '%';
   }
 
@@ -72,7 +75,8 @@
       { label: 'ID', render: (p) => el('span', { class: 'mono', text: p.id }) },
       { label: 'Статус', render: (p) => FW.badge(p.status) },
       { label: 'Причина', cls: 'err', render: (p) => FW.errText(p.error_code, p.error_reason) },
-      { label: '', render: (p) => FW.retryButton(p.entity, p.id) },
+      { label: '', render: (p) => p.status === 'ACTION_REQUIRED'
+        ? el('a', { href: '#outbox', text: 'Перевірити в Outbox' }) : FW.retryButton(p.entity, p.id) },
     ], problems, 'Проблемних задач немає'));
   }
 

@@ -92,44 +92,38 @@ func (p *PublisherSettings) Validate(platform string) error {
 	}
 }
 
-func (s *Store) PublisherAccounts(ctx context.Context, brandID string) ([]PublisherAccount, error) {
-	base, err := s.ListAccounts(ctx, brandID)
-	if err != nil {
-		return nil, err
-	}
-	items := make([]PublisherAccount, 0, len(base))
-	for _, a := range base {
-		p := PublisherAccount{PlatformAccount: a}
-		err = s.reader.QueryRowContext(ctx, `
-SELECT CASE WHEN adb.device_id IS NOT NULL THEN 'adb_android' ELSE a.publish_mode END,
-       COALESCE(adb.device_id, ''),
-       COALESCE(adb.app_package, ''),
-       a.proxy_env_key, a.default_visibility, a.session_status,
-       a.health_status, a.last_error_screenshot, b.target_timezone, b.status
-FROM platform_accounts a
-JOIN brands b ON b.id=a.brand_id
-LEFT JOIN account_device_bindings adb ON adb.account_id=a.id
-WHERE a.id=?`, a.ID).
-			Scan(&p.Mode, &p.DeviceID, &p.AppPackage, &p.ProxyKey, &p.Visibility, &p.Session, &p.HealthStatus, &p.Screenshot, &p.Timezone, &p.BrandStatus)
-		if err != nil {
-			return nil, err
-		}
-		items = append(items, p)
-	}
-	return items, nil
+const publisherQuery=`SELECT a.id,a.brand_id,a.platform,a.handle,a.execution_mode,a.proxy_id,a.adb_serial,
+ a.profile_dir,a.account_status,a.warmup_started_at,a.warmup_days,a.cooldown_until,
+ a.max_posts_per_day,a.posting_window_start,a.posting_window_end,a.cta_mode,a.cta_text_override,a.created_at,a.updated_at,
+ CASE WHEN adb.device_id IS NOT NULL THEN 'adb_android' ELSE a.publish_mode END,
+ coalesce(adb.device_id,''),coalesce(adb.app_package,''),a.proxy_env_key,a.default_visibility,a.session_status,
+ a.health_status,a.last_error_screenshot,b.target_timezone,b.status
+ FROM platform_accounts a JOIN brands b ON b.id=a.brand_id
+ LEFT JOIN account_device_bindings adb ON adb.account_id=a.id`
+
+func scanPublisher(row rowScanner)(p PublisherAccount,err error){
+ err=row.Scan(&p.ID,&p.BrandID,&p.Platform,&p.Handle,&p.ExecutionMode,&p.ProxyID,&p.ADBSerial,
+ &p.ProfileDir,&p.AccountStatus,&p.WarmupStartedAt,&p.WarmupDays,&p.CooldownUntil,
+ &p.MaxPostsPerDay,&p.PostingWindowStart,&p.PostingWindowEnd,&p.CTAMode,&p.CTATextOverride,&p.CreatedAt,&p.UpdatedAt,
+ &p.Mode,&p.DeviceID,&p.AppPackage,&p.ProxyKey,&p.Visibility,&p.Session,&p.HealthStatus,&p.Screenshot,&p.Timezone,&p.BrandStatus)
+ return p,err
 }
 
-func (s *Store) PublisherAccount(ctx context.Context, id string) (PublisherAccount, error) {
-	items, err := s.PublisherAccounts(ctx, "")
-	if err != nil {
-		return PublisherAccount{}, err
-	}
-	for _, a := range items {
-		if a.ID == id {
-			return a, nil
-		}
-	}
-	return PublisherAccount{}, sql.ErrNoRows
+func (s *Store) PublisherAccounts(ctx context.Context,brandID string)([]PublisherAccount,error){
+ rows,err:=s.reader.QueryContext(ctx,publisherQuery+` WHERE (?1='' OR a.brand_id=?1) ORDER BY a.brand_id,a.platform,a.created_at`,brandID)
+ if err!=nil{return nil,err}
+ defer rows.Close()
+ items:=[]PublisherAccount{}
+ for rows.Next(){
+ p,err:=scanPublisher(rows)
+ if err!=nil{return nil,err}
+ items=append(items,p)
+ }
+ return items,rows.Err()
+}
+
+func (s *Store) PublisherAccount(ctx context.Context,id string)(PublisherAccount,error){
+ return scanPublisher(s.reader.QueryRowContext(ctx,publisherQuery+" WHERE a.id=?",id))
 }
 
 func (s *Store) ConfigurePublisher(ctx context.Context, id string, p PublisherSettings) error {
@@ -190,12 +184,12 @@ func (s *Store) SetSession(ctx context.Context, id, status, shot string) error {
 func session(ctx context.Context, c *sql.Conn, id, status, shot string) error {
 	var found string
 	return c.QueryRowContext(ctx, `UPDATE platform_accounts SET session_status=CASE WHEN account_status IN ('BANNED','COOLDOWN')
- THEN 'PAUSED' ELSE ? END,last_error_screenshot=COALESCE(NULLIF(?,''),last_error_screenshot),updated_at=? WHERE id=? AND publish_mode='camoufox' RETURNING id`,
-		status, shot, FormatTime(time.Now()), id).Scan(&found)
+ THEN 'PAUSED' ELSE ? END,last_error_screenshot=CASE WHEN ?='ACTION_REQUIRED' THEN ? ELSE last_error_screenshot END,updated_at=? WHERE id=? AND publish_mode='camoufox' RETURNING id`,
+		status,status, shot, FormatTime(time.Now()), id).Scan(&found)
 }
 
 // FinishBrowser records the publication and the circuit breaker in a single transaction.
-func (s *Store) FinishBrowser(ctx context.Context, id, account, state, link, shot, visibility string, now time.Time) error {
+func (s *Store) FinishBrowser(ctx context.Context, id, account, state, link, shot, visibility,failure string, now time.Time) error {
 	return s.WithWriteTx(ctx, func(c *sql.Conn) error {
 		var code, reason, stamp any
 		status := "ACTIVE"
@@ -204,7 +198,7 @@ func (s *Store) FinishBrowser(ctx context.Context, id, account, state, link, sho
 			stamp = FormatTime(now)
 		case "ACTION_REQUIRED":
 			status = state
-			code = "NEEDS_HUMAN"
+			code = failure
 			reason = "Перевірте Studio перед повтором"
 		default:
 			return fmt.Errorf("invalid browser outcome")

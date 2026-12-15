@@ -16,6 +16,7 @@ import (
 )
 
 type captionLLMOutput struct {
+ ScriptModel string `json:"script_model,omitempty"`
 	HookText    string   `json:"hook_text"`
 	CaptionText string   `json:"caption_text"`
 	Hashtags    []string `json:"hashtags"`
@@ -63,7 +64,9 @@ func (e *Engine) processPendingVariants(ctx context.Context, bootID string, sum 
 		}
 		clipText := e.sliceTranscriptText(clip)
 
-		capOut, _, gErr := llm.CompleteJSON(ctx, e.LLM, llm.GenerateRequest{
+		var model string
+ capOut, _, gErr := llm.CompleteJSON(ctx, e.LLM, llm.GenerateRequest{
+ ModelUsed:&model,
 			SourceID: clip.SourceID,
 			Prompt:   prompt,
 			Vars: map[string]string{
@@ -71,7 +74,8 @@ func (e *Engine) processPendingVariants(ctx context.Context, bootID string, sum 
 				"persona_prompt": brand.PersonaPrompt, "cta_rule": plan.rule(), "clip_transcript": clipText,
 			},
 		}, func(res captionLLMOutput) (captionLLMOutput, error) {
-			if err := plan.check(res.HookText, res.CaptionText); err != nil {
+			if model!=""{res.ScriptModel=model}
+ if err := plan.check(res.HookText, res.CaptionText); err != nil {
 				return res, err
 			}
 			res.CaptionText = plan.caption(res.CaptionText)
@@ -179,9 +183,9 @@ func (e *Engine) processMutatedVariants(ctx context.Context, bootID string, sum 
 		if renderedDur <= 0 {
 			renderedDur = win.DurationSec()
 		}
-		if sErr := e.Store.SaveVariantRender(
+		if sErr := e.Store.SaveRenderManifest(
 			ctx, v.ID, strVal(out.Result.Data, "video_path"), strVal(out.Result.Data, "cover_path"),
-			renderedDur, e.now(),
+			renderedDur,donorManifest(clip.ID,win,capOut.ScriptModel,strVal(out.Result.Data,"encoder_used")),e.now(),
 		); sErr != nil {
 			return sErr
 		}

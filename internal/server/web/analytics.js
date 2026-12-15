@@ -7,7 +7,7 @@
     const sum = field => videos.length && videos.every(v => v[field] == null) ? null :
       videos.reduce((n, v) => n + (v[field] || 0), 0);
     const known = videos.filter(v => v.views != null).length;
-    const items = [['Опубліковано', videos.length], ['Перегляди', sum('views')], ['Лайки', sum('likes')],
+    const items = [['Опубліковано · public', videos.length], ['Перегляди', sum('views')], ['Лайки', sum('likes')],
       ['Коментарі', sum('comments')], ['Кліки', sum('clicks')], ['Середнє на відео', known ? Math.round(sum('views') / known) : null]];
     return el('div', { class: 'kpis card' }, items.map(([label, value]) => el('div', {},
       el('span', { class: 'muted small', text: label }), el('strong', { text: fmt(value) }))));
@@ -72,6 +72,8 @@
     await busy(null, async () => {
       const data = await api('GET', '/api/analytics');
       FW.mount('metrics', el('div', {}, kpis(data.videos),
+        el('p', { class: 'muted small', text: 'Поза публічними KPI · private ' + data.private +
+          ' · unlisted ' + data.unlisted + ' · draft ' + data.drafts + ' · видимість невідома ' + data.unknown }),
         el('div', { class: 'grid two' },
           card('Сумарні перегляди · 14 днів, UTC', data.videos.some(v => v.views != null) ? FW.trend(data.days) : 'Поки немає вимірів'),
           FW.compare(data.videos)),

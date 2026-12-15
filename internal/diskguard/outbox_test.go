@@ -100,7 +100,7 @@ func TestPublishedRetention(t *testing.T) {
 		}
 	}
 	check(false, 0)
-	if err = s.ConfirmPublication(ctx, pub.ID, "https://example.com/v", now); err != nil {
+	if err = s.ConfirmPublication(ctx, pub.ID, "https://youtube.com/shorts/abc12345678", now); err != nil {
 		t.Fatal(err)
 	}
 	check(false, 0)

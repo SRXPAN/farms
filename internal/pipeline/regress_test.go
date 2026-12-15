@@ -237,7 +237,7 @@ func TestAudioFirstClipWindowLanguageFilterAndPassport(t *testing.T) {
 		Hardware: toolchain.HardwareProfile{EffectiveDevice: "cpu", VideoEncoder: "libx264"}, Now: func() time.Time { return regressNow },
 		RunCmd: func(_ context.Context, name string, _ ...string) (string, error) {
 			if name == "ffprobe" {
-				return `{"streams":[{"codec_type":"video","width":1080,"height":1920},{"codec_type":"audio"}],"format":{"duration":"29.97"}}`, nil
+				return `{"streams":[{"codec_type":"video","width":1080,"height":1920,"duration":"29.97"},{"codec_type":"audio","duration":"29.97"}],"format":{"duration":"29.97"}}`, nil
 			}
 			return "[Parsed_volumedetect_0] max_volume: -14.0 dB\n", nil
 		}}

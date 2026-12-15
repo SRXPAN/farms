@@ -19,12 +19,12 @@ from ass_builder import build_ass
 LOUDNORM = "loudnorm=I=-14:TP=-1.0:LRA=11"
 
 
-def scene_filter(i: int, dur: float) -> str:
+def scene_filter(i: int, dur: float, frames: int) -> str:
     """Fill 9:16 (scale 1.1x, crop) and pan left->right on even scenes, right->left on odd ones."""
     pan = f"min(1,t/{dur:.3f})" if i % 2 == 0 else f"max(0,1-t/{dur:.3f})"
     return (f"[{i}:v]scale=1188:2112:force_original_aspect_ratio=increase,crop=1188:2112,"
             f"crop=1080:1920:x='(in_w-out_w)*{pan}':y='(in_h-out_h)/2',setsar=1,fps=30,format=yuv420p,"
-            f"trim=duration={dur:.3f},setpts=PTS-STARTPTS[v{i}]")
+            f"trim=end_frame={frames},setpts=PTS-STARTPTS[v{i}]")
 
 
 def build_command(scenes: list[dict[str, Any]], audio: str, music: str | None, rel_ass: str,
@@ -33,9 +33,9 @@ def build_command(scenes: list[dict[str, Any]], audio: str, music: str | None, r
     cmd = ["ffmpeg", "-y", "-hide_banner", "-loglevel", "error"]
     durs = [max(0.4, int(s["duration_ms"]) / 1000.0) for s in scenes]
     for s, d in zip(scenes, durs, strict=True):
-        cmd += ["-stream_loop", "-1", "-t", f"{d:.3f}", "-i", str(s["shot_path"])]
+        cmd += ["-stream_loop", "-1", "-t", f"{d + 0.25:.3f}", "-i", str(s["shot_path"])]
     cmd += ["-i", audio]
-    graph = [scene_filter(i, d) for i, d in enumerate(durs)]
+    graph = [scene_filter(i, d, int(scenes[i].get("frames", round(d * 30)))) for i, d in enumerate(durs)]
     graph.append("".join(f"[v{i}]" for i in range(n)) + f"concat=n={n}:v=1:a=0[vcat]")
     graph.append(f"[vcat]ass=filename='{rel_ass}':fontsdir='data/assets/fonts'[vout]")
     if music:

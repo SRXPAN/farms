@@ -19,7 +19,7 @@ import (
 )
 
 // Version identifies the current build of the factory CLI.
-const Version = "1.0.0-rc1"
+const Version = "1.0.0-rc2"
 
 func main() {
 	_ = toolchain.Resolve(".").ActivateProcess()
@@ -217,8 +217,8 @@ func printUsage(w io.Writer) {
   account login <account_id>
   devices   scan | list | dump <serial> | screen <serial>
   publish --due [--dry-run] [--account ID] [--visibility MODE]
-  publish   Підтвердження публікації: publish confirm <publication_id> --url <post_url>
-  approve   Схвалення варіанта в REVIEW_BUFFER: approve <variant_id>
+  publish   Підтвердження публікації: publish confirm <publication_id> --url <post_url> [--visibility public|unlisted|private]
+  approve   Схвалення варіанта в REVIEW_BUFFER: approve <variant_id> [--force]
   run       Запустити одноразовий конвеєр обробки (--dry-run)
   status    Показати стан демона, лічильники статусів та проблемні задачі (--json)
   retry     Повторити збійну задачу: retry [--force-reupload] <source|clip|variant|publication> <id>

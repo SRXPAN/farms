@@ -7,6 +7,7 @@ from studio.selectors import UPLOAD, YT, YT_RADIO
 
 
 def upload(ui, p):
+    ui.verify_account(p.expected_handle)
     ui.click(YT["create"])
     ui.click(YT["upload"])
     ui.file(UPLOAD, p.video)

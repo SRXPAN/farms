@@ -103,7 +103,7 @@ func TestPhase2PipelineAndOutboxLifecycle(t *testing.T) {
 	if err != nil || len(list) != 1 || list[0].BrandName != "UK Tech" {
 		t.Fatalf("unexpected outbox list: %+v err=%v", list, err)
 	}
-	if err := store.ConfirmPublication(ctx, pub.ID, "https://youtube.com/shorts/abc123", now); err != nil {
+	if err := store.ConfirmPublication(ctx, pub.ID, "https://youtube.com/shorts/abc12345678", now); err != nil {
 		t.Fatal(err)
 	}
 }

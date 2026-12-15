@@ -71,6 +71,9 @@ func runUI(args []string, stdout, stderr io.Writer, logger *slog.Logger) int {
 		return 0
 	}
 	defer ln.Close()
+ owner, err := server.LockScheduler(absRoot)
+ if err != nil { fmt.Fprintln(stderr, err); return 1 }
+ defer owner.Release()
 	if _, port, _ := net.SplitHostPort(listen); port != "0" && port != strconv.Itoa(ln.Addr().(*net.TCPAddr).Port) {
 		fmt.Fprintf(stderr, "Порт %s зайнятий. Обрано %s.\n", port, ln.Addr())
 	}
@@ -93,7 +96,7 @@ func runUI(args []string, stdout, stderr io.Writer, logger *slog.Logger) int {
 	}
 
 	srv, err := server.New(server.Options{
-		Root: absRoot, EnvPath: resolvedEnv, Store: store, LockPath: lockPath, Logger: uiLog, Version: Version, Instance: id,
+		Owner: owner, Root: absRoot, EnvPath: resolvedEnv, Store: store, LockPath: lockPath, Logger: uiLog, Version: Version, Instance: id,
 	})
 	if err != nil {
 		logger.Error("не вдалося створити UI", "err", err)

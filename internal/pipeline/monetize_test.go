@@ -88,7 +88,7 @@ func newMoneyFarm(t *testing.T, reply func(prompt string, call int) string) *mon
 		LLM: llm.NewClient(cfg, cache, nil), Cache: cache, Sanity: gate, Layout: toolchain.Resolve(root), Now: func() time.Time { return regressNow },
 		RunCmd: func(_ context.Context, name string, _ ...string) (string, error) {
 			if name == "ffprobe" {
-				return `{"streams":[{"codec_type":"video","width":1080,"height":1920},{"codec_type":"audio"}],"format":{"duration":"` + f.measured + `"}}`, nil
+				return `{"streams":[{"codec_type":"video","width":1080,"height":1920,"duration":"` + f.measured + `"},{"codec_type":"audio","duration":"` + f.measured + `"}],"format":{"duration":"` + f.measured + `"}}`, nil
 			}
 			return "mean_volume: -17.0 dB\nmax_volume: -1.0 dB\n", nil
 		}}

@@ -81,13 +81,13 @@ def detect_blocker(nodes: list[UiNode]) -> str | None:
                 continue
             s = val.strip()
             if _CAPTCHA_RE.search(s):
-                return f"Виявлено капчу або перевірку безпеки ({s[:60]})"
+                return "Виявлено капчу або перевірку безпеки"
             if _BANNED_RE.search(s):
-                return f"Виявлено обмеження акаунта ({s[:60]})"
+                return "Виявлено обмеження акаунта"
             if _CRASH_RE.search(s):
-                return f"Збій мобільного додатку ({s[:60]})"
+                return "Збій мобільного додатку"
             if _LOGIN_RE.match(s) or "captcha" in node.resource_id.lower() or "login_btn" in node.resource_id.lower():
-                return f"Акаунт не авторизовано у додатку ({s[:60]})"
+                return "Акаунт не авторизовано у додатку"
     return None
 
 
@@ -117,18 +117,18 @@ def find_target(
     selector: dict,
     screen_size: tuple[int, int],
     *,
-    allow_fallback: bool = True,
+    critical: bool = False,
 ) -> tuple[int, int, str] | None:
-    """Locate a node using `any_of` criteria with optional relative `%` screen fallback."""
+    """Critical actions require one enabled clickable node inside the screen."""
     criteria = selector.get("any_of") or []
     for crit in criteria:
-        for node in nodes:
-            if _matches_criterion(node, crit):
-                label = node.text or node.content_desc or node.resource_id or "node"
-                return (node.center_x, node.center_y, label)
-    if allow_fallback and (fb := selector.get("fallback_pct")):
-        w, h = screen_size
-        x = max(1, min(w - 1, int(w * float(fb["x_pct"]) / 100.0)))
-        y = max(1, min(h - 1, int(h * float(fb["y_pct"]) / 100.0)))
-        return (x, y, f"fallback_pct({fb['x_pct']}%,{fb['y_pct']}%)")
+        matches = [node for node in nodes if _matches_criterion(node, crit)]
+        if not matches:
+            continue
+        node = matches[0]
+        if critical and (len(matches) != 1 or not node.clickable):
+            return None
+        if not (0 < node.center_x < screen_size[0] and 0 < node.center_y < screen_size[1]):
+            return None
+        return node.center_x, node.center_y, node.text or node.content_desc or node.resource_id or "node"
     return None

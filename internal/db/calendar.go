@@ -30,7 +30,7 @@ func (s *Store) Calendar(ctx context.Context, start, end time.Time) ([]Slot, err
 	rows, err := s.reader.QueryContext(ctx, `WITH timeline AS (
  SELECT p.id,lag(p.scheduled_at) OVER (PARTITION BY c.source_id ORDER BY p.scheduled_at,p.id) previous
  FROM publications p JOIN variants v ON v.id=p.variant_id JOIN source_clips c ON c.id=v.clip_id
- WHERE p.status!='SUPERSEDED' AND p.scheduled_at<?)
+ WHERE p.status NOT IN ('SUPERSEDED','CANCELLED') AND p.scheduled_at<?)
  SELECT p.id,v.id,a.id,b.name,b.id,p.platform,a.handle,p.status,p.scheduled_at,coalesce(t.previous,''),
  coalesce(p.published_at,''),coalesce(p.studio_visibility,CASE WHEN p.status IN ('SCHEDULED','EXPORTED') THEN a.default_visibility ELSE '' END),
  COALESCE((SELECT 'adb_android' FROM account_device_bindings adb WHERE adb.account_id=a.id), a.publish_mode),

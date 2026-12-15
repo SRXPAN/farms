@@ -137,6 +137,17 @@ func setupTestPipelineRoot(t *testing.T) string {
 	return root
 }
 
+func TestQCCommandDeadline(t *testing.T){
+ e:=Engine{RunCmd:func(ctx context.Context,_ string,_ ...string)(string,error){
+ deadline,ok:=ctx.Deadline()
+ if !ok||time.Until(deadline)>3*time.Minute{t.Fatal("missing deadline")}
+ return "",nil
+ }}
+ if _,err:=e.runCmd(context.Background(),"ffmpeg");err!=nil{t.Fatal(err)}
+ ctx,cancel:=context.WithCancel(context.Background());cancel()
+ if _,err:=e.runCmd(ctx,"ffprobe");err!=context.Canceled{t.Fatal(err)}
+}
+
 func TestEndToEndPhase2DryRunAndOutbox(t *testing.T) {
 	t.Setenv("GO_WANT_PIPE_HELPER", "1")
 	root := setupTestPipelineRoot(t)
@@ -195,7 +206,7 @@ func TestEndToEndPhase2DryRunAndOutbox(t *testing.T) {
 		Now: func() time.Time { return now },
 		RunCmd: func(_ context.Context, name string, _ ...string) (string, error) {
 			if name == "ffprobe" {
-				return `{"streams":[{"codec_type":"video","width":1080,"height":1920},{"codec_type":"audio"}],"format":{"duration":"30.0"}}`, nil
+				return `{"streams":[{"codec_type":"video","width":1080,"height":1920,"duration":"30.0"},{"codec_type":"audio","duration":"30.0"}],"format":{"duration":"30.0"}}`, nil
 			}
 			return "[Parsed_volumedetect_0] max_volume: -14.0 dB\n", nil
 		},
@@ -216,7 +227,7 @@ func TestEndToEndPhase2DryRunAndOutbox(t *testing.T) {
 	if len(pubs) != 1 {
 		t.Fatalf("expected 1 EXPORTED publication, got %+v", pubs)
 	}
-	if err := store.ConfirmPublication(ctx, pubs[0].ID, "https://youtube.com/shorts/xyz", now); err != nil {
+	if err := store.ConfirmPublication(ctx, pubs[0].ID, "https://youtube.com/shorts/abc12345678", now); err != nil {
 		t.Fatalf("ConfirmPublication failed: %v", err)
 	}
 }

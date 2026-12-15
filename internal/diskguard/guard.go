@@ -268,7 +268,7 @@ func protectedSources(ctx context.Context, s *db.Store) (map[string]bool, error)
  UNION SELECT c.source_id FROM variants v JOIN source_clips c ON c.id=v.clip_id
  WHERE v.worker_boot_id IS NOT NULL OR (v.status NOT IN ('FAILED','QUARANTINE') AND (
  v.status!='READY' OR NOT EXISTS(SELECT 1 FROM publications p WHERE p.variant_id=v.id AND p.status='PUBLISHED')
- OR EXISTS(SELECT 1 FROM publications p WHERE p.variant_id=v.id AND p.status NOT IN ('PUBLISHED','SUPERSEDED'))))
+ OR EXISTS(SELECT 1 FROM publications p WHERE p.variant_id=v.id AND p.status NOT IN ('PUBLISHED','SUPERSEDED','CANCELLED'))))
  UNION SELECT s.id FROM sources s WHERE s.status='CLIPPED' AND NOT EXISTS
  (SELECT 1 FROM source_clips c JOIN variants v ON v.clip_id=c.id WHERE c.source_id=s.id)`)
 	if err != nil {

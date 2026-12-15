@@ -23,8 +23,7 @@
           {"resource_id_regex": "next_button|shorts_next|edit_done"},
           {"text_regex": "(?i)^(next|далі|далее)$"},
           {"content_desc_regex": "(?i)^(next|далі)$"}
-        ],
-        "fallback_pct": {"x_pct": 85, "y_pct": 93}
+        ]
       },
       "delay_ms": [900, 1600]
     },
@@ -38,8 +37,7 @@
           {"resource_id_regex": "caption|title_edit|short_caption"},
           {"text_regex": "(?i)(caption your short|create a title|додайте підпис|назва)"},
           {"content_desc_regex": "(?i)(title|caption)"}
-        ],
-        "fallback_pct": {"x_pct": 42, "y_pct": 22}
+        ]
       },
       "delay_ms": [500, 1100]
     },
@@ -82,11 +80,10 @@
       "for_visibility": {
         "default": {
           "any_of": [
-            {"resource_id_regex": "upload_button|upload_short"},
+            {"resource_id_regex": "(?:^|/)(?:upload_button|upload_short)$"},
             {"text_regex": "(?i)^(upload short|upload|завантажити)$"},
-            {"content_desc_regex": "(?i)(upload short|upload)"}
-          ],
-          "fallback_pct": {"x_pct": 50, "y_pct": 93}
+            {"content_desc_regex": "(?i)^(upload short|upload)$"}
+          ]
         }
       },
       "delay_ms": [1500, 2600]
@@ -94,11 +91,10 @@
     {
       "action": "wait_for",
       "name": "confirm_upload",
-      "optional": true,
       "timeout_sec": 10,
       "selector": {
         "any_of": [
-          {"text_regex": "(?i)(uploading to your videos|uploaded|завантаження)"}
+          {"text_regex": "(?i)(video uploaded|uploaded|завантажено)"}
         ]
       }
     }

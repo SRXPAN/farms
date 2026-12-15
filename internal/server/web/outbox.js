@@ -74,7 +74,7 @@
     if (v.status === 'REVIEW_BUFFER') {
       actions.append(el('button', {
         class: 'btn primary', text: 'Approve',
-        onclick: (e) => FW.busy(e.target, async () => { await api('POST', '/api/variants/' + v.id + '/approve'); FW.toast('Схвалено → READY. Натисніть «Export to Outbox».', 'ok'); show(); }),
+        onclick: (e) => FW.busy(e.target, async () => { if (!await FW.approve(v)) return; FW.toast('Схвалено → READY. Натисніть «Export to Outbox».', 'ok'); show(); }),
       }));
     }
     const pubBlock = el('div', {});
@@ -94,7 +94,7 @@
         form.addEventListener('submit', (e) => {
           e.preventDefault();
           FW.busy(form.querySelector('button'), async () => {
-            await api('POST', '/api/publications/' + v.publication_id + '/confirm', { url: url.value.trim() });
+            if (!await FW.confirmPost(v.publication_id, url.value)) return;
             FW.toast('Підтверджено → PUBLISHED', 'ok');
             show();
           });
@@ -132,17 +132,58 @@
     el('span', { class: 'muted small', text: v.id + ' · ' + FW.fmtSec(v.duration_sec) }))));
   }
 
+  FW.approve = async v => {
+    const force = v.qc_status === 'FAILED';
+    if (force && !confirm('QC FAILED · ' + v.id + '. Схвалити ролик попри виявлені дефекти?')) return false;
+    await api('POST', '/api/variants/' + v.id + '/approve', { force });
+    return true;
+  };
+
+  FW.confirmPost = async (id, url, resolve = false) => {
+    const visibility = prompt('Вкажіть перевірену видимість поста · public / private / unlisted (YouTube)');
+    if (!visibility) return false;
+    const body = { url: url.trim(), visibility: visibility.trim() };
+    if (resolve) Object.assign(body, { action: 'confirm', verified: true });
+    await api('POST', '/api/publications/' + id + (resolve ? '/resolve' : '/confirm'), body);
+    return true;
+  };
+
+  function resolution(p) {
+    const button = (label, action) => FW.action(label, async () => {
+      if (action === 'confirm') {
+        const url = prompt(p.handle + ' · Вставте URL перевіреного поста на цьому акаунті');
+        if (!url || !await FW.confirmPost(p.id, url, true)) return;
+      } else {
+        const warning = action === 'retry' ? 'Перевірено, що поста й чернетки немає. Дозволити повтор після перевірки сесії?'
+          : 'Скасувати цей слот остаточно? Це не видалить пост на платформі.';
+        if (!confirm(p.handle + ' · ' + p.id + ' · ' + warning)) return;
+        await api('POST', '/api/publications/' + p.id + '/resolve', { action, verified: true });
+      }
+      FW.emit('refresh');
+    });
+    return el('div', { class: 'row wrap' }, button('Confirm Manual (URL)', 'confirm'),
+      button('Allow Retry', 'retry'), button('Cancel Slot', 'cancel'));
+  }
+
   function publish(p) {
+    if (['CANCELLED', 'SUPERSEDED', 'PUBLISHED', 'DRAFT_UPLOADED'].includes(p.status)) return p.studio_visibility || '';
     if (p.health_status && p.health_status !== 'HEALTHY' && ['SCHEDULED', 'EXPORTED'].includes(p.status)) return FW.badge(p.health_status);
     if (p.status === 'ACTION_REQUIRED' || ((p.publish_mode === 'camoufox' || p.publish_mode === 'adb_android') && p.session_status === 'ACTION_REQUIRED')) {
       const box = el('div', { text: 'Перевірте результат у Studio / на пристрої та сесію акаунта. ' });
       if (p.screenshot) box.append(el('a', { href: '/media/publisher/' + p.account_id, target: '_blank', rel: 'noopener', text: 'Останній скріншот акаунта' }));
+      if (p.error_code) box.append(FW.badge(p.error_code));
+      if (p.status === 'ACTION_REQUIRED') {
+        box.append(resolution(p));
+        if (p.publish_mode !== 'manual_outbox') box.append(el('small', { text: p.publish_mode === 'adb_android'
+          ? 'Після перевірки пристрою поверніть ONLINE та збережіть прив’язку акаунта.'
+          : 'Після перевірки відновіть сесію через Login у Brands & Accounts.' }));
+      }
       return box;
     }
     if ((p.publish_mode !== 'camoufox' && p.publish_mode !== 'adb_android') || !['EXPORTED', 'SCHEDULED'].includes(p.status)) return '';
     if (p.session_status !== 'ACTIVE') return FW.badge(p.session_status);
     const modes = ['private', p.platform === 'youtube' ? 'unlisted' : 'draft', 'public'];
-    const choice = el('select', {}, modes.map(v => el('option', { value: v, text: v, selected: v === p.default_visibility })));
+    const choice = el('select', {}, modes.map(v => el('option', { value: v, text: v, selected: v === (p.studio_visibility || p.default_visibility) })));
     const label = p.publish_mode === 'adb_android' ? 'Опублікувати (ADB)' : 'Опублікувати (Camoufox)';
     const btn = el('button', { class: 'btn small', text: label });
     btn.onclick = () => FW.busy(btn, async () => {

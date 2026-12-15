@@ -9,7 +9,7 @@ import (
 // Digest holds the numbers of one evening report. Daily values cover [since, now].
 type Digest struct {
 	Generated, Passed, Failed int
-	Published, Drafts         int
+	Published,Private,Unlisted,Unknown,Drafts         int
 	Views, NewViews           int64
 	Clicks, NewClicks         int64
 	Queued, Review, Stuck     int // current state
@@ -39,16 +39,18 @@ func (s *Store) Digest(ctx context.Context, since, now time.Time) (Digest, error
 		{"SELECT count(*) FROM variants WHERE created_at BETWEEN ? AND ?", []any{from, to}, []any{&d.Generated}},
 		{`SELECT coalesce(sum(qc_status='PASSED'),0),coalesce(sum(qc_status='FAILED'),0) FROM variants
  WHERE json_extract(qc_report,'$.checked_at') BETWEEN ? AND ?`, []any{from, to}, []any{&d.Passed, &d.Failed}},
-		{`SELECT coalesce(sum(status='PUBLISHED'),0),coalesce(sum(status='DRAFT_UPLOADED'),0) FROM publications
- WHERE published_at BETWEEN ? AND ?`, []any{from, to}, []any{&d.Published, &d.Drafts}},
+{`SELECT count(*) FILTER(WHERE status='PUBLISHED' AND studio_visibility='public'),
+ count(*) FILTER(WHERE status='PUBLISHED' AND studio_visibility='private'), count(*) FILTER(WHERE status='PUBLISHED' AND studio_visibility='unlisted'),
+ count(*) FILTER(WHERE status='PUBLISHED' AND studio_visibility IS NULL),count(*) FILTER(WHERE status='DRAFT_UPLOADED' OR (status='PUBLISHED' AND studio_visibility='draft'))
+ FROM publications WHERE published_at BETWEEN ? AND ?`, []any{from,to},[]any{&d.Published,&d.Private,&d.Unlisted,&d.Unknown,&d.Drafts}},
 		{`SELECT coalesce(sum(latest),0),coalesce(sum(latest-coalesce(earlier,0)),0) FROM (SELECT
  (SELECT views FROM publication_metrics WHERE publication_id=p.id AND views IS NOT NULL ORDER BY collected_at DESC,id DESC LIMIT 1) latest,
  (SELECT views FROM publication_metrics WHERE publication_id=p.id AND views IS NOT NULL AND collected_at<? ORDER BY collected_at DESC,id DESC LIMIT 1) earlier
- FROM publications p WHERE status='PUBLISHED')`, []any{from}, []any{&d.Views, &d.NewViews}},
+ FROM publications p WHERE status='PUBLISHED' AND studio_visibility='public')`, []any{from}, []any{&d.Views, &d.NewViews}},
 		{`SELECT coalesce(sum(latest),0),coalesce(sum(latest-coalesce(earlier,0)),0) FROM (SELECT
  (SELECT clicks FROM publication_metrics WHERE publication_id=p.id ORDER BY collected_at DESC,id DESC LIMIT 1) latest,
  (SELECT clicks FROM publication_metrics WHERE publication_id=p.id AND collected_at<? ORDER BY collected_at DESC,id DESC LIMIT 1) earlier
- FROM publications p WHERE status='PUBLISHED')`, []any{from}, []any{&d.Clicks, &d.NewClicks}},
+ FROM publications p WHERE status='PUBLISHED' AND studio_visibility='public')`, []any{from}, []any{&d.Clicks, &d.NewClicks}},
 		{"SELECT coalesce(sum(status='REVIEW_BUFFER'),0),coalesce(sum(status IN ('FAILED','QUARANTINE')),0) FROM variants", nil, []any{&d.Review, &d.Stuck}},
 		{`SELECT coalesce(sum(status='SCHEDULED'),0),coalesce(sum(status IN ('ACTION_REQUIRED','NEEDS_HUMAN')),0)
  FROM publications`, nil, []any{&d.Queued, &d.Check}},

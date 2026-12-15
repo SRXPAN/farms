@@ -1,13 +1,11 @@
 package server
 
 import (
-	"context"
-	"fmt"
-	"path/filepath"
-	"time"
+"context"
+ "fmt"
+ "time"
 
-	"farms/internal/db"
-	"farms/internal/scheduler"
+ "farms/internal/scheduler"
 )
 
 func (s *Server) prepareLoop() {
@@ -29,11 +27,11 @@ func (s *Server) Daemon(ctx context.Context) error {
 	if s.loop == nil {
 		return fmt.Errorf("перевірте налаштування через factory doctor")
 	}
-	owner, err := db.AcquireDaemonLock(filepath.Join(s.opts.Root, "data", "scheduler.lock"))
-	if err != nil {
-		return err
-	}
-	defer owner.Release()
+if s.opts.Owner==nil{
+ owner,err:=LockScheduler(s.opts.Root)
+ if err!=nil{return err}
+ defer owner.Release()
+ }
 	stop := s.startMaintenance(ctx)
 	<-ctx.Done()
 	stop()

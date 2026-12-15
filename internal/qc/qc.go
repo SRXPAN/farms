@@ -4,6 +4,7 @@ package qc
 import (
 	"context"
 	"fmt"
+ "math"
 	"os"
 	"strings"
 	"time"
@@ -19,7 +20,7 @@ const (
 	minPeakDB    = -20
 	minMeanDB    = -40
 	maxBlackPart = 0.25
-	streamGapSec = 1.5
+	streamGapSec = 0.25
 	frameWidth   = 1080
 	frameHeight  = 1920
 )
@@ -28,6 +29,7 @@ const (
 type Limits struct {
 	Name           string
 	MinSec, MaxSec float64
+ ExpectedSec float64
 }
 
 // Check is one verified property. Detail is ready to be shown to the operator.
@@ -73,7 +75,16 @@ func Inspect(ctx context.Context, run validator.RunFunc, video, subs string, l L
 	r.add("duration", m.DurationSec >= l.MinSec && m.DurationSec <= l.MaxSec, fmt.Sprintf("тривалість %.2f с, межі %.0f–%.0f с", m.DurationSec, l.MinSec, l.MaxSec))
 	r.audio(m)
 	r.picture(m)
-	cues := countCues(subs)
+	cues,last:=speechCues(subs)
+ if m.HasAudio{
+ startGap:=math.Abs(m.AudioStart-m.VideoStart)
+ endGap:=math.Abs(m.VideoStart+m.VideoSec-m.AudioStart-m.AudioSec)
+ r.add("sync",m.AudioSec>0 && m.VideoSec>0 && math.Abs(m.AudioSec-m.VideoSec)<=streamGapSec && startGap<=0.12 && endGap<=streamGapSec,
+ fmt.Sprintf("A/V %.3f / %.3f с, розбіжність на початку %.3f с і в кінці %.3f с",m.AudioSec,m.VideoSec,startGap,endGap))
+ expected:=max(last,l.ExpectedSec)
+ end:=min(m.AudioSec+m.AudioStart,m.VideoSec+m.VideoStart)
+ r.add("tail",end+0.12>=expected && end+streamGapSec>=m.DurationSec,fmt.Sprintf("фінал %.3f с, очікується щонайменше %.3f с",end,max(expected,m.DurationSec)))
+ }
 	r.add("subtitles", cues > 0, fmt.Sprintf("реплік у субтитрах: %d", cues))
 	return r, nil
 }
@@ -92,16 +103,10 @@ func (r *Report) audio(m validator.Media) {
 }
 
 func (r *Report) picture(m validator.Media) {
-	switch {
-	case m.DurationSec > 0 && m.BlackSec > m.DurationSec*maxBlackPart:
-		r.add("picture", false, fmt.Sprintf("чорний екран %.1f с", m.BlackSec))
-	case m.VideoSec > 0 && m.DurationSec-m.VideoSec > streamGapSec:
-		r.add("picture", false, fmt.Sprintf("відеоряд коротший за звук на %.1f с", m.DurationSec-m.VideoSec))
-	default:
-		r.add("picture", m.Width > 0, "відеопотік")
-	}
+ r.add("opening",m.OpeningBlackSec<0.45,fmt.Sprintf("чорний екран на старті %.2f с",m.OpeningBlackSec))
+ r.add("freeze",!m.Frozen,fmt.Sprintf("зависання кадру ≥1 с · %t",m.Frozen))
+ r.add("picture",m.Width>0 && m.BlackSec<=m.DurationSec*maxBlackPart,fmt.Sprintf("чорний екран %.2f с",m.BlackSec))
 }
-
 func (r *Report) add(name string, ok bool, detail string) {
 	r.Checks = append(r.Checks, Check{name, ok, detail})
 	if !ok {
@@ -109,11 +114,12 @@ func (r *Report) add(name string, ok bool, detail string) {
 	}
 }
 
-// countCues counts burned-in speech captions. The hook overlay alone does not make subtitles.
-func countCues(path string) int {
+// speechCues counts burned-in speech captions. The hook overlay alone does not make subtitles.
+func speechCues(path string) (int,float64) {
+ var last float64
 	raw, err := os.ReadFile(path)
 	if err != nil {
-		return 0
+		return 0,0
 	}
 	n := 0
 	for _, line := range strings.Split(string(raw), "\n") {
@@ -124,10 +130,14 @@ func countCues(path string) int {
 		// Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
 		fields := strings.SplitN(event, ",", 10)
 		if len(fields) == 10 && strings.TrimSpace(fields[3]) != "Hook" && strings.TrimSpace(fields[9]) != "" {
-			n++
+var h,m int
+ var sec float64
+ if _,err:=fmt.Sscanf(strings.TrimSpace(fields[2]),"%d:%d:%f",&h,&m,&sec);err!=nil{continue}
+ last=max(last,float64(3600*h+60*m)+sec)
+ n++
 		}
 	}
-	return n
+	return n,last
 }
 
 func either(problem, detail string) string {

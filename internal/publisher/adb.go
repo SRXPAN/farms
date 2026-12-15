@@ -10,7 +10,8 @@ import (
 )
 
 func (s Service) deviceReady(ctx context.Context, a db.PublisherAccount) error {
-	if a.DeviceID == "" {
+	if _,err:=s.Config.AndroidPublisher();err!=nil{return err}
+ if a.DeviceID == "" {
 		return errors.New("акаунт adb_android не прив'язано до пристрою")
 	}
 	dev, err := s.Store.GetDevice(ctx, a.DeviceID)
@@ -36,7 +37,7 @@ func (s Service) publishADB(ctx context.Context, a db.PublisherAccount, p db.Pub
 		pkg = db.DefaultAppPackage(p.Platform)
 	}
 
-	claimed, err := s.Store.ClaimJob(ctx, db.TablePublications, p.ID, p.Status, "PUBLISHING", "adb-"+p.ID, s.now())
+	claimed, err := s.Store.ClaimDelivery(ctx,p.Publication,vis, "adb-"+p.ID, s.now())
 	if err != nil || !claimed {
 		return "", errors.New("публікація вже зайнята або чекає повтору")
 	}

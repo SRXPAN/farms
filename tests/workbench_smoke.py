@@ -104,7 +104,7 @@ def seed(root, client, url):
             if status:
                 db.execute(
                     "INSERT INTO publications(id,variant_id,account_id,platform,scheduled_at,status,published_at,"
-                    "created_at,updated_at) VALUES(?,?,?,'youtube',?,?,?,?,?)",
+                    "created_at,updated_at,studio_visibility) VALUES(?,?,?,'youtube',?,?,?,?,?,?)",
                     (
                         "pub_" + v,
                         v,
@@ -114,6 +114,7 @@ def seed(root, client, url):
                         ts if not i else None,
                         ts,
                         ts,
+                        "public" if not i else None,
                     ),
                 )
         db.execute("UPDATE variants SET storyboard_hold=1 WHERE id='var_4'")
@@ -207,6 +208,8 @@ def exercise(page, url, root):
         page.wait_for_selector("#doctor-list .dot", timeout=70000)
         tabs = page.locator(".tabs button").all()
         assert len(tabs) == 7
+        expect(page.locator("#config-kv")).to_contain_text("0008_delivery_qc.sql")
+        expect(page.locator("#config-kv")).to_contain_text("vcs.modified")
         for tab, selector in zip(
             tabs,
             [
@@ -245,6 +248,8 @@ def exercise(page, url, root):
         page.wait_for_selector(".topic-item li")
         tabs[3].click()
         assert page.locator("#calendar .slot").count() == 4
+        for label in ["Confirm Manual (URL)", "Allow Retry", "Cancel Slot"]:
+            expect(page.locator("#publications-table").get_by_text(label, exact=True)).to_be_visible()
         page.get_by_text("7 днів →", exact=True).click()
         page.wait_for_selector("#calendar .timeline .empty")
         tabs[2].click()
@@ -291,7 +296,20 @@ def exercise(page, url, root):
         with closing(sqlite3.connect(root / "data/factory.db")) as db:
             assert db.execute("SELECT status FROM variants WHERE id='var_5'").fetchone() == ("MUTATED",)
             assert db.execute("SELECT count(*) FROM publications").fetchone() == (4,)
-        print("Review rerender and preview OK", flush=True)
+            manifest, qc = db.execute("SELECT render_manifest,qc_status FROM variants WHERE id='var_4'").fetchone()
+            edit = json.loads(manifest)
+            assert edit["tts_engine"] == "piper" and edit["voice"] and len(edit["cuts"]) >= 6
+            print("Local Piper + FFmpeg ·", qc, "· cuts", len(edit["cuts"]), flush=True)
+        assert qc == "PASSED" and edit["cuts"][0]["shot_id"] == "shot_6"
+            file = db.execute("SELECT video_path FROM variants WHERE id='var_4'").fetchone()[0]
+            frames = subprocess.check_output([
+                BASE / "tools/ffmpeg/ffprobe.exe", "-v", "error", "-select_streams", "v:0",
+                "-show_entries", "stream=nb_frames", "-of", "csv=p=0", file,
+            ])
+            assert int(frames) == edit["cuts"][-1]["end_frame"], (frames, edit["cuts"][-1])
+        page.locator("#publications-table").get_by_text("Cancel Slot", exact=True).click()
+        expect(page.locator("#publications-table")).to_contain_text("CANCELLED")
+        print("Review rerender, preview and cancel slot OK", flush=True)
         check_devices_tab(page, tabs, root)
     finally:
         print("Browser errors and failed requests:", errors, flush=True)

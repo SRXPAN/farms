@@ -81,7 +81,7 @@ SELECT v.id, v.clip_id, v.brand_id, v.recipe_id, v.language, v.hook_type, v.voic
        b.name, c.source_id, c.start_ms, c.end_ms,
        COALESCE(p.id, ''), COALESCE(p.status, ''), COALESCE(p.post_url, ''), COALESCE(p.scheduled_at, ''),
        COALESCE(v.next_retry_at, ''), v.storyboard_hold,
-       v.duration_preset, v.qc_status, v.qc_report, v.cta_applied, v.resolved_offer_url
+       v.duration_preset, v.qc_status, v.qc_report, v.cta_applied, v.resolved_offer_url,v.render_manifest
 FROM variants v
 JOIN brands b ON b.id = v.brand_id
 JOIN source_clips c ON c.id = v.clip_id
@@ -123,7 +123,7 @@ func scanVariantView(r rowScanner) (VariantView, error) {
 		&v.RetryCount, &v.CreatedAt, &v.UpdatedAt, &v.ErrorCode, &v.ErrorReason,
 		&v.BrandName, &v.SourceID, &v.ClipStartMs, &v.ClipEndMs,
 		&v.PubID, &v.PubStatus, &v.PubURL, &v.PubScheduledAt, &v.NextRetryAt, &v.StoryboardHold,
-		&v.DurationPreset, &v.QCStatus, &v.QCReport, &v.CTAApplied, &v.OfferURL)
+		&v.DurationPreset, &v.QCStatus, &v.QCReport, &v.CTAApplied, &v.OfferURL,&v.RenderManifest)
 	return v, err
 }
 

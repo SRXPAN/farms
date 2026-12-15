@@ -57,10 +57,10 @@ func safeEnv() []string {
 }
 
 type request struct {
-	id, platform, action, profile, visibility, video, title, description, proxy, shot string
+	handle,id, platform, action, profile, visibility, video, title, description, proxy, shot string
 	commit                                                                            func(context.Context) error
 }
-type outcome struct{ state, link, shot string }
+type outcome struct{ state, link, shot,code string }
 
 func invoke(ctx context.Context, root string, q request) (outcome, error) {
 	dir := filepath.Join(root, "adapters", "publisher", "camoufox_browser")
@@ -82,7 +82,7 @@ func invoke(ctx context.Context, root string, q request) (outcome, error) {
 		JobID: q.id, Stage: models.StagePublisher, SchemaVersion: "1.1", Workdir: work, DryRun: q.action == "probe",
 	}}
 	if !call.Request.DryRun {
-		call.Request.Payload = map[string]any{"profile": q.profile, "action": q.action, "platform": q.platform, "visibility": q.visibility,
+		call.Request.Payload = map[string]any{"expected_handle":q.handle,"profile": q.profile, "action": q.action, "platform": q.platform, "visibility": q.visibility,
 			"proxy": q.proxy, "video": q.video, "title": q.title, "description": q.description, "screenshot": q.shot}
 	}
 	var committed bool
@@ -102,7 +102,9 @@ func invoke(ctx context.Context, root string, q request) (outcome, error) {
 	var result outcome
 	if out.Result != nil {
 		data := out.Result.Data
-		result.state, _ = data["status"].(string)
+		result.code,_=data["error_code"].(string)
+ result.code=browserCode(result.code)
+ result.state, _ = data["status"].(string)
 		result.link, _ = data["published_url"].(string)
 		if q.action == "probe" {
 			result.link, _ = data["version"].(string)
@@ -115,6 +117,14 @@ func invoke(ctx context.Context, root string, q request) (outcome, error) {
 		return result, errors.New("Camoufox: ACTION_REQUIRED")
 	}
 	return result, nil
+}
+
+func browserCode(code string)string{
+ switch code{
+ case "AUTH_EXPIRED","CAPTCHA","LOCALE_MISMATCH","SELECTOR_CHANGED","PROXY_ERROR","ACCOUNT_MISMATCH","IDENTITY_UNVERIFIED","ADAPTER_ERROR":
+ return code
+ }
+ return "NEEDS_HUMAN"
 }
 
 func Probe(ctx context.Context, root string) (string, error) {

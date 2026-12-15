@@ -182,13 +182,13 @@ def main() -> int:
             "data": {"status": "OFFLINE", "reason": str(exc)},
         }
         exit_code = 1
-    except Exception as exc:  # noqa: BLE001
+    except Exception:  # noqa: BLE001
         result = {
             "type": "result",
             "ok": False,
             "error_code": "NEEDS_HUMAN",
-            "error_reason": str(exc),
-            "data": {"status": "ACTION_REQUIRED", "reason": str(exc)},
+            "error_reason": "Помилка адаптера Android",
+            "data": {"status": "ACTION_REQUIRED", "reason": "Перевірте профіль та підключення пристрою"},
         }
         exit_code = 1
 

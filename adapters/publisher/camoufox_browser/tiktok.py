@@ -7,6 +7,7 @@ from studio.selectors import TT, TT_OPTION, UPLOAD
 
 
 def upload(ui, p):
+    ui.verify_account(p.expected_handle)
     ui.file(UPLOAD, p.video)
     ui.type_text(TT["caption"], p.description[:2200])
     ui.find(TT["uploaded"], 900)
@@ -29,4 +30,6 @@ def upload(ui, p):
     url = ui.find(TT["link"]).get_attribute("href") or ""
     if not re.fullmatch(r"https://www\.tiktok\.com/@[\w.]+/video/\d+(?:\?.*)?", url):
         raise ActionRequired
+    if url.split("/")[3].casefold() != ("@" + p.expected_handle.removeprefix("@")).casefold():
+        raise ActionRequired("ACCOUNT_MISMATCH")
     return {"status": "PUBLISHED", "published_url": url.split("?")[0]}

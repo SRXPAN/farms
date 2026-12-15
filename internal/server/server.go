@@ -31,6 +31,7 @@ var webFS embed.FS
 
 // Options configures the Workbench server.
 type Options struct {
+ Owner *db.DaemonLock // Borrowed from the CLI until Serve returns.
 	Root     string // project root (made absolute by New)
 	EnvPath  string
 	Store    *db.Store
@@ -110,6 +111,7 @@ func (s *Server) routes() error {
 	s.mux.HandleFunc("POST /api/variants/{id}/approve", s.handleApprove)
 	s.mux.HandleFunc("POST /api/outbox/export", s.handleExport)
 	s.mux.HandleFunc("POST /api/publications/{id}/confirm", s.handleConfirm)
+ s.mux.HandleFunc("POST /api/publications/{id}/resolve", s.handleResolve)
 	s.mux.HandleFunc("POST /api/publications/{id}/open-folder", s.handleOpenFolder)
 	s.mux.HandleFunc("GET /media/variant/{id}/{kind}", s.handleMedia)
 	s.workbenchRoutes()
@@ -163,15 +165,13 @@ func (s *Server) Serve(ctx context.Context, ln net.Listener, onReady func(url st
 		BaseContext:       func(net.Listener) context.Context { return ctx },
 	}
 	url := "http://" + ln.Addr().String() + "/"
-	s.feed.add("info", "Workbench запущено: "+url)
-	stop := func() {}
-	owner, lockErr := db.AcquireDaemonLock(filepath.Join(s.opts.Root, "data", "scheduler.lock"))
-	if lockErr == nil {
-		defer owner.Release()
-		stop = s.startMaintenance(ctx)
-	} else {
-		s.feed.add("warn", "Фоновий цикл не запущено: перевірте scheduler.lock та daemon")
-	}
+if s.opts.Owner == nil {
+ owner, err := LockScheduler(s.opts.Root)
+ if err != nil { return err }
+ defer owner.Release()
+ }
+ s.feed.add("info", "Workbench запущено: "+url)
+ stop := s.startMaintenance(ctx)
 	defer func() { stop(); s.run.wait() }()
 	errCh := make(chan error, 1)
 	go func() { errCh <- srv.Serve(ln) }()

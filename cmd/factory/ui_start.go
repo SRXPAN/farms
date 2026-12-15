@@ -13,6 +13,7 @@ import (
 	"runtime"
 	"strconv"
 	"strings"
+ "sync"
 	"time"
 
 	"farms/internal/server"
@@ -34,6 +35,18 @@ func uiRoot(cwd, exe string) string {
 	return cwd
 }
 
+// Distinguish two different local builds even when both share a dirty Git revision.
+var executableDigest=sync.OnceValue(func()string{
+ path,err:=os.Executable()
+ if err!=nil{return ""}
+ f,err:=os.Open(path)
+ if err!=nil{return ""}
+ defer f.Close()
+ h:=sha256.New()
+ if _,err=io.Copy(h,f);err!=nil{return ""}
+ return fmt.Sprintf("%x",h.Sum(nil))
+})
+
 func uiInstance(root, env, db string, explicitDB bool) string {
 	if !explicitDB {
 		db = filepath.Join(root, "data", "factory.db")
@@ -45,7 +58,7 @@ func uiInstance(root, env, db string, explicitDB bool) string {
 	if runtime.GOOS == "windows" {
 		key = strings.ToLower(key)
 	}
-	return fmt.Sprintf("%x", sha256.Sum256([]byte(key)))
+	return fmt.Sprintf("%x", sha256.Sum256([]byte(key+"\x00"+executableDigest())))
 }
 
 // Only probe local listeners, without proxies, redirects, cookies or credentials.
@@ -62,11 +75,12 @@ func sameUI(url, id string) bool {
 	}
 	defer resp.Body.Close()
 	var info struct {
+ server.BuildInfo
 		Version  string `json:"version"`
 		Instance string `json:"workbench_instance"`
 	}
 	return resp.StatusCode == http.StatusOK && json.NewDecoder(io.LimitReader(resp.Body, 64<<10)).Decode(&info) == nil &&
-		info.Instance == id && info.Version == Version
+info.Instance==id && info.Version==Version && info.Commit==server.Build().Commit && executableDigest()!=""
 }
 
 func bindUI(addr, id string, allowFallback bool) (net.Listener, string, error) {
@@ -99,5 +113,5 @@ func bindUI(addr, id string, allowFallback bool) (net.Listener, string, error) {
 			return nil, url, nil
 		}
 	}
-	return nil, "", fmt.Errorf("порт %s недоступний. Виберіть вільний через ui --addr 127.0.0.1:0", addr)
+	return nil, "", fmt.Errorf("порт %s недоступний. Якщо працює старий Workbench, зупиніть його через Ctrl+C. Для іншої програми на порту вкажіть ui --addr 127.0.0.1:0", addr)
 }

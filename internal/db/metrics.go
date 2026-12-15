@@ -58,7 +58,7 @@ type AngleScore struct {
 func (s *Store) AngleScores(ctx context.Context, brand string) ([]AngleScore, error) {
 	rows, err := s.reader.QueryContext(ctx, `SELECT substr(a.angle_title,1,160),sum(m.views) AS score
  FROM topic_angles a JOIN topics t ON t.id=a.topic_id JOIN publications p ON p.variant_id=a.variant_id`+latestViews+`
- WHERE t.brand_id=? AND p.status='PUBLISHED' GROUP BY a.angle_title ORDER BY score DESC,a.angle_title`, brand)
+ WHERE t.brand_id=? AND p.status='PUBLISHED' AND p.studio_visibility='public' GROUP BY a.angle_title ORDER BY score DESC,a.angle_title`, brand)
 	if err != nil {
 		return nil, err
 	}
@@ -102,7 +102,7 @@ func (s *Store) Feedback(ctx context.Context, brand string) (string, error) {
 
 func (s *Store) Stats(ctx context.Context) (string, error) {
 	rows, err := s.reader.QueryContext(ctx, `SELECT p.id,m.views,sum(m.views) OVER()
- FROM publications p`+latestViews+` WHERE p.status='PUBLISHED' ORDER BY m.views DESC,p.id LIMIT 3`)
+ FROM publications p`+latestViews+` WHERE p.status='PUBLISHED' AND p.studio_visibility='public' ORDER BY m.views DESC,p.id LIMIT 3`)
 	if err != nil {
 		return "", err
 	}
@@ -120,7 +120,7 @@ func (s *Store) Stats(ctx context.Context) (string, error) {
 	if err = rows.Err(); err != nil {
 		return "", err
 	}
-	if err = s.reader.QueryRowContext(ctx, `SELECT coalesce(sum((SELECT clicks FROM publication_metrics WHERE publication_id=p.id ORDER BY collected_at DESC,id DESC LIMIT 1)),0) FROM publications p WHERE status='PUBLISHED'`).Scan(&clicks); err != nil {
+	if err = s.reader.QueryRowContext(ctx, `SELECT coalesce(sum((SELECT clicks FROM publication_metrics WHERE publication_id=p.id ORDER BY collected_at DESC,id DESC LIMIT 1)),0) FROM publications p WHERE status='PUBLISHED' AND studio_visibility='public'`).Scan(&clicks); err != nil {
 		return "", err
 	}
 	health, err := s.Health(ctx, "")

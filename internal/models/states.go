@@ -59,7 +59,8 @@ const (
 type PublicationStatus string
 
 const (
-	PubDraft          PublicationStatus = "DRAFT_UPLOADED"
+	PubCancelled PublicationStatus = "CANCELLED"
+ PubDraft          PublicationStatus = "DRAFT_UPLOADED"
 	PubActionRequired PublicationStatus = "ACTION_REQUIRED"
 	PubScheduled      PublicationStatus = "SCHEDULED"
 	PubPublishing     PublicationStatus = "PUBLISHING"
@@ -109,7 +110,8 @@ var variantTransitions = map[VariantStatus][]VariantStatus{
 }
 
 var publicationTransitions = map[PublicationStatus][]PublicationStatus{
-	PubScheduled:  {PubPublishing, PubExported, PubFailed, PubNeedsHuman, PubSuperseded},
+	PubActionRequired: {PubPublished,PubScheduled,PubCancelled},
+ PubScheduled:  {PubPublishing, PubExported, PubFailed, PubNeedsHuman, PubSuperseded},
 	PubPublishing: {PubDraft, PubActionRequired, PubPublished, PubScheduled, PubFailed, PubNeedsHuman, PubQuarantine},
 	PubExported:   {PubPublishing, PubPublished, PubSuperseded},
 	PubPublished:  {PubSuperseded},

@@ -48,7 +48,7 @@ FW.statusClass = function (s) {
   s = String(s || '');
   if (/^(FAILED|QUARANTINE|NEEDS_HUMAN|BANNED|ACTION_REQUIRED|SHADOWBAN_SUSPECTED|FAIL)$/.test(s)) return 'bad';
   if (/ING$|^RUNNING$|^BUSY$/.test(s)) return 'run';
-  if (/^(PENDING|SCHEDULED|REVIEW_BUFFER|NEW|PAUSED|WARMING_UP|COOLDOWN|WARN|OFFLINE)$/.test(s)) return 'wait';
+  if (/^(PENDING|SCHEDULED|REVIEW_BUFFER|NEW|PAUSED|WARMING_UP|COOLDOWN|CANCELLED|UNKNOWN|WARN|OFFLINE)$/.test(s)) return 'wait';
   if (s) return 'ok';
   return '';
 };

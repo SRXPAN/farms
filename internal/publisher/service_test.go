@@ -89,7 +89,7 @@ func TestPublish(t *testing.T) {
 			calls := 0
 			s.execute = func(ctx context.Context, _ string, q request) (outcome, error) {
 				calls++
-				if q.visibility != tc.vis || q.id != pub || filepath.Base(q.profile) != id {
+				if q.handle!="@test" || q.visibility != tc.vis || q.id != pub || filepath.Base(q.profile) != id {
 					t.Fatal("request")
 				}
 				return outcome{state: tc.state, link: tc.url}, q.commit(ctx)
@@ -129,19 +129,40 @@ func TestBreaker(t *testing.T) {
 		if err := os.WriteFile(q.shot, []byte("png"), 0600); err != nil {
 			t.Fatal(err)
 		}
-		return outcome{state: "ACTION_REQUIRED", shot: q.shot}, nil
+		return outcome{state: "ACTION_REQUIRED",code:"CAPTCHA", shot: q.shot}, nil
 	}
 	if _, e := s.Run(ctx, Options{}); e == nil {
 		t.Fatal("expected breaker")
 	}
 	a, e := s.Store.PublisherAccount(ctx, id)
 	rows, _ := s.Store.ListBrowserPublications(ctx, "ACTION_REQUIRED")
-	if e != nil || len(rows) != 1 || a.Session != "ACTION_REQUIRED" || a.Screenshot == "" || len(n.messages) != 1 || !strings.Contains(n.messages[0], a.Screenshot) || !strings.Contains(n.messages[0], id) {
+	if e != nil || len(rows) != 1 || rows[0].ErrorCode==nil || *rows[0].ErrorCode!="CAPTCHA" || a.Session != "ACTION_REQUIRED" || a.Screenshot == "" || len(n.messages) != 1 || !strings.Contains(n.messages[0], a.Screenshot) || !strings.Contains(n.messages[0], id) {
 		t.Fatal(a, e, n)
 	}
 	if r, e := s.Run(ctx, Options{}); e != nil || r.Due != 0 || len(n.messages) != 1 {
 		t.Fatal(r, e)
 	}
+}
+
+func TestBadProxyDoesNotAbortBatch(t *testing.T){
+ ctx:=context.Background()
+ s,good,pub:=fixture(t,"youtube")
+ rows,err:=s.Store.ListBrowserPublications(ctx,"SCHEDULED")
+ if err!=nil||len(rows)!=1{t.Fatal(err)}
+ old:=s.now().AddDate(0,0,-20)
+ bad,err:=s.Store.CreateAccount(ctx,db.PlatformAccount{BrandID:rows[0].BrandID,Handle:"@other",Platform:"tiktok",MaxPostsPerDay:1},old)
+ if err!=nil{t.Fatal(err)}
+ if err=s.Store.ConfigurePublisher(ctx,bad.ID,db.PublisherSettings{Mode:"camoufox",ProxyKey:"PROXY_BROKEN"});err!=nil{t.Fatal(err)}
+ if err=s.Store.SetSession(ctx,bad.ID,"ACTIVE","");err!=nil{t.Fatal(err)}
+ t.Setenv("PROXY_BROKEN","http://never-log-this@bad:0")
+ _,_,err=s.Store.CreateOrGetPublication(ctx,db.Publication{VariantID:rows[0].VariantID,AccountID:bad.ID,Platform:"tiktok",ScheduledAt:db.FormatTime(old)},old)
+ if err!=nil{t.Fatal(err)}
+ s.execute=func(ctx context.Context,_ string,q request)(outcome,error){
+ if q.id!=pub || filepath.Base(q.profile)!=good {t.Fatal("wrong account")}
+ return outcome{state:"PUBLISHED",link:"https://www.youtube.com/shorts/dQw4w9WgXcQ"},q.commit(ctx)
+ }
+ r,err:=s.Run(ctx,Options{})
+ if r.Blocked!=1 ||r.Published!=1 ||err==nil||!strings.Contains(err.Error(),"PROXY_ERROR")||strings.Contains(err.Error(),"never-log-this"){t.Fatal(r,err)}
 }
 
 func TestLimits(t *testing.T) {
@@ -194,7 +215,8 @@ func TestProxy(t *testing.T) {
 func TestCrashAfterCommitNeverReplays(t *testing.T) {
 	ctx := context.Background()
 	s, id, pub := fixture(t, "youtube")
-	ok, err := s.Store.ClaimJob(ctx, db.TablePublications, pub, "SCHEDULED", "PUBLISHING", "lost", s.now())
+	p:=db.Publication{ID:pub,AccountID:id,Platform:"youtube",Status:"SCHEDULED"}
+ ok,err:=s.Store.ClaimDelivery(ctx,p,"unlisted","lost",s.now())
 	if err != nil || !ok {
 		t.Fatal(err)
 	}
@@ -207,9 +229,17 @@ func TestCrashAfterCommitNeverReplays(t *testing.T) {
 	}
 	rows, e := s.Store.ListBrowserPublications(ctx, "ACTION_REQUIRED")
 	a, err := s.Store.PublisherAccount(ctx, id)
-	if e != nil || err != nil || len(rows) != 1 || rows[0].CommitPointReached != 1 || a.Session != "ACTION_REQUIRED" {
+	if e != nil || err != nil || len(rows) != 1 || rows[0].Visibility!="unlisted" || rows[0].CommitPointReached != 1 || a.Session != "ACTION_REQUIRED" {
 		t.Fatal(rows, e, err, a)
-	}
+ }
+ if err=s.Store.ResolvePublication(ctx,pub,"retry","","",s.now());err!=nil{t.Fatal(err)}
+ if r,e:=s.Run(ctx,Options{});e!=nil||r.Due!=0{t.Fatal(r,e)}
+ if err=s.Store.SetSession(ctx,id,"ACTIVE","");err!=nil{t.Fatal(err)}
+ s.execute=func(ctx context.Context,_ string,q request)(outcome,error){
+ if q.visibility!="unlisted"{t.Fatal("lost original visibility")}
+ return outcome{state:"PUBLISHED",link:"https://www.youtube.com/shorts/dQw4w9WgXcQ"},q.commit(ctx)
+ }
+ if r,e:=s.Run(ctx,Options{});e!=nil||r.Published!=1{t.Fatal(r,e)}
 }
 
 func TestExportedOnlyWithExplicitSelection(t *testing.T) {

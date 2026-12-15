@@ -94,7 +94,13 @@ func growthCLI(args []string, out, stderr io.Writer) int {
 		return 0
 	}
 	_ = toolchain.Resolve(abs).ActivateProcess()
-	store, lock, err := openMigratedStore(ctx, abs, "data/factory.db", false)
+	var owner *db.DaemonLock
+ if cmd=="daemon"{
+ owner,err=server.LockScheduler(abs)
+ if err!=nil{return fail(err)}
+ defer owner.Release()
+ }
+ store, lock, err := openMigratedStore(ctx, abs, "data/factory.db", false)
 	if err != nil {
 		return fail(err)
 	}
@@ -112,7 +118,7 @@ func growthCLI(args []string, out, stderr io.Writer) int {
 		if fs.NArg() != 0 {
 			return 2
 		}
-		srv, e := server.New(server.Options{Root: abs, EnvPath: path, Store: store, LockPath: lock, Logger: logger, Version: Version})
+		srv, e := server.New(server.Options{Owner:owner,Root: abs, EnvPath: path, Store: store, LockPath: lock, Logger: logger, Version: Version})
 		if e != nil {
 			return fail(e)
 		}

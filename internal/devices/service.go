@@ -141,7 +141,9 @@ func (s *Service) DumpUI(ctx context.Context, idOrSerial string) (DumpResult, er
 
 // Publish locks a physical device exclusively and executes the adb_android profile flow.
 func (s *Service) Publish(ctx context.Context, req PublishRequest) (PublishOutcome, error) {
-	root, pools, execFn, now := s.initDefaults()
+ androidCfg,err:=s.Config.AndroidPublisher()
+ if err!=nil{return PublishOutcome{},err}
+ 	root, pools, execFn, now := s.initDefaults()
 	adbBin, _ := ToolAvailability(root, s.Config)
 	if adbBin == "" && s.Execute == nil {
 		return PublishOutcome{State: "ACTION_REQUIRED", Reason: "ADB не встановлено"}, errors.New("ADB не встановлено")
@@ -170,10 +172,7 @@ func (s *Service) Publish(ctx context.Context, req PublishRequest) (PublishOutco
 		}
 	}()
 
-	androidCfg, err := s.Config.Android()
-	if err != nil {
-		androidCfg = config.Android{MinBatteryPct: 15, MaxTempC: 43}
-	}
+
 	payload := map[string]any{
 		"action":           "publish",
 		"serial":           dev.Serial,
@@ -198,6 +197,11 @@ func (s *Service) Publish(ctx context.Context, req PublishRequest) (PublishOutco
 	xmlPath, _ := data["xml_path"].(string)
 	reason, _ := data["reason"].(string)
 	link, _ := data["published_url"].(string)
+ if status=="PUBLISHED" && runErr==nil {
+ link,err=db.PostURL(req.Platform,req.AccountHandle,link)
+ if err!=nil || req.Visibility=="draft" {status="ACTION_REQUIRED"; reason="Перевірте фактичний результат на пристрої та підтвердьте URL вручну"}
+ }
+ if status=="DRAFT_UPLOADED" && req.Visibility!="draft" {status="ACTION_REQUIRED";reason="Перевірте видимість на пристрої"}
 
 	if status == "HARDWARE_PAUSED" {
 		if reason == "" {

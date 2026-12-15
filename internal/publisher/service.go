@@ -102,7 +102,7 @@ func (s Service) makeRequest(a db.PublisherAccount, id, action string) (request,
 			return request{}, errors.New("небезпечний шлях профілю або логів")
 		}
 	}
-	return request{id: id, action: action, profile: profile, platform: a.Platform, proxy: raw, shot: shot, visibility: a.Visibility}, nil
+	return request{handle:a.Handle,id: id, action: action, profile: profile, platform: a.Platform, proxy: raw, shot: shot, visibility: a.Visibility}, nil
 }
 
 func (s Service) Login(ctx context.Context, id string) error {
@@ -124,13 +124,13 @@ func (s Service) Login(ctx context.Context, id string) error {
 		if err = s.Store.SetSession(context.WithoutCancel(ctx), id, "ACTION_REQUIRED", res.shot); err != nil {
 			return err
 		}
-		return s.alert(ctx, id, res.shot)
+		return s.alert(ctx, id, res.shot,res.code)
 	}
 	return s.Store.SetSession(ctx, id, "ACTIVE", "")
 }
 
-func (s Service) alert(ctx context.Context, id, shot string) error {
-	msg := "ACTION_REQUIRED · " + id + " · перевірте сесію і результат у Studio"
+func (s Service) alert(ctx context.Context, id, shot,code string) error {
+ msg := "ACTION_REQUIRED · "+browserCode(code)+" · " + id + " · перевірте сесію і результат у Studio"
 	if shot != "" {
 		msg += " · " + shot
 	}
@@ -208,6 +208,7 @@ func (s Service) Run(ctx context.Context, o Options) (Report, error) {
 			return r, err
 		}
 		vis := o.Visibility
+ if vis==""{vis=p.Visibility}
 		if vis == "" {
 			vis = a.Visibility
 		}
@@ -231,7 +232,9 @@ func (s Service) Run(ctx context.Context, o Options) (Report, error) {
 			}
 		} else {
 			if _, err = proxy(s.Config, a); err != nil {
-				return r, err
+ r.Blocked++
+ problems=append(problems,fmt.Errorf("%s · PROXY_ERROR · %w",a.ID,err))
+ continue
 			}
 		}
 		r.Due++
@@ -259,7 +262,7 @@ func (s Service) Run(ctx context.Context, o Options) (Report, error) {
 			r.Published++
 		}
 	}
-	if o.Publication != "" && r.Due == 0 {
+	if o.Publication != "" && r.Due == 0 && len(problems)==0 {
 		return r, errors.New("немає доступної публікації")
 	}
 	return r, errors.Join(problems...)

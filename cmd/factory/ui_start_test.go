@@ -11,7 +11,19 @@ import (
 	"strings"
 	"sync/atomic"
 	"testing"
+ "farms/internal/server"
 )
+
+func TestUILockBeforeMigration(t *testing.T) {
+ root:=t.TempDir()
+ lock,err:=server.LockScheduler(root)
+ if err!=nil{t.Fatal(err)}
+ defer lock.Release()
+ var out bytes.Buffer
+ code:=run([]string{"ui","--addr","127.0.0.1:0","--root",root,"--no-browser"},&out,&out,testLogger())
+ if code!=1 || !strings.Contains(out.String(),"scheduler.lock")||strings.Contains(out.String(),"Visual Workbench"){t.Fatal(code,out.String())}
+ if _,err:=os.Stat(filepath.Join(root,"data","factory.db"));!os.IsNotExist(err){t.Fatal("second UI opened DB",err)}
+}
 
 func TestUIRoot(t *testing.T) {
 	root := t.TempDir()
@@ -50,7 +62,7 @@ func TestUIReopen(t *testing.T) {
 			http.NotFound(w, r)
 			return
 		}
-		_ = json.NewEncoder(w).Encode(map[string]string{"version": Version, "workbench_instance": id})
+		_ = json.NewEncoder(w).Encode(map[string]string{"version": Version, "workbench_instance": id,"git_commit":server.Build().Commit})
 	}))
 	defer ts.Close()
 	var out bytes.Buffer
