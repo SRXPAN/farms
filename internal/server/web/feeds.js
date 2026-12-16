@@ -1,119 +1,197 @@
 'use strict';
-(function () {
-  const { el, api } = FW;
+(() => {
+  const { el, box, row, btn, small, badge, pill, data: D } = FW;
+
   const PROVIDERS = [
     ['gamerpower', 'GamerPower (роздачі ігор)'],
-    ['steam_news', 'Steam News (AppID)'],
-    ['hackernews', 'Hacker News (AI/Tech)'],
-    ['reddit_json', 'Reddit (.json сабредіт)'],
-    ['google_trends_rss', 'Google Trends RSS (GEO)'],
+    ['steam_news', 'Steam News (новини гри за AppID)'],
+    ['hackernews', 'Hacker News (AI та технології)'],
+    ['reddit_json', 'Reddit (сабредіт)'],
+    ['google_trends_rss', 'Google Trends RSS (тренди країни)']
   ];
 
-  async function renderFeeds() {
-    const box = document.getElementById('feeds-card');
-    if (!box) return;
-    try {
-      const [data, brands] = await Promise.all([api('GET', '/api/feeds'), api('GET', '/api/brands')]);
-      const brandOpts = (brands || []).map((b) => el('option', { value: b.id, text: b.name + ' (' + b.language + ')' }));
-      const selBrand = el('select', { name: 'brand_id', required: true }, ...brandOpts);
-      const selProv = el('select', { name: 'provider', required: true }, ...PROVIDERS.map(([v, t]) => el('option', { value: v, text: t })));
-      const inpTarget = el('input', { name: 'target', placeholder: 'Target (напр. 730, artificial, pc)' });
-      const inpGeo = el('input', { name: 'geo', value: 'US', maxlength: 2, class: 'count-input', placeholder: 'GEO' });
-      const addBtn = el('button', { class: 'btn small', type: 'submit', text: 'Додати фід' });
-      const pollBtn = el('button', { class: 'btn small primary', type: 'button', text: 'Опитати фіди' });
+  FW.feedForm = onDone => FW.withBrand(async () => {
+    const d = FW.drawer('Нова авто-стрічка новин');
+    const brandSel = FW.select('brand_id', D.brands.map(b => [b.id, b.name + ' · ' + FW.label(b.language, b.language)]), null, { required: true });
+    const provSel = FW.select('provider', PROVIDERS, 'hackernews', { required: true });
+    const targetInput = FW.input('target', '', { maxlength: 64, placeholder: 'Напр. artificial або 730' });
+    const geoInput = FW.input('geo', 'US', { maxlength: 2, required: true, pattern: '[A-Za-z]{2}', placeholder: 'US' });
+    const intervalInput = FW.number('poll_interval_min', 180, 15, 10080);
 
-      const form = el('form', { class: 'row wrap' }, selBrand, selProv, inpTarget, inpGeo, addBtn, pollBtn);
-      form.onsubmit = async (e) => {
-        e.preventDefault();
-        await FW.busy(addBtn, async () => {
-          await api('POST', '/api/feeds', {
-            brand_id: selBrand.value,
-            provider: selProv.value,
-            target: inpTarget.value.trim(),
-            geo: inpGeo.value.trim().toUpperCase() || 'US',
-            poll_interval_min: 180,
-          });
-          FW.toast('Фід додано');
-          renderFeeds();
-        });
-      };
-      pollBtn.onclick = async () => {
-        await FW.busy(pollBtn, async () => {
-          const rep = await api('POST', '/api/feeds/poll', { auto_draft: false });
-          FW.toast('Опитано: ' + rep.polled + ', нових: ' + rep.added);
-          renderFeeds();
-        });
-      };
+    const syncProvider = () => {
+      const p = provSel.value;
+      const isTrends = p === 'google_trends_rss';
+      targetInput.disabled = isTrends;
+      targetInput.required = p === 'steam_news' || p === 'reddit_json';
+      if (isTrends) targetInput.value = '';
+      targetInput.placeholder = {
+        steam_news: 'Числовий Steam AppID, напр. 730',
+        reddit_json: 'Назва сабредіту, напр. artificial',
+        google_trends_rss: 'Для Google Trends ціль не потрібна',
+        gamerpower: 'Необов’язково: pc, steam, epic-games',
+        hackernews: 'Необов’язково: ключове слово фільтру'
+      }[p] || '';
+    };
+    provSel.addEventListener('change', syncProvider);
+    syncProvider();
 
-      const feedTbl = FW.table([
-        { label: 'Бренд', render: (f) => el('span', { class: 'mono', text: f.brand_id }) },
-        { label: 'Джерело', render: (f) => f.provider + (f.target ? ' · ' + f.target : '') + ' (' + f.geo + ')' },
-        { label: 'Статус', render: (f) => FW.badge(f.status) },
-        { label: 'Останній опрос', render: (f) => FW.fmtTime(f.last_polled_at) || '—' },
-        { label: 'Помилка', cls: 'err', render: (f) => f.last_error || '' },
-        {
-          label: '', render: (f) => el('div', { class: 'row' },
-            el('button', {
-              class: 'btn small ghost', text: f.status === 'ACTIVE' ? 'Пауза' : 'Активувати',
-              onclick: async () => {
-                await api('PUT', '/api/feeds/' + f.id, { status: f.status === 'ACTIVE' ? 'PAUSED' : 'ACTIVE' });
-                renderFeeds();
-              },
-            }),
-            el('button', {
-              class: 'btn small ghost', text: 'Видалити',
-              onclick: async () => {
-                await api('DELETE', '/api/feeds/' + f.id);
-                renderFeeds();
-              },
-            }),
-          ),
-        },
-      ], data.feeds || [], 'Додайте безкоштовний фід трендів/новин ($0), щоб отримувати свіжі інфоприводи.');
+    FW.form(d, 'Додати стрічку', async v => {
+      const created = await FW.send('feeds', {
+        brand_id: v.brand_id,
+        provider: v.provider,
+        target: targetInput.disabled ? '' : (v.target || ''),
+        geo: (v.geo || 'US').toUpperCase(),
+        poll_interval_min: Number(v.poll_interval_min) || 180
+      }, 'Стрічку новин додано');
+      if (onDone) setTimeout(() => onDone(created), 0);
+    },
+    FW.field('Бренд', brandSel, 'Ідеї зі стрічки створюватимуть теми саме для цього бренду.'),
+    FW.field('Джерело новин', provSel),
+    FW.field('Ціль або фільтр', targetInput, 'Для Steam — AppID, для Reddit — назва сабредіту, для Google Trends залишайте порожнім.'),
+    FW.field('Регіон (GEO)', geoInput, 'Дволітерний код країни: US, UA, PL, DE тощо.'),
+    FW.advanced(FW.field('Інтервал опитування (хв)', intervalInput, 'Як часто перевіряти нові події (від 15 хвилин до 7 днів).')));
+  });
 
-      const itemsTbl = FW.table([
-        { label: 'Джерело', render: (it) => it.provider },
-        {
-          label: 'Інфопривід', render: (it) => it.url
-            ? el('a', { href: it.url, target: '_blank', rel: 'noopener', text: it.title })
-            : it.title,
-        },
-        { label: 'Статус', render: (it) => FW.badge(it.status) },
-        {
-          label: '', render: (it) => it.status === 'PROMOTED'
-            ? el('span', { class: 'muted small mono', text: it.topic_id || 'PROMOTED' })
-            : el('div', { class: 'row' },
-              el('button', {
-                class: 'btn small', text: 'У чернетку теми',
-                onclick: async () => {
-                  await api('POST', '/api/feeds/items/' + it.id + '/promote');
-                  FW.toast('Створено чернетку теми');
-                  renderFeeds();
-                  if (FW.tabs.topics) FW.tabs.topics();
-                },
-              }),
-              el('button', {
-                class: 'btn small ghost', text: 'Сховати',
-                onclick: async () => {
-                  await api('POST', '/api/feeds/items/' + it.id + '/dismiss');
-                  renderFeeds();
-                },
-              }),
-            ),
-        },
-      ], (data.items || []).slice(0, 15), 'Натисніть «Опитати фіди», щоб підтягнути свіжі події.');
+  FW.channelForm = onDone => FW.withBrand(async () => {
+    const d = FW.drawer('Новий канал-донор');
+    const brandSel = FW.select('brand_id', D.brands.map(b => [b.id, b.name + ' · ' + FW.label(b.language, b.language)]), null, { required: true });
+    FW.form(d, 'Додати канал', async v => {
+      const created = await FW.send('channels', {
+        brand_id: v.brand_id,
+        url: v.url,
+        poll_interval_min: Number(v.poll_interval_min) || 180
+      }, 'Канал-донор додано');
+      if (onDone) setTimeout(() => onDone(created), 0);
+    },
+    FW.field('Бренд', brandSel),
+    FW.field('HTTPS-адреса каналу', FW.input('url', '', {
+      type: 'url', required: true, placeholder: 'https://www.youtube.com/@channel'
+    }), 'Посилання на канал YouTube (@handle або /channel/...) чи TikTok (@handle).'),
+    FW.advanced(FW.field('Інтервал перевірки (хв)', FW.number('poll_interval_min', 180, 5, 10080),
+      'Від 5 хвилин до 7 днів.')));
+  });
 
-      box.replaceChildren(
-        el('div', { class: 'card-head' }, el('h2', { text: 'Авто-інфоприводи та тренди ($0 Open-Source Feeds)' })),
-        form,
-        feedTbl,
-        el('h3', { text: 'Свіжі події' }),
-        itemsTbl,
-      );
-    } catch (err) {
-      box.replaceChildren(el('p', { class: 'err', text: 'Фіди: ' + err.message }));
-    }
+  function feedRow(f) {
+    const active = f.status === 'ACTIVE';
+    const title = FW.label(f.provider) + (f.target ? ' · ' + f.target : '') + ' (' + (f.geo || 'US') + ')';
+    const meta = [
+      FW.brandName(f.brand_id),
+      'Кожні ' + (f.poll_interval_min || 180) + ' хв',
+      f.last_polled_at ? 'Опитано ' + FW.date(f.last_polled_at) : 'Ще не опитувалась'
+    ].join(' · ');
+
+    const toggle = () => FW.act('feeds/' + f.id, { status: active ? 'PAUSED' : 'ACTIVE' },
+      active ? 'Стрічку поставлено на паузу' : 'Стрічку відновлено', 'PUT');
+    const remove = async () => {
+      if (!await FW.confirm('Видалити стрічку?', 'Стрічку «' + title + '» буде видалено зі списку моніторингу.', 'Видалити', true)) return;
+      await FW.act('feeds/' + f.id, undefined, 'Стрічку видалено', 'DELETE');
+    };
+
+    return box('stack tight',
+      box('split',
+        box('grow',
+          row(el('strong', {}, title), badge(f.status), !f.brand_active && pill('Бренд на паузі', 'warn')),
+          small(meta)),
+        row(
+          btn(active ? 'Пауза' : 'Відновити', toggle, active ? 'pause' : 'play', 'small'),
+          btn('Видалити', remove, 'trash', 'small ghost'))),
+      f.last_error && FW.callout(FW.errorText(f.last_error), 'bad', 'alert'),
+      FW.ids({ Стрічка: f.id, Бренд: f.brand_id }));
   }
 
-  FW.feeds = renderFeeds;
+  function feedItemRow(it) {
+    const titleNode = it.url
+      ? (FW.link(it.url, it.title) || el('strong', {}, it.title))
+      : el('strong', {}, it.title);
+    const meta = [
+      FW.label(it.provider),
+      FW.brandName(it.brand_id),
+      FW.date(it.published_at || it.created_at)
+    ].join(' · ');
+    const promote = () => FW.act('feeds/items/' + it.id + '/promote', {}, t => 'Створено тему «' + t.query + '»');
+    const dismiss = () => FW.act('feeds/items/' + it.id + '/dismiss', {}, 'Подію приховано');
+
+    return box('stack tight',
+      box('split',
+        box('grow',
+          row(titleNode, badge(it.status)),
+          small(meta),
+          it.summary && el('small', { class: 'clamp' }, it.summary)),
+        it.status === 'PROMOTED'
+          ? btn('До тем', () => FW.go('topics'), 'bulb', 'small')
+          : row(
+            btn('У чернетку теми', promote, 'bulb', 'small primary'),
+            btn('Сховати', dismiss, 'close', 'small ghost'))),
+      FW.ids({ Подія: it.id, Тема: it.topic_id }));
+  }
+
+  FW.renderFeeds = async subnav => {
+    await FW.load('feeds brands');
+    const feeds = D.feeds?.feeds || [];
+    const items = (D.feeds?.items || []).slice(0, 25);
+
+    const feedsSection = feeds.length
+      ? box('card stack', FW.h('Підключені стрічки', small(feeds.length + ' шт.')), box('list', feeds.map(feedRow)))
+      : FW.empty('rss', 'Авто-стрічок ще немає', 'Підключіть безкоштовні джерела новин і трендів, щоб знаходити інфоприводи для нових тем.',
+        FW.primary('Додати першу стрічку', () => FW.feedForm()));
+
+    const itemsSection = items.length
+      ? box('card stack', FW.h('Свіжі інфоприводи', small('Останні ' + items.length)), box('list', items.map(feedItemRow)))
+      : box('card', FW.empty('compass', 'Свіжих подій поки немає', 'Натисніть «Опитати фіди», щоб завантажити актуальні новини.'));
+
+    const poll = async () => {
+      const rep = await FW.act('feeds/poll', { auto_draft: false });
+      FW.toast('Опитано стрічок: ' + (rep.polled ?? 0) + ', нових подій: ' + (rep.added ?? 0));
+    };
+
+    return {
+      tools: [btn('Опитати фіди', poll, 'refresh'), FW.primary('Додати стрічку', () => FW.feedForm())],
+      body: FW.stack(subnav, feedsSection, itemsSection)
+    };
+  };
+
+  function channelRow(c) {
+    const cleanUrl = String(c.channel_url || '').replace(/^https:\/\/(www\.)?/, '');
+    const titleNode = FW.link(c.channel_url, cleanUrl) || el('strong', {}, cleanUrl);
+    const meta = [
+      FW.brandName(c.brand_id),
+      'Кожні ' + (c.poll_interval_min || 180) + ' хв',
+      c.last_polled_at ? 'Перевірено ' + FW.date(c.last_polled_at) : 'Ще не перевірявся',
+      c.retry_at && 'Повтор ' + FW.date(c.retry_at)
+    ].filter(Boolean).join(' · ');
+
+    const toggle = () => FW.act('channels/' + c.id, { status: c.paused ? 'ACTIVE' : 'PAUSED' },
+      c.paused ? 'Моніторинг каналу відновлено' : 'Канал поставлено на паузу', 'PUT');
+    const remove = async () => {
+      if (!await FW.confirm('Видалити канал-донор?', 'Канал ' + cleanUrl + ' буде видалено з моніторингу.', 'Видалити', true)) return;
+      await FW.act('channels/' + c.id, undefined, 'Канал видалено', 'DELETE');
+    };
+
+    return box('stack tight',
+      box('split',
+        row(FW.logo(c.platform, 20), box('grow',
+          row(titleNode, badge(c.status), !c.brand_active && pill('Бренд на паузі', 'warn'),
+            c.poll_failures > 0 && pill('Збоїв: ' + c.poll_failures, 'bad')),
+          small(meta))),
+        row(
+          btn(c.paused ? 'Відновити' : 'Пауза', toggle, c.paused ? 'play' : 'pause', 'small'),
+          btn('Видалити', remove, 'trash', 'small ghost'))),
+      FW.ids({ Канал: c.id, Бренд: c.brand_id }));
+  }
+
+  FW.renderChannels = async subnav => {
+    await FW.load('channels brands');
+    const channels = D.channels || [];
+    const body = channels.length
+      ? box('card stack', FW.h('Моніторинг каналів-донорів', small(channels.length + ' шт.')), box('list', channels.map(channelRow)))
+      : FW.empty('channels', 'Каналів-донорів ще немає', 'Додайте канал YouTube або TikTok — ферма стежитиме за новими відео для нарізки.',
+        FW.primary('Додати перший канал', () => FW.channelForm()));
+    return {
+      tools: [
+        btn('Перевірити канали', () => FW.act('channels/poll', {}, 'Перевірку каналів запущено'), 'refresh'),
+        FW.primary('Додати канал', () => FW.channelForm())
+      ],
+      body: FW.stack(subnav, body)
+    };
+  };
 })();

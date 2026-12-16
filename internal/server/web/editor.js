@@ -1,62 +1,139 @@
 'use strict';
-(function () {
-  const { api, el, action } = FW;
-  const modal = document.getElementById('story-editor');
+(() => {
+  const { el, box, row, stack, btn, badge, callout, small, icon, ids } = FW;
 
-  function sceneRow(scene, i, choices) {
-    const text = el('textarea', { rows: 3, required: true, maxlength: 1500, text: scene.narration });
-    const image = el('img', { alt: 'Шот сцени ' + (i + 1) });
-    const select = el('select', { required: true, 'aria-label': 'Шот сцени ' + (i + 1) },
-      el('option', { value: '', text: 'Виберіть чистий шот' }),
-      choices.map(c => el('option', { value: c.id, text: c.id + ' · ' + FW.fmtSec(c.duration_ms / 1000) + ' · ' + (c.tags || []).join(', ') })));
-    select.value = scene.shot_id;
-    select.onchange = () => {
-      image.hidden = !select.value;
-      if (select.value) image.src = '/media/shot/' + encodeURIComponent(select.value) + '/thumb';
-      scene.shot_id = select.value;
-    };
-    select.onchange();
-    text.oninput = () => { scene.narration = text.value; };
-    return el('div', { class: 'scene' }, el('div', {}, image, select),
-      el('label', {}, 'Сцена ' + (i + 1) + ' · озвучка', text));
+  function pickShotDrawer(sceneIndex, scenes, choices, onSelect) {
+    const picker = FW.drawer('Виберіть кадр · сцена ' + (sceneIndex + 1), 'wide');
+    const currentId = scenes[sceneIndex].shot_id;
+    const usedAt = new Map();
+    scenes.forEach((s, idx) => { if (idx !== sceneIndex && s.shot_id) usedAt.set(s.shot_id, idx + 1); });
+
+    const grid = box('shot-picker-grid', choices.map(c => {
+      const active = c.id === currentId;
+      const usedScene = usedAt.get(c.id);
+      const cls = 'shot-choice' + (active ? ' active' : usedScene ? ' used' : '');
+      const status = active
+        ? badge('ACTIVE', 'Обрано')
+        : usedScene
+          ? badge('PENDING', 'У сцені ' + usedScene)
+          : null;
+      return el('button', {
+        type: 'button', class: cls,
+        onclick: () => { onSelect(c); picker.close(); }
+      },
+      el('img', { loading: 'lazy', src: '/media/shot/' + encodeURIComponent(c.id) + '/thumb', alt: 'Кадр ' + (c.tags || []).join(', ') }),
+      row(small(FW.duration((c.duration_ms || 0) / 1000)), status),
+      small((c.tags || []).slice(0, 4).join(', ') || 'Без тегів'));
+    }));
+
+    picker.body.append(
+      small('Натисніть на кадр, щоб підставити його у сцену. Повторювати кадри в одному ролику не можна.'),
+      grid
+    );
   }
 
-  async function open(v) {
-    const path = '/api/variants/' + v.id + '/storyboard';
-    const { edit, angle, choices } = await api('GET', path);
-    document.querySelector('#preview video')?.pause();
-    const hook = el('input', { value: edit.hook_text, required: true, maxlength: 300 });
-    const caption = el('textarea', { text: edit.caption_text, rows: 2, required: true, maxlength: 2200 });
-    const problem = el('div', { class: 'err', role: 'alert' });
-    const submit = el('button', { class: 'btn primary', text: 'Зберегти та перерендерити' });
-    const close = action('Закрити', () => modal.close());
-    const form = el('form', {},
-      el('header', { class: 'card-head' }, el('div', {}, el('h2', { id: 'story-title', text: 'Кадрівка · ' + angle }),
-        el('div', { class: 'muted small', text: v.brand_name + ' · ' + v.id })), close),
-      el('div', { class: 'story-fields' }, el('label', {}, 'Хук', hook), el('label', {}, 'Підпис', caption)),
-      el('p', { class: 'muted small', text: 'Виберіть різні чисті шоти. Рендер замінить прев’ю лише цього варіанта.' }),
-      edit.scenes.map((sc, i) => sceneRow(sc, i, choices)),
-      el('footer', { class: 'card-head' }, problem, submit));
-    form.onsubmit = async e => {
-      e.preventDefault();
-      if (new Set(edit.scenes.map(s => s.shot_id)).size !== edit.scenes.length) {
-        problem.textContent = 'Повтор шоту. Виберіть різні кадри.'; return;
+  function sceneCard(sc, i, scenes, choices) {
+    const preview = box('scene-preview');
+    const meta = small();
+    let playing = false;
+    const playBtn = btn('Переглянути', () => toggleVideo(), 'play', 'small ghost');
+
+    function renderMedia() {
+      const shotId = sc.shot_id;
+      const info = choices.find(c => c.id === shotId);
+      meta.textContent = info
+        ? [FW.duration((info.duration_ms || 0) / 1000), (info.tags || []).slice(0, 3).join(', ')].filter(Boolean).join(' · ')
+        : 'Кадр не вибрано';
+      if (!shotId) {
+        preview.replaceChildren(box('thumb-placeholder', icon('film', 22), small('Не вибрано')));
+        return;
       }
-      problem.textContent = '';
-      submit.disabled = true;
-      try {
-        const run = await api('PUT', path, { ...edit, hook_text: hook.value, caption_text: caption.value });
-        modal.close();
-        FW.track(run);
-      } catch (err) { problem.textContent = err.message; }
-      finally { submit.disabled = false; }
-    };
-    modal.replaceChildren(form);
-    modal.showModal();
+      const enc = encodeURIComponent(shotId);
+      if (playing) {
+        preview.replaceChildren(el('video', { src: '/media/shot/' + enc + '/video', muted: true, loop: true, playsinline: true, autoplay: true }));
+        playBtn.replaceChildren(icon('pause', 16), 'Стоп');
+      } else {
+        preview.replaceChildren(el('img', { src: '/media/shot/' + enc + '/thumb', alt: 'Сцена ' + (i + 1) }));
+        playBtn.replaceChildren(icon('play', 16), 'Переглянути');
+      }
+    }
+
+    function toggleVideo() {
+      if (!sc.shot_id) return;
+      playing = !playing;
+      renderMedia();
+    }
+
+    renderMedia();
+
+    const changeBtn = btn('Замінити кадр', () => {
+      pickShotDrawer(i, scenes, choices, chosen => {
+        sc.shot_id = chosen.id;
+        playing = false;
+        renderMedia();
+      });
+    }, 'image', 'small');
+
+    const narration = FW.area('narration_' + i, sc.narration, 3, {
+      required: true, maxlength: 1500,
+      oninput: e => { sc.narration = e.target.value; }
+    });
+
+    return box('scene-card',
+      box('scene-media', preview, meta, row(playBtn, changeBtn)),
+      stack(
+        FW.field('Сцена ' + (i + 1) + ' · текст озвучки', narration,
+          'Озвучка автоматично синхронізується з обраним кадром під час монтажу.')
+      ));
   }
 
-  FW.openStory = open;
-  FW.editButton = v => v.recipe_id === 'topic_autopilot' && !v.publication_id &&
-    ['MUTATED', 'REVIEW_BUFFER', 'READY'].includes(v.status) &&
-    action('Редагувати кадрівку', () => open(v));
+  FW.openStory = async v => {
+    if (!v?.id) return;
+    document.querySelectorAll('video').forEach(vid => vid.pause());
+    const d = FW.drawer('Редактор кадрівки', 'wide studio-wide');
+    d.body.replaceChildren(FW.skeleton());
+    try {
+      const res = await FW.get('variants/' + encodeURIComponent(v.id) + '/storyboard');
+      if (!d.dialog.open) return;
+      const edit = res.edit || {};
+      const choices = res.choices || [];
+      const scenes = (edit.scenes || []).map(s => ({ shot_id: s.shot_id, narration: s.narration || '' }));
+      const notice = box('stack');
+
+      FW.form(d, 'Зберегти та перерендерити', async data => {
+        if (scenes.some(s => !s.shot_id)) {
+          notice.replaceChildren(callout('Виберіть кадр для кожної сцени.', 'bad', 'alert'));
+          return false;
+        }
+        if (new Set(scenes.map(s => s.shot_id)).size !== scenes.length) {
+          notice.replaceChildren(callout('Кадри не можуть повторюватися. Виберіть різні шоти для кожної сцени.', 'bad', 'alert'));
+          return false;
+        }
+        notice.replaceChildren();
+        await FW.send('variants/' + encodeURIComponent(v.id) + '/storyboard', {
+          revision: edit.revision,
+          hook_text: data.hook_text,
+          caption_text: data.caption_text,
+          scenes
+        }, 'Кадрівку збережено, почався перерендер', 'PUT');
+      },
+      box('split',
+        stack(el('strong', {}, res.angle || FW.videoName(v)), small(v.brand_name || '')),
+        badge(v.storyboard_hold || !v.status ? 'storyboard_hold' : v.status)),
+      notice,
+      FW.field('Хук', FW.input('hook_text', edit.hook_text || '', { required: true, maxlength: 300 }),
+        'Перша фраза, яка з’являється на екрані та задає увагу глядача.'),
+      FW.field('Підпис та хештеги', FW.area('caption_text', edit.caption_text || '', 2, { required: true, maxlength: 2200 })),
+      small('Виберіть різні чисті шоти. Перерендер оновить лише цей варіант відео.'),
+      box('story-scenes', scenes.map((sc, i) => sceneCard(sc, i, scenes, choices))),
+      ids({ Варіант: v.id, Джерело: v.source_id }));
+    } catch (err) {
+      if (d.dialog.open) d.body.replaceChildren(FW.failure(err, () => { d.close(); FW.openStory(v); }));
+    }
+  };
+
+  FW.editButton = v => (v?.recipe_id === 'topic_autopilot' && !v.publication_id &&
+    ['MUTATED', 'REVIEW_BUFFER', 'READY'].includes(v.status))
+    ? btn('Редагувати кадрівку', () => FW.openStory(v), 'edit', 'small')
+    : null;
 })();

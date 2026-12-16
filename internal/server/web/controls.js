@@ -1,87 +1,131 @@
 'use strict';
-(function () {
-  const { api, el, busy } = FW;
-  FW.action = (text, fn, style = '') => el('button', {
-    class: 'btn small ' + style, type: 'button', text,
-    onclick: e => busy(e.currentTarget, fn)
-  });
-  FW.track = run => {
-    if (run.running) {
-      FW.pendingJob = run.started_at;
-      FW.toast(run.kind + ' · запущено');
-    } else {
-      FW.toast(run.error || run.message, run.error ? 'error' : 'ok');
-      FW.emit('refresh');
+(() => {
+  const { el, box, row, icon, by } = FW;
+  const panels = [];
+  const top = () => panels.at(-1)?.dialog || document.body;
+
+  FW.toast = (message, tone = 'ok') => {
+    const host = by('toasts');
+    top().append(host);
+    const item = box('toast ' + tone, icon(tone === 'ok' ? 'good' : 'alert'), el('span', {}, message));
+    item.append(FW.ib('Закрити сповіщення', 'close', () => item.remove()));
+    host.append(item);
+    if (host.children.length > 4) host.firstElementChild.remove();
+    setTimeout(() => item.remove(), tone === 'bad' ? 8500 : 4000);
+  };
+  FW.busy = async (button, fn) => {
+    if (button.disabled) return;
+    button.disabled = true;
+    button.setAttribute('aria-busy', 'true');
+    try { return await fn(button); }
+    catch (error) { FW.toast(FW.errorText(error), 'bad'); }
+    finally {
+      button.disabled = false;
+      button.removeAttribute('aria-busy');
     }
   };
+  FW.btn = (title, fn, glyph, style = '', attrs = {}) =>
+    el('button', { type: 'button', class: ('btn ' + style).trim(), ...attrs,
+      onclick: e => FW.busy(e.currentTarget, fn) }, glyph && icon(glyph, 17), title);
+  FW.ib = (title, glyph, fn) => FW.btn(null, fn, glyph, 'icon-only ghost', { title, 'aria-label': title });
+  FW.primary = (text, fn, glyph = 'plus') => FW.btn(text, fn, glyph, 'primary');
+  FW.pill = (text, tone = '', dot = false, attrs = {}) => el('span', { ...attrs, class: ('badge ' + tone).trim() }, dot && el('i', { class: 'dot' }), text);
+  FW.badge = (state, title, attrs = {}) => FW.pill(title || FW.label(state), FW.tone(state), true, attrs);
+  FW.avatar = title => el('span', { class: 'avatar', 'aria-hidden': 'true' }, Array.from(title?.trim() || '•')[0].toUpperCase());
+  FW.logo = (name, size = 20) => el('span', { class: 'platform-logo', title: FW.label(name), 'aria-label': FW.label(name) }, icon(name, size));
+  FW.callout = (text, tone = 'blue', glyph = 'info') => box('callout ' + tone, icon(glyph), el('span', {}, text));
+  FW.empty = (glyph, title, lead, action) => box('empty card', box('stamp', icon(glyph, 26)),
+    el('h3', {}, title), lead && el('p', {}, lead), action);
+  FW.failure = (error, retry) => FW.empty('alert', 'Не вдалося завантажити', FW.errorText(error),
+    FW.btn('Спробувати ще', retry, 'refresh'));
+  FW.skeleton = (n = 3) => box('skeleton', el('span', { class: 'sr-only', role: 'status' }, 'Завантаження'),
+    Array.from({ length: n }, () => el('i')));
 
-  let last = '';
-  FW.autopilot = async () => {
+  FW.subnav = (root, current, items) => el('nav', { class: 'subnav', 'aria-label': 'Вигляд' },
+    items.map(([route, label, glyph]) => el('a', { href: '#' + root + (route && '/' + route),
+      'aria-current': route === current ? 'page' : null }, glyph && icon(glyph, 16), label)));
+  FW.detail = (summary, ...kids) => el('details', { class: 'details' },
+    el('summary', {}, summary, icon('down', 16)), box('detail-body stack', kids));
+  FW.values = entries => el('dl', { class: 'values' }, Object.entries(entries)
+    .filter(([,v]) => v !== null && v !== undefined && v !== '')
+    .map(([k,v]) => [el('dt', {}, k), el('dd', {}, v)]));
+  FW.copy = async value => {
+    await navigator.clipboard.writeText(value);
+    FW.toast('Скопійовано');
+  };
+  FW.ids = entries => {
+    const list = Object.entries(entries).filter(([,v]) => v);
+    return list.length ? FW.detail('Ідентифікатори', list.map(([name, value]) =>
+      box('copy-line', FW.small(name), el('code', {}, value), FW.ib('Скопіювати', 'copy', () => FW.copy(value))))) : null;
+  };
+  FW.switcher = (name, on, fn, disabled = false) => FW.btn(null, async button => {
+    const changed = await fn(!on);
+    if (changed !== false) {
+      on = !on;
+      button.setAttribute('aria-checked', String(on));
+    }
+  }, null, 'switch', { role: 'switch', 'aria-label': name, 'aria-checked': String(!!on), disabled });
+  FW.drawer = (title, style = '') => {
+    const dialog = el('dialog', { class: 'drawer ' + style, 'aria-label': title });
+    const body = box('drawer-body stack');
+    const foot = el('footer', { class: 'drawer-footer' });
+    const cleanups = [];
+    const panel = {
+      dialog, body, foot,
+      cleanup: fn => cleanups.push(fn),
+      close: () => {
+        if (!dialog.open) return;
+        while (panels.at(-1) !== panel) panels.at(-1).close();
+        panels.pop();
+        dialog.close();
+        top().append(by('toasts'));
+        dialog.remove();
+        cleanups.forEach(fn => fn());
+      }
+    };
+    panels.push(panel);
+    const close = FW.ib('Закрити', 'close', panel.close);
+    dialog.append(el('header', { class: 'drawer-head' }, el('h2', {}, title), close), body, foot);
+    dialog.addEventListener('cancel', e => { e.preventDefault(); panel.close(); });
+    let outside = false;
+    const beyond = e => {
+      const r = dialog.getBoundingClientRect();
+      return e.clientX < r.left || e.clientX > r.right || e.clientY < r.top || e.clientY > r.bottom;
+    };
+    dialog.addEventListener('pointerdown', e => { outside = beyond(e); });
+    dialog.addEventListener('click', e => { if (outside && beyond(e)) panel.close(); });
+    document.body.append(dialog);
+    dialog.showModal();
+    dialog.append(by('toasts'));
+    return panel;
+  };
+  FW.closeAll = () => { while (panels.length) panels.at(-1).close(); };
+  FW.confirm = (title, text, accept, danger = false) => new Promise(resolve => {
+    const d = FW.drawer(title, 'confirm');
+    d.body.append(el('p', {}, text));
+    const cancel = FW.btn('Скасувати', d.close);
+    d.foot.append(cancel, FW.btn(accept, () => { resolve(true); d.close(); }, null, danger ? 'danger solid' : 'primary'));
+    d.cleanup(() => resolve(false));
+    cancel.focus();
+  });
+  FW.readDrawer = async (panel, render) => {
+    panel.body.replaceChildren(FW.skeleton());
     try {
-      const [s, zero] = await Promise.all([api('GET', '/api/autopilot'), api('GET', '/api/zero-touch')]);
-      const seen = JSON.stringify([s, zero]);
-      if (last === seen) return;
-      last = seen;
-      const command = async action => {
-        if (action === 'on' && !confirm('Увімкнути цикл до перезапуску? Це дозволяє автоматичну публікацію SCHEDULED через Studio.')) return;
-        await api('POST', '/api/autopilot', { action });
-        await FW.autopilot();
-      };
-      const tick = FW.action('Запустити тік зараз', () => command('tick'));
-      tick.disabled = !s.enabled || !s.next_tick;
-      const state = !s.online ? 'Недоступний' : s.running ? (s.enabled ? 'Виконується' : 'Зупинка') : s.enabled ? 'Увімкнено' : 'Пауза';
-      FW.mount('autopilot', el('div', {}, el('div', { class: 'row wrap' },
-        el('strong', { text: 'Autopilot 24/7' }),
-        el('span', { class: 'badge ' + (s.enabled ? 'ok' : 'wait'), text: state }),
-        el('span', { class: 'muted small', text: s.online ?
-          (s.enabled ? 'Наступний тік · ' + (s.next_tick ? FW.fmtTime(s.next_tick) : 'після завершення') : 'Зміни діють до перезапуску') :
-          'Перевірте Doctor та чи не запущено окремий daemon.' }),
-        el('span', { class: 'spacer' }), s.online && tick,
-        s.online && FW.action(s.enabled ? 'Пауза' : 'Увімкнути', () => command(s.enabled ? 'off' : 'on'), 'primary')),
-      FW.zeroTouchLine(zero)));
-    } catch (e) { FW.toast(e.message, 'error'); }
+      const content = await render();
+      if (panel.dialog.open) panel.body.replaceChildren(content);
+    } catch (error) {
+      if (panel.dialog.open) panel.body.replaceChildren(FW.failure(error, () => FW.readDrawer(panel, render)));
+    }
   };
-  setInterval(() => { if (FW.current === 'dashboard' && !document.hidden) FW.autopilot(); }, 4000);
-
-  const brand = el('select', { required: true, 'aria-label': 'Бренд каналу' });
-  const url = el('input', { required: true, type: 'url', placeholder: 'https://www.youtube.com/@channel', 'aria-label': 'URL каналу' });
-  const interval = el('input', { type: 'number', required: true, min: 5, max: 10080, value: 60 });
-  const form = el('form', { class: 'row wrap channel-form' }, brand, url,
-    el('label', {}, 'Інтервал, хв ', interval), el('button', { class: 'btn', text: 'Додати канал' }));
-  form.onsubmit = e => {
-    e.preventDefault();
-    busy(form.querySelector('button'), async () => {
-      await api('POST', '/api/channels', { brand_id: brand.value, url: url.value.trim(), poll_interval_min: Number(interval.value) });
-      url.value = '';
-      await FW.channels();
-    });
+  FW.choice = (glyph, name, about, fn) => FW.btn(
+    [box('stamp', icon(glyph, 20)), box('choice-copy', el('strong', {}, name), FW.small(about)), icon('right', 16)],
+    fn, null, 'choice');
+  FW.choose = (title, items) => {
+    const d = FW.drawer(title, 'compact');
+    for (const [glyph, name, about, fn] of items) {
+      d.body.append(FW.choice(glyph, name, about, () => { d.close(); return fn(); }));
+    }
   };
-
-  FW.channels = async () => {
-    try {
-      const [rows, brands] = await Promise.all([api('GET', '/api/channels'), api('GET', '/api/brands')]);
-      const names = new Map(brands.map(b => [b.id, b.name]));
-      const prev = brand.value;
-      brand.replaceChildren(...brands.map(b => el('option', { value: b.id, text: b.name, selected: b.id === prev })));
-      const change = async (c, remove) => {
-        if (remove && !confirm('Припинити моніторинг ' + c.channel_url + '? Додані відео залишаться.')) return;
-        await api(remove ? 'DELETE' : 'PUT', '/api/channels/' + c.id, remove ? undefined : { status: c.paused ? 'ACTIVE' : 'PAUSED' });
-        await FW.channels();
-      };
-      const table = FW.table([
-        { label: 'Бренд', render: c => names.get(c.brand_id) },
-        { label: 'Канал', render: c => c.channel_url },
-        { label: 'Стан', render: c => c.brand_active ? FW.badge(c.status) : 'Бренд на паузі' },
-        { label: 'Інтервал', render: c => c.poll_interval_min + ' хв' },
-        { label: 'Остання перевірка', render: c => FW.fmtTime(c.last_polled_at) },
-        { label: '', render: c => el('div', { class: 'row' },
-          FW.action(c.paused ? 'Відновити' : 'Пауза', () => change(c, false)),
-          FW.action('Видалити', () => change(c, true), 'ghost danger')) }
-      ], rows, 'Додайте канал YouTube або TikTok для моніторингу.');
-      FW.mount('channels', el('div', {}, el('div', { class: 'card-head' },
-        el('h2', { text: 'Source Channels' }),
-        el('span', { class: 'muted small', text: 'До 5 активних каналів за перевірку' }),
-        FW.action('Перевірити канали', async () => FW.track(await api('POST', '/api/channels/poll', {})))), form, table));
-    } catch (e) { FW.toast(e.message, 'error'); }
-  };
+  FW.kpi = (glyph, title, value, note, extra) => box('card kpi',
+    box('split', row(icon(glyph, 17), title), extra), el('strong', {}, value), FW.small(note));
 })();

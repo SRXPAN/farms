@@ -1,71 +1,118 @@
 'use strict';
-(function () {
-  const { api, el, action } = FW;
+(() => {
+  const { el, box, row, stack, btn, badge, empty, small, logo, detail, data: D } = FW;
   let offset = 0;
-  let request = 0;
-  const date = d => d.toLocaleDateString('uk-UA', { day: 'numeric', month: 'short' });
-  const plus = (d, n) => new Date(d.getFullYear(), d.getMonth(), d.getDate() + n);
+  let reqSeq = 0;
 
-  function slot(p, publish, delta) {
-    const confirmPost = action('Publish Confirm', async () => {
-      const url = prompt('Посилання на опубліковане відео для ' + p.handle);
-      if (!url) return;
-      if (!await FW.confirmPost(p.id, url)) return;
-      FW.emit('refresh');
-    });
-    return el('div', { class: 'slot' },
-      el('div', {}, el('strong', { text: FW.fmtClock(p.scheduled_at) }),
-        el('div', { class: 'small muted', text: delta })),
-      el('div', {}, el('strong', { text: p.brand_name }), ' · ' + p.platform + ' ' + p.handle,
-        el('div', { class: 'small muted', text: p.id + ' · ' + p.window })),
-      el('div', {}, FW.badge(p.status),
-        el('div', { class: 'small muted', text: (p.default_visibility || 'видимість невідома') +
-          (p.published_at ? ' · ' + FW.fmtTime(p.published_at) : '') })),
-      el('div', { class: 'row wrap' }, publish(p), p.status === 'EXPORTED' && confirmPost));
+  const plusDays = (d, n) => new Date(d.getFullYear(), d.getMonth(), d.getDate() + n);
+  const shortDate = d => d.toLocaleDateString('uk-UA', { day: 'numeric', month: 'short' });
+
+  function dripDelta(p) {
+    if (!p.previous_source_slot) return '';
+    const diff = Math.round((Date.parse(p.scheduled_at) - Date.parse(p.previous_source_slot)) / 60000);
+    if (isNaN(diff)) return '';
+    const sign = diff < 0 ? '-' : '+';
+    const abs = Math.abs(diff);
+    return sign + Math.floor(abs / 60) + ' год ' + (abs % 60) + ' хв від попереднього';
   }
 
-  FW.calendar = async (vs, publish) => {
-    const seq = ++request;
-    const start = plus(new Date(), offset);
-    const end = plus(start, 7);
+  function slotCard(slot, pubMap) {
+    const full = { ...(pubMap.get(slot.id) || {}), ...slot };
+    const delta = dripDelta(slot);
+    const visLabel = FW.label(slot.default_visibility, 'Видимість не задана');
+    return box('card slot-card',
+      box('slot-time',
+        el('strong', {}, FW.clock(slot.scheduled_at)),
+        delta && small(delta)),
+      stack(
+        row(logo(slot.platform, 20), el('strong', {}, slot.brand_name || 'Бренд'),
+          small(slot.handle || ''), badge(slot.status)),
+        small([visLabel, slot.window && 'Вікно: ' + slot.window,
+          slot.published_at && 'Вийшло: ' + FW.date(slot.published_at)].filter(Boolean).join(' · '))),
+      row(
+        btn('Студія', () => FW.studio?.(slot.variant_id, slot.id), 'play', 'small ghost'),
+        FW.pubControl?.(full)));
+  }
+
+  function reviewSection(variants) {
+    const review = (variants || []).filter(v => v.status === 'REVIEW_BUFFER');
+    const items = review.length
+      ? review.map(v => box('item',
+        box('grow',
+          el('strong', {}, FW.videoName(v)),
+          row(small(v.brand_name || ''), FW.qualityBadges?.(v))),
+        row(
+          btn('Студія', () => FW.studio?.(v.id), 'play', 'small ghost'),
+          FW.editButton?.(v),
+          btn('Схвалити', () => FW.approve(v), 'check', 'small primary'))))
+      : [small('Немає відео, що очікують схвалення.')];
+    const block = detail('Очікують схвалення до планування · ' + review.length, box('list', items));
+    if (review.length) block.open = true;
+    return block;
+  }
+
+  FW.renderCalendar = async host => {
+    const seq = ++reqSeq;
+    const start = plusDays(new Date(), offset);
+    start.setHours(0, 0, 0, 0);
+    const end = plusDays(start, 7);
     const query = new URLSearchParams({ start: start.toISOString(), end: end.toISOString() });
-    try {
-      const slots = await api('GET', '/api/calendar?' + query);
-      if (seq !== request) return;
-      const move = n => { offset = n === 0 ? 0 : offset + n; return FW.calendar(vs, publish); };
-      const header = el('div', { class: 'card-head' },
-        el('h2', { text: 'Календар · ' + date(start) + ' — ' + date(plus(start, 6)) + ' · ' + plus(start, 6).getFullYear() }),
-        el('div', { class: 'row' }, action('← 7 днів', () => move(-7)), action('Сьогодні', () => move(0)), action('7 днів →', () => move(7))));
-      const grid = el('div', { class: 'week' });
-      const timeline = el('div', { class: 'timeline' });
-      for (let i = 0; i < 7; i++) {
-        const d = plus(start, i);
-        const today = slots.filter(p => new Date(p.scheduled_at).toDateString() === d.toDateString());
-        const day = el('div', { class: d.toDateString() === new Date().toDateString() ? 'today' : '' },
-          el('span', { text: d.toLocaleDateString('uk-UA', { weekday: 'short', day: 'numeric' }) }),
-          el('strong', { text: today.length || '—' }));
-        grid.append(day);
-        if (!today.length) continue;
-        timeline.append(el('h3', { text: date(d) }));
-        for (const p of today) {
-          const time = Date.parse(p.scheduled_at);
-          const diff = Math.round((time - Date.parse(p.previous_source_slot)) / 60000);
-          timeline.append(slot(p, publish, isNaN(diff) ? '' : '+' + Math.floor(diff / 60) + ' год ' + (diff % 60) + ' хв'));
-        }
-      }
-      if (!slots.length) timeline.append(el('p', { class: 'empty', text: 'У ці дні немає слотів.' }));
-      const review = vs.filter(v => v.status === 'REVIEW_BUFFER');
-      const approvals = el('details', { class: 'review', open: review.length > 0 },
-        el('summary', { text: 'Очікують схвалення до планування · ' + review.length }),
-        review.map(v => el('div', { class: 'row wrap' }, v.brand_name + ' · ' + v.id, FW.qualityBadges(v), FW.editButton(v),
-          action('Approve', async () => {
-            if (!await FW.approve(v)) return;
-            FW.toast('Схвалено. Для планування натисніть Export to Outbox.', 'ok');
-            FW.emit('refresh');
-          }))));
-      FW.mount('calendar', el('div', {}, header, grid,
-        el('p', { class: 'muted small', text: 'Слоти в часі браузера · ' + Intl.DateTimeFormat().resolvedOptions().timeZone +
-          '. Drip-Feed від попереднього слота того ж джерела. Вікна в часі бренду.' }), timeline, approvals));
-    } catch (e) { FW.toast(e.message, 'error'); }
+
+    const [slots] = await Promise.all([
+      FW.get('calendar?' + query),
+      FW.load('variants publications')
+    ]);
+    if (seq !== reqSeq) return;
+
+    const pubMap = new Map((D.publications || []).map(p => [p.id, p]));
+    const move = async n => {
+      offset = n === 0 ? 0 : offset + n;
+      await FW.renderCalendar(host);
+    };
+
+    const endDay = plusDays(start, 6);
+    const header = FW.h(
+      'Календар · ' + shortDate(start) + ' — ' + shortDate(endDay) + ' · ' + endDay.getFullYear(),
+      btn('← 7 днів', () => move(-7), null, 'small'),
+      btn('Сьогодні', () => move(0), null, 'small'),
+      btn('7 днів →', () => move(7), null, 'small')
+    );
+
+    const todayStr = new Date().toDateString();
+    const weekGrid = box('week-grid');
+    const timeline = box('stack');
+    let totalSlots = 0;
+
+    for (let i = 0; i < 7; i++) {
+      const d = plusDays(start, i);
+      const daySlots = (slots || []).filter(p => new Date(p.scheduled_at).toDateString() === d.toDateString());
+      totalSlots += daySlots.length;
+      weekGrid.append(box('week-day' + (d.toDateString() === todayStr ? ' today' : ''),
+        small(d.toLocaleDateString('uk-UA', { weekday: 'short', day: 'numeric' })),
+        el('strong', {}, daySlots.length ? String(daySlots.length) : '—')));
+      if (!daySlots.length) continue;
+      timeline.append(el('h3', {}, d.toLocaleDateString('uk-UA', { weekday: 'long', day: 'numeric', month: 'long' })),
+        ...daySlots.map(p => slotCard(p, pubMap)));
+    }
+
+    if (!totalSlots) {
+      timeline.append(empty('calendar', 'У ці 7 днів слотів немає',
+        'Схваліть готові відео та натисніть «Запланувати й експортувати», щоб заповнити розклад.'));
+    }
+
+    const tz = Intl.DateTimeFormat().resolvedOptions().timeZone || 'локальний час';
+    const calCard = box('card stack',
+      header,
+      weekGrid,
+      small('Час слотів показано у часовій зоні браузера (' + tz + '). Інтервали Drip-Feed рахуються від попереднього слота того ж джерела; вікна постингу — у часі бренду.'),
+      timeline
+    );
+    calCard.id = 'calendar';
+
+    host.replaceChildren(
+      calCard,
+      reviewSection(D.variants || []),
+      FW.publicationsQueue ? FW.publicationsQueue(D.publications || []) : null
+    );
   };
 })();

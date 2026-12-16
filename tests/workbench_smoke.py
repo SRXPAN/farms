@@ -2,6 +2,7 @@
 
 import json
 import os
+import re
 import shutil
 import sqlite3
 import subprocess
@@ -10,7 +11,16 @@ from contextlib import closing
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
-from devices_smoke_helper import check_devices_tab, seed_devices
+from devices_smoke_helper import (
+    check_badges,
+    check_devices_tab,
+    check_policies,
+    check_sections_and_subviews,
+    check_theme_toggle,
+    open_section,
+    replace_first_shot,
+    seed_devices,
+)
 from playwright.sync_api import expect, sync_playwright
 
 BASE = Path(__file__).resolve().parents[1]
@@ -142,53 +152,6 @@ def seed(root, client, url):
     seed_devices(root, ts)
 
 
-def check_policies(page, tabs, root):
-    """Selectors are saved immediately; a topic inherits until it has its own value."""
-
-    def stored(table):
-        with closing(sqlite3.connect(root / "data/factory.db")) as db:
-            return db.execute(
-                f"SELECT target_duration_preset,cta_rotation_mode,auto_approve_policy FROM {table}"
-            ).fetchone()
-
-    tabs[0].click()
-    expect(page.locator(".zero-touch")).to_contain_text("тем на автопілоті 0")
-    tabs[1].click()
-    brand = page.locator("#brands-table .policy select")
-    expect(brand).to_have_count(3)
-    assert [brand.nth(i).input_value() for i in range(3)] == [
-        "short_40s",
-        "ratio_80_20",
-        "manual",
-    ]
-    brand.nth(1).select_option("always")
-    expect(page.locator(".toast", has_text="Збережено").first).to_be_visible()
-    assert stored("brands") == ("short_40s", "always", "manual")
-    tabs[4].click()
-    topic = page.locator(".topic-item .policy select")
-    expect(topic.nth(1)).to_have_value("")
-    expect(topic.nth(1).locator("option").first).to_contain_text("У кожному ролику")
-    topic.nth(0).select_option("rewards_70s")
-    expect(page.locator(".toast", has_text="Збережено").last).to_be_visible()
-    expect(topic.nth(0)).to_be_enabled()
-    assert stored("topics") == ("rewards_70s", None, None)
-    topic.nth(0).select_option("")
-    expect(topic.nth(0)).to_be_enabled()
-    expect(topic.nth(0)).to_have_value("")
-    assert stored("topics") == (None, None, None)
-    print("Policy selectors and Zero-Touch OK", flush=True)
-
-
-def check_badges(page, tabs):
-    tabs[2].click()
-    table = page.locator("#variants-table")
-    expect(table.locator(".badge:text-is('CTA')")).to_have_attribute("title", "https://example.com/?utm_content=var_0")
-    expect(table.locator(".badge:text-is('QC FAIL')")).to_have_attribute("title", "Звук занадто тихий")
-    expect(table.locator(".badge:text-is('QC PASS')")).to_have_count(1)
-    expect(table.locator(".badge:text-is('Organic')")).to_have_count(5)
-    print("QC and CTA badges OK", flush=True)
-
-
 def exercise(page, url, root):
     errors = []
     page.on("pageerror", lambda e: errors.append(str(e)))
@@ -206,94 +169,120 @@ def exercise(page, url, root):
     page.set_default_timeout(12000)
     try:
         page.goto(url)
-        page.wait_for_selector("#doctor-list .dot", timeout=70000)
-        tabs = page.locator(".tabs button").all()
-        assert len(tabs) == 7
-        expect(page.locator("#config-kv")).to_contain_text("0013_feeds.sql")
-        expect(page.locator("#config-kv")).to_contain_text("vcs.modified")
-        for tab, selector in zip(
-            tabs,
-            [
-                "#autopilot button",
-                "#accounts-table table",
-                "#channels form",
-                "#calendar .slot",
-                ".topic-item",
-                "#metrics svg",
-                "#devices-table table",
-            ],
-        ):
-            tab.click()
-            page.wait_for_selector(selector)
-            page.set_viewport_size({"width": 390, "height": 844})
-            assert page.locator("html").evaluate("e => e.scrollWidth <= e.clientWidth"), tab.inner_text()
-            page.set_viewport_size({"width": 1280, "height": 800})
-            print(tab.inner_text(), "OK", flush=True)
-        check_policies(page, tabs, root)
-        check_badges(page, tabs)
-        tabs[5].click()
-        assert page.locator(".kpis strong").first.inner_text() == "1"
-        page.locator(".clicks input").fill("27")
-        page.locator(".clicks button").click()
-        expect(page.locator(".kpis strong").nth(4)).to_have_text("27")
-        page.get_by_text("Скинути паузу", exact=True).click()
-        page.wait_for_selector("#metrics .badge:text('HEALTHY')")
-        page.locator("#metrics select").select_option(index=1)
-        tabs[4].click()
-        page.wait_for_selector(".topic-item button:text('Редагувати кадрівку')")
-        page.locator(".topic-item button:text('Редагувати кадрівку')").click()
-        page.wait_for_selector("#story-editor[open] .scene")
-        expect(page.locator(".scene select").first).to_have_value("shot_0")
+        page.wait_for_selector("#health.ok, #health.warn, #health.bad", timeout=70000)
+        nav_links = page.locator("#nav a")
+        expect(nav_links).to_have_count(6)
+        assert [nav_links.nth(i).get_attribute("data-tab") for i in range(6)] == [
+            "dashboard",
+            "outbox",
+            "topics",
+            "registry",
+            "analytics",
+            "system",
+        ]
+        check_theme_toggle(page)
+        check_sections_and_subviews(page, root)
+        check_policies(page, root)
+        check_badges(page)
+
+        open_section(page, "analytics")
+        expect(page.locator("#tab-analytics .kpi strong").first).to_have_text("1")
+        page.locator("#tab-analytics .clicks-inline input").fill("27")
+        page.locator("#tab-analytics .clicks-inline button").click()
+        expect(page.locator("#tab-analytics .kpi", has_text=re.compile(r"Клік")).locator("strong")).to_have_text("27")
+        open_section(page, "analytics", "health")
+        page.locator("#tab-analytics").get_by_text("Зняти паузу", exact=True).click()
+        page.locator("dialog.drawer.confirm[open] button.primary").click()
+        expect(page.locator("#tab-analytics")).to_contain_text("Активний")
+        open_section(page, "analytics")
+        if page.locator("#tab-analytics select").count():
+            page.locator("#tab-analytics select").first.select_option(index=1)
+
+        open_section(page, "topics")
+        assert page.evaluate("FW.human('GTA 6 · ACTION_REQUIRED')") == "GTA 6 · Потрібна ваша дія"
+        expect(page.locator("#tab-topics [data-badge='draft']")).to_contain_text("Чернетка кадрівки")
+        page.locator("#tab-topics button", has_text="Редагувати кадрівку").first.click()
+        drawer = page.locator("dialog.drawer[open]")
+        expect(drawer).to_be_visible()
+        expect(drawer).to_contain_text("Чернетка кадрівки")
+        page.wait_for_selector("dialog.drawer[open] .scene-card")
+        expect(drawer.locator("img[src*='/media/shot/shot_0/thumb']")).to_be_visible()
         page.keyboard.press("Escape")
-        page.locator(".topic-item summary").click()
-        page.wait_for_selector(".topic-item li")
-        tabs[3].click()
-        assert page.locator("#calendar .slot").count() == 4
-        for label in ["Confirm Manual (URL)", "Allow Retry", "Cancel Slot"]:
-            expect(page.locator("#publications-table").get_by_text(label, exact=True)).to_be_visible()
+        expect(drawer).to_be_hidden()
+        page.locator("#tab-topics details summary").first.click()
+        expect(page.locator("#tab-topics")).to_contain_text("Hidden streets")
+
+        open_section(page, "outbox", "calendar")
+        expect(page.locator("#tab-outbox .slot-card")).to_have_count(4)
+        queue = page.locator("#publications-queue")
+        expect(queue).to_be_visible()
+        queue.get_by_text("Вирішити", exact=True).first.click()
+        resolve_drawer = page.locator("dialog.drawer[open]")
+        for label in ("Підтвердити вручну (URL)", "Дозволити повтор", "Скасувати слот"):
+            expect(resolve_drawer.get_by_text(label, exact=True)).to_be_visible()
+        page.keyboard.press("Escape")
+        expect(resolve_drawer).to_be_hidden()
         page.get_by_text("7 днів →", exact=True).click()
-        page.wait_for_selector("#calendar .timeline .empty")
-        tabs[2].click()
-        page.locator(".channel-form input[type=url]").fill("https://youtube.com/@sample")
-        page.locator(".channel-form button").click()
-        page.locator("#channels tbody button").first.click()
-        page.wait_for_selector("#channels .badge:text('PAUSED')")
-        page.locator("#channels .danger").click()
-        page.wait_for_selector("#channels .empty")
-        page.locator("#variants-table button").first.click()
-        page.wait_for_selector("#story-editor[open] .scene")
-        assert page.locator(".scene").count() == 6
-        page.locator(".scene select").first.select_option("shot_6")
-        page.locator(".story-fields input").fill("A new view of the city")
-        page.locator("#story-editor footer button").click()
-        page.wait_for_selector("#story-editor[open]", state="hidden")
-        expect(page.locator("#run-summary")).to_contain_text("остання задача", timeout=180000)
-        result = page.locator("#run-summary").inner_text()
-        print(result, flush=True)
-        assert "rendered=1" in result and "exported=0" in result, result
-        expect(page.locator("#variants-table .badge:text-is('REVIEW_BUFFER')")).to_have_count(1)
-        expect(page.locator("#variants-table .badge:text-is('MUTATED')")).to_have_count(1)
-        expect(page.locator("#variants-table .badge:text-is('QC PASS')")).to_have_count(2)
-        tabs[3].click()
-        page.wait_for_selector(".review button")
-        page.locator("#variant-list li").first.click()
-        page.wait_for_selector("#preview .cues li")
-        expect(page.locator("#preview video")).to_have_js_property("readyState", 4)
-        expect(page.locator("#preview video")).to_have_js_property("error", None)
-        expect(page.locator("#preview video")).to_have_js_property("videoWidth", 1080)
-        assert "A new view" in page.locator("#preview").inner_text()
-        expect(page.locator("#preview .badge:text-is('QC PASS')")).to_be_visible()
-        expect(page.locator("#preview .badge:text-is('Organic')")).to_be_visible()
-        page.locator("#preview button:text('Редагувати кадрівку')").click()
-        expect(page.locator(".scene select").first).to_have_value("shot_6")
-        page.locator(".scene textarea").first.fill(
+        expect(page.locator("#tab-outbox")).to_contain_text("У ці 7 днів слотів немає")
+
+        open_section(page, "topics", "channels")
+        page.locator("#tab-topics button", has_text=re.compile(r"Додати.*канал", re.IGNORECASE)).first.click()
+        cd = page.locator("dialog.drawer[open]")
+        cd.locator("input[name=url]").fill("https://youtube.com/@sample")
+        cd.locator("button[type=submit], .drawer-footer button.primary").first.click()
+        expect(cd).to_be_hidden()
+        expect(page.locator("#tab-topics")).to_contain_text("youtube.com/@sample")
+        page.locator("#tab-topics button", has_text=re.compile(r"Пауза|Призупинити", re.IGNORECASE)).first.click()
+        expect(page.locator("#tab-topics .badge", has_text="На паузі")).to_be_visible()
+        page.locator("#tab-topics button", has_text="Видалити").first.click()
+        page.locator("dialog.drawer.confirm[open] button.danger").click()
+        expect(page.locator("#tab-topics")).not_to_contain_text("youtube.com/@sample")
+
+        open_section(page, "outbox", "pipeline")
+        page.locator("#tab-outbox button", has_text="Редагувати кадрівку").first.click()
+        drawer = page.locator("dialog.drawer[open]")
+        page.wait_for_selector("dialog.drawer[open] .scene-card")
+        assert drawer.locator(".scene-card").count() == 6
+        replace_first_shot(drawer, "shot_6")
+        drawer.locator("input[name=hook_text]").fill("A new view of the city")
+        drawer.locator(".drawer-footer button[type=submit]").click()
+        expect(drawer).to_be_hidden()
+        expect(page.locator("#tab-outbox")).to_contain_text("Завершено", timeout=180000)
+        expect(page.locator("#tab-outbox dl.values")).to_contain_text("Відео")
+
+        open_section(page, "outbox")
+        expect(page.locator("#tab-outbox [data-badge='qc-pass']")).to_have_count(2)
+        expect(page.locator("#tab-outbox [data-badge='organic']")).to_have_count(5)
+        expect(page.locator("#tab-outbox .badge", has_text="Чекає перевірки")).to_have_count(1)
+        expect(page.locator("#tab-outbox .badge", has_text="Готується монтаж")).to_have_count(1)
+
+        page.locator("#tab-outbox").get_by_text("A new view").first.click()
+        studio = page.locator("dialog.drawer[aria-label='Студія відео'][open]")
+        expect(studio).to_be_visible()
+        page.wait_for_selector("dialog.drawer[aria-label='Студія відео'][open] .cues li")
+        expect(studio.locator("video")).to_have_js_property("readyState", 4)
+        expect(studio.locator("video")).to_have_js_property("error", None)
+        expect(studio.locator("video")).to_have_js_property("videoWidth", 1080)
+        assert "A new view" in studio.inner_text()
+        expect(studio.locator("[data-badge='qc-pass']")).to_be_visible()
+        expect(studio.locator("[data-badge='organic']")).to_be_visible()
+
+        studio.locator("button", has_text="Редагувати кадрівку").click()
+        ed = page.locator("dialog.drawer[aria-label='Редактор кадрівки'][open]")
+        expect(ed).to_be_visible()
+        ed.locator(".scene-card").first.wait_for()
+        ed.locator(".scene-card textarea").first.fill(
             "The old city is changing and you can feel it in every street of the map."
         )
-        page.locator(".story-fields textarea").fill("The old city on foot")
-        page.locator("#story-editor footer button").click()
-        expect(page.locator("#preview")).to_contain_text("The old city on foot", timeout=180000)
-        expect(page.locator("#preview video")).to_have_js_property("readyState", 4)
-        expect(page.locator("#preview video")).to_have_js_property("videoHeight", 1920)
+        ed.locator("textarea[name=caption_text]").fill("The old city on foot")
+        ed.locator(".drawer-footer button[type=submit]").click()
+        expect(ed).to_be_hidden()
+        expect(studio).to_contain_text("The old city on foot", timeout=180000)
+        expect(studio.locator("video")).to_have_js_property("readyState", 4)
+        expect(studio.locator("video")).to_have_js_property("videoHeight", 1920)
+        studio.locator("button[aria-label='Закрити']").click()
+        expect(studio).to_be_hidden()
+
         with closing(sqlite3.connect(root / "data/factory.db")) as db:
             assert db.execute("SELECT status FROM variants WHERE id='var_5'").fetchone() == ("MUTATED",)
             assert db.execute("SELECT count(*) FROM publications").fetchone() == (4,)
@@ -309,10 +298,15 @@ def exercise(page, url, root):
                 "-show_entries", "stream=nb_frames", "-of", "csv=p=0", file,
             ])
             assert int(frames) == edit["cuts"][-1]["end_frame"], (frames, edit["cuts"][-1])
-        page.locator("#publications-table").get_by_text("Cancel Slot", exact=True).click()
-        expect(page.locator("#publications-table")).to_contain_text("CANCELLED")
-        print("Review rerender, preview and cancel slot OK", flush=True)
-        check_devices_tab(page, tabs, root)
+
+        open_section(page, "outbox", "calendar")
+        queue = page.locator("#publications-queue")
+        queue.get_by_text("Вирішити", exact=True).first.click()
+        page.locator("dialog.drawer[open]").get_by_text("Скасувати слот", exact=True).click()
+        page.locator("dialog.drawer.confirm[open] button.danger").click()
+        expect(queue).to_contain_text("Скасовано")
+        print("Review rerender, Studio drawer, and cancel slot OK", flush=True)
+        check_devices_tab(page, root)
     finally:
         print("Browser errors and failed requests:", errors, flush=True)
     assert not errors

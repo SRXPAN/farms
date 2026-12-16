@@ -63,7 +63,11 @@ func (s *Server) maintenanceInfo(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	gb := float64(free) / (1 << 30)
-	writeJSON(w, 200, map[string]any{"telegram": s.bot.Status(), "last_backup": stamp, "free_gb": gb, "blocked": gb < float64(c.DiskMinFreeGB)})
+	writeJSON(w, 200, map[string]any{
+		"telegram": s.bot.Status(), "last_backup": stamp, "backups": recentSnapshots(s.opts.Root),
+		"free_gb": gb, "total_gb": capacityGB(s.opts.Root), "min_free_gb": c.DiskMinFreeGB,
+		"blocked": gb < float64(c.DiskMinFreeGB),
+	})
 }
 
 func (s *Server) maintain(ctx context.Context, cmd string) (string, error) {

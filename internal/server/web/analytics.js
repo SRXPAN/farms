@@ -1,107 +1,237 @@
 'use strict';
-(function () {
-  const { api, el, action, busy } = FW;
-  const fmt = n => n == null ? '—' : n.toLocaleString('uk-UA');
-  const card = (title, ...children) => el('article', { class: 'card' }, el('h2', { text: title }), ...children);
-  function kpis(videos) {
-    const sum = field => videos.length && videos.every(v => v[field] == null) ? null :
-      videos.reduce((n, v) => n + (v[field] || 0), 0);
+(() => {
+  const { el, box, row, stack, small, btn, primary, badge, pill, logo, empty, kpi, subnav, drawer, form, field, input, number, area, values, ids, copy, confirm, num, date, send, load, data: D } = FW;
+
+  const COHORTS = [[2, '2 год'], [6, '6 год'], [24, '24 год'], [72, '3 д'], [168, '7 д'], [720, '30 д']];
+
+  const sumMetric = (videos, key) => videos.length && videos.some(v => v[key] != null)
+    ? videos.reduce((acc, v) => acc + (Number(v[key]) || 0), 0)
+    : null;
+
+  function kpiCards(data) {
+    const videos = data.videos || [];
+    const views = sumMetric(videos, 'views');
     const known = videos.filter(v => v.views != null).length;
-    const items = [['Опубліковано · public', videos.length], ['Перегляди', sum('views')], ['Лайки', sum('likes')],
-      ['Коментарі', sum('comments')], ['Кліки · відомі', videos.some(v => v.clicks_known) ? videos.reduce((n, v) => n + (v.clicks_known ? v.clicks : 0), 0) : null], ['Середнє на відео', known ? Math.round(sum('views') / known) : null]];
-    return el('div', { class: 'kpis card' }, items.map(([label, value]) => el('div', {},
-      el('span', { class: 'muted small', text: label }), el('strong', { text: fmt(value) }))));
+    const clicksKnown = videos.some(v => v.clicks_known);
+    const clicks = clicksKnown ? videos.reduce((acc, v) => acc + (v.clicks_known ? Number(v.clicks) || 0 : 0), 0) : null;
+    const avg = known && views != null ? Math.round(views / known) : null;
+    const nonPublic = `Приватні ${num(data.private)} · За посил. ${num(data.unlisted)} · Чернетки ${num(data.drafts)} · Невідомо ${num(data.unknown)}`;
+
+    return box('analytics-kpis',
+      kpi('videos', 'Опубліковано', num(videos.length), nonPublic, FW.hint('Публічні ролики враховуються в KPI; приватні, чернетки та відео за посиланням наведені нижче.')),
+      kpi('eye', 'Перегляди', num(views), known < videos.length ? `Виміряно ${known} із ${videos.length}` : 'Усі публічні відео'),
+      kpi('heart', 'Лайки', num(sumMetric(videos, 'likes')), 'Сума за публічними роликами'),
+      kpi('chat', 'Коментарі', num(sumMetric(videos, 'comments')), 'Сума за публічними роликами'),
+      kpi('cursor', 'Кліки', num(clicks), clicksKnown ? 'Трекер або ручне введення' : 'Ще немає переходів'),
+      kpi('chart', 'Середнє на відео', num(avg), known ? `Середнє по ${known} рол.` : 'Потрібні виміри')
+    );
   }
 
-  function editClicks(v) {
-    if (v.tracked) return el('div', {}, v.clicks_known ? fmt(v.clicks) : '—',
-      el('div', { class: 'muted small', text: v.synced_at ? 'Трекер · ' + FW.fmtTime(v.synced_at) : 'Синхронізація недоступна' }));
-    const input = el('input', { type: 'number', min: 0, value: v.clicks_known ? v.clicks : '', required: true, 'aria-label': 'Кліки ' + v.id });
-    const submit = el('button', { class: 'btn small', text: 'Зберегти' });
-    const form = el('form', { class: 'row clicks' }, input, submit);
-    form.onsubmit = e => {
+  function anglesSection(data) {
+    const brandMap = new Map((D.brands || []).map(b => [b.id, b.name]));
+    for (const v of data.videos || []) {
+      if (v.brand_id && v.brand) brandMap.set(v.brand_id, v.brand);
+    }
+    const all = Object.entries(data.angles || {}).flatMap(([brandId, list]) =>
+      (list || []).map(a => ({ ...a, brand: brandMap.get(brandId) || 'Бренд' }))
+    );
+    const top = all.filter(a => a.tier === 'Top');
+    const weak = all.filter(a => a.tier !== 'Top');
+
+    const groupCard = (title, items, tone, emptyNote) => box('card stack',
+      row(el('h3', {}, title), pill(num(items.length), tone)),
+      items.length
+        ? box('list', items.map(a => box('angle-item',
+          box('grow', el('strong', {}, a.title), small(`${a.brand} · вибірка ${num(a.samples)}`)),
+          pill(`${num(a.views)} пер.`, tone)
+        )))
+        : small(emptyNote)
+    );
+
+    return box('stack',
+      FW.h('Кути подачі (24 год)', small('Порівняння тематичних кутів на основі переглядів за першу добу.')),
+      box('angles-split',
+        groupCard('Що залітає', top, 'ok', 'Поки замало вимірів для визначення лідерів.'),
+        groupCard('Що слабше', weak, 'warn', 'Слабких кутів поки не зафіксовано.')
+      )
+    );
+  }
+
+  function clicksControl(v) {
+    if (v.tracked) {
+      return small(v.synced_at ? `Трекер (${num(v.clicks)}) · ${date(v.synced_at)}` : 'Синхронізація трекера очікується');
+    }
+    const countInput = number('clicks', v.clicks_known ? v.clicks : '', 0, 9007199254740991, {
+      'aria-label': 'Кліки для публікації',
+      placeholder: 'Кліки'
+    });
+    const submit = el('button', { type: 'submit', class: 'btn small' }, 'Зберегти');
+    const inline = el('form', { class: 'clicks-inline' }, countInput, submit);
+    inline.addEventListener('submit', e => {
       e.preventDefault();
-      busy(submit, async () => {
-        await api('POST', '/api/publications/' + v.id + '/clicks', { clicks: Number(input.value) });
-        FW.toast('Кліки збережено', 'ok');
-        await show();
+      FW.busy(submit, async () => {
+        await send('publications/' + v.id + '/clicks', { clicks: Number(countInput.value) }, 'Кліки збережено');
+        FW.refresh();
       });
+    });
+    return inline;
+  }
+
+  function openObservationDrawer(v) {
+    const d = drawer('Виміри в Studio · ' + (v.angle || v.topic || v.brand));
+    const nowLocal = new Date(Date.now() - new Date().getTimezoneOffset() * 60000).toISOString().slice(0, 16);
+    const cohortGrid = box('cohort-grid', COHORTS.map(([h, label]) =>
+      box('cohort-cell', small(label), el('strong', {}, num(v.cohorts?.[h])))
+    ));
+    const meta = values({
+      Канал: `${FW.label(v.platform)} · ${v.handle}`,
+      Оновлено: v.metrics_checked_at ? date(v.metrics_checked_at) : '—',
+      'Помилок збору': v.collection_failures ? num(v.collection_failures) : '0'
+    });
+
+    form(d, 'Зберегти зріз', async data => {
+      await send('publications/' + v.id + '/observation', {
+        observed_at: new Date(data.observed_at).toISOString(),
+        views: Number(data.views),
+        retention_bp: data.retention ? Math.round(Number(data.retention) * 100) : null,
+        subscribers_delta: data.subs ? Number(data.subs) : null
+      }, 'Вимір збережено');
+    },
+    box('stack tight', el('strong', {}, 'Зрізи за віком публікації'), cohortGrid),
+    meta,
+    ids({ Публікація: v.id, Трекінг: v.tracking_url }),
+    field('Час знімка', input('observed_at', nowLocal, { type: 'datetime-local', required: true }),
+      'Фактичний час знімка показників у вашому часовому поясі.'),
+    FW.fields(
+      field('Перегляди', number('views', v.views ?? '', 0)),
+      field('Утримання, %', number('retention', v.retention_bp == null ? '' : (v.retention_bp / 100).toFixed(2), 0, 1000, { step: '0.01', required: false })),
+      field('Δ підписників', number('subs', v.subscribers_delta ?? '', -1e10, 1e10, { required: false }))
+    ));
+  }
+
+  function performanceList(videos) {
+    if (!videos.length) {
+      return box('card', empty('videos', 'Поки немає публічних роликів', 'Після публікації відео з’являться тут разом із переглядами та кліками.'));
+    }
+    const cards = videos.map(v => {
+      const title = v.angle || v.topic || v.brand || 'Публічне відео';
+      const subtitle = [v.brand, v.topic, v.published_at ? date(v.published_at) : null].filter(Boolean).join(' · ');
+      const stat = (label, val) => box('perf-stat', small(label), el('strong', {}, val));
+
+      return box('perf-card',
+        box('split',
+          row(logo(v.platform, 32), stack(el('strong', {}, title), small(`${v.handle} · ${subtitle}`))),
+          row(clicksControl(v), btn('Виміри (Studio)', () => openObservationDrawer(v), 'clock', 'small'))
+        ),
+        box('perf-stats',
+          stat('Перегляди', num(v.views)),
+          stat('Лайки', num(v.likes)),
+          stat('Коментарі', num(v.comments)),
+          stat('Утримання', v.retention_bp == null ? '—' : num(v.retention_bp / 100) + '%'),
+          stat('Δ підписників', num(v.subscribers_delta))
+        )
+      );
+    });
+    return box('card stack',
+      FW.h('Ефективність роликів', small('Останній зріз публікацій. Кліки без трекера можна ввести вручну.')),
+      box('list', cards)
+    );
+  }
+
+  function shieldView(accounts) {
+    if (!accounts.length) {
+      return box('card', empty('shield', 'Ще немає підключених каналів', 'Додайте канал у розділі «Канали та Бренди», щоб відстежувати захист.'));
+    }
+    return box('shield-grid', accounts.map(a => box('card stack',
+      box('split',
+        row(logo(a.platform, 32), stack(el('strong', {}, a.handle), small(`${a.brand} · ${FW.label(a.platform)}`))),
+        badge(a.health_status)
+      ),
+      values({
+        'Серія низьких переглядів': num(a.zero_view_streak),
+        'Медіана / поріг': `${num(a.baseline)} / ${num(a.threshold)}`,
+        Причина: FW.label(a.reason, 'У межах норми'),
+        'Пауза до': a.cooldown_until ? date(a.cooldown_until) : '—'
+      }),
+      a.health_status === 'HEALTHY'
+        ? small('Канал працює у штатному режимі.')
+        : btn('Зняти паузу', async () => {
+          if (!await confirm('Зняти захисну паузу?', `Дозволити автопублікацію для ${a.handle} за чинним розкладом?`, 'Зняти паузу')) return;
+          await send('accounts/' + a.id + '/reset-shield', {}, 'Захисну паузу знято');
+          FW.refresh();
+        }, 'shield', 'small')
+    )));
+  }
+
+  function replyView() {
+    const comment = area('comment', '', 4, { required: true, placeholder: 'Вставте коментар глядача, щоб підготувати влучну відповідь…' });
+    const output = box('reply-output', small('Чернетка відповіді з’явиться тут.'));
+    let latestReply = '';
+    const copyBtn = btn('Скопіювати', () => copy(latestReply), 'copy', 'small', { disabled: true });
+    const submitBtn = el('button', { type: 'submit', class: 'btn primary' }, FW.icon('chat', 17), 'Згенерувати відповідь');
+    const replyForm = el('form', { class: 'stack' },
+      field('Коментар глядача', comment, 'Використовується локальна модель (LM Studio) без залучення хмарного API.'),
+      row(submitBtn),
+      box('stack tight', box('split', el('strong', {}, 'Чернетка відповіді'), copyBtn), output)
+    );
+
+    replyForm.addEventListener('submit', e => {
+      e.preventDefault();
+      const text = comment.value.trim();
+      if (!text) return;
+      FW.busy(submitBtn, async () => {
+        output.replaceChildren(small('Генеруємо відповідь…'));
+        try {
+          const res = await send('reply', { comment: text });
+          latestReply = res.reply || '';
+          output.textContent = latestReply || 'Модель повернула порожню відповідь.';
+          copyBtn.disabled = !latestReply;
+        } catch (err) {
+          latestReply = '';
+          copyBtn.disabled = true;
+          output.replaceChildren(small(FW.errorText(err)));
+          throw err;
+        }
+      });
+    });
+
+    return box('card stack', FW.h('Швидка відповідь на коментар (AI)'), replyForm);
+  }
+
+  FW.tabs.analytics = async sub => {
+    const nav = subnav('analytics', sub, [
+      ['', 'Огляд і дохід', 'chart'],
+      ['health', 'Захист каналів', 'shield'],
+      ['reply', 'Відповідь на коментарі', 'chat']
+    ]);
+    const tools = [
+      primary('Оновити статистику', () => send('metrics/collect', {}, 'Збір статистики запущено'), 'refresh')
+    ];
+
+    if (sub === 'reply') {
+      return { tools, body: stack(nav, replyView()) };
+    }
+    await load('analytics economics brands');
+    const data = D.analytics || { videos: [], accounts: [], days: [], angles: {} };
+    if (sub === 'health') {
+      return { tools, body: stack(nav, shieldView(data.accounts || [])) };
+    }
+    const trendCard = box('card stack',
+      FW.h('Сумарні перегляди · 14 днів, UTC'),
+      (data.videos || []).some(v => v.views != null)
+        ? FW.trend?.(data.days)
+        : empty('chart', 'Поки немає вимірів', 'Динаміка переглядів з’явиться після збору перших показників.')
+    );
+    return {
+      tools,
+      body: stack(
+        nav,
+        kpiCards(data),
+        box('pair', trendCard, FW.compare?.(data.videos || [])),
+        anglesSection(data),
+        performanceList(data.videos || []),
+        FW.economics?.(D.economics)
+      )
     };
-    return form;
-  }
-
-  function performance(videos) {
-    return card('Ефективність роликів',
-      el('p', { class: 'muted small', text: 'Останній зріз кожної публікації. Середнє враховує лише відео з вимірами. Ручний ввід доступний лише для посилань без трекера.' }),
-      FW.table([
-        { label: 'Відео', render: v => el('div', {}, v.angle || v.id,
-          el('div', { class: 'muted small', text: (v.angle ? v.id + ' · ' : '') + FW.fmtTime(v.published_at) })) },
-        { label: 'Бренд / тема', render: v => [v.brand, v.topic].filter(Boolean).join(' · ') },
-        { label: 'Акаунт', render: v => v.platform + ' ' + v.handle },
-        ...[['Перегляди', 'views'], ['Лайки', 'likes'], ['Коментарі', 'comments']].map(([label, key]) => ({
-          label, cls: 'numeric', render: v => fmt(v[key])
-        })),
-        { label: 'Кліки', render: editClicks }
-      ], videos, 'Після публікації тут з’являться ролики.'));
-  }
-
-  function rankings(data) {
-    const names = new Map(data.videos.map(v => [v.brand_id, v.brand]));
-    const rows = Object.entries(data.angles).flatMap(([id, group]) => (group || []).map(a => ({ ...a, brand: names.get(id) })));
-    return card('Top & Weak Angles · Gemini · 24 год', FW.table([
-      { label: 'Бренд', render: a => a.brand },
-      { label: 'Група', render: a => el('span', { class: 'badge ' + (a.tier === 'Top' ? 'ok' : 'wait'), text: a.tier }) },
-      { label: 'Кут', render: a => a.title },
-      { label: 'Середні перегляди', cls: 'numeric', render: a => fmt(a.views) },
-      { label: 'Вибірка', render: a => a.samples }
-    ], rows, 'Потрібні метрики тематичних роликів.'));
-  }
-
-  function shield(accounts) {
-    return card('Shadowban Shield', FW.table([
-      { label: 'Акаунт', render: a => el('div', {}, a.brand, el('div', { class: 'muted small', text: a.platform + ' ' + a.handle })) },
-      { label: 'Стан', render: a => FW.badge(a.health_status) },
-      { label: 'Серія низьких переглядів', render: a => a.zero_view_streak },
-      { label: 'Медіана / поріг', render: a => fmt(a.baseline) + ' / ' + fmt(a.threshold) },
-      { label: 'Причина', render: a => ({ NORMAL: 'У межах норми', RESET: 'Скинуто', NO_DATA: 'Немає даних',
-        NO_BASELINE: 'Мала вибірка', EXPIRED: 'Пауза минула', LOW_REACH: 'Падіння охоплення',
-        MISSING_24H: 'Немає виміру за 24 год', COLLECTOR_ERROR: 'Збій збору' })[a.reason] || a.reason },
-      { label: 'Пауза до', render: a => FW.fmtTime(a.cooldown_until) },
-      { label: '', render: a => a.health_status === 'HEALTHY' ? '' : action('Скинути паузу', async () => {
-        if (!confirm('Дозволити автопублікацію для ' + a.handle + ' за чинним розкладом?')) return;
-        await api('POST', '/api/accounts/' + a.id + '/reset-shield', {});
-        await show();
-      }) }
-    ], accounts, 'Ще немає акаунтів.'));
-  }
-
-  async function show() {
-    await busy(null, async () => {
-      const [data, report] = await Promise.all([api('GET', '/api/analytics'), api('GET', '/api/economics')]);
-      FW.mount('metrics', el('div', {}, kpis(data.videos),
-        el('p', { class: 'muted small', text: 'Поза публічними KPI · private ' + data.private +
-          ' · unlisted ' + data.unlisted + ' · draft ' + data.drafts + ' · видимість невідома ' + data.unknown }),
-        el('div', { class: 'grid two' },
-          card('Сумарні перегляди · 14 днів, UTC', data.videos.some(v => v.views != null) ? FW.trend(data.days) : 'Поки немає вимірів'),
-          FW.compare(data.videos)),
-        performance(data.videos), FW.observations(data.videos, show), FW.economics(report), rankings(data), shield(data.accounts)));
-    });
-  }
-  document.getElementById('collect').onclick = e => busy(e.target, async () => {
-    FW.track(await api('POST', '/api/metrics/collect', {}));
-  });
-  const form = document.getElementById('draft-form');
-  form.onsubmit = e => {
-    e.preventDefault();
-    const output = document.getElementById('draft');
-    output.textContent = 'Генерація…';
-    const input = form.querySelector('textarea');
-    busy(form.querySelector('button'), async () => {
-      try {
-        const data = await api('POST', '/api/reply', { comment: input.value.trim() });
-        output.textContent = data.reply;
-      } catch (err) { output.textContent = err.message; }
-    });
   };
-  FW.registerTab('analytics', show);
 })();

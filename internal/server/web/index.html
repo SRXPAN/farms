@@ -1,199 +1,73 @@
-<!doctype html>
+<!DOCTYPE html>
 <html lang="uk">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Farm Workbench 2.0</title>
-  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%233b5bdb'/%3E%3Cpath d='M12 9l12 7-12 7z' fill='white'/%3E%3C/svg%3E">
-  <link rel="stylesheet" href="style.css">
-  <link rel="stylesheet" href="workbench.css">
+  <title>Головна · Farm Workbench</title>
+  <link rel="icon" href="/mark.svg" type="image/svg+xml">
+  <script src="/theme.js"></script>
+  <link rel="stylesheet" href="/style.css">
 </head>
 <body>
-  <header class="topbar">
-    <div class="brand-mark">
-      <span class="logo" aria-hidden="true">▶</span>
-      <div>
-        <h1>Farm Workbench 2.0</h1>
-        <p class="muted small" id="version">Workbench 2.0</p>
-      </div>
-    </div>
-    <div class="topbar-meta">
-      <span class="pill" id="llm-pill" title="Активний LLM-провайдер">LLM: …</span>
-      <span class="pill" id="run-pill">Конвеєр: idle</span>
-    </div>
-  </header>
-  <nav class="tabs" role="tablist">
-    <button role="tab" data-tab="dashboard">Dashboard</button>
-    <button role="tab" data-tab="registry">Brands &amp; Accounts</button>
-    <button role="tab" data-tab="pipeline">Sources &amp; Pipeline</button>
-    <button role="tab" data-tab="outbox">Outbox &amp; Preview</button>
-    <button role="tab" data-tab="topics">Topics</button>
-    <button role="tab" data-tab="analytics">Analytics</button>
-    <button role="tab" data-tab="devices">Devices</button>
-  </nav>
-  <main>
-    <section id="tab-dashboard" class="tab-panel" hidden>
-      <article class="card" id="autopilot"></article>
-      <article class="card">
-        <div class="row wrap">
-          <h2>Обслуговування</h2>
-          <span class="muted small" id="maintenance-status" aria-live="polite"></span>
-          <button class="btn small" id="backup-btn">Створити бекап</button>
-          <button class="btn small" id="cleanup-btn" title="Також видаляє прострочені пакети PUBLISHED">Очистити temp</button>
-        </div>
-      </article>
-      <div class="grid two">
-        <article class="card" id="gate-card">
-          <h2>Ворота MVP</h2>
-          <p class="muted">Інформаційна ціль · 20 підтверджених публікацій</p>
-          <div class="progress"><div class="progress-bar" id="gate-bar"></div></div>
-          <p class="big" id="gate-text">0 / 20</p>
-        </article>
-        <article class="card">
-          <h2>Конфігурація <span class="muted small">(.env)</span></h2>
-          <dl class="kv" id="config-kv"></dl>
-          <ul class="errors" id="config-errors"></ul>
-          <div class="row wrap">
-            <button class="btn" id="llm-test-btn" data-target="primary">Тест LLM</button>
-            <button class="btn" id="llm-test-local-btn" data-target="local" hidden>Тест Local LLM</button>
-          </div>
-          <p class="muted small" id="llm-test-out"></p>
-        </article>
-      </div>
-      <article class="card">
-        <div class="card-head">
-          <h2>Doctor</h2>
-          <button class="btn ghost" id="doctor-btn">Перевірити ще раз</button>
-        </div>
-        <ul class="checks" id="doctor-list"><li class="muted">Запуск перевірки…</li></ul>
-      </article>
-      <div class="grid two">
-        <article class="card"><h2>Лічильники задач</h2><div id="counts"></div></article>
-        <article class="card"><h2>Проблемні задачі</h2><div id="problems"></div></article>
-      </div>
-    </section>
-    <section id="tab-registry" class="tab-panel" hidden>
-      <div class="grid two">
-        <article class="card">
-          <h2>Новий бренд</h2>
-          <form id="brand-form" class="form" autocomplete="off"></form>
-        </article>
-        <article class="card">
-          <h2>Новий акаунт <span class="muted small">(manual_outbox / Camoufox / ADB)</span></h2>
-          <form id="account-form" class="form" autocomplete="off"></form>
-        </article>
-      </div>
-      <article class="card"><h2>Бренди</h2><div id="brands-table"></div></article>
-      <article class="card"><h2>Акаунти</h2><div id="accounts-table"></div></article>
-    </section>
-    <section id="tab-pipeline" class="tab-panel" hidden>
-      <article class="card" id="channels"></article>
-      <article class="card">
-        <form id="source-form" class="row wrap">
-          <input id="source-url" type="url" placeholder="Вставити URL відео (YouTube, TikTok, Instagram, X)…" required>
-          <button class="btn" type="submit">Add Source</button>
-          <span class="spacer"></span>
-          <button class="btn ghost" type="button" id="dry-run-btn">Dry-Run</button>
-          <button class="btn primary" type="button" id="run-btn">Run</button>
-        </form>
-        <div id="run-summary" class="muted small"></div>
-      </article>
-      <div class="grid pipeline-grid">
-        <div>
-          <article class="card"><h2>Sources</h2><div id="sources-table"></div></article>
-          <article class="card"><h2>Clips</h2><div id="clips-table"></div></article>
-          <article class="card"><h2>Variants</h2><div id="variants-table"></div></article>
-        </div>
-        <article class="card log-card">
-          <div class="card-head"><h2>Живі події</h2><button class="btn ghost small" id="log-clear">Очистити</button></div>
-          <ol class="log" id="event-log"></ol>
-        </article>
-      </div>
-    </section>
-    <section id="tab-outbox" class="tab-panel" hidden>
-      <article class="card" id="calendar"></article>
-      <div class="grid outbox-grid">
-        <article class="card">
-          <div class="card-head">
-            <h2>Готові ролики</h2>
-            <button class="btn" id="export-btn">Запланувати / Export to Outbox</button>
-          </div>
-          <ul class="variant-list" id="variant-list"></ul>
-        </article>
-        <article class="card" id="preview">
-          <p class="muted">Оберіть ролик зліва, щоб переглянути відео, субтитри й текст.</p>
-        </article>
-      </div>
-      <article class="card"><h2>Публікації</h2><div id="publications-table"></div></article>
-    </section>
-    <section id="tab-topics" class="tab-panel" hidden>
-      <div class="grid two">
-        <article class="card">
-          <h2>Нова тема</h2>
-          <form id="topic-form" class="form" autocomplete="off"></form>
-        </article>
-        <article class="card topics-card">
-          <h2>Topic-First Autopilot</h2>
-          <ol class="steps">
-            <li><strong>Scout Footage</strong> — пошук чистих вихідників, нарізка планів 2–5 с <em>без оригінального звуку</em>, без інтро/аутро.</li>
-            <li>Gemini Vision тегує плани й відбраковує вебкамери, чужі субтитри, логотипи. Перевірте галерею й позначте погані шоти вручну.</li>
-            <li><strong>Створити кадрівку</strong> залишає чернетку для редагування. <strong>Generate Video</strong> одразу запускає озвучення й монтаж.</li>
-            <li>Готовий ролик — у вкладці «Outbox &amp; Preview»: Approve → Export → Publish Confirm (рахується у ворота MVP).</li>
-          </ol>
-        </article>
-      </div>
-      <article class="card"><h2>Теми</h2><div id="topics-table"></div></article>
-      <article class="card" id="feeds-card"></article>
-      <article class="card" id="topic-gallery" hidden></article>
-    </section>
-    <section id="tab-analytics" class="tab-panel" hidden>
-      <div class="card-head">
-        <h2>Analytics · усі публікації</h2>
-        <button id="collect" class="btn primary">Оновити метрики</button>
-      </div>
-      <div id="metrics"></div>
-      <article class="card">
-        <div class="card-head"><h2>Чернетка відповіді</h2><span class="badge">LM Studio · локально</span></div>
-        <form class="row wrap" id="draft-form">
-          <textarea required maxlength="2000" aria-label="Коментар" placeholder="Вставте коментар…" rows="2"></textarea>
-          <button class="btn">Згенерувати відповідь</button>
-        </form>
-        <output id="draft" aria-live="polite">Відповідь залишиться тут. Нічого не надсилається автору.</output>
-      </article>
-    </section>
-    <section id="tab-devices" class="tab-panel" hidden>
-      <article class="card">
-        <div class="card-head">
-          <h2>Фізична Android-ферма <span class="muted small">(ADB + scrcpy)</span></h2>
-          <button class="btn primary" id="devices-scan-btn">Сканувати ADB</button>
-        </div>
-        <p class="hint-banner muted small" id="devices-hint" hidden></p>
-      </article>
-      <article class="card">
-        <h2>Підключені пристрої</h2>
-        <div id="devices-table"></div>
-      </article>
-      <article class="card" id="device-preview" hidden></article>
-    </section>
+  <a class="skip" href="#main">До вмісту</a>
+  <div id="shade" hidden></div>
+  <aside id="sidebar" aria-label="Панель керування">
+    <a class="logo" href="#dashboard" aria-label="FastCore — Головна">
+      <img src="/mark.svg" width="32" height="32" alt=""><span>FastCore</span>
+    </a>
+    <nav id="nav" aria-label="Основні розділи">
+      <a href="#dashboard" data-tab="dashboard" data-glyph="home">Головна</a>
+      <a href="#outbox" data-tab="outbox" data-glyph="videos">Відео та Черга</a>
+      <a href="#topics" data-tab="topics" data-glyph="bulb">Ідеї та Авто-теми</a>
+      <a href="#registry" data-tab="registry" data-glyph="layers">Канали та Бренди</a>
+      <a href="#analytics" data-tab="analytics" data-glyph="chart">Гроші та Ріст</a>
+      <a href="#system" data-tab="system" data-glyph="settings">Система і Пристрої</a>
+    </nav>
+    <footer>
+      <a class="autopilot-state" href="#dashboard"><i class="dot"></i>
+        <span><b>Автопілот</b><small id="automation">З’єднання…</small></span>
+      </a>
+      <button id="theme" type="button"></button>
+    </footer>
+  </aside>
+  <main id="main" tabindex="-1">
+    <header class="masthead">
+      <button class="btn icon-only menu" id="toggle-menu" aria-label="Меню" aria-controls="sidebar" aria-expanded="false"></button>
+      <h1 id="page-title">Головна</h1>
+      <div id="tools" class="row"></div>
+    </header>
+    <div id="connection" role="status" hidden></div>
+    <div id="task" hidden></div>
+    <section id="tab-dashboard" class="page"></section>
+    <section id="tab-outbox" class="page" hidden></section>
+    <section id="tab-topics" class="page" hidden></section>
+    <section id="tab-registry" class="page" hidden></section>
+    <section id="tab-analytics" class="page" hidden></section>
+    <section id="tab-system" class="page" hidden></section>
   </main>
-  <dialog id="story-editor" aria-labelledby="story-title"></dialog>
-
-  <div class="toasts" id="toasts" aria-live="polite"></div>
-
-  <script src="app.js"></script>
-  <script src="policy.js"></script>
-  <script src="controls.js"></script>
-  <script src="charts.js"></script>
-  <script src="economics.js"></script>
-  <script src="analytics.js"></script>
-  <script src="calendar.js"></script>
-  <script src="editor.js"></script>
-  <script src="dashboard.js"></script>
-  <script src="registry.js"></script>
-  <script src="pipeline.js"></script>
-  <script src="outbox.js"></script>
-  <script src="feeds.js"></script>
-  <script src="topics.js"></script>
-  <script src="devices.js"></script>
+  <div id="toasts" aria-live="polite"></div>
+  <script src="/app.js"></script>
+  <script src="/icons.js"></script>
+  <script src="/i18n_labels.js"></script>
+  <script src="/controls.js"></script>
+  <script src="/forms.js"></script>
+  <script src="/activity.js"></script>
+  <script src="/dashboard.js"></script>
+  <script src="/outbox.js"></script>
+  <script src="/studio.js"></script>
+  <script src="/delivery.js"></script>
+  <script src="/editor.js"></script>
+  <script src="/calendar.js"></script>
+  <script src="/pipeline.js"></script>
+  <script src="/topics.js"></script>
+  <script src="/feeds.js"></script>
+  <script src="/registry.js"></script>
+  <script src="/policy.js"></script>
+  <script src="/publisher.js"></script>
+  <script src="/analytics.js"></script>
+  <script src="/charts.js"></script>
+  <script src="/economics.js"></script>
+  <script src="/system.js"></script>
+  <script src="/devices.js"></script>
 </body>
 </html>

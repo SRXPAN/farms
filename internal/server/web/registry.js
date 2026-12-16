@@ -1,208 +1,225 @@
 'use strict';
-(function () {
-  const { el, api } = FW;
+(() => {
+  const { el, box, row, btn, small, badge, pill, data: D } = FW;
+
   const LANGS = ['en-US', 'uk-UA', 'pl-PL', 'es-ES', 'de-DE', 'pt-BR'];
   const PLATFORMS = ['youtube', 'tiktok', 'instagram', 'facebook', 'threads', 'x'];
-  const CTA = ['bio_link', 'search_phrase', 'dm_keyword', 'pinned_comment', 'link_sticker', 'none'];
-  const DEFAULT_PACKAGES = {
-    tiktok: 'com.zhiliaoapp.musically',
-    youtube: 'com.google.android.youtube',
-    instagram: 'com.instagram.android',
-  };
-  let brands = [];
-  let devices = [];
+  const CTA_MODES = ['bio_link', 'search_phrase', 'dm_keyword', 'pinned_comment', 'link_sticker', 'none'];
 
-  const field = (label, input, full) => el('label', { class: full ? 'full' : '' }, label, input);
-  const select = (name, values, value) =>
-    el('select', { name }, values.map((v) => el('option', { value: v, selected: v === value, text: v })));
-
-  function buildBrandForm() {
-    const f = document.getElementById('brand-form');
-    f.replaceChildren(
-      field('Slug (латиниця)', el('input', { name: 'slug', required: true, pattern: '[a-z0-9_\\-]{1,64}', placeholder: 'brand_one' })),
-      field('Назва', el('input', { name: 'name', required: true, placeholder: 'Brand One' })),
-      field('Ніша', el('input', { name: 'niche', required: true, placeholder: 'tech' })),
-      field('Мова (= мова донорів!)', select('language', LANGS, 'en-US')),
-      field('Країна ринку', el('input', { name: 'market_country', value: 'US', required: true })),
-      field('Таймзона IANA', el('input', { name: 'target_timezone', value: 'America/New_York', required: true })),
-      field('Персона', el('textarea', { name: 'persona_prompt', rows: 2, placeholder: 'Concise tech educator' }), true),
-      field('CTA текст', el('input', { name: 'cta_text', placeholder: 'Link in bio' })),
-      field('Offer URL', el('input', { name: 'offer_url', type: 'url', placeholder: 'https://…' })),
-      ...FW.policyFields({ target_duration_preset: 'short_40s', cta_rotation_mode: 'ratio_80_20', auto_approve_policy: 'manual' }),
-      el('div', { class: 'full' }, el('button', { class: 'btn primary', type: 'submit', text: 'Створити бренд' })),
-    );
-  }
-
-  function settings(x = {}) {
-    const mode = select('publish_mode', ['manual_outbox', 'camoufox', 'adb_android'], x.publish_mode || 'manual_outbox');
-    const key = el('input', { name: 'proxy_env_key', value: x.proxy_env_key || '', placeholder: 'PROXY_YT_1',
-      pattern: 'PROXY_[A-Z0-9_]{1,80}', autocomplete: 'off' });
-    const devOpts = [el('option', { value: '', text: devices.length ? '— оберіть пристрій —' : 'Немає пристроїв (вкладка Devices)' }),
-      ...devices.map((d) => el('option', { value: d.id, selected: d.id === x.device_id, text: (d.label || d.serial) + ' (' + d.status + ')' }))];
-    const deviceSel = el('select', { name: 'device_id' }, devOpts);
-    const pkgInput = el('input', { name: 'app_package', value: x.app_package || '', placeholder: 'com.zhiliaoapp.musically' });
-    const visibility = select('default_visibility', ['private', 'unlisted', 'draft', 'public'], x.default_visibility || 'private');
-    function sync() {
-      const val = mode.value;
-      const platform = x.platform || mode.form?.elements.platform.value;
-      key.disabled = val !== 'camoufox';
-      deviceSel.disabled = pkgInput.disabled = val !== 'adb_android';
-      visibility.disabled = val === 'manual_outbox';
-      for (const opt of visibility.options) {
-        opt.disabled = (opt.value === 'draft' && !['tiktok', 'instagram'].includes(platform)) || (opt.value === 'unlisted' && platform !== 'youtube');
-      }
-      if (val === 'manual_outbox' || visibility.selectedOptions[0]?.disabled) visibility.value = 'private';
-      if (val !== 'camoufox') key.value = '';
-      if (val === 'adb_android' && !pkgInput.value && DEFAULT_PACKAGES[platform]) pkgInput.value = DEFAULT_PACKAGES[platform];
-      if (val !== 'adb_android') {
-        deviceSel.value = '';
-        pkgInput.value = '';
-      }
-    }
-    mode.onchange = sync;
-    queueMicrotask(() => {
-      if (mode.form?.elements.platform) mode.form.elements.platform.onchange = sync;
-      sync();
+  FW.brandForm = (brand = null, onDone = null) => {
+    const d = FW.drawer('Новий бренд');
+    const nameInput = FW.input('name', brand?.name || '', { required: true, placeholder: 'Напр. Field Notes' });
+    const slugInput = FW.input('slug', brand?.slug || '', {
+      required: true, pattern: '[a-z0-9_\\-]{1,64}', placeholder: 'field_notes'
     });
-    return [
-      field('Режим', mode),
-      field('Ключ проксі з .env', key),
-      field('Android пристрій', deviceSel),
-      field('Android пакет', pkgInput),
-      field('Видимість', visibility),
-    ];
-  }
+    let slugTouched = Boolean(brand?.slug);
+    slugInput.addEventListener('input', () => { slugTouched = true; });
+    nameInput.addEventListener('input', () => {
+      if (slugTouched) return;
+      const auto = nameInput.value.toLowerCase().replace(/[^a-z0-9_-]+/g, '_').replace(/^_+|_+$/g, '').slice(0, 64);
+      if (auto) slugInput.value = auto;
+    });
 
-  function accountSettings(x) {
-    if (!['youtube', 'tiktok', 'instagram'].includes(x.platform)) return x.publish_mode;
-    const url = '/api/accounts/' + x.id;
-    const f = el('form', {}, ...settings(x), el('button', { type: 'submit', class: 'btn small', text: 'Зберегти' }));
-    f.onsubmit = (e) => {
-      e.preventDefault();
-      FW.busy(f.querySelector('button'), async () => {
-        await api('POST', url + '/publisher', formData(f));
-        show();
-      });
+    const basic = FW.fields(
+      FW.field('Назва бренду', nameInput),
+      FW.field('Коротка адреса (slug)', slugInput,
+        'Лише малі латинські літери, цифри, дефіс або підкреслення (до 64 символів).'),
+      FW.field('Ніша', FW.input('niche', brand?.niche || '', { required: true, placeholder: 'tech, gaming, finance' })),
+      FW.field('Мова відео та донорів', FW.select('language', LANGS.map(l => [l, FW.label(l, l)]), brand?.language || 'en-US'),
+        'Канали-донори й теми шукатимуться та озвучуватимуться цією мовою.'),
+      FW.field('Країна ринку', FW.input('market_country', brand?.market_country || 'US', {
+        required: true, maxlength: 2, pattern: '[A-Za-z]{2}'
+      })),
+      FW.field('Часовий пояс (IANA)', FW.input('target_timezone', brand?.target_timezone || 'America/New_York', {
+        required: true, placeholder: 'Europe/Kyiv'
+      }), 'Визначає локальні вікна публікацій у календарі, наприклад Europe/Kyiv або America/New_York.')
+    );
+
+    const policyDefaults = {
+      target_duration_preset: brand?.target_duration_preset || 'short_40s',
+      cta_rotation_mode: brand?.cta_rotation_mode || 'ratio_80_20',
+      auto_approve_policy: brand?.auto_approve_policy || 'manual'
     };
-    const box = el('div', {}, el('details', {}, el('summary', { text: x.publish_mode }), f));
-    if (x.publish_mode === 'camoufox' || x.publish_mode === 'adb_android') {
-      box.append(FW.badge(x.session_status));
-      if (x.publish_mode === 'adb_android' && x.device_id) {
-        const dev = devices.find((d) => d.id === x.device_id);
-        box.append(el('div', { class: 'small muted', text: (dev ? dev.label : x.device_id) + ' · ' + x.app_package }));
-      }
-      if (x.publish_mode === 'camoufox' && x.account_status === 'ACTIVE') box.append(actionBtn('Увійти (Camoufox)', async () => {
-        await api('POST', url + '/login', {});
-        FW.toast('Увійдіть вручну у вікні Studio на ПК', 'ok');
-      }));
-      if (x.last_error_screenshot) box.append(el('a', { href: '/media/publisher/' + x.id, target: '_blank', rel: 'noopener', text: 'Скріншот' }));
-    }
-    return box;
-  }
 
-  function buildAccountForm() {
-    const f = document.getElementById('account-form');
-    const brandSel = el('select', { name: 'brand_id', required: true },
-      brands.length ? brands.map((b) => el('option', { value: b.id, text: b.name + ' (' + b.language + ')' }))
-        : el('option', { value: '', text: 'Спершу створіть бренд' }));
-    f.replaceChildren(
-      field('Бренд', brandSel, true),
-      field('Платформа', select('platform', PLATFORMS, 'youtube')),
-      ...settings(),
-      field('Handle', el('input', { name: 'handle', required: true, placeholder: '@brandone' })),
-      field('Макс. постів/день', el('input', { name: 'max_posts_per_day', type: 'number', min: 1, max: 20, value: 2 })),
-      field('CTA режим', select('cta_mode', CTA, 'bio_link')),
-      field('Вікно постингу з', el('input', { name: 'posting_window_start', value: '09:00', pattern: '[0-2][0-9]:[0-5][0-9]' })),
-      field('до', el('input', { name: 'posting_window_end', value: '21:00', pattern: '[0-2][0-9]:[0-5][0-9]' })),
-      el('div', { class: 'full' }, el('button', { class: 'btn primary', type: 'submit', text: 'Створити акаунт' })),
+    FW.form(d, 'Створити бренд', async v => {
+      const created = await FW.send('brands', {
+        slug: v.slug,
+        name: v.name,
+        niche: v.niche,
+        language: v.language,
+        market_country: (v.market_country || 'US').toUpperCase(),
+        target_timezone: v.target_timezone || 'UTC',
+        persona_prompt: v.persona_prompt,
+        cta_text: v.cta_text,
+        offer_url: v.offer_url,
+        target_duration_preset: v.target_duration_preset,
+        cta_rotation_mode: v.cta_rotation_mode,
+        auto_approve_policy: v.auto_approve_policy,
+        auto_approve: v.auto_approve_policy === 'qc_pass'
+      }, b => 'Бренд «' + b.name + '» створено');
+      if (onDone) setTimeout(() => onDone(created), 0);
+    },
+    basic,
+    FW.advanced(
+      FW.field('Персона / стиль сценаріїв', FW.area('persona_prompt', brand?.persona_prompt || '', 2, {
+        placeholder: 'Лаконічний та практичний оглядач'
+      }), 'Тон голосу та подача для ШІ-сценариста.'),
+      FW.fields(
+        FW.field('Текст заклику (CTA)', FW.input('cta_text', brand?.cta_text || '', { placeholder: 'Посилання у профілі' })),
+        FW.field('Посилання (Offer URL)', FW.input('offer_url', brand?.offer_url || '', { type: 'url', placeholder: 'https://…' }))
+      ),
+      FW.fields(...FW.policyFields(policyDefaults))
+    ));
+  };
+
+  FW.accountForm = (brandId = null, onDone = null) => FW.withBrand(async () => {
+    await FW.load('devices');
+    const d = FW.drawer('Новий канал');
+    const platSel = FW.select('platform', PLATFORMS.map(p => [p, FW.label(p)]), 'youtube', { required: true });
+    const pub = FW.publisherFields({}, () => platSel.value);
+    platSel.addEventListener('change', pub.sync);
+
+    FW.form(d, 'Підключити канал', async v => {
+      const created = await FW.send('accounts', {
+        brand_id: v.brand_id,
+        platform: v.platform,
+        handle: v.handle,
+        max_posts_per_day: Number(v.max_posts_per_day) || 2,
+        posting_window_start: v.posting_window_start || '09:00',
+        posting_window_end: v.posting_window_end || '21:00',
+        cta_mode: v.cta_mode || 'bio_link',
+        ...pub.read()
+      }, a => 'Канал ' + a.handle + ' підключено');
+      if (onDone) setTimeout(() => onDone(created), 0);
+    },
+    FW.fields(
+      FW.field('Бренд', FW.brandSelect(brandId)),
+      FW.field('Платформа', platSel)
+    ),
+    FW.field('Ім’я каналу (handle)', FW.input('handle', '', { required: true, placeholder: '@mychannel' })),
+    FW.fields(...pub.basic),
+    FW.advanced(
+      ...pub.advanced,
+      FW.fields(
+        FW.field('Макс. публікацій на день', FW.number('max_posts_per_day', 2, 1, 20)),
+        FW.field('Режим заклику (CTA)', FW.select('cta_mode', CTA_MODES.map(c => [c, FW.label(c)]), 'bio_link'))
+      ),
+      FW.fields(
+        FW.field('Вікно постингу з', FW.input('posting_window_start', '09:00', { pattern: '[0-2][0-9]:[0-5][0-9]', required: true })),
+        FW.field('Вікно постингу до', FW.input('posting_window_end', '21:00', { pattern: '[0-2][0-9]:[0-5][0-9]', required: true }))
+      )
+    ));
+  });
+
+  function showScreenshot(account) {
+    const d = FW.drawer('Скріншот помилки · ' + account.handle, 'wide');
+    d.body.append(
+      FW.small('Останній знімок стану браузера або Android-пристрою під час публікації.'),
+      el('img', {
+        class: 'shot-preview-img',
+        src: '/media/publisher/' + encodeURIComponent(account.id),
+        alt: 'Останній скріншот помилки публікації'
+      })
     );
   }
 
-  function formData(form) {
-    const data = {};
-    for (const elx of form.elements) {
-      if (!elx.name) continue;
-      if (elx.type === 'checkbox') data[elx.name] = elx.checked;
-      else if (elx.type === 'number') data[elx.name] = Number(elx.value) || 0;
-      else data[elx.name] = elx.value.trim();
-    }
-    return data;
+  function warmupPill(a) {
+    if (a.account_status !== 'WARMING_UP') return null;
+    const total = a.warmup_days || 4;
+    const day = a.warmup_started_at
+      ? Math.min(total, Math.max(1, Math.floor((Date.now() - Date.parse(a.warmup_started_at)) / 86400000) + 1))
+      : 0;
+    return pill('Прогрів: день ' + day + '/' + total, 'warn', true);
   }
 
-  const actionBtn = (label, fn, cls) => el('button', {
-    class: 'btn small ' + (cls || ''), text: label,
-    onclick: (e) => FW.busy(e.target, async () => { await fn(); FW.emit('refresh'); }),
-  });
+  function accountCard(a, devMap) {
+    const needsLogin = FW.needsLogin?.(a);
+    const shielded = FW.shielded?.(a);
+    const dev = a.device_id ? devMap[a.device_id] : null;
+    const canPause = ['ACTIVE', 'WARMING_UP'].includes(a.account_status);
+    const canResume = ['NEW', 'COOLDOWN', 'NEEDS_HUMAN'].includes(a.account_status);
+    const canPub = ['youtube', 'tiktok', 'instagram'].includes(a.platform);
 
-  let loadSeq = 0;
-  async function show() {
-    const seq = ++loadSeq;
-    // Do not leave stale account controls actionable during refresh.
-    FW.mount('accounts-table', el('p', { class: 'muted', text: 'Оновлення акаунтів…' }));
-    try {
-      const [b, a, d] = await Promise.all([api('GET', '/api/brands'), api('GET', '/api/accounts'), api('GET', '/api/devices')]);
-      if (seq !== loadSeq) return;
-      brands = b;
-      devices = d.devices || [];
-      const brandName = Object.fromEntries(b.map((x) => [x.id, x.name]));
-      FW.mount('brands-table', FW.table([
-        { label: 'Slug', render: (x) => el('span', { class: 'mono', text: x.slug }) },
-        { label: 'Назва', render: (x) => x.name },
-        { label: 'Мова', render: (x) => x.language },
-        { label: 'Таймзона', render: (x) => x.target_timezone },
-        { label: 'Ніша', render: (x) => x.niche },
-        { label: 'Монетизація та схвалення', render: (x) => el('div', {}, FW.policyEditor('/api/brands/' + x.id + '/policy', x),
-          x.cta_rotation_mode === 'ratio_80_20' && (x.cta_text || x.offer_url)
-            && el('span', { class: 'muted small', text: 'Наступний ролик ' + (x.cta_slot % 5 + 1) + ' з 5, CTA у п’ятому' })) },
-        { label: 'Статус', render: (x) => FW.badge(x.status) },
-        { label: '', render: (x) => x.status === 'ACTIVE'
-          ? actionBtn('Pause', () => api('POST', '/api/brands/' + x.id + '/status', { status: 'PAUSED' }))
-          : actionBtn('Resume', () => api('POST', '/api/brands/' + x.id + '/status', { status: 'ACTIVE' })) },
-      ], b, 'Брендів ще немає. Для воріт MVP потрібно 2 бренди.'));
-      FW.mount('accounts-table', FW.table([
-        { label: 'Бренд', render: (x) => brandName[x.brand_id] || x.brand_id },
-        { label: 'Платформа', render: (x) => x.platform },
-        { label: 'Handle', render: (x) => x.handle },
-        { label: 'Режим', render: accountSettings },
-        { label: 'Пости/день', render: (x) => String(x.max_posts_per_day) },
-        { label: 'Вікно', render: (x) => x.posting_window_start + '–' + x.posting_window_end },
-        { label: 'CTA', render: (x) => x.cta_mode },
-        { label: 'Статус', render: (x) => FW.badge(x.account_status) },
-        { label: '', render: (x) => el('div', { class: 'row' },
-          x.account_status === 'ACTIVE'
-            ? actionBtn('Pause', () => api('POST', '/api/accounts/' + x.id + '/action', { action: 'pause' }))
-            : actionBtn('Resume', () => api('POST', '/api/accounts/' + x.id + '/action', { action: 'resume' })),
-          x.account_status !== 'BANNED' && actionBtn('Ban', () => {
-            if (!confirm('Позначити акаунт ' + x.handle + ' як BANNED?')) return null;
-            return api('POST', '/api/accounts/' + x.id + '/action', { action: 'ban' });
-          }, 'danger')) },
-      ], a, 'Акаунтів ще немає.'));
-      buildAccountForm();
-    } catch (e) { FW.toast(e.message, 'error'); }
+    const primary = a.publish_mode === 'camoufox' && a.account_status === 'ACTIVE'
+      ? btn('Увійти в акаунт', () => FW.login(a), 'signIn', needsLogin ? 'small primary' : 'small')
+      : canPub ? btn('Налаштувати публікацію', () => FW.publisherForm(a), 'sliders', 'small') : null;
+
+    const secondaryPub = a.publish_mode === 'camoufox' && a.account_status === 'ACTIVE'
+      ? btn('Налаштувати публікацію', () => FW.publisherForm(a), 'sliders', 'small')
+      : null;
+
+    const ban = async () => {
+      if (!await FW.confirm('Позначити канал як заблокований?',
+        'Заплановані публікації для ' + a.handle + ' буде автоматично перенесено на інший активний канал цього бренду.',
+        'Заблокувати', true)) return;
+      await FW.act('accounts/' + a.id + '/action', { action: 'ban' }, 'Канал позначено як заблокований');
+    };
+
+    return box('account-card' + (a.account_status !== 'ACTIVE' ? ' paused' : ''),
+      box('split',
+        row(FW.logo(a.platform, 22), box('stack tight', el('strong', {}, a.handle), small(FW.label(a.platform)))),
+        badge(a.account_status)),
+      row(
+        pill(FW.label(a.publish_mode), ''),
+        ['camoufox', 'adb_android'].includes(a.publish_mode) && badge(a.session_status),
+        shielded && badge(a.health_status),
+        warmupPill(a)
+      ),
+      small('Ліміт: ' + a.max_posts_per_day + '/день · ' + a.posting_window_start + '–' + a.posting_window_end + ' · CTA: ' + FW.label(a.cta_mode)),
+      a.publish_mode === 'adb_android' && a.device_id && small('Пристрій: ' + (dev ? (dev.label || dev.serial) : 'Android') + (a.app_package ? ' · ' + a.app_package : '')),
+      a.last_error_screenshot && row(btn('Скріншот помилки', () => showScreenshot(a), 'image', 'small ghost')),
+      box('account-foot',
+        primary,
+        secondaryPub,
+        canPause && btn('Пауза', () => FW.act('accounts/' + a.id + '/action', { action: 'pause' }, 'Канал на паузі'), 'pause', 'small'),
+        canResume && btn('Відновити', () => FW.act('accounts/' + a.id + '/action', { action: 'resume' }, 'Канал активовано'), 'play', 'small'),
+        a.account_status !== 'BANNED' && btn('Бан', ban, 'alert', 'small danger ghost')
+      ),
+      FW.ids({ Акаунт: a.id, Бренд: a.brand_id, Пристрій: a.device_id }));
   }
 
-  document.addEventListener('DOMContentLoaded', () => {
-    buildBrandForm();
-    buildAccountForm();
-    const bf = document.getElementById('brand-form');
-    bf.addEventListener('submit', (e) => {
-      e.preventDefault();
-      FW.busy(bf.querySelector('button[type=submit]'), async () => {
-        const b = await api('POST', '/api/brands', formData(bf));
-        FW.toast('Бренд ' + b.name + ' створено', 'ok');
-        buildBrandForm();
-        show();
-      });
-    });
-    const af = document.getElementById('account-form');
-    af.addEventListener('submit', (e) => {
-      e.preventDefault();
-      FW.busy(af.querySelector('button[type=submit]'), async () => {
-        const a = await api('POST', '/api/accounts', formData(af));
-        FW.toast('Акаунт ' + a.handle + ' створено', 'ok');
-        show();
-      });
-    });
-  });
-  FW.registerTab('registry', show);
+  function brandBlock(b, accounts, devMap) {
+    const active = b.status === 'ACTIVE';
+    const meta = [FW.label(b.language, b.language), b.market_country, b.target_timezone, b.niche].filter(Boolean).join(' · ');
+    const toggleStatus = () => FW.act('brands/' + b.id + '/status', { status: active ? 'PAUSED' : 'ACTIVE' },
+      active ? 'Бренд поставлено на паузу' : 'Бренд активовано');
+
+    const accBlock = accounts.length
+      ? box('accounts-grid', accounts.map(a => accountCard(a, devMap)))
+      : box('shot-placeholder',
+        el('span', {}, 'До цього бренду ще не підключено жодного каналу.'),
+        btn('Додати канал', () => FW.accountForm(b.id), 'plus', 'small primary'));
+
+    return box('card brand-block',
+      box('brand-head',
+        row(FW.avatar(b.name), box('stack tight', el('h3', {}, b.name), small(meta))),
+        row(badge(b.status),
+          btn(active ? 'Пауза' : 'Відновити', toggleStatus, active ? 'pause' : 'play', 'small'),
+          btn('Додати канал', () => FW.accountForm(b.id), 'plus', 'small'))),
+      box('brand-policy',
+        FW.policyEditor?.('brands', b.id, b, () => FW.refresh()),
+        FW.ctaSlotNote?.(b)),
+      accBlock,
+      FW.ids({ Бренд: b.id, Slug: b.slug }));
+  }
+
+  FW.tabs.registry = async () => {
+    await FW.load('brands accounts devices');
+    const brands = D.brands || [];
+    const accounts = D.accounts || [];
+    const devMap = Object.fromEntries((D.devices?.devices || []).map(d => [d.id, d]));
+
+    const body = brands.length
+      ? box('stack', brands.map(b => brandBlock(b, accounts.filter(a => a.brand_id === b.id), devMap)))
+      : FW.empty('layers', 'Брендів ще немає', 'Створіть перший бренд — задайте мову, нішу та політику CTA, а потім підключіть канали.',
+        FW.primary('Створити перший бренд', () => FW.brandForm()));
+
+    return {
+      tools: [
+        btn('Додати бренд', () => FW.brandForm(), 'layers'),
+        FW.primary('Додати канал', () => FW.accountForm())
+      ],
+      body
+    };
+  };
 })();

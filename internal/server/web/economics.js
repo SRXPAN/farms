@@ -1,106 +1,174 @@
 'use strict';
-(function () {
-  const { el, api, busy, table, fmtTime } = FW;
+(() => {
+  const { el, box, row, stack, small, btn, logo, pill, detail, drawer, form, field, input, number, hint, empty, num, date, send, get, busy } = FW;
+
   const usd = (n, divisor = 100) => n == null ? '—' :
-    (n / divisor).toLocaleString('uk-UA', { style: 'currency', currency: 'USD', maximumFractionDigits: divisor === 100 ? 2 : 6 });
-  const num = n => n == null ? '—' : n.toLocaleString('uk-UA');
-  const section = (title, ...content) => el('article', { class: 'card' }, el('h2', { text: title }), ...content);
-  const note = text => el('p', { class: 'muted small', text });
-  const field = (name, title, opts = {}) => el('label', {}, title, el('input', {
-    name, type: 'number', required: true, min: 0, step: 1, ...opts
-  }));
-  function editor(label, controls, submit) {
-    const button = el('button', { type: 'submit', class: 'btn small', text: 'Зберегти' });
-    const form = el('form', { class: 'row wrap' }, controls, button);
-    form.onsubmit = e => {
-      e.preventDefault();
-      const f = Object.fromEntries(new FormData(form));
-      busy(button, async () => { await submit(f); FW.toast('Збережено', 'ok'); });
-    };
-    return el('details', {}, el('summary', { text: label }), form);
+    (Number(n) / divisor).toLocaleString('uk-UA', {
+      style: 'currency',
+      currency: 'USD',
+      maximumFractionDigits: divisor === 100 ? 2 : 6
+    });
+
+  FW.finances = econ => {
+    if (!econ || !Array.isArray(econ.accounts) || !econ.accounts.length) return { profit: null };
+    if (econ.accounts.some(a => a.profit_micro == null)) return { profit: null };
+    const totalMicro = econ.accounts.reduce((sum, a) => sum + Number(a.profit_micro || 0), 0) - Number(econ.unallocated_micro || 0);
+    return { profit: totalMicro / 1e6 };
+  };
+
+  function openCostsDrawer(a, month, reload) {
+    const d = drawer('Витрати каналу · ' + a.handle);
+    form(d, 'Зберегти витрати', async f => {
+      await send('accounts/' + a.id + '/costs', {
+        month,
+        proxy_cents: Math.round(Number(f.proxy) * 100),
+        fixed_cents: Math.round(Number(f.fixed) * 100)
+      }, 'Витрати збережено', 'PUT');
+      await reload(month);
+    },
+    small('Місяць звіту: ' + month + '. Діє з обраного місяця до наступної зміни ставки.'),
+    field('Проксі, $/міс.', number('proxy', a.proxy_cents == null ? '' : (a.proxy_cents / 100).toFixed(2), 0, 1000000, { step: '0.01' }),
+      'Щомісячна вартість проксі для цього каналу у доларах.'),
+    field('Інші витрати, $/міс.', number('fixed', a.fixed_cents == null ? '' : (a.fixed_cents / 100).toFixed(2), 0, 1000000, { step: '0.01' }),
+      'Інші постійні витрати каналу (номер, підписка, сервіси) у доларах.'));
   }
 
-  FW.observations = (videos, refresh) => section('Перегляди за віком публікації',
-    note('Пропуски означають відсутність виміру. У Studio вкажіть фактичний час знімка у вашому часовому поясі.'),
-    table([
-      { label: 'Відео', render: v => el('div', {}, v.id, note(v.handle + ' · ' +
-        (v.collection_failures ? 'помилок ' + v.collection_failures : fmtTime(v.metrics_checked_at)))) },
-      ...[2, 6, 24, 72, 168, 720].map(h => ({ label: h >= 168 ? h / 24 + ' д' : h + ' год', render: v => num(v.cohorts[h]) })),
-      { label: 'Утримання', render: v => v.retention_bp == null ? '—' : num(v.retention_bp / 100) + '%' },
-      { label: 'Δ підписників', render: v => num(v.subscribers_delta) },
-      { label: 'Джерело', render: v => editor('Studio', [
-        field('at', 'Час', { type: 'datetime-local' }), field('views', 'Перегляди'),
-        field('retention', 'Утримання, %', { step: '0.01', max: 1000, required: false }),
-        field('subs', 'Δ підписників', { min: -1e10, required: false })
-      ], async f => {
-        await api('POST', '/api/publications/' + v.id + '/observation', {
-          observed_at: new Date(f.at).toISOString(), views: Number(f.views),
-          retention_bp: f.retention ? Math.round(Number(f.retention) * 100) : null,
-          subscribers_delta: f.subs ? Number(f.subs) : null
-        });
-        await refresh();
-      }) }
-    ], videos, 'Поки немає публічних відео.'));
-
-  function rates(a, month, save) {
-    const path = '/api/accounts/' + a.id;
-    const steps = { step: '0.01', max: 1000000 };
-    return el('div', {},
-      editor('Витрати', [
-        field('proxy', 'Проксі, $/міс.', { ...steps, value: a.proxy_cents == null ? '' : a.proxy_cents / 100 }),
-        field('fixed', 'Інші, $/міс.', { ...steps, value: a.fixed_cents == null ? '' : a.fixed_cents / 100 })
-      ], f => save('PUT', path + '/costs', { month, proxy_cents: Math.round(f.proxy * 100), fixed_cents: Math.round(f.fixed * 100) })),
-      editor('Виплата', [
-        field('reference', 'Унікальний код, без персональних даних', { type: 'text', pattern: '[a-z0-9_\\-]{1,64}', placeholder: 'yt_2026_01' }),
-        field('amount', 'Сума, $', { ...steps, min: -1000000 })
-      ], f => save('POST', path + '/payouts', { month, reference: f.reference, cents: Math.round(f.amount * 100) })));
+  function openPayoutDrawer(a, month, reload) {
+    const d = drawer('Фіксація виплати · ' + a.handle);
+    form(d, 'Зберегти виплату', async f => {
+      await send('accounts/' + a.id + '/payouts', {
+        month,
+        reference: f.reference,
+        cents: Math.round(Number(f.amount) * 100)
+      }, 'Виплату збережено');
+      await reload(month);
+    },
+    small('Місяць звіту: ' + month + '. Вносьте фактичні виплати партнерської програми або монетизації.'),
+    field('Код виплати', input('reference', '', {
+      required: true,
+      pattern: '[a-z0-9_\\-]{1,64}',
+      placeholder: 'yt_2026_01'
+    }), 'Унікальний код операції (латиниця, цифри, _ або -, без персональних даних).'),
+    field('Сума, $', number('amount', '', -1000000, 1000000, { step: '0.01' }),
+      'Сума виплати у доларах. Для коригування або повернення можна вказати від’ємне значення.'));
   }
 
-  function unknown(d, save) {
+  function openSettleDrawer(u, month, reload) {
+    const d = drawer('Уточнити вартість виклику AI');
+    form(d, 'Зафіксувати суму', async f => {
+      await send('usage/settle', {
+        id: u.id,
+        micro: Math.round(Number(f.amount) * 1e6)
+      }, 'Вартість зафіксовано');
+      await reload(month);
+    },
+    FW.values({
+      Модель: u.model + (u.success ? '' : ' (HTTP-збій)'),
+      Час: date(u.at),
+      Токени: `${num(u.input)} / ${num(u.output)}`
+    }),
+    field('Фактична сума, $', number('amount', '', 0, 10000, { step: '0.000001' }),
+      'Вкажіть фактичну вартість у USD з кабінету провайдера. Сума фіксується один раз.'));
+  }
+
+  function channelCard(a, month, reload) {
+    const warnings = [];
+    if (a.stale > 0) warnings.push(pill('Перевірте трекер', 'warn', true));
+    if (a.unknown_api > 0) warnings.push(pill('Уточніть AI', 'warn', true));
+
+    const stat = (label, val) => box('perf-stat', small(label), el('strong', {}, val));
+    const profitText = a.profit_micro == null ? '—' : usd(a.profit_micro, 1e6);
+    const roiText = a.roi == null ? '—' : num(a.roi) + '%';
+
+    return box('card stack',
+      box('split',
+        row(logo(a.platform, 32), stack(el('strong', {}, a.handle), small(FW.label(a.platform)))),
+        warnings.length ? row(warnings) : null
+      ),
+      box('pl-numbers',
+        stat('Public / CTA / Трекер', `${num(a.posts)} / ${num(a.cta)} / ${num(a.tracked)}`),
+        stat('Кліки / Конверсії / Поверн.', `${num(a.clicks)} / ${num(a.conversions)} / ${num(a.refunds)}`),
+        stat('CPA / Виплати', `${usd(a.cpa_cents)} / ${usd(a.payout_cents)}`),
+        stat('Проксі / Інші', `${usd(a.proxy_cents)} / ${usd(a.fixed_cents)}`),
+        stat('Витрати AI', usd(a.api_micro, 1e6)),
+        stat('Прибуток / ROI', `${profitText} · ${roiText}`)
+      ),
+      row(
+        btn('Витрати', () => openCostsDrawer(a, month, reload), 'sliders', 'small'),
+        btn('Виплата', () => openPayoutDrawer(a, month, reload), 'wallet', 'small')
+      )
+    );
+  }
+
+  function unpricedBlock(d, reload) {
     if (!d.unknown) return null;
-    return el('details', {}, el('summary', { text: 'Потребують звірки з рахунком API · ' + d.unknown }),
-      note('Фіксуйте фактичну суму за кожен виклик один раз. Показано до 100 незвірених запитів.'),
-      table([
-        { label: 'Час', render: u => fmtTime(u.at) },
-        { label: 'Модель', render: u => u.model + (u.success ? '' : ' · збій HTTP') },
-        { label: 'Вхід / вихід', render: u => num(u.input) + ' / ' + num(u.output) },
-        { label: 'Звірка', render: u => editor('Уточнити', [field('amount', 'API, $', { step: '0.000001', max: 10000 })], async f => {
-          if (!confirm('Зафіксувати ' + f.amount + ' USD за запит №' + u.id + '?')) throw Error('Звірку скасовано');
-          await save('POST', '/api/usage/settle', { id: u.id, micro: Math.round(f.amount * 1e6) });
-        }) }
-      ], d.unpriced));
+    const rows = (d.unpriced || []).map(u => box('item',
+      box('grow',
+        el('strong', {}, u.model + (u.success ? '' : ' · збій HTTP')),
+        small(`${date(u.at)} · Вхід / вихід: ${num(u.input)} / ${num(u.output)}`)
+      ),
+      btn('Уточнити вартість', () => openSettleDrawer(u, d.month, reload), 'edit', 'small')
+    ));
+    return detail(`Потребують звірки з рахунком AI · ${num(d.unknown)}`,
+      small('Фіксуйте фактичну вартість за виклик один раз (показано до 100 запитів без ціни).'),
+      box('list', rows)
+    );
   }
 
   FW.economics = d => {
-    const month = el('input', { type: 'month', 'aria-label': 'Місяць звіту', value: d.month,
-      min: '2020-01', max: new Date().toISOString().slice(0, 7) });
-    const refresh = async m => {
-      const next = await api('GET', '/api/economics?month=' + encodeURIComponent(m));
-      root.replaceWith(FW.economics(next));
-    };
-    const save = async (method, path, body) => { await api(method, path, body); await refresh(d.month); };
-    month.onchange = () => { if (month.value && month.validity.valid) busy(month, () => refresh(month.value)); };
-    const root = section('Доходи та витрати · USD',
-      el('div', { class: 'row wrap' }, month, note('UTC · API ' + usd(d.api_micro, 1e6) + ' · викликів ' + num(d.calls) +
-        ' · токени вхід / вихід ' + num(d.input) + ' / ' + num(d.output) + ' · спільні без каналу ' + usd(d.unallocated_micro, 1e6))),
-      note('Трекер · остання синхронізація ' + fmtTime(d.last_sync) + ' · застарілі джерела ' + d.stale +
-        ' · без відповідної публікації ' + d.unmatched + '. Кліки тут враховують лише переходи через трекер.'),
-      table([
-        { label: 'Канал', render: a => el('div', {}, a.platform, ' ', a.handle,
-          a.stale ? note('Перевірте трекер') : '', a.unknown_api ? note('Уточніть API') : '') },
-        { label: 'Public / CTA / із трекером', render: a => [a.posts, a.cta, a.tracked].join(' / ') },
-        { label: 'Кліки / конверсії / повернення', render: a => [a.clicks, a.conversions, a.refunds].join(' / ') },
-        { label: 'CPA / платформа', render: a => usd(a.cpa_cents) + ' / ' + usd(a.payout_cents) },
-        { label: 'Проксі / інші', render: a => usd(a.proxy_cents) + ' / ' + usd(a.fixed_cents) },
-        { label: 'API', render: a => usd(a.api_micro, 1e6) },
-        { label: 'Прибуток', render: a => usd(a.profit_micro, 1e6) },
-        { label: 'ROI', render: a => a.roi == null ? '—' : num(a.roi) + '%' },
-        { label: 'Облік', render: a => rates(a, d.month, save) }
-      ], d.accounts, 'Додайте акаунт для обліку витрат.'),
-      note('Показано внесені виплати й отримані події. Витрати за повний місяць діють до зміни ставки. ' +
-        'Прибуток і ROI потребують підтверджених витрат та актуальної синхронізації. Нульові витрати не дають визначеного ROI.'),
-      unknown(d, save));
+    const root = box('card stack');
     root.id = 'economics';
+
+    const render = report => {
+      const monthInput = el('input', {
+        type: 'month',
+        'aria-label': 'Місяць звіту',
+        value: report.month,
+        min: '2020-01',
+        max: new Date().toISOString().slice(0, 7)
+      });
+
+      const reload = async m => {
+        const next = await get('economics?month=' + encodeURIComponent(m || report.month));
+        FW.data.economics = next;
+        render(next);
+      };
+
+      monthInput.addEventListener('change', () => {
+        if (monthInput.value && monthInput.validity.valid) {
+          busy(monthInput, () => reload(monthInput.value));
+        }
+      });
+
+      const { profit } = FW.finances(report);
+      const summary = box('econ-summary',
+        box('econ-stat',
+          row(small('Чистий прибуток'), hint('Розраховується, коли для всіх каналів задані витрати, звірені виклики AI та синхронізований трекер.')),
+          el('strong', {}, profit == null ? 'Не підтверджено' : FW.money(profit))
+        ),
+        box('econ-stat', small('Витрати на AI'), el('strong', {}, usd(report.api_micro, 1e6)),
+          small(`${num(report.calls)} викликів`)),
+        box('econ-stat', small('Токени (вхід / вихід)'), el('strong', {}, `${num(report.input)} / ${num(report.output)}`),
+          small(`Спільні AI: ${usd(report.unallocated_micro, 1e6)}`)),
+        box('econ-stat', small('Трекер'), el('strong', {}, report.last_sync ? date(report.last_sync) : 'Немає синхронізації'),
+          small(`Застарілих: ${num(report.stale)} · без відео: ${num(report.unmatched)}`))
+      );
+
+      const accounts = report.accounts || [];
+      const cards = accounts.length
+        ? box('pl-grid', accounts.map(a => channelCard(a, report.month, reload)))
+        : empty('wallet', 'Ще немає каналів для обліку', 'Підключіть канал у розділі «Канали та Бренди», щоб вести облік витрат і доходу.');
+
+      root.replaceChildren(
+        FW.h('Доходи та витрати · USD', monthInput),
+        summary,
+        cards,
+        small('Витрати за повний місяць діють до наступної зміни ставки. Прибуток і ROI потребують підтверджених витрат та актуального трекера.'),
+        unpricedBlock(report, reload)
+      );
+    };
+
+    render(d || { month: new Date().toISOString().slice(0, 7), accounts: [], unpriced: [] });
     return root;
   };
 })();

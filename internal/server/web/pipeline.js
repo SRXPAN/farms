@@ -1,108 +1,172 @@
 'use strict';
-(function () {
-  const { el, api } = FW;
-  const MAX_LOG = 400;
-  let pollTimer = null;
-  function passport(src) {
-    try { return JSON.parse(src.triage_json || '{}'); } catch (_) { return {}; }
+(() => {
+  const { el, box, row, stack, btn, primary, badge, callout, empty, small, detail, link, ids, data: D } = FW;
+
+  function retryButtons(entity, item) {
+    const canRetry = ['FAILED', 'QUARANTINE', 'NEEDS_HUMAN'].includes(item.status);
+    const list = [];
+    if (canRetry) {
+      list.push(btn('Повторити', () => FW.act('retry', { entity, id: item.id, force: false }, 'Повернуто в чергу'), 'refresh', 'small'));
+    } else if (item.next_retry_at) {
+      list.push(btn('Повторити зараз', () => FW.act('retry-now', { entity, id: item.id }, 'Запущено повторну обробку'), 'play', 'small'));
+    }
+    return list.length ? row(list) : null;
   }
 
-  function appendLog(text, level, time) {
-    const log = document.getElementById('event-log');
-    if (!log) return;
-    const stick = log.scrollTop + log.clientHeight >= log.scrollHeight - 20;
-    log.append(el('li', { class: level || '' }, el('span', { class: 't', text: time || '' }), text));
-    while (log.children.length > MAX_LOG) log.firstChild.remove();
-    if (stick) log.scrollTop = log.scrollHeight;
-  }
-
-  FW.on('pipeline', (ev) => {
-    const t = FW.fmtClock(ev.created_at);
-    const who = ev.entity_type ? ev.entity_type + '/' + ev.entity_id : ev.job_id;
-    const lvl = ev.status === 'FAILED' || ev.status === 'NEEDS_HUMAN' ? 'error' : '';
-    appendLog('[' + ev.stage + '] ' + who + ' ' + ev.status + ' ' + Math.round(ev.progress_pct) + '% ' + ev.step_label, lvl, t);
-  });
-  FW.on('log', (it) => appendLog(it.message, it.level === 'info' ? '' : it.level, FW.fmtClock(it.at)));
-
-  FW.on('run', (run) => {
-    const out = document.getElementById('run-summary');
-    const btns = ['run-btn', 'dry-run-btn'].map((id) => document.getElementById(id));
-    btns.forEach((b) => { if (b) b.disabled = run.running; });
-    if (!out) return;
-    if (run.running !== FW.wasRunningPipeline) schedulePoll(run.running);
-    FW.wasRunningPipeline = run.running;
-    const kind = run.kind || (run.dry_run ? 'Dry-Run' : 'Run');
-    if (run.running) { out.textContent = kind + ' виконується з ' + FW.fmtTime(run.started_at) + '…'; return; }
-    if (!run.finished_at) { out.textContent = 'Конвеєр ще не запускався в цій сесії UI.'; return; }
-    const warns = ((run.summary || {}).warnings || []).length;
-    out.textContent = (run.error ? '✗ ' + run.error + ' · ' : '✓ ') + 'остання задача ' + kind + ' (' +
-      FW.fmtTime(run.finished_at) + '): ' + (run.message || '') + (warns ? ', попереджень: ' + warns : '');
-  });
-
-  function schedulePoll(running) {
-    clearInterval(pollTimer);
-    if (running) pollTimer = setInterval(() => FW.current === 'pipeline' && show(), 5000);
-  }
-
-  async function startRun(btn, dryRun) {
-    await FW.busy(btn, async () => {
-      FW.track(await api('POST', '/api/run', { dry_run: dryRun }));
-    });
-  }
-
-  async function show() {
-    FW.channels();
-    try {
-      const [sources, clips, variants] = await Promise.all([
-        api('GET', '/api/sources'), api('GET', '/api/clips'), api('GET', '/api/variants'),
-      ]);
-      FW.mount('sources-table', FW.table([
-        { label: 'ID', render: (s) => el('span', { class: 'mono', text: s.id }) },
-        { label: 'Назва', render: (s) => s.title || el('a', { href: s.url, target: '_blank', rel: 'noopener', text: s.url }) },
-        { label: 'Статус', render: (s) => FW.badge(s.status) },
-        { label: 'Тип', render: (s) => s.source_type },
-        { label: 'Тривалість', render: (s) => (s.duration_sec ? Math.round(s.duration_sec / 60 * 10) / 10 + ' хв' : '') },
-        { label: 'Мова / слів·хв', render: (s) => { const p = passport(s); return p.language ? p.language + ' / ' + Math.round(p.words_per_min || 0) : ''; } },
-        { label: 'Помилка', cls: 'err', render: (s) => FW.errText(s.error_code, s.error_reason) },
-        { label: '', render: (s) => FW.retryCell('source', s) },
-      ], sources, 'Додайте URL донора вище (подкаст/інтерв\'ю > 2 хв мовою ваших брендів).'));
-      FW.mount('clips-table', FW.table([
-        { label: 'ID', render: (c) => el('span', { class: 'mono', text: c.id }) },
-        { label: 'Донор', render: (c) => el('span', { class: 'mono', text: c.source_id }) },
-        { label: 'Вікно', render: (c) => FW.fmtMs(c.start_ms) + ' → ' + FW.fmtMs(c.end_ms) + ' (' + ((c.end_ms - c.start_ms) / 1000).toFixed(1) + ' с)' },
-        { label: 'Hook score', render: (c) => (c.hook_score == null ? '' : c.hook_score.toFixed(2)) },
-        { label: 'Статус', render: (c) => FW.badge(c.status) },
-        { label: 'Помилка', cls: 'err', render: (c) => FW.errText(c.error_code, c.error_reason) },
-        { label: '', render: (c) => FW.retryCell('clip', c) },
-      ], clips, 'Кліпів ще немає.'));
-      FW.mount('variants-table', FW.table([
-        { label: 'ID', render: (v) => el('span', { class: 'mono', text: v.id }) },
-        { label: 'Бренд', render: (v) => v.brand_name },
-        { label: 'Статус', render: (v) => FW.badge(v.storyboard_hold ? 'Чернетка' : v.status) },
-        { label: 'QC / CTA', render: (v) => el('div', { class: 'row wrap' }, FW.qualityBadges(v)) },
-        { label: 'Тривалість', render: (v) => FW.fmtSec(v.duration_sec) },
-        { label: 'Публікація', render: (v) => (v.publication_status ? FW.badge(v.publication_status) : '') },
-        { label: 'Помилка', cls: 'err', render: (v) => FW.errText(v.error_code, v.error_reason) },
-        { label: '', render: (v) => el('div', { class: 'row wrap' }, FW.editButton(v), FW.retryCell('variant', v)) },
-      ], variants, 'Варіантів ще немає.'));
-    } catch (e) { FW.toast(e.message, 'error'); }
-  }
-
-  document.addEventListener('DOMContentLoaded', () => {
-    const form = document.getElementById('source-form');
-    form.addEventListener('submit', (e) => {
-      e.preventDefault();
-      const input = document.getElementById('source-url');
-      FW.busy(form.querySelector('button[type=submit]'), async () => {
-        const res = await api('POST', '/api/sources', { url: input.value.trim() });
-        FW.toast(res.existed ? 'Донор уже є: ' + res.source.id : 'Додано донора ' + res.source.id, 'ok');
-        input.value = '';
-        show();
+  async function openTopicVideo() {
+    await FW.load('topics brands');
+    const topics = D.topics?.topics || [];
+    if (!topics.length) {
+      return FW.withBrand(() => {
+        if (FW.topicForm) return FW.topicForm();
+        FW.toast('Спочатку створіть тему у розділі «Ідеї та Авто-теми»', 'bad');
+        FW.go('topics');
       });
+    }
+    const d = FW.drawer('Створити відео за темою', 'compact');
+    const countEl = FW.number('count', 1, 1, 5);
+    const modeEl = FW.select('mode', [['video', 'Змонтувати готове відео'], ['draft', 'Створити лише чернетку кадрівки']], 'video', {
+      onchange: () => {
+        const draft = modeEl.value === 'draft';
+        countEl.disabled = draft;
+        if (draft) countEl.value = 1;
+      }
     });
-    document.getElementById('run-btn').addEventListener('click', (e) => startRun(e.target, false));
-    document.getElementById('dry-run-btn').addEventListener('click', (e) => startRun(e.target, true));
-    document.getElementById('log-clear').addEventListener('click', () => document.getElementById('event-log').replaceChildren());
-  });
-  FW.registerTab('pipeline', show);
+    FW.form(d, 'Запустити створення', async data => {
+      const draft = data.mode === 'draft';
+      const count = draft ? 1 : Math.min(5, Math.max(1, Number(data.count) || 1));
+      await FW.send('topics/' + encodeURIComponent(data.topic_id) + '/generate', { count, draft },
+        draft ? 'Створюємо чернетку кадрівки' : 'Запущено створення відео');
+      FW.refresh();
+    },
+    FW.field('Тема', FW.select('topic_id', topics.map(t => [t.id, t.query + ' · ' + FW.brandName(t.brand_id)]), topics[0].id, { required: true })),
+    FW.field('Режим', modeEl, 'Чернетка дозволяє змінити кадри й озвучку до рендера.'),
+    FW.field('Кількість роликів (1–5)', countEl));
+  }
+
+  function openSourceVideo() {
+    const d = FW.drawer('Додати відео-донора', 'compact');
+    FW.form(d, 'Додати джерело', async data => {
+      const res = await FW.send('sources', { url: data.url });
+      FW.toast(res?.existed ? 'Таке джерело вже є в черзі' : 'Джерело додано в чергу');
+      if (data.run_now === 'yes') {
+        await FW.send('run', { dry_run: false }, 'Запущено обробку черги');
+      }
+      FW.refresh();
+    },
+    FW.field('Посилання на відео (YouTube, TikTok, Instagram, X)',
+      FW.input('url', '', { type: 'url', required: true, placeholder: 'https://www.youtube.com/watch?v=...' }),
+      'Оптимально підходять інтерв’ю або подкасти тривалістю від 2 хвилин.'),
+    FW.check('run_now', 'Одразу запустити обробку черги', true));
+  }
+
+  FW.newVideo = () => FW.choose('Як створити відео?', [
+    ['bulb', 'За темою (авто-кадри та озвучка)', 'Оберіть тему — система підбере чисті кадри, напише сценарій і змонтує відео', openTopicVideo],
+    ['film', 'З інтерв’ю або подкасту (URL)', 'Додайте посилання на відео-донора, щоб нарізати вертикальні кліпи', openSourceVideo]
+  ]);
+
+  function sourceCard(src) {
+    const triage = FW.json(src.triage_json, {});
+    const dur = src.duration_sec ? (Math.round(src.duration_sec / 60 * 10) / 10) + ' хв' : '';
+    const lang = triage.language ? FW.label(triage.language) : '';
+    const wpm = triage.words_per_min ? Math.round(triage.words_per_min) + ' слів/хв' : '';
+    return box('card stack tight',
+      box('split',
+        el('strong', { class: 'clamp' }, src.title || FW.label(src.origin_platform, 'Джерело')),
+        badge(src.status)),
+      small([FW.label(src.origin_platform), FW.label(src.source_type, ''), dur, lang, wpm].filter(Boolean).join(' · ')),
+      link(src.url, 'Відкрити посилання'),
+      (src.error_code || src.error_reason) && callout(
+        [src.error_code && FW.label(src.error_code), src.error_reason && FW.human(src.error_reason)].filter(Boolean).join(' · '),
+        'bad', 'alert'),
+      retryButtons('source', src),
+      ids({ Джерело: src.id }));
+  }
+
+  function clipItem(c) {
+    const win = FW.duration((c.start_ms || 0) / 1000) + ' → ' + FW.duration((c.end_ms || 0) / 1000);
+    const sec = ((c.end_ms - c.start_ms) / 1000).toFixed(1) + ' с';
+    return box('item',
+      box('grow',
+        row(el('strong', {}, win + ' (' + sec + ')'), badge(c.status)),
+        small(c.hook_score != null ? 'Оцінка хука: ' + c.hook_score.toFixed(2) : 'Оцінка хука відсутня'),
+        (c.error_code || c.error_reason) && small(FW.human(c.error_reason || FW.label(c.error_code))),
+        ids({ Фрагмент: c.id, Джерело: c.source_id })),
+      retryButtons('clip', c));
+  }
+
+  function variantCard(v) {
+    return box('card stack tight',
+      box('split',
+        el('strong', { class: 'clamp' }, FW.videoName(v)),
+        badge(v.storyboard_hold ? 'storyboard_hold' : v.status)),
+      row(FW.qualityBadges?.(v), v.publication_status && badge(v.publication_status)),
+      small([v.brand_name, v.duration_sec > 0 && FW.duration(v.duration_sec)].filter(Boolean).join(' · ')),
+      (v.error_code || v.error_reason) && callout(
+        [v.error_code && FW.label(v.error_code), v.error_reason && FW.human(v.error_reason)].filter(Boolean).join(' · '),
+        'bad', 'alert'),
+      row(btn('Студія', () => FW.studio?.(v.id, v.publication_id), 'play', 'small ghost'),
+        FW.editButton?.(v), retryButtons('variant', v)),
+      ids({ Варіант: v.id, Фрагмент: v.clip_id, Джерело: v.source_id }));
+  }
+
+  FW.renderPipeline = async host => {
+    await FW.load('sources clips variants run');
+    const sources = D.sources || [];
+    const clips = D.clips || [];
+    const variants = D.variants || [];
+    const running = !!D.run?.running;
+
+    const urlInput = FW.input('url', '', {
+      type: 'url', required: true, placeholder: 'https://www.youtube.com/watch?v=... (інтерв’ю > 2 хв)'
+    });
+    const addBtn = el('button', { type: 'submit', class: 'btn primary' }, 'Додати джерело');
+    const sourceForm = el('form', { class: 'row', onsubmit: e => {
+      e.preventDefault();
+      FW.busy(addBtn, async () => {
+        const res = await FW.send('sources', { url: urlInput.value.trim() });
+        FW.toast(res?.existed ? 'Джерело вже є в черзі' : 'Джерело додано в чергу');
+        urlInput.value = '';
+        FW.refresh();
+      });
+    } }, box('grow', urlInput), addBtn);
+
+    const runBtn = primary('Запустити обробку', () => FW.send('run', { dry_run: false }, 'Обробку черги розпочато'), 'play');
+    runBtn.disabled = running;
+    const controlsCard = box('card stack',
+      FW.h('Керування процесом',
+        row(
+          btn('Пробний запуск (Dry-Run)', () => FW.send('run', { dry_run: true }, 'Пробний запуск розпочато'), 'compass', '', { disabled: running }),
+          runBtn
+        )),
+      sourceForm,
+      FW.runSummary ? FW.runSummary(D.run) : null
+    );
+
+    const sourcesNode = box('stack',
+      FW.h('Джерела-донори', small(sources.length ? 'Усього: ' + sources.length : '')),
+      sources.length ? box('pipe-grid', sources.map(sourceCard))
+        : empty('film', 'Донорів ще немає', 'Додайте посилання вище, щоб нарізати кліпи з подкастів або інтерв’ю.'));
+
+    const clipsDetail = detail('Нарізані фрагменти · ' + clips.length,
+      clips.length ? box('list', clips.map(clipItem)) : small('Фрагментів ще немає.'));
+    if (clips.some(c => ['FAILED', 'QUARANTINE', 'NEEDS_HUMAN'].includes(c.status))) clipsDetail.open = true;
+
+    const variantsNode = box('stack',
+      FW.h('Варіанти відео', small(variants.length ? 'Усього: ' + variants.length : '')),
+      variants.length ? box('pipe-grid', FW.newest(variants).map(variantCard))
+        : empty('videos', 'Варіантів ще немає', 'Запустіть обробку джерела або створіть відео за темою.'));
+
+    host.replaceChildren(
+      controlsCard,
+      sourcesNode,
+      clipsDetail,
+      variantsNode,
+      FW.logPanel ? FW.logPanel() : null
+    );
+  };
+
+  FW.refreshPipeline = () => {
+    if (FW.route === 'outbox/pipeline') FW.refresh();
+  };
 })();

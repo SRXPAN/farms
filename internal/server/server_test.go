@@ -81,19 +81,94 @@ func TestGuardBlocksRebindingAndCrossSiteRequests(t *testing.T) {
 func TestStaticAssetsHaveExplicitTypes(t *testing.T) {
 	srv, _, _ := newTestServer(t)
 	h := srv.Handler()
-	for path, ctype := range map[string]string{"/": "text/html", "/app.js": "text/javascript", "/style.css": "text/css", "/outbox.js": "text/javascript"} {
+
+	assets := map[string]string{
+		"/":                      "text/html",
+		"/mark.svg":              "image/svg+xml",
+		"/style.css":             "text/css",
+		"/styles/tokens.css":     "text/css",
+		"/styles/layout.css":     "text/css",
+		"/styles/components.css": "text/css",
+		"/styles/forms.css":      "text/css",
+		"/styles/dashboard.css":  "text/css",
+		"/styles/studio.css":     "text/css",
+		"/styles/library.css":    "text/css",
+		"/styles/analytics.css":  "text/css",
+		"/styles/system.css":     "text/css",
+		"/theme.js":              "text/javascript",
+		"/app.js":                "text/javascript",
+		"/icons.js":              "text/javascript",
+		"/i18n_labels.js":        "text/javascript",
+		"/controls.js":           "text/javascript",
+		"/forms.js":              "text/javascript",
+		"/activity.js":           "text/javascript",
+		"/dashboard.js":          "text/javascript",
+		"/outbox.js":             "text/javascript",
+		"/studio.js":             "text/javascript",
+		"/delivery.js":           "text/javascript",
+		"/editor.js":             "text/javascript",
+		"/calendar.js":           "text/javascript",
+		"/pipeline.js":           "text/javascript",
+		"/topics.js":             "text/javascript",
+		"/feeds.js":              "text/javascript",
+		"/registry.js":           "text/javascript",
+		"/policy.js":             "text/javascript",
+		"/publisher.js":          "text/javascript",
+		"/analytics.js":          "text/javascript",
+		"/charts.js":             "text/javascript",
+		"/economics.js":          "text/javascript",
+		"/system.js":             "text/javascript",
+		"/devices.js":            "text/javascript",
+	}
+	for path, ctype := range assets {
 		rec := do(t, h, "GET", path, nil, nil)
 		if rec.Code != 200 || !strings.HasPrefix(rec.Header().Get("Content-Type"), ctype) {
-			t.Errorf("%s: code=%d type=%q", path, rec.Code, rec.Header().Get("Content-Type"))
+			t.Errorf("%s: code=%d type=%q (want %q)", path, rec.Code, rec.Header().Get("Content-Type"), ctype)
+		}
+		if got := rec.Header().Get("X-Content-Type-Options"); got != "nosniff" {
+			t.Errorf("%s: X-Content-Type-Options=%q, want nosniff", path, got)
+		}
+		if got := rec.Header().Get("Cache-Control"); got != "no-store" {
+			t.Errorf("%s: Cache-Control=%q, want no-store", path, got)
+		}
+		csp := rec.Header().Get("Content-Security-Policy")
+		for _, directive := range []string{
+			"default-src 'self'",
+			"img-src 'self' data:",
+			"media-src 'self' blob:",
+			"style-src 'self'",
+			"script-src 'self'",
+			"connect-src 'self'",
+			"frame-ancestors 'none'",
+		} {
+			if !strings.Contains(csp, directive) {
+				t.Errorf("%s: CSP %q missing %q", path, csp, directive)
+			}
 		}
 	}
+
 	body := do(t, h, "GET", "/", nil, nil).Body.String()
 	if !strings.Contains(body, "Farm Workbench") {
 		t.Error("index.html not embedded")
 	}
-	for _, tab := range []string{"dashboard", "registry", "pipeline", "outbox", "topics", "analytics"} {
+	for _, required := range []string{`id="sidebar"`, `id="theme"`, `href="/mark.svg"`} {
+		if !strings.Contains(body, required) {
+			t.Errorf("index.html missing %s", required)
+		}
+	}
+	for _, tab := range []string{"dashboard", "outbox", "topics", "registry", "analytics", "system"} {
 		if !strings.Contains(body, `data-tab="`+tab+`"`) || !strings.Contains(body, `id="tab-`+tab+`"`) {
-			t.Errorf("Workbench must expose the %q tab", tab)
+			t.Errorf("Workbench must expose the %q section", tab)
+		}
+	}
+	for _, legacy := range []string{`data-tab="pipeline"`, `id="tab-pipeline"`, `data-tab="devices"`, `id="tab-devices"`} {
+		if strings.Contains(body, legacy) {
+			t.Errorf("Workbench should fold %s into the 6-section IA", legacy)
+		}
+	}
+	for _, forbidden := range []string{"<script>", "<style", "onclick="} {
+		if strings.Contains(body, forbidden) {
+			t.Errorf("index.html violates CSP with inline %q", forbidden)
 		}
 	}
 }

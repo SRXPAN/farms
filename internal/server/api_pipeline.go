@@ -63,7 +63,11 @@ func (s *Server) handleVariants(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusInternalServerError, err)
 		return
 	}
-	writeJSON(w, http.StatusOK, nonNil(list))
+	out := make([]variantPreview, len(list))
+	for i, v := range list {
+		out[i] = s.preview(v)
+	}
+	writeJSON(w, http.StatusOK, out)
 }
 
 func (s *Server) handleRunState(w http.ResponseWriter, _ *http.Request) {

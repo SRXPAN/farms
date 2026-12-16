@@ -36,7 +36,12 @@ func (s *Server) handleTopics(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, 500, err)
 		return
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"topics": nonNil(list), "drafts": drafts, "default_modifiers": pipeline.DefaultTopicModifiers})
+	previews, err := s.topicPreviews(r.Context())
+	if err != nil {
+		writeErr(w, 500, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"topics": nonNil(list), "drafts": drafts, "previews": previews, "default_modifiers": pipeline.DefaultTopicModifiers})
 }
 
 func (s *Server) handleTopicCreate(w http.ResponseWriter, r *http.Request) {
@@ -64,7 +69,11 @@ func (s *Server) handleTopicShots(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusInternalServerError, err)
 		return
 	}
-	writeJSON(w, http.StatusOK, nonNil(list))
+	out := make([]shotPreview, len(list))
+	for i, sh := range list {
+		out[i] = shotPreview{sh, s.available(sh.FilePath), s.available(sh.ThumbPath)}
+	}
+	writeJSON(w, http.StatusOK, out)
 }
 
 func (s *Server) handleTopicAngles(w http.ResponseWriter, r *http.Request) {
