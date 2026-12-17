@@ -20,6 +20,7 @@ from pydantic import ValidationError
 import edge
 import kokoro_tts
 import local_tts
+import vad_trim
 from protocol import AdapterRequest, AdapterResult, atomic_finalize, emit, emit_step, force_utf8_stdio
 from text_clean import clean_text, mark_sentences, scene_counts, spoken_tokens
 
@@ -66,6 +67,19 @@ def _finish(
     failures: list[str],
 ) -> AdapterResult:
     workdir = Path(req.workdir)
+    trimmed_ms = 0
+    if bool(req.payload.get("vad_trim", True)):
+        silero_dir = Path(
+            str(req.payload.get("silero_models_dir") or Path(__file__).resolve().parents[3] / "tools/models/silero")
+        )
+        try:
+            words, duration_ms, trimmed_ms = vad_trim.trim_long_pauses(
+                audio_part, words, duration_ms, silero_dir=silero_dir
+            )
+        except (OSError, RuntimeError, ValueError, subprocess.SubprocessError) as exc:
+            emit_step(req, "RUNNING", 95, f"WARN: VAD trim пропущено ({type(exc).__name__})")
+            trimmed_ms = 0
+    validate_words(words, duration_ms)
     counts = scene_counts(req.payload.get("scenes", []), words)
     scenes = req.payload.get("scenes") or [clean_text(str(req.payload.get("text") or ""))]
     mark_sentences(scenes, counts or [len(words)], words)
@@ -86,6 +100,7 @@ def _finish(
             "audio_path": str(audio),
             "words_path": str(words_path),
             "duration_ms": duration_ms,
+            "vad_trimmed_ms": trimmed_ms,
             "voice": voice,
             "engine": engine,
             "word_count": len(words),

@@ -1,6 +1,9 @@
+import base64
 import json
+import socket
 import subprocess
 import sys
+import threading
 from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import MagicMock
@@ -173,3 +176,125 @@ def test_manual_login(tmp_path, monkeypatch):
     assert main.execute(req, lambda _: None) == {"status": "ACTIVE"}
     launch.assert_called_once_with(str(tmp_path), "")
     launch.return_value.__exit__.assert_called_once()
+
+
+def _serve_once(reply: bytes, captured: list[bytes] | None = None):
+    srv = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+    srv.bind(("127.0.0.1", 0))
+    srv.listen(1)
+    srv.settimeout(3.0)
+    port = srv.getsockname()[1]
+
+    def run():
+        try:
+            conn, _ = srv.accept()
+            with conn:
+                data = conn.recv(4096)
+                if captured is not None:
+                    captured.append(data)
+                conn.sendall(reply)
+        finally:
+            srv.close()
+
+    t = threading.Thread(target=run, daemon=True)
+    t.start()
+    return port, t
+
+
+def test_unreachable_proxy_blocks_before_launch(tmp_path, monkeypatch):
+    with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as s:
+        s.bind(("127.0.0.1", 0))
+        port = s.getsockname()[1]
+    launch = MagicMock()
+    monkeypatch.setattr(browser, "launch", launch)
+    video = tmp_path / "a.mp4"
+    video.touch()
+    req = main.Request(
+        job_id="pub_proxy_1",
+        stage="publisher",
+        schema_version="1.1",
+        workdir=tmp_path,
+        payload=main.Payload(
+            expected_handle="@demo",
+            action="publish",
+            platform="youtube",
+            profile=str(tmp_path),
+            proxy=f"http://user:secretpass@127.0.0.1:{port}",
+            video=str(video),
+            screenshot=str(tmp_path / "pub.png"),
+        ),
+    )
+    assert main.execute(req, lambda _: None) == {
+        "status": "ACTION_REQUIRED",
+        "error_code": "PROXY_ERROR",
+        "screenshot": "",
+    }
+    launch.assert_not_called()
+
+
+def test_proxy_407_rejected_without_leaking_credentials(tmp_path, monkeypatch):
+    port, t = _serve_once(b"HTTP/1.1 407 Proxy Authentication Required\r\n\r\n")
+    proxy = f"http://alice:s3cr3t%40pass@127.0.0.1:{port}"
+    with pytest.raises(browser.ActionRequired) as exc_info:
+        browser.preflight_proxy(proxy, timeout=2.0)
+    t.join(timeout=2.0)
+    assert exc_info.value.code == "PROXY_ERROR"
+    assert "alice" not in str(exc_info.value) and "s3cr3t" not in str(exc_info.value)
+
+    port2, t2 = _serve_once(b"HTTP/1.1 407 Proxy Authentication Required\r\n\r\n")
+    launch = MagicMock()
+    monkeypatch.setattr(browser, "launch", launch)
+    req = main.Request(
+        job_id="pub_proxy_2",
+        stage="publisher",
+        schema_version="1.1",
+        workdir=tmp_path,
+        payload=main.Payload(
+            expected_handle="@demo",
+            action="login",
+            platform="youtube",
+            profile=str(tmp_path),
+            proxy=f"http://alice:s3cr3t%40pass@127.0.0.1:{port2}",
+            screenshot=str(tmp_path / "pub.png"),
+        ),
+    )
+    res = main.execute(req, lambda _: None)
+    t2.join(timeout=2.0)
+    assert res == {"status": "ACTION_REQUIRED", "error_code": "PROXY_ERROR", "screenshot": ""}
+    assert "alice" not in json.dumps(res) and "s3cr3t" not in json.dumps(res)
+    launch.assert_not_called()
+
+
+def test_proxy_200_connect_passes():
+    captured: list[bytes] = []
+    port, t = _serve_once(b"HTTP/1.1 200 Connection established\r\n\r\n", captured)
+    browser.preflight_proxy(f"http://user:p%40ss@127.0.0.1:{port}", timeout=2.0)
+    t.join(timeout=2.0)
+    expected_auth = base64.b64encode(b"user:p@ss").decode("ascii").encode("ascii")
+    assert captured and captured[0].startswith(b"CONNECT studio.youtube.com:443 HTTP/1.1\r\n")
+    assert b"Proxy-Authorization: Basic " + expected_auth in captured[0]
+
+
+def test_socks5_preflight():
+    captured: list[bytes] = []
+    port, t = _serve_once(b"\x05\x02", captured)
+    browser.preflight_proxy(f"socks5://user:pass@127.0.0.1:{port}", timeout=2.0)
+    t.join(timeout=2.0)
+    assert captured == [b"\x05\x01\x02"]
+
+    port2, t2 = _serve_once(b"\x05\xff")
+    with pytest.raises(browser.ActionRequired, match="PROXY_ERROR"):
+        browser.preflight_proxy(f"socks5://127.0.0.1:{port2}", timeout=2.0)
+    t2.join(timeout=2.0)
+
+
+def test_launch_disables_webrtc_and_forces_remote_dns(tmp_path, monkeypatch):
+    camoufox_cls = MagicMock()
+    monkeypatch.setitem(sys.modules, "camoufox", SimpleNamespace())
+    monkeypatch.setitem(sys.modules, "camoufox.sync_api", SimpleNamespace(Camoufox=camoufox_cls))
+    monkeypatch.setattr(browser, "installed", lambda: "1.0.0")
+    browser.launch(str(tmp_path), "socks5://127.0.0.1:1080")
+    prefs = camoufox_cls.call_args.kwargs["firefox_user_prefs"]
+    assert prefs["signon.rememberSignons"] is False
+    assert prefs["media.peerconnection.enabled"] is False
+    assert prefs["network.proxy.socks_remote_dns"] is True

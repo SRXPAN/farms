@@ -68,7 +68,9 @@ def plan_shots(
     lo, hi = skip_head, duration - skip_tail
     if hi - lo < shot_min:  # short clip: keep its middle instead of nothing
         lo, hi = 0.0, duration
-    spans = scenes or [(0.0, duration)]
+    spans = [(s, e) for s, e in scenes if e - s >= 1.5] if scenes else []
+    if not spans:
+        spans = [(0.0, duration)]
     pieces: list[tuple[float, float]] = []
     for s, e in spans:
         start, end = max(s + edge_trim, lo), min(e - edge_trim, hi)

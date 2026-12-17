@@ -135,7 +135,9 @@ func (p *Poller) PollAll(ctx context.Context, store *db.Store, manual, autoDraft
 		}
 		_ = store.MarkFeedPolled(ctx, f.ID, "", now)
 		rep.Added += len(added)
-		if autoDraft {
+		// Scheduled polls (manual=false) honor each feed's AutoDraft flag;
+		// manual polls promote whenever autoDraft is explicitly requested.
+		if autoDraft && (manual || f.AutoDraft) {
 			for i, it := range added {
 				if i >= 2 { // bound auto-draft creation per feed poll
 					break
@@ -293,6 +295,9 @@ func (p *Poller) fetchReddit(ctx context.Context, sub string) ([]db.FeedItem, er
 	}
 	var out []db.FeedItem
 	for _, ch := range resp.Data.Children {
+		if len(out) >= maxItemsPerFeed {
+			break
+		}
 		d := ch.Data
 		if d.Stickied || strings.TrimSpace(d.Title) == "" {
 			continue

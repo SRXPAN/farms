@@ -36,6 +36,15 @@ func (e *Engine) processPendingSources(ctx context.Context, bootID string, sum *
 			continue
 		}
 		workdir := filepath.Join(e.Root, "temp", src.ID)
+		ingestPayload := map[string]any{
+			"mode":               "ingest",
+			"url":                src.URL,
+			"max_height":         e.Config.IngestMaxHeight,
+			"max_source_minutes": e.Config.IngestMaxSourceMinutes,
+		}
+		if potURL, potErr := e.Config.PotProviderURL(); potErr == nil && potURL != "" {
+			ingestPayload["pot_provider_url"] = potURL
+		}
 		out, execErr := e.Runner.Execute(ctx, runner.Call{
 			Manifest:   manifest,
 			AdapterDir: manifestDir,
@@ -44,12 +53,7 @@ func (e *Engine) processPendingSources(ctx context.Context, bootID string, sum *
 				Stage:         models.StageIngestion,
 				SchemaVersion: "1.1",
 				Workdir:       workdir,
-				Payload: map[string]any{
-					"mode":               "ingest",
-					"url":                src.URL,
-					"max_height":         e.Config.IngestMaxHeight,
-					"max_source_minutes": e.Config.IngestMaxSourceMinutes,
-				},
+				Payload:       ingestPayload,
 			},
 		})
 		if execErr != nil {

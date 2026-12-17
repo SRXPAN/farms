@@ -5,6 +5,7 @@ stdin: AdapterRequest JSON. stdout: JSONL PipelineEvents + final AdapterResult.
 
 from __future__ import annotations
 
+import inspect
 import sys
 from pathlib import Path
 from typing import Any
@@ -12,6 +13,7 @@ from uuid import uuid4
 
 from pydantic import ValidationError
 
+import hashing
 import scout
 import shots
 import stocks
@@ -27,11 +29,26 @@ def _cfg(p: dict[str, Any], key: str, default: float) -> float:
         return default
 
 
+def _cleanup_shot_files(mp4: Path, thumb: Path) -> None:
+    mp4.unlink(missing_ok=True)
+    for sample_path in shots.samples(thumb):
+        sample_path.unlink(missing_ok=True)
+
+
 def cut_video(
-    req: AdapterRequest, video: dict[str, Any], raw: Path, shots_dir: Path, thumbs_dir: Path, next_n: int
+    req: AdapterRequest,
+    video: dict[str, Any],
+    raw: Path,
+    shots_dir: Path,
+    thumbs_dir: Path,
+    next_n: int,
+    seen_hashes: list[dict[str, Any]] | None = None,
+    stats: dict[str, int] | None = None,
 ) -> list[dict[str, Any]]:
     """Detect scenes in one downloaded video and cut its shots; returns shot records numbered from next_n."""
     p = req.payload
+    if seen_hashes is None:
+        seen_hashes = []
     duration = shots.probe_duration(raw) or float(video["duration"])
     try:
         scenes = shots.detect_scenes(raw)
@@ -53,17 +70,30 @@ def cut_video(
     for k, (start, length) in enumerate(plan):
         mp4 = shots_dir / f"{slug}_{k:03d}.mp4"
         thumb = thumbs_dir / f"{slug}_{k:03d}.jpg"
-        if shots.cut_shot(raw, start, length, mp4, thumb):
-            out.append(
-                {
-                    "n": next_n + len(out),
-                    "file_path": str(mp4),
-                    "thumb_path": str(thumb),
-                    "duration_ms": round(length * 1000),
-                    "source_url": video["url"],
-                    "source_title": video["title"],
-                }
-            )
+        if not shots.cut_shot(raw, start, length, mp4, thumb):
+            continue
+        if hashing.is_black_transition(shots.samples(thumb)):
+            _cleanup_shot_files(mp4, thumb)
+            continue
+        dhash, phash = hashing.compute_hashes(thumb)
+        if hashing.is_duplicate_hash(dhash, phash, seen_hashes, max_dist=6):
+            _cleanup_shot_files(mp4, thumb)
+            if stats is not None:
+                stats["duplicates_skipped"] = stats.get("duplicates_skipped", 0) + 1
+            continue
+        seen_hashes.append({"dhash": dhash, "phash": phash})
+        out.append(
+            {
+                "n": next_n + len(out),
+                "file_path": str(mp4),
+                "thumb_path": str(thumb),
+                "duration_ms": round(length * 1000),
+                "source_url": video["url"],
+                "source_title": video["title"],
+                "dhash": dhash,
+                "phash": phash,
+            }
+        )
     return out
 
 
@@ -86,6 +116,7 @@ def process_request(req: AdapterRequest) -> AdapterResult:
     exclude = set(p.get("exclude_urls") or [])
     max_videos = int(_cfg(p, "max_videos", 3))
     max_height = int(_cfg(p, "max_height", 1080))
+    pot_url = scout.resolve_pot_url(p)
     emit_step(req, "RUNNING", 3, f"пошук чистого футажу: {query}")
     stock_candidates, stock_warns = stocks.search_stock_candidates(
         query,
@@ -100,6 +131,7 @@ def process_request(req: AdapterRequest) -> AdapterResult:
     candidates: list[dict[str, Any]] = list(stock_candidates[:max_videos])
     search_err = ""
     if len(candidates) < max_videos:
+        search_kwargs: dict[str, Any] = {"pot_url": pot_url} if pot_url else {}
         yt_candidates, search_err = scout.search_candidates(
             query,
             modifiers,
@@ -107,6 +139,7 @@ def process_request(req: AdapterRequest) -> AdapterResult:
             _cfg(p, "min_video_sec", 20),
             _cfg(p, "max_video_sec", 900),
             exclude | {c["url"] for c in candidates},
+            **search_kwargs,
         )
         candidates.extend(yt_candidates)
     if not candidates:
@@ -116,6 +149,8 @@ def process_request(req: AdapterRequest) -> AdapterResult:
         )
     candidates = candidates[:max_videos]
 
+    seen_hashes: list[dict[str, Any]] = list(p.get("existing_hashes") or [])
+    stats: dict[str, int] = {"duplicates_skipped": 0}
     all_shots: list[dict[str, Any]] = []
     videos: list[dict[str, Any]] = []
     next_n = int(_cfg(p, "start_n", 1))
@@ -128,12 +163,16 @@ def process_request(req: AdapterRequest) -> AdapterResult:
                 emit_step(req, "RUNNING", pct, f"пропущено стокове відео {i + 1}")
                 continue
         else:
-            proc = scout.download_video_only(video["url"], raw, max_height)
+            dl_kwargs: dict[str, Any] = {"pot_url": pot_url} if pot_url else {}
+            proc = scout.download_video_only(video["url"], raw, max_height, **dl_kwargs)
             if proc.returncode != 0 or not raw.exists():
                 emit_step(req, "RUNNING", pct, f"пропущено відео {i + 1}: {(proc.stderr or '').strip()[:160]}")
                 continue
         emit_step(req, "RUNNING", pct + 40 / len(candidates), f"нарізка планів 2–5 с, відео {i + 1}")
-        cut = cut_video(req, video, raw, shots_dir, thumbs_dir, next_n)
+        if "seen_hashes" in inspect.signature(cut_video).parameters:
+            cut = cut_video(req, video, raw, shots_dir, thumbs_dir, next_n, seen_hashes=seen_hashes, stats=stats)
+        else:
+            cut = cut_video(req, video, raw, shots_dir, thumbs_dir, next_n)
         raw.unlink(missing_ok=True)  # the long download is not kept, only the short silent shots
         next_n += len(cut)
         all_shots.extend(cut)
@@ -141,13 +180,14 @@ def process_request(req: AdapterRequest) -> AdapterResult:
         public = {k: v for k, v in video.items() if k != "download_url"}
         videos.append({**public, "shots": len(cut)})
 
+    dup_skipped = stats["duplicates_skipped"]
     if not all_shots:
         # The core remembers these videos, so the next search does not download them again.
         return AdapterResult(
             ok=False,
             error_code="INVALID_MEDIA",
             error_reason="не вдалося нарізати жодного плану",
-            data={"videos": videos},
+            data={"videos": videos, "duplicates_skipped": dup_skipped},
         )
 
     emit_step(req, "RUNNING", 90, "контактні сітки для Vision-тегування")
@@ -167,7 +207,10 @@ def process_request(req: AdapterRequest) -> AdapterResult:
             return AdapterResult(ok=False, error_code="TRANSIENT", error_reason="не створено три сітки Vision")
 
     emit_step(req, "DONE", 100, f"готово: {len(all_shots)} планів із {len(videos)} відео")
-    return AdapterResult(ok=True, data={"videos": videos, "shots": all_shots, "sheets": sheets})
+    return AdapterResult(
+        ok=True,
+        data={"videos": videos, "shots": all_shots, "sheets": sheets, "duplicates_skipped": dup_skipped},
+    )
 
 
 def main() -> int:

@@ -83,12 +83,13 @@
     sync();
     FW.form(FW.drawer('Нова стрічка'), 'Додати', async v => {
       const created = await FW.send('feeds', { brand_id: v.brand_id, provider: v.provider, target: v.target || '', geo: v.geo.toUpperCase(),
-        poll_interval_min: Number(v.poll_interval_min) }, 'Стрічку додано');
+        poll_interval_min: Number(v.poll_interval_min), auto_draft: v.auto_draft === 'yes' }, 'Стрічку додано');
       return { afterClose: () => onDone(created) };
     },
     FW.field('Джерело', provider), FW.field('Фільтр', target), FW.field('Бренд', FW.brandSelect()),
     FW.advanced(FW.fields(FW.field('Країна', FW.input('geo', 'US', { maxlength: 2, required: true, pattern: '[A-Za-z]{2}' })),
-      FW.field('Інтервал, хв', FW.number('poll_interval_min', 180, 15, 10080)))));
+      FW.field('Інтервал, хв', FW.number('poll_interval_min', 180, 15, 10080))),
+    FW.check('auto_draft', 'Створювати теми автоматично', true)));
   });
 
   FW.donorForm = (onDone = FW.placed('donor')) => FW.withBrand(async () => {

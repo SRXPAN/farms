@@ -87,11 +87,20 @@ def synthetic_trailer(monkeypatch, tmp_path: Path) -> Path:
         pytest.skip("ffmpeg недоступний")
     out = tmp_path / "trailer.mp4"
     colors = ["red", "blue", "green", "white", "yellow", "purple"]
+    boxes = [
+        "drawbox=x=80:y=80:w=320:h=520:color=white:t=fill",
+        "drawbox=x=500:y=60:w=600:h=220:color=yellow:t=fill,drawbox=x=100:y=420:w=400:h=220:color=black:t=fill",
+        "drawbox=x=100:y=100:w=220:h=220:color=black:t=fill,drawbox=x=520:y=250:w=240:h=240:color=white:t=fill,drawbox=x=920:y=420:w=260:h=240:color=red:t=fill",
+        "drawbox=x=40:y=40:w=180:h=640:color=navy:t=fill,drawbox=x=900:y=100:w=300:h=480:color=crimson:t=fill",
+        "drawbox=x=440:y=40:w=400:h=640:color=purple:t=fill,drawbox=x=40:y=260:w=1200:h=180:color=teal:t=fill",
+        "drawbox=x=640:y=360:w=560:h=320:color=lime:t=fill",
+    ]
     inputs: list[str] = []
     for c in colors:
         inputs += ["-f", "lavfi", "-i", f"color=c={c}:s=1280x720:r=30:d=7"]
     inputs += ["-f", "lavfi", "-i", "sine=frequency=500:duration=42"]
-    vf = "".join(f"[{i}:v]" for i in range(len(colors))) + f"concat=n={len(colors)}:v=1:a=0[v]"
+    shaped = ";".join(f"[{i}:v]{boxes[i]}[v{i}]" for i in range(len(colors)))
+    vf = shaped + ";" + "".join(f"[v{i}]" for i in range(len(colors))) + f"concat=n={len(colors)}:v=1:a=0[v]"
     proc = subprocess.run(
         [
             "ffmpeg",

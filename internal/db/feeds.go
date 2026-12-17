@@ -24,6 +24,7 @@ type BrandFeed struct {
 	LastPolledAt    string `json:"last_polled_at"`
 	LastError       string `json:"last_error"`
 	BrandActive     bool   `json:"brand_active"`
+	AutoDraft       bool   `json:"auto_draft"`
 }
 
 // FeedItem represents one deduplicated news/trend event fetched from a BrandFeed.
@@ -103,24 +104,25 @@ func (s *Store) AddBrandFeed(ctx context.Context, brandID, provider, target, geo
 	}
 	id := "feed_" + shortHashHex(brandID+"|"+provider+"|"+strings.ToLower(target)+"|"+geo, 16)
 	ts := FormatTime(now)
+	var autoInt int
 	err = s.WithWriteTx(ctx, func(c *sql.Conn) error {
 		return c.QueryRowContext(ctx, `
 INSERT INTO brand_feeds(id, brand_id, provider, target, geo, poll_interval_min, status, created_at, updated_at)
 VALUES(?, ?, ?, ?, ?, ?, 'ACTIVE', ?, ?)
 ON CONFLICT(brand_id, provider, target, geo) DO UPDATE SET
 	poll_interval_min=excluded.poll_interval_min, status='ACTIVE', updated_at=excluded.updated_at
-RETURNING id`, id, brandID, provider, target, geo, interval, ts, ts).Scan(&id)
+RETURNING id, auto_draft`, id, brandID, provider, target, geo, interval, ts, ts).Scan(&id, &autoInt)
 	})
 	if err != nil {
 		return BrandFeed{}, err
 	}
-	return BrandFeed{ID: id, BrandID: brandID, Provider: provider, Target: target, Geo: geo, PollIntervalMin: interval, Status: "ACTIVE", BrandActive: true}, nil
+	return BrandFeed{ID: id, BrandID: brandID, Provider: provider, Target: target, Geo: geo, PollIntervalMin: interval, Status: "ACTIVE", BrandActive: true, AutoDraft: autoInt == 1}, nil
 }
 
 func (s *Store) ListBrandFeeds(ctx context.Context) ([]BrandFeed, error) {
 	rows, err := s.reader.QueryContext(ctx, `
 SELECT f.id, f.brand_id, f.provider, f.target, f.geo, f.poll_interval_min, f.status,
-       coalesce(f.last_polled_at,''), f.last_error, b.status='ACTIVE'
+       coalesce(f.last_polled_at,''), f.last_error, b.status='ACTIVE', f.auto_draft
 FROM brand_feeds f JOIN brands b ON b.id=f.brand_id
 ORDER BY f.created_at DESC, f.id ASC`)
 	if err != nil {
@@ -130,12 +132,25 @@ ORDER BY f.created_at DESC, f.id ASC`)
 	out := []BrandFeed{}
 	for rows.Next() {
 		var f BrandFeed
-		if err := rows.Scan(&f.ID, &f.BrandID, &f.Provider, &f.Target, &f.Geo, &f.PollIntervalMin, &f.Status, &f.LastPolledAt, &f.LastError, &f.BrandActive); err != nil {
+		var autoInt int
+		if err := rows.Scan(&f.ID, &f.BrandID, &f.Provider, &f.Target, &f.Geo, &f.PollIntervalMin, &f.Status, &f.LastPolledAt, &f.LastError, &f.BrandActive, &autoInt); err != nil {
 			return nil, err
 		}
+		f.AutoDraft = autoInt == 1
 		out = append(out, f)
 	}
 	return out, rows.Err()
+}
+
+func (s *Store) SetBrandFeedAutoDraft(ctx context.Context, id string, autoDraft bool, now time.Time) error {
+	if !models.IsValidSafeID(id) {
+		return errors.New("invalid feed id")
+	}
+	v := 0
+	if autoDraft {
+		v = 1
+	}
+	return s.growthUpdate(ctx, `UPDATE brand_feeds SET auto_draft=?, updated_at=? WHERE id=?`, v, FormatTime(now), id)
 }
 
 func (s *Store) SetBrandFeedStatus(ctx context.Context, id, action string, now time.Time) error {

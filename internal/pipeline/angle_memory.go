@@ -41,12 +41,37 @@ func storyMemory(angles []db.TopicAngle, feedback string) string {
 	return b.String()
 }
 
-func terms(s string) []string {
-	return strings.FieldsFunc(strings.ToLower(s), func(r rune) bool { return !unicode.IsLetter(r) && !unicode.IsNumber(r) })
+var angleStopwords = map[string]struct{}{
+	"the": {}, "a": {}, "an": {}, "is": {}, "in": {}, "on": {}, "of": {}, "to": {}, "for": {},
+	"and": {}, "or": {}, "why": {}, "how": {}, "what": {},
+	"про": {}, "та": {}, "і": {}, "й": {}, "на": {}, "в": {}, "у": {}, "з": {}, "із": {},
+	"до": {}, "для": {}, "як": {}, "чому": {}, "що": {}, "це": {},
+	"der": {}, "die": {}, "das": {}, "und": {}, "mit": {},
+	"w": {}, "i": {}, "z": {}, "na": {}, "do": {},
+	"el": {}, "la": {}, "de": {}, "y": {}, "en": {}, "por": {},
 }
 
-// Token sets catch reordered wording, bigrams catch small edits in a longer thesis.
-// Deliberately skip tiny generic hook summaries, e.g. "why".
+func terms(s string) []string {
+	raw := strings.FieldsFunc(strings.ToLower(s), func(r rune) bool { return !unicode.IsLetter(r) && !unicode.IsNumber(r) })
+	nonStop := make([]string, 0, len(raw))
+	long := make([]string, 0, len(raw))
+	for _, tok := range raw {
+		if _, stop := angleStopwords[tok]; stop {
+			continue
+		}
+		nonStop = append(nonStop, tok)
+		if utf8.RuneCountInString(tok) > 2 {
+			long = append(long, tok)
+		}
+	}
+	if len(long) >= 2 {
+		return long
+	}
+	return nonStop
+}
+
+// Token Dice/Jaccard catches reordered wording; bigrams catch small edits in a longer thesis.
+// Deliberately skip tiny generic hook summaries after stopword removal, e.g. "why".
 func similarAngle(a, b string, minWords int) bool {
 	x, y := terms(a), terms(b)
 	if min(len(x), len(y)) < minWords {
@@ -55,23 +80,45 @@ func similarAngle(a, b string, minWords int) bool {
 	if strings.Join(x, " ") == strings.Join(y, " ") {
 		return true
 	}
-	if min(len(x), len(y)) < 3 {
+	if min(len(x), len(y)) < 2 {
 		return false
 	}
-	score := func(n int) float64 {
-		seen := map[string]uint8{}
-		for i, t := range [][]string{x, y} {
-			for j := 0; j <= len(t)-n; j++ {
-				seen[strings.Join(t[j:j+n], " ")] |= 1 << i
-			}
+	setScore := func(n int) (jaccard, dice float64) {
+		aGrams := map[string]struct{}{}
+		bGrams := map[string]struct{}{}
+		for j := 0; j <= len(x)-n; j++ {
+			aGrams[strings.Join(x[j:j+n], " ")] = struct{}{}
+		}
+		for j := 0; j <= len(y)-n; j++ {
+			bGrams[strings.Join(y[j:j+n], " ")] = struct{}{}
+		}
+		if len(aGrams) == 0 || len(bGrams) == 0 {
+			return 0, 0
 		}
 		both := 0
-		for _, mask := range seen {
-			if mask == 3 {
+		for g := range aGrams {
+			if _, ok := bGrams[g]; ok {
 				both++
 			}
 		}
-		return float64(both) / float64(len(seen))
+		union := len(aGrams) + len(bGrams) - both
+		return float64(both) / float64(union), float64(2*both) / float64(len(aGrams)+len(bGrams))
 	}
-	return score(1) >= 0.72 || score(2) >= 0.58
+	j1, d1 := setScore(1)
+	j2, d2 := setScore(2)
+	return j1 >= 0.58 || d1 >= 0.72 || j2 >= 0.45 || d2 >= 0.60
+}
+
+// isDuplicateAngle checks title-vs-title, hook-vs-hook, and combined title+hook similarity
+// so paraphrased theses across title and hook are still caught.
+func isDuplicateAngle(used db.TopicAngle, candTitle, candHook string) bool {
+	if similarAngle(used.AngleTitle, candTitle, 1) {
+		return true
+	}
+	if similarAngle(used.HookSummary, candHook, 3) {
+		return true
+	}
+	usedCombined := strings.TrimSpace(used.AngleTitle + " " + used.HookSummary)
+	candCombined := strings.TrimSpace(candTitle + " " + candHook)
+	return similarAngle(usedCombined, candCombined, 4)
 }

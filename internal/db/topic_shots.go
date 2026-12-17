@@ -26,6 +26,8 @@ type TopicShot struct {
 	LastUsedAt  string       `json:"last_used_at"`
 	UsageCount  int          `json:"usage_count"`
 	CreatedAt   string       `json:"created_at"`
+	DHash       string       `json:"dhash,omitempty"`
+	PHash       string       `json:"phash,omitempty"`
 }
 
 // ShotVerdict is a Vision tagging result for one shot.
@@ -35,11 +37,20 @@ type ShotVerdict struct {
 	IsClean bool
 }
 
-// InsertTopicShots stores newly cut shots (idempotent on topic_id+file_path) and returns them with IDs.
+// InsertTopicShots stores newly cut shots (idempotent on topic_id+file_path), skipping cross-brand perceptual duplicates.
 func (s *Store) InsertTopicShots(ctx context.Context, topicID string, shots []TopicShot, now time.Time) ([]TopicShot, error) {
 	ts := FormatTime(now)
-	out := make([]TopicShot, 0, len(shots))
+	var out []TopicShot
 	err := s.WithWriteTx(ctx, func(conn *sql.Conn) error {
+		existingHashes, err := queryAllShotHashes(ctx, conn)
+		if err != nil {
+			return err
+		}
+		existingIDs := make(map[string]struct{}, len(existingHashes))
+		for _, e := range existingHashes {
+			existingIDs[e.ShotID] = struct{}{}
+		}
+		out = make([]TopicShot, 0, len(shots))
 		for _, sh := range shots {
 			if err := ownFootage(ctx, conn, topicID, sh.SourceURL); err != nil {
 				return err
@@ -47,11 +58,28 @@ func (s *Store) InsertTopicShots(ctx context.Context, topicID string, shots []To
 			sh.TopicID = topicID
 			sh.ID = "shot_" + shortHashHex(topicID+":"+sh.FilePath, 12)
 			sh.CreatedAt = ts
-			if _, err := conn.ExecContext(ctx, `
-INSERT INTO topic_shots(id, topic_id, source_url, source_title, file_path, thumb_path, duration_ms, created_at,source_key)
-VALUES(?, ?, ?, ?, ?, ?, ?, ?,?)
-ON CONFLICT(topic_id, file_path) DO NOTHING`, sh.ID, topicID, sh.SourceURL, sh.SourceTitle, sh.FilePath, sh.ThumbPath, sh.DurationMs, ts, footageKey(sh.SourceURL)); err != nil {
+			sh.DHash = NormalizeHashHex(sh.DHash)
+			sh.PHash = NormalizeHashHex(sh.PHash)
+			if _, known := existingIDs[sh.ID]; !known {
+				if _, dup := IsPerceptualDuplicate(sh.DHash, sh.PHash, existingHashes, MaxShotHammingDistance); dup {
+					continue
+				}
+			}
+			res, err := conn.ExecContext(ctx, `
+INSERT INTO topic_shots(id, topic_id, source_url, source_title, file_path, thumb_path, duration_ms, created_at, source_key, dhash, phash)
+VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+ON CONFLICT(topic_id, file_path) DO NOTHING`, sh.ID, topicID, sh.SourceURL, sh.SourceTitle, sh.FilePath, sh.ThumbPath, sh.DurationMs, ts, footageKey(sh.SourceURL), sh.DHash, sh.PHash)
+			if err != nil {
 				return err
+			}
+			if n, _ := res.RowsAffected(); n > 0 && (sh.DHash != "" || sh.PHash != "") {
+				existingHashes = append(existingHashes, ShotHashPair{
+					ShotID:  sh.ID,
+					TopicID: topicID,
+					DHash:   sh.DHash,
+					PHash:   sh.PHash,
+				})
+				existingIDs[sh.ID] = struct{}{}
 			}
 			if sh.Vision != nil {
 				paths, _ := json.Marshal(sh.Vision.Paths)
@@ -70,7 +98,7 @@ ON CONFLICT(topic_id, file_path) DO NOTHING`, sh.ID, topicID, sh.SourceURL, sh.S
 
 const shotSelect = `
 SELECT id, topic_id, source_url, source_title, file_path, thumb_path, duration_ms, visual_tags, is_clean, manual,
-       COALESCE(last_used_at, ''), usage_count, created_at
+       COALESCE(last_used_at, ''), usage_count, created_at, dhash, phash
 FROM topic_shots`
 
 func scanShot(r rowScanner) (TopicShot, error) {
@@ -79,7 +107,7 @@ func scanShot(r rowScanner) (TopicShot, error) {
 	var clean sql.NullInt64
 	var manual int
 	err := r.Scan(&sh.ID, &sh.TopicID, &sh.SourceURL, &sh.SourceTitle, &sh.FilePath, &sh.ThumbPath, &sh.DurationMs,
-		&tags, &clean, &manual, &sh.LastUsedAt, &sh.UsageCount, &sh.CreatedAt)
+		&tags, &clean, &manual, &sh.LastUsedAt, &sh.UsageCount, &sh.CreatedAt, &sh.DHash, &sh.PHash)
 	if err != nil {
 		return sh, err
 	}

@@ -69,9 +69,15 @@ func (e *Engine) renderTopicVariant(ctx context.Context, bootID string, v db.Var
 	}
 
 	edit, scenes := montage(segments, voice, sb.ScriptModel)
-	edit.Audio, err = audioassets.Choose(e.Root, v.ID, len(scenes) > 1)
-	if err != nil {
-		e.warn(sum, "пропущено непідтверджене аудіо", "err", err)
+	media, mErr := e.Store.GetBrandMediaSettings(ctx, v.BrandID)
+	if mErr != nil {
+		media = db.BrandMediaSettings{VADTrim: true, Music: true, Memes: true, Overlays: true}
+	}
+	if media.Music {
+		edit.Audio, err = audioassets.Choose(e.Root, v.ID, len(scenes) > 1)
+		if err != nil {
+			e.warn(sum, "пропущено непідтверджене аудіо", "err", err)
+		}
 	}
 	extras := map[string]any{
 		"mode": "multi_scene", "scenes": scenes, "audio_path": voice.audioPath, "words_path": voice.wordsPath,
@@ -82,9 +88,17 @@ func (e *Engine) renderTopicVariant(ctx context.Context, bootID string, v db.Var
 		extras[a.Kind+"_path"] = a.Path
 		extras[a.Kind+"_sha256"] = a.SHA256
 	}
-	if meme, ok := audioassets.ChooseMeme(e.Root, v.ID); ok {
-		extras["memes_path"] = meme.Path
-		extras["memes_sha256"] = meme.SHA256
+	if media.Memes {
+		if meme, ok := audioassets.ChooseMeme(e.Root, v.ID); ok {
+			extras["memes_path"] = meme.Path
+			extras["memes_sha256"] = meme.SHA256
+		}
+	}
+	if media.Overlays {
+		if overlay, ok := audioassets.ChooseOverlay(e.Root, v.ID); ok {
+			extras["overlays_path"] = overlay.Path
+			extras["overlays_sha256"] = overlay.SHA256
+		}
 	}
 	renderDir := filepath.Join(e.Root, "adapters", "renderer", "ffmpeg_stable_ts")
 	renderManifest, err := runner.LoadManifest(filepath.Join(renderDir, "adapter.json"))

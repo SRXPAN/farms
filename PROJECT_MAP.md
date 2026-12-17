@@ -20,10 +20,10 @@
 |---|---|---|---|
 | `farms/cmd/factory` | Command factory is the Fast-Core Frankenstein Content Factory CLI entrypoint. | `cli_devices.go`, `cli_growth.go`, `cli_maintenance.go`, `cli_ops.go`, `cli_outbox.go`, `cli_publisher.go`, `cli_registry.go`, `cli_run.go`, `cli_source.go`, `cli_ui.go`, `main.go`, `ui_other.go`, `ui_start.go`, `ui_windows.go` | так |
 | `farms/internal/analytics` | Package analytics collects bounded public snapshots via the managed ingestion adapter. | `collect.go` | так |
-| `farms/internal/audioassets` | Package audioassets binds optional backing audio to local, explicit permissions. | `memes.go`, `rights.go` | так |
+| `farms/internal/audioassets` | Package audioassets binds optional backing audio to local, explicit permissions. | `memes.go`, `overlays.go`, `rights.go` | так |
 | `farms/internal/backup` | Package backup creates standalone SQLite snapshots from a live WAL database. | `backup.go`, `sync.go`, `sync_other.go`, `sync_windows.go` | так |
-| `farms/internal/config` | Package config loads, validates, and redacts runtime configuration from .env files and process environment variables. | `android.go`, `config.go`, `digest.go`, `dotenv.go`, `growth.go`, `llm.go`, `proxy.go` | так |
-| `farms/internal/db` | Package db manages SQLite writer/reader pools, migrations, daemon locking, and atomic CAS state transitions. | `account_limits.go`, `calendar.go`, `claim.go`, `db.go`, `devices.go`, `devices_state.go`, `digest.go`, `economics.go`, `feeds.go`, `footage_memory.go`, `growth.go`, `health.go`, `insights.go`, `lock_other.go`, `lock_windows.go`, `meta_containers.go`, `metrics.go`, `migrate.go`, `monetization.go`, `ops.go`, `outbox.go`, `pipeline.go`, `pipeline_ops.go`, `publisher.go`, `publisher_due.go`, `quality.go`, `registry.go`, `resolution.go`, `review.go`, `runtime_state.go`, `sources.go`, `spend.go`, `stage_lock.go`, `startup.go`, `storyboard.go`, `subscriptions.go`, `topic_shots.go`, `topic_videos.go`, `topics.go`, `tracker.go`, `variants.go`, `views.go`, `vision.go` | так |
+| `farms/internal/config` | Package config loads, validates, and redacts runtime configuration from .env files and process environment variables. | `android.go`, `config.go`, `digest.go`, `dotenv.go`, `growth.go`, `llm.go`, `pot.go`, `proxy.go` | так |
+| `farms/internal/db` | Package db manages SQLite writer/reader pools, migrations, daemon locking, and atomic CAS state transitions. | `account_limits.go`, `calendar.go`, `claim.go`, `db.go`, `devices.go`, `devices_state.go`, `digest.go`, `economics.go`, `feeds.go`, `footage_memory.go`, `growth.go`, `health.go`, `insights.go`, `lock_other.go`, `lock_windows.go`, `media_settings.go`, `meta_containers.go`, `metrics.go`, `migrate.go`, `monetization.go`, `ops.go`, `outbox.go`, `pipeline.go`, `pipeline_ops.go`, `publisher.go`, `publisher_due.go`, `quality.go`, `registry.go`, `resolution.go`, `review.go`, `runtime_state.go`, `shot_hashes.go`, `sources.go`, `spend.go`, `stage_lock.go`, `startup.go`, `storyboard.go`, `subscriptions.go`, `topic_shots.go`, `topic_videos.go`, `topics.go`, `tracker.go`, `variants.go`, `views.go`, `vision.go` | так |
 | `farms/internal/devices` | Package devices manages physical Android devices via ADB, exclusivity locks, and scrcpy. | `runner.go`, `scrcpy.go`, `service.go` | так |
 | `farms/internal/digest` | Package digest builds the daily farm report and delivers it once per local day. | `digest.go` | так |
 | `farms/internal/diskguard` | Package diskguard enforces free space and removes expired factory artifacts. | `disk_other.go`, `disk_windows.go`, `guard.go`, `quotas.go` | так |
@@ -78,6 +78,7 @@
 | `migrations/0011_economics.sql` | Local mirror, keyed by feed and upstream sequence. No credentials, partner order IDs or visitor data. |
 | `migrations/0012_scale_warmup.sql` | W4: multi-account per brand/platform, persistent runtime state, independent stage leases, and Meta container state. |
 | `migrations/0013_feeds.sql` | M2+: open-source $0 trend & news feeds per brand with deduplicated items and draft topic promotion. |
+| `migrations/0014_f1_content_upgrades.sql` | F1+M2: cross-brand perceptual shot hashes, feed auto-draft policy, and VAD/overlay media toggles. |
 
 ## Рецепти обробки (`config/recipes/*.json`)
 

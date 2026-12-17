@@ -93,7 +93,12 @@ def direct_env() -> dict[str, str]:
     return env
 
 
-def run_ytdlp(args: list[str], proxy: str = "") -> subprocess.CompletedProcess[str]:
+def resolve_pot_url(payload: dict[str, Any] | None = None) -> str:
+    raw = (payload or {}).get("pot_provider_url") or os.environ.get("YTDLP_POT_PROVIDER_URL", "")
+    return str(raw).strip()
+
+
+def _exec_ytdlp(args: list[str], proxy: str = "") -> subprocess.CompletedProcess[str]:
     # yt-dlp consumes --config-locations - from stdin. Never put credentials in argv.
     if proxy:
         if any(ch in proxy for ch in "\r\n\x00") or not proxy.startswith(("http://", "https://", "socks5://")):
@@ -103,6 +108,16 @@ def run_ytdlp(args: list[str], proxy: str = "") -> subprocess.CompletedProcess[s
                               text=True, encoding="utf-8", errors="replace", check=False)
     cmd = ["yt-dlp", "--proxy", "", "--no-playlist", *args]
     return subprocess.run(cmd, env=direct_env(), capture_output=True, text=True, check=False)
+
+
+def run_ytdlp(args: list[str], proxy: str = "", pot_url: str = "") -> subprocess.CompletedProcess[str]:
+    pot = pot_url.strip()
+    if pot:
+        pot_args = ["--extractor-args", f"youtubepot-bgutilhttp:base_url={pot}", *args]
+        proc = _exec_ytdlp(pot_args, proxy=proxy)
+        if proc.returncode == 0:
+            return proc
+    return _exec_ytdlp(args, proxy=proxy)
 
 
 def classify_ytdlp_error(stderr: str) -> AdapterErrorCode:
@@ -156,9 +171,10 @@ def handle_ingest(req: AdapterRequest, workdir: Path) -> AdapterResult:
     max_height = int(req.payload.get("max_height", 1080))
     max_minutes = int(req.payload.get("max_source_minutes", 45))
     audio_threshold = int(req.payload.get("audio_first_threshold_sec", 180))
+    pot_url = resolve_pot_url(req.payload)
 
     emit_step(req, "RUNNING", 10, "отримання метаданих yt-dlp")
-    meta_proc = run_ytdlp(["--dump-json", url])
+    meta_proc = run_ytdlp(["--dump-json", url], pot_url=pot_url)
     if meta_proc.returncode != 0:
         return fail_from_proc(meta_proc, "yt-dlp --dump-json failed")
     try:
@@ -181,7 +197,7 @@ def handle_ingest(req: AdapterRequest, workdir: Path) -> AdapterResult:
 
     emit_step(req, "RUNNING", 40, "завантаження аудіо (audio-first)" if audio_first else "завантаження відео <= 1080p")
     if audio_first:
-        dl_proc = run_ytdlp(["-f", "ba", "-o", str(workdir / "audio.%(ext)s.part"), url])
+        dl_proc = run_ytdlp(["-f", "ba", "-o", str(workdir / "audio.%(ext)s.part"), url], pot_url=pot_url)
         if dl_proc.returncode != 0:
             return fail_from_proc(dl_proc, "помилка завантаження аудіо")
         part_audio = find_audio_part(workdir)
@@ -193,13 +209,13 @@ def handle_ingest(req: AdapterRequest, workdir: Path) -> AdapterResult:
             "--download-sections", f"*{start_s}-{end_s}",
             "-f", "bv*[height<=360]/b[height<=360]", "--merge-output-format", "mp4",
             "-o", str(probe_part), url,
-        ])
+        ], pot_url=pot_url)
         if probe_proc.returncode == 0 and probe_part.exists() and probe_part.stat().st_size > 0:
             probe_path = str(atomic_finalize(probe_part, workdir / "probe.mp4"))
     else:
         fmt = f"bv*[height<={max_height}]+ba/b[height<={max_height}]"
         vid_part = workdir / "source.part.mp4"
-        dl_proc = run_ytdlp(["-f", fmt, "--merge-output-format", "mp4", "-o", str(vid_part), url])
+        dl_proc = run_ytdlp(["-f", fmt, "--merge-output-format", "mp4", "-o", str(vid_part), url], pot_url=pot_url)
         if dl_proc.returncode != 0:
             return fail_from_proc(dl_proc, "помилка завантаження відео")
         media_path = str(atomic_finalize(vid_part, workdir / "source.mp4"))
@@ -243,6 +259,7 @@ def handle_cut_section(req: AdapterRequest, workdir: Path) -> AdapterResult:
             ok=False, error_code="INVALID_MEDIA", error_reason="некоректний діапазон start_ms/end_ms"
         )
     sec_start_ms, sec_end_ms = section_bounds_ms(req.payload)
+    pot_url = resolve_pot_url(req.payload)
 
     clip_part = workdir / "clip.part.mp4"
     fmt = f"bv*[height<={max_height}]+ba/b[height<={max_height}]"
@@ -251,7 +268,8 @@ def handle_cut_section(req: AdapterRequest, workdir: Path) -> AdapterResult:
         [
             "--download-sections", section, "--force-keyframes-at-cuts",
             "-f", fmt, "--merge-output-format", "mp4", "-o", str(clip_part), url,
-        ]
+        ],
+        pot_url=pot_url,
     )  # fmt: skip
     if proc.returncode != 0:
         return fail_from_proc(proc, "помилка нарізки секції")
@@ -287,7 +305,8 @@ def process_request(req: AdapterRequest) -> AdapterResult:
 
         try:
             proxy = str(req.payload.get("proxy") or "")
-            result = extract(mode, str(req.payload["url"]), lambda args: run_ytdlp(args, proxy))
+            pot_url = resolve_pot_url(req.payload)
+            result = extract(mode, str(req.payload["url"]), lambda args: run_ytdlp(args, proxy, pot_url=pot_url))
             return AdapterResult(ok=True, data=result)
         except (ValueError, KeyError, TypeError, AttributeError, OSError):
             return AdapterResult(ok=False, error_code="TRANSIENT_ERROR", error_reason="metadata unavailable")

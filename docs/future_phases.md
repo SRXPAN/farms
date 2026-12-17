@@ -2,6 +2,11 @@
 
 > **YAGNI:** читати лише тоді, коли фаза стає активною в `TASKS.md`. До цього заборонено створювати під неї код, таблиці, env-змінні, папки адаптерів чи заглушки. Інваріанти ядра (раннер, SQLite, машини станів, локи) — у `CLAUDE.md`; тут лише те, що додає кожна фаза.
 
+## Hard Architectural Bans (ЗАБОРОНЕНО ДОДАВАТИ)
+- Локальна генерація AI-відео/важких зображень (`Flux`, `SDXL`, `Wan`, `Stable Diffusion`, `ComfyUI`) на Windows + AMD RX 6600 XT 8 GB без CUDA.
+- Важкий локальний voice cloning (`XTTS`, `F5-TTS`, `Bark`, `Tortoise`) на CPU — лише `kokoro-onnx`, `edge-tts`, `piper`.
+- Зовнішні оркестратори (`n8n`, `Airflow`, `Prefect`, `Temporal`) — єдиний оркестратор це Go-ядро + нодовий канвас.
+
 ---
 
 ## Фаза 2.7 — Topic-First Autopilot (Хвиля 3) — реалізовано, інваріанти в `CLAUDE.md` §2.6
@@ -101,7 +106,7 @@ Instagram Graph API / Threads API для бізнес/креатор-акаун�
 
 ### Відкладені ідеї масштабування
 - `ui/`: React + TypeScript + `@xyflow/react` (наступник Workbench Фази 2.5): топологія `source -> clips -> variants -> platform_accounts` через WebSocket `/ws/pipeline/{job_id}` (той самий процес, що й Go-ядро, + `pipeline_events`), Click-to-Inspect Drawer (`Retry`, `Approve`, `Skip`), вкладка «Ферма» з картками `platform_accounts` (проксі, IP, прогрів, перегляди/кліки, `Open Screen` для `scrcpy`). Перевірки: `biome check` + `tsc --noEmit`; `Zod` для контрактів.
-- `remotion` (застарілий `editly` не використовуємо), `whisperX` / `F5-TTS`.
+- `remotion` (застарілий `editly` не використовуємо), `whisperX` (`F5-TTS` — ЗАБОРОНЕНО ДОДАВАТИ назавжди, див. Hard Architectural Bans вище).
 - `stock_api` (`Pexels` / `Pixabay` з логуванням ліцензій), `kenburns` (FFmpeg `zoompan` із зображень); LLM мапить візуал під кожні `3..5 с` сценарію.
 
 ---

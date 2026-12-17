@@ -196,6 +196,7 @@ var adapterEnvAllowlist = map[string]bool{
 	"UV_PYTHON_INSTALL_DIR": true, "UV_CACHE_DIR": true, "UV_OFFLINE": true,
 	"HF_HOME": true, "HF_HUB_OFFLINE": true, "TRANSFORMERS_OFFLINE": true,
 	"ANDROID_HOME": true, "ANDROID_SDK_ROOT": true, "ADB_PATH": true, "SCRCPY_PATH": true, "FFMPEG_PATH": true,
+	"YTDLP_POT_PROVIDER_URL": true,
 }
 
 func isTestBinary() bool {

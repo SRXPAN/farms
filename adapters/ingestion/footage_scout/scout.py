@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import os
 import re
 import subprocess
 from pathlib import Path
@@ -13,7 +14,13 @@ from protocol import direct_env
 LIVE_STATES = {"is_live", "is_upcoming", "post_live"}
 
 
-def run_ytdlp(args: list[str], timeout: float | None = None) -> subprocess.CompletedProcess[str]:
+def resolve_pot_url(payload: dict[str, Any] | None = None) -> str:
+    """Resolve optional bgutil PO-token provider base URL from payload or YTDLP_POT_PROVIDER_URL."""
+    raw = (payload or {}).get("pot_provider_url") or os.environ.get("YTDLP_POT_PROVIDER_URL", "")
+    return str(raw).strip()
+
+
+def _exec_ytdlp(args: list[str], timeout: float | None = None) -> subprocess.CompletedProcess[str]:
     cmd = ["yt-dlp", "--proxy", "", "--no-playlist", "--no-warnings", *args]
     return subprocess.run(
         cmd,
@@ -25,6 +32,18 @@ def run_ytdlp(args: list[str], timeout: float | None = None) -> subprocess.Compl
         check=False,
         timeout=timeout,
     )
+
+
+def run_ytdlp(
+    args: list[str], timeout: float | None = None, pot_url: str = ""
+) -> subprocess.CompletedProcess[str]:
+    pot = pot_url.strip()
+    if pot:
+        pot_args = ["--extractor-args", f"youtubepot-bgutilhttp:base_url={pot}", *args]
+        proc = _exec_ytdlp(pot_args, timeout=timeout)
+        if proc.returncode == 0:
+            return proc
+    return _exec_ytdlp(args, timeout=timeout)
 
 
 def classify_error(stderr: str) -> str:
@@ -53,14 +72,17 @@ def search_candidates(
     min_sec: float,
     max_sec: float,
     exclude_urls: set[str],
+    pot_url: str = "",
 ) -> tuple[list[dict[str, Any]], str]:
     """Return unique, non-live videos within [min_sec, max_sec] for every "query modifier" search."""
+    effective_pot = pot_url.strip() or resolve_pot_url()
     seen: set[str] = set()
     out: list[dict[str, Any]] = []
     last_err = ""
     for mod in modifiers or [""]:
         term = f"{query} {mod}".strip()
-        proc = run_ytdlp(["--flat-playlist", "--dump-json", f"ytsearch{per_query}:{term}"], timeout=120)
+        args = ["--flat-playlist", "--dump-json", f"ytsearch{per_query}:{term}"]
+        proc = run_ytdlp(args, timeout=120, pot_url=effective_pot) if effective_pot else run_ytdlp(args, timeout=120)
         if proc.returncode != 0:
             last_err = (proc.stderr or proc.stdout or "").strip()[:400]
             continue
@@ -83,7 +105,11 @@ def search_candidates(
     return out, last_err
 
 
-def download_video_only(url: str, dest: Path, max_height: int) -> subprocess.CompletedProcess[str]:
+def download_video_only(
+    url: str, dest: Path, max_height: int, pot_url: str = ""
+) -> subprocess.CompletedProcess[str]:
     """Video-only stream (bv*): the original soundtrack is never downloaded at all."""
+    effective_pot = pot_url.strip() or resolve_pot_url()
     fmt = f"bv*[height<={max_height}][ext=mp4]/bv*[height<={max_height}]"
-    return run_ytdlp(["-f", fmt, "-o", str(dest), url], timeout=900)
+    args = ["-f", fmt, "-o", str(dest), url]
+    return run_ytdlp(args, timeout=900, pot_url=effective_pot) if effective_pot else run_ytdlp(args, timeout=900)

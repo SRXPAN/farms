@@ -6,6 +6,7 @@ import (
 	"strings"
 	"time"
 
+	"farms/internal/config"
 	"farms/internal/toolchain"
 )
 
@@ -144,4 +145,41 @@ func checkYtDlpFreshness(ver string, now time.Time) (string, bool) {
 		return "застаріла версія, виконай `yt-dlp -U`", true
 	}
 	return "", false
+}
+
+func checkPotProvider(ctx context.Context, deps Deps, cfg config.Config) Check {
+	potURL, err := cfg.PotProviderURL()
+	if err != nil {
+		return Check{
+			Name:     "bgutil:pot",
+			Status:   StatusWARN,
+			Detail:   err.Error(),
+			Required: false,
+		}
+	}
+	if potURL == "" {
+		return Check{
+			Name:     "bgutil:pot",
+			Status:   StatusSKIP,
+			Detail:   "YTDLP_POT_PROVIDER_URL не задано (опціонально)",
+			Required: false,
+		}
+	}
+	probeCtx, cancel := context.WithTimeout(ctx, 2*time.Second)
+	defer cancel()
+	code, getErr := deps.HTTPGet(probeCtx, potURL)
+	if getErr == nil && code > 0 && code < 500 {
+		return Check{
+			Name:     "bgutil:pot",
+			Status:   StatusOK,
+			Detail:   fmt.Sprintf("%s (HTTP %d)", potURL, code),
+			Required: false,
+		}
+	}
+	return Check{
+		Name:     "bgutil:pot",
+		Status:   StatusWARN,
+		Detail:   "bgutil недоступний, yt-dlp працює з прямим fallback",
+		Required: false,
+	}
 }

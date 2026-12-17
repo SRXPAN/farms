@@ -22,7 +22,16 @@ from devices_smoke_helper import (
 )
 from playwright.sync_api import expect, sync_playwright
 from workbench_canvas import node, open_node
-from workbench_farm import BASE, database, environment, ffmpeg, poster, running, stamp, watch
+from workbench_farm import (
+    BASE,
+    database,
+    environment,
+    ffmpeg,
+    poster,
+    running,
+    stamp,
+    watch,
+)
 from workbench_layout import open_mode
 
 KOKORO_DIR = os.getenv("FARMS_KOKORO_DIR")

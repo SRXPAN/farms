@@ -183,6 +183,9 @@ func (c Config) Validate() []error {
 	if _, err := c.Android(); err != nil {
 		errs = append(errs, err)
 	}
+	if _, err := c.PotProviderURL(); err != nil {
+		errs = append(errs, err)
+	}
 
 	if c.OutboxRetentionDays > 36500 {
 		errs = append(errs, errors.New("OUTBOX_RETENTION_DAYS має бути <= 36500"))

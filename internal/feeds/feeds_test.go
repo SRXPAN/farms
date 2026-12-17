@@ -107,3 +107,108 @@ func TestPollerAllFiveOpenSourceProvidersDedupAndPromote(t *testing.T) {
 		t.Fatalf("expected 4 items after dismiss, got %d", len(after))
 	}
 }
+
+func TestPollAllPerFeedAutoDraftAndManualOverride(t *testing.T) {
+	ctx := context.Background()
+	store, err := db.Open(filepath.Join(t.TempDir(), "factory.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer store.Close()
+	if err := store.MigrateFS(ctx, migrations.FS); err != nil {
+		t.Fatal(err)
+	}
+	now := time.Date(2026, 12, 16, 9, 0, 0, 0, time.UTC)
+	b, err := store.CreateBrand(ctx, db.Brand{Name: "News", Slug: "news", Niche: "tech", Language: "en-US", MarketCountry: "US", TargetTimezone: "UTC"}, now)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	gpRound := 1
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch {
+		case r.URL.Path == "/hn/topstories.json":
+			fmt.Fprint(w, `[201,202,203]`)
+		case r.URL.Path == "/hn/item/201.json":
+			fmt.Fprint(w, `{"id":201,"title":"HN Story One","url":"https://hn.example/201","time":1765800000,"score":100}`)
+		case r.URL.Path == "/hn/item/202.json":
+			fmt.Fprint(w, `{"id":202,"title":"HN Story Two","url":"https://hn.example/202","time":1765800000,"score":90}`)
+		case r.URL.Path == "/hn/item/203.json":
+			fmt.Fprint(w, `{"id":203,"title":"HN Story Three","url":"https://hn.example/203","time":1765800000,"score":80}`)
+		case strings.HasPrefix(r.URL.Path, "/gp"):
+			switch gpRound {
+			case 1:
+				fmt.Fprint(w, `[{"id":301,"title":"GP Deal One","description":"d1","open_giveaway_url":"https://gp.example/301","published_date":"2026-12-16"},{"id":302,"title":"GP Deal Two","description":"d2","open_giveaway_url":"https://gp.example/302","published_date":"2026-12-16"}]`)
+			case 2:
+				fmt.Fprint(w, `[{"id":303,"title":"GP Deal Three","description":"d3","open_giveaway_url":"https://gp.example/303","published_date":"2026-12-16"}]`)
+			default:
+				fmt.Fprint(w, `[{"id":304,"title":"GP Deal Four","description":"d4","open_giveaway_url":"https://gp.example/304","published_date":"2026-12-16"}]`)
+			}
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	defer srv.Close()
+
+	if _, err := store.AddBrandFeed(ctx, b.ID, "hackernews", "", "US", 60, now); err != nil {
+		t.Fatal(err)
+	}
+	gpFeed, err := store.AddBrandFeed(ctx, b.ID, "gamerpower", "pc", "US", 60, now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := store.SetBrandFeedAutoDraft(ctx, gpFeed.ID, false, now); err != nil {
+		t.Fatal(err)
+	}
+
+	poller := &Poller{
+		Client:         srv.Client(),
+		Now:            func() time.Time { return now },
+		GamerPowerBase: srv.URL + "/gp",
+		HackerNewsBase: srv.URL + "/hn",
+	}
+
+	// Scheduled poll (manual=false, autoDraft=true): only hackernews (AutoDraft=true) promotes, capped at 2.
+	rep, err := poller.PollAll(ctx, store, false, true)
+	if err != nil || rep.Polled != 2 || rep.Added != 5 || rep.Promoted != 2 || len(rep.Errors) != 0 {
+		t.Fatalf("scheduled poll unexpected: %+v err=%v", rep, err)
+	}
+	topics, err := store.ListTopics(ctx)
+	if err != nil || len(topics) != 2 {
+		t.Fatalf("expected 2 draft topics, got %d err=%v", len(topics), err)
+	}
+	for _, top := range topics {
+		if top.BrandID != b.ID || top.AutopilotEnabled || !strings.HasPrefix(top.Query, "HN Story") {
+			t.Fatalf("unexpected auto-promoted topic: %+v", top)
+		}
+	}
+	items, err := store.ListFeedItems(ctx, b.ID, 20)
+	if err != nil || len(items) != 5 {
+		t.Fatalf("ListFeedItems: len=%d err=%v", len(items), err)
+	}
+	for _, it := range items {
+		if it.Provider == "gamerpower" && (it.Status != "NEW" || it.TopicID != "") {
+			t.Fatalf("AutoDraft=false feed item should stay NEW on scheduled poll: %+v", it)
+		}
+	}
+
+	// Immediate second scheduled poll before PollIntervalMin must skip both feeds.
+	repSkip, err := poller.PollAll(ctx, store, false, true)
+	if err != nil || repSkip.Polled != 0 || repSkip.Added != 0 || repSkip.Promoted != 0 {
+		t.Fatalf("expected due-interval skip, got %+v err=%v", repSkip, err)
+	}
+
+	// Manual poll with autoDraft=false must NOT promote new items.
+	gpRound = 2
+	repManNoDraft, err := poller.PollAll(ctx, store, true, false)
+	if err != nil || repManNoDraft.Polled != 2 || repManNoDraft.Added != 1 || repManNoDraft.Promoted != 0 {
+		t.Fatalf("manual poll (autoDraft=false) unexpected: %+v err=%v", repManNoDraft, err)
+	}
+
+	// Manual poll with autoDraft=true promotes explicitly even for AutoDraft=false feed.
+	gpRound = 3
+	repManDraft, err := poller.PollAll(ctx, store, true, true)
+	if err != nil || repManDraft.Polled != 2 || repManDraft.Added != 1 || repManDraft.Promoted != 1 {
+		t.Fatalf("manual poll (autoDraft=true) unexpected: %+v err=%v", repManDraft, err)
+	}
+}

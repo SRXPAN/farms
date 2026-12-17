@@ -151,6 +151,7 @@ def test_kokoro_fallback_keeps_piper_voice_and_scene_timing(tmp_path: Path, monk
             "local_voice": piper if override else "af_heart",
             "local_models_dir": str(tmp_path),
             "kokoro_models_dir": str(tmp_path),
+            "vad_trim": False,
         },
     )
     result = main.process_request(req)

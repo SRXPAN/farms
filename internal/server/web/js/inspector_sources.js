@@ -29,21 +29,24 @@
   };
 
   // ---------- news feed ----------
-  const pollFeeds = async () => {
-    const rep = await FW.act('feeds/poll', { auto_draft: false });
-    FW.toast('Нових ідей: ' + (rep.added ?? 0));
+  const pollFeeds = async f => {
+    const rep = await FW.act('feeds/poll', { auto_draft: Boolean(f.auto_draft) });
+    const added = rep.added ?? 0;
+    FW.toast(rep.promoted > 0 ? `Нових ідей: ${added} · тем: ${rep.promoted}` : `Нових ідей: ${added}`);
   };
   const idea = it => line(null, box('stack-tight', it.url && link(it.url, it.title) || el('strong', {}, it.title), FW.small(FW.date(it.published_at || it.created_at))), null,
     it.status === 'PROMOTED' ? it.topic_id && btn('Тема', () => FW.openNode('topic:' + it.topic_id), null, 'small') : [
       btn('У тему', async () => FW.placed('topic')(await FW.act('feeds/items/' + it.id + '/promote', {}, 'Тему створено')), null, 'small'),
       FW.ib('Сховати', 'close', () => FW.act('feeds/items/' + it.id + '/dismiss', {}, 'Сховано'), 'small')]);
   FW.inspectors.feed = {
-    actions: ({ data: f }) => [primary('Оновити', pollFeeds, 'refresh'), pause('feeds/' + f.id, f.status === 'ACTIVE'), remove('Видалити стрічку?', 'feeds/' + f.id, 'Стрічку видалено')],
+    actions: ({ data: f }) => [primary('Оновити', () => pollFeeds(f), 'refresh'), pause('feeds/' + f.id, f.status === 'ACTIVE'), remove('Видалити стрічку?', 'feeds/' + f.id, 'Стрічку видалено')],
     ids: ({ data: f }) => [f.id],
     body({ data: f }) {
       const items = (D.feeds?.items || []).filter(i => i.feed_id === f.id && i.status !== 'DISMISSED').slice(0, 15);
       return [section('Ідеї', items.length ? lines(items.map(idea)) : FW.none()),
-        section('', FW.values({ Країна: f.geo, Інтервал: every(f.poll_interval_min), Оновлено: f.last_polled_at && FW.when(f.last_polled_at) }))];
+        section('',
+          lines(line(null, 'Авто-теми', null, FW.switcher('Авто-теми', f.auto_draft !== false, next => FW.act('feeds/' + f.id, { auto_draft: next }, next ? 'Авто-теми увімкнено' : 'Авто-теми вимкнено', 'PUT')))),
+          FW.values({ Країна: f.geo, Інтервал: every(f.poll_interval_min), Оновлено: f.last_polled_at && FW.when(f.last_polled_at) }))];
     }
   };
 

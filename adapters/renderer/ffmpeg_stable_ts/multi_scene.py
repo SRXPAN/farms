@@ -16,6 +16,7 @@ from types import SimpleNamespace
 from typing import Any
 
 from ass_builder import HOOK_DURATION_MS, build_ass
+from overlays import apply_cover_sticker, prepare_overlay
 from smart_crop import detect_focus_x
 
 LOUDNORM = "loudnorm=I=-14:TP=-1.0:LRA=11"
@@ -63,7 +64,8 @@ def mix_audio(cmd: list[str], graph: list[str], n: int, music: str | None,
 
 def build_command(scenes: list[dict[str, Any]], audio: str, music: str | None, rel_ass: str,
                   enc: str, out: Path, sfx: str | None = None, meme: str | None = None,
-                  focus_xs: list[float] | None = None, has_hook: bool = False) -> list[str]:
+                  focus_xs: list[float] | None = None, has_hook: bool = False,
+                  overlay: str | Path | None = None) -> list[str]:
     n = len(scenes)
     cmd = ["ffmpeg", "-y", "-hide_banner", "-loglevel", "error"]
     durs = [max(0.4, int(s["duration_ms"]) / 1000.0) for s in scenes]
@@ -80,21 +82,33 @@ def build_command(scenes: list[dict[str, Any]], audio: str, music: str | None, r
     mix_audio(cmd, graph, n, music, sfx, cuts)
     video_in = "[vcat]"
     total_sec = sum(durs)
+    next_idx = n + 1 + int(bool(music)) + int(bool(sfx and cuts))
+    start_at = min(2.0, total_sec * 0.25)
+    # Keep the sticker out of the lower karaoke band. On longer videos
+    # let the opening hook disappear before showing it above the subject.
+    after_hook = HOOK_DURATION_MS / 1000 + 0.1
+    if has_hook and total_sec >= after_hook + 2.5:
+        start_at = after_hook
     if meme and total_sec >= 3.0:
-        meme_idx = n + 1 + int(bool(music)) + int(bool(sfx and cuts))
         cmd += ["-i", meme]
-        start_at = min(2.0, total_sec * 0.25)
-        # Keep the sticker out of the lower karaoke band. On longer videos
-        # let the opening hook disappear before showing it above the subject.
-        after_hook = HOOK_DURATION_MS / 1000 + 0.1
-        if has_hook and total_sec >= after_hook + 2.5:
-            start_at = after_hook
         graph.append(
-            f"[{meme_idx}:v]trim=duration=2.5,setpts=PTS-STARTPTS+{start_at:.2f}/TB,"
+            f"[{next_idx}:v]trim=duration=2.5,setpts=PTS-STARTPTS+{start_at:.2f}/TB,"
             "colorkey=0x00ff00:0.28:0.12,scale=360:240:force_original_aspect_ratio=decrease:force_divisible_by=2[meme]"
         )
-        graph.append("[vcat][meme]overlay=x=W-w-170:y=520:eof_action=pass:shortest=0[vmeme]")
+        graph.append(f"{video_in}[meme]overlay=x=W-w-170:y=520:eof_action=pass:shortest=0[vmeme]")
         video_in = "[vmeme]"
+        next_idx += 1
+    if overlay and total_sec >= 4.0:
+        ov_start = max(start_at + 2.6, min(total_sec - 2.3, total_sec * 0.55)) if meme else max(
+            after_hook if has_hook else 0.2, min(total_sec - 2.3, total_sec * 0.55)
+        )
+        cmd += ["-loop", "1", "-t", "2.2", "-i", str(overlay)]
+        graph.append(
+            f"[{next_idx}:v]format=rgba,scale=280:280:force_original_aspect_ratio=decrease:force_divisible_by=2,"
+            f"setpts=PTS-STARTPTS+{ov_start:.2f}/TB[ov]"
+        )
+        graph.append(f"{video_in}[ov]overlay=x=W-w-120:y=H-h-560:eof_action=pass:shortest=0[vov]")
+        video_in = "[vov]"
     graph.append(f"{video_in}{blend}ass=filename='{rel_ass}':fontsdir='data/assets/fonts'[vout]")
     enc_args = ["-c:v", enc, "-preset", "veryfast", "-crf", "21"] if enc == "libx264" else ["-c:v", enc, "-b:v", "5M"]
     cmd += ["-filter_complex", ";".join(graph), "-map", "[vout]", "-map", "[aout]", *enc_args,
@@ -149,15 +163,23 @@ def render(req: Any, workdir: Path, project_root: Path, encoders: list[str], h: 
     h.emit_step(req, "RUNNING", 30, f"монтаж {len(scenes)} сцен під голос + караоке-субтитри")
     part = workdir / "video.part.mp4"
     used, last_err = "", ""
-    focus_xs = [detect_focus_x(Path(str(s["shot_path"]))) for s in scenes] if p.get("smart_crop", True) else [0.5] * len(scenes)
+    focus_xs = [
+        detect_focus_x(Path(str(s["shot_path"])), project_root=project_root) for s in scenes
+    ] if p.get("smart_crop", True) else [0.5] * len(scenes)
+    overlay_png: Path | None = None
     with tempfile.TemporaryDirectory(dir=workdir) as stage:
         try:
-            music, sfx, meme = (checked_copy(p, k, project_root, Path(stage)) for k in ("music", "sfx", "memes"))
+            music, sfx, meme, overlay_raw = (
+                checked_copy(p, k, project_root, Path(stage))
+                for k in ("music", "sfx", "memes", "overlays")
+            )
         except (OSError, ValueError):
             return h.AdapterResult(ok=False, error_code="INVALID_MEDIA", error_reason="змінився дозволений медіафайл")
+        overlay_png = prepare_overlay(Path(overlay_raw) if overlay_raw else None, project_root)
         for enc in encoders:
             cmd = build_command(scenes, audio, music, rel_ass, enc, part, sfx, meme, focus_xs,
-                                has_hook=bool(str(p.get("hook_text") or "").strip()))
+                                has_hook=bool(str(p.get("hook_text") or "").strip()),
+                                overlay=overlay_png)
             proc = subprocess.run(cmd, cwd=str(project_root), capture_output=True, text=True,
                                   encoding="utf-8", errors="replace", check=False)
             if proc.returncode == 0 and part.exists() and part.stat().st_size > 0:
@@ -173,6 +195,8 @@ def render(req: Any, workdir: Path, project_root: Path, encoders: list[str], h: 
     subprocess.run(["ffmpeg", "-y", "-hide_banner", "-loglevel", "error", "-ss", f"{min(1.0, total * 0.2):.2f}",
                     "-i", str(video), "-frames:v", "1", "-q:v", "2", str(cover_part)],
                    cwd=str(project_root), capture_output=True, check=False)
+    if cover_part.exists() and overlay_png is not None:
+        apply_cover_sticker(cover_part, overlay_png)
     cover = str(h.atomic_finalize(cover_part, workdir / "cover.jpg")) if cover_part.exists() else None
     dur, err = h.probe_input(str(video))
     h.emit_step(req, "DONE", 100, f"multi_scene готово ({used}, {len(scenes)} сцен)", artifact_path=str(video))

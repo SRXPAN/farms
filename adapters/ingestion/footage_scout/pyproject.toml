@@ -4,6 +4,7 @@ version = "0.1.0"
 description = "Topic footage scout: yt-dlp search, video-only download, PySceneDetect 2-5 s silent shots, contact sheets"
 requires-python = ">=3.11,<3.12"
 dependencies = [
+  "imagehash>=4.3",
   "pydantic>=2.7",
   "scenedetect[opencv-headless]>=0.6.4",
 ]

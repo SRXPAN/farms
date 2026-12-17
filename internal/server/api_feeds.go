@@ -39,15 +39,24 @@ func (s *Server) addFeed(w http.ResponseWriter, r *http.Request) {
 		Target          string `json:"target"`
 		Geo             string `json:"geo"`
 		PollIntervalMin int    `json:"poll_interval_min"`
+		AutoDraft       *bool  `json:"auto_draft"`
 	}
 	if decodeJSON(r, &body) != nil {
 		invalid(w)
 		return
 	}
-	feed, err := s.opts.Store.AddBrandFeed(r.Context(), body.BrandID, body.Provider, body.Target, body.Geo, body.PollIntervalMin, time.Now())
+	now := time.Now()
+	feed, err := s.opts.Store.AddBrandFeed(r.Context(), body.BrandID, body.Provider, body.Target, body.Geo, body.PollIntervalMin, now)
 	if err != nil {
 		writeErr(w, 400, err)
 		return
+	}
+	if body.AutoDraft != nil && !*body.AutoDraft {
+		if err := s.opts.Store.SetBrandFeedAutoDraft(r.Context(), feed.ID, false, now); err != nil {
+			writeErr(w, 500, err)
+			return
+		}
+		feed.AutoDraft = false
 	}
 	writeJSON(w, 201, feed)
 }
@@ -58,22 +67,39 @@ func (s *Server) updateFeed(w http.ResponseWriter, r *http.Request) {
 		invalid(w)
 		return
 	}
-	action := "DELETE"
-	if r.Method == http.MethodPut {
-		var body struct {
-			Status string `json:"status"`
-		}
-		if decodeJSON(r, &body) != nil || (body.Status != "ACTIVE" && body.Status != "PAUSED") {
-			invalid(w)
+	now := time.Now()
+	if r.Method != http.MethodPut {
+		if err := s.opts.Store.SetBrandFeedStatus(r.Context(), id, "DELETE", now); err != nil {
+			writeErr(w, 400, err)
 			return
 		}
-		action = body.Status
-	}
-	if err := s.opts.Store.SetBrandFeedStatus(r.Context(), id, action, time.Now()); err != nil {
-		writeErr(w, 400, err)
+		writeJSON(w, 200, map[string]string{"id": id, "status": "DELETE"})
 		return
 	}
-	writeJSON(w, 200, map[string]string{"id": id, "status": action})
+	var body struct {
+		Status    string `json:"status"`
+		AutoDraft *bool  `json:"auto_draft"`
+	}
+	if decodeJSON(r, &body) != nil || (body.Status != "" && body.Status != "ACTIVE" && body.Status != "PAUSED") || (body.Status == "" && body.AutoDraft == nil) {
+		invalid(w)
+		return
+	}
+	resp := map[string]any{"id": id}
+	if body.Status != "" {
+		if err := s.opts.Store.SetBrandFeedStatus(r.Context(), id, body.Status, now); err != nil {
+			writeErr(w, 400, err)
+			return
+		}
+		resp["status"] = body.Status
+	}
+	if body.AutoDraft != nil {
+		if err := s.opts.Store.SetBrandFeedAutoDraft(r.Context(), id, *body.AutoDraft, now); err != nil {
+			writeErr(w, 400, err)
+			return
+		}
+		resp["auto_draft"] = *body.AutoDraft
+	}
+	writeJSON(w, 200, resp)
 }
 
 func (s *Server) pollFeeds(w http.ResponseWriter, r *http.Request) {

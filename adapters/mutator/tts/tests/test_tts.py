@@ -146,7 +146,7 @@ def test_auto_to_cpu_contract(tmp_path, monkeypatch, capsys):
     monkeypatch.setattr(local_tts, "_load_voice", lambda path: Voice())
     for provider in ["auto", "local"]:
         seen.clear()
-        req = _req(tmp_path, provider=provider, language="uk-UA", scenes=["**Добрий** день 🎬", "Ще раз"])
+        req = _req(tmp_path, provider=provider, language="uk-UA", scenes=["**Добрий** день 🎬", "Ще раз"], vad_trim=False)
         result = adapter.process_request(req)
         assert result.ok and result.data["engine"] == "piper"
         assert seen == (edge.voice_candidates("", "uk-UA") if provider == "auto" else [])

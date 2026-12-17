@@ -2,8 +2,11 @@
 
 from __future__ import annotations
 
+import base64
 import random
 import re
+import socket
+import ssl
 import time
 from pathlib import Path
 from urllib.parse import unquote, urlsplit
@@ -43,6 +46,63 @@ def proxy_options(raw: str) -> dict:
     return {"proxy": proxy}
 
 
+def _recv_until(sock, marker: bytes, limit: int = 4096) -> bytes:
+    buf = bytearray()
+    while marker not in buf and len(buf) < limit:
+        chunk = sock.recv(min(1024, limit - len(buf)))
+        if not chunk:
+            break
+        buf.extend(chunk)
+    return bytes(buf)
+
+
+def _recv_exact(sock, size: int) -> bytes:
+    buf = bytearray()
+    while len(buf) < size:
+        chunk = sock.recv(size - len(buf))
+        if not chunk:
+            break
+        buf.extend(chunk)
+    return bytes(buf)
+
+
+def _check_http_connect(sock, opts: dict) -> None:
+    lines = ["CONNECT studio.youtube.com:443 HTTP/1.1", "Host: studio.youtube.com:443"]
+    if "username" in opts:
+        creds = f"{opts['username']}:{opts.get('password', '')}".encode()
+        lines.append(f"Proxy-Authorization: Basic {base64.b64encode(creds).decode('ascii')}")
+    sock.sendall(("\r\n".join(lines) + "\r\n\r\n").encode("ascii"))
+    status_line = _recv_until(sock, b"\r\n").split(b"\r\n", 1)[0]
+    if not re.match(rb"^HTTP/1\.[01]\s+200(?:\s|$)", status_line):
+        raise ActionRequired("PROXY_ERROR")
+
+
+def _check_socks5(sock, opts: dict) -> None:
+    greeting = b"\x05\x01\x02" if opts.get("username") else b"\x05\x01\x00"
+    sock.sendall(greeting)
+    reply = _recv_exact(sock, 2)
+    if len(reply) != 2 or reply[0] != 5 or reply[1] == 0xFF:
+        raise ActionRequired("PROXY_ERROR")
+
+
+def preflight_proxy(raw: str, timeout: float = 5.0) -> None:
+    if not raw:
+        return
+    opts = proxy_options(raw)["proxy"]
+    u = urlsplit(raw)
+    try:
+        with socket.create_connection((u.hostname, u.port), timeout=timeout) as sock:
+            if u.scheme == "https":
+                with ssl.create_default_context().wrap_socket(sock, server_hostname=u.hostname) as tls:
+                    _check_http_connect(tls, opts)
+            elif u.scheme == "http":
+                _check_http_connect(sock, opts)
+            else:
+                _check_socks5(sock, opts)
+    except (OSError, ValueError):
+        raise ActionRequired("PROXY_ERROR") from None
+
+
 def installed() -> str:
     from camoufox.pkgman import camoufox_path, installed_verstr, launch_path
     from camoufox.sync_api import Camoufox
@@ -60,7 +120,11 @@ def launch(profile: str, proxy: str):
         persistent_context=True,
         user_data_dir=profile,
         headless=False,
-        firefox_user_prefs={"signon.rememberSignons": False},
+        firefox_user_prefs={
+            "signon.rememberSignons": False,
+            "media.peerconnection.enabled": False,
+            "network.proxy.socks_remote_dns": True,
+        },
         **proxy_options(proxy),
     )
 

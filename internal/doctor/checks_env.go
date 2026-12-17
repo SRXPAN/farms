@@ -78,6 +78,7 @@ func checkEnvAndSystem(ctx context.Context, deps Deps, root, envPath string) []C
 	checks = append(checks, checkTTS(ctx, deps, root, cfg.TTSProvider)...)
 	checks = append(checks, checkKokoro(ctx, deps, root, cfg.TTSProvider))
 	checks = append(checks, checkLLMs(ctx, deps, cfg)...)
+	checks = append(checks, checkPotProvider(ctx, deps, cfg))
 	checks = append(checks, checkDisk(deps, root, cfg), checkTelegram(ctx, cfg))
 	checks = append(checks, checkRuntimeDirs(root)...)
 	return checks

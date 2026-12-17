@@ -1,7 +1,12 @@
+# Common German LLM refusal phrases (lowercase)
 als ki-modell
 als sprachmodell
 als künstliche intelligenz
+als ki-assistent
 ich kann diese anfrage nicht
 ich kann dir dabei nicht helfen
 leider kann ich nicht
+es tut mir leid, aber ich kann nicht
 ich bin nicht in der lage
+das verstößt gegen meine richtlinien
+ich habe nicht die möglichkeit

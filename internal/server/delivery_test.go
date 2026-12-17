@@ -15,7 +15,7 @@ func TestReconcileDelivery(t *testing.T) {
 	store := s.opts.Store
 	ctx := context.Background()
 	now := time.Now()
-	for _, key := range []string{"version", "git_commit", "vcs_modified", "0013_feeds.sql"} {
+	for _, key := range []string{"version", "git_commit", "vcs_modified", "0014_f1_content_upgrades.sql"} {
 		if !strings.Contains(call("GET", "/api/info", nil, 200), key) {
 			t.Fatal(key)
 		}

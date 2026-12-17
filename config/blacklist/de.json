@@ -2,9 +2,16 @@
   "replacements": {
     "töten": "stoppen",
     "mord": "Gewalttat",
+    "selbstmord": "schwere Krise",
+    "suizid": "schwere Krise",
     "drogen": "verbotene Substanzen",
     "porno": "Inhalte für Erwachsene",
+    "waffe": "Schutzausrüstung",
+    "waffen": "Schutzausrüstung",
+    "krieg": "Konflikt",
+    "casino": "Glücksspielplattform",
     "betrug": "Täuschung",
+    "krypto": "digitale Vermögenswerte",
     "hass": "Feindseligkeit"
   }
 }

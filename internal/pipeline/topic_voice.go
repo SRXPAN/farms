@@ -53,6 +53,12 @@ func (e *Engine) voiceStory(ctx context.Context, v db.Variant, sb topicStoryboar
 		return out, models.CoreErrTransient, err.Error()
 	}
 	narration, brand := sb.narration(), v.BrandID
+	vadTrim := true
+	if e.Store != nil {
+		if media, mErr := e.Store.GetBrandMediaSettings(ctx, brand); mErr == nil {
+			vadTrim = media.VADTrim
+		}
+	}
 	var data map[string]any
 	for rate, try := 0, 0; ; try++ {
 		tts, err := e.Runner.Execute(ctx, runner.Call{Manifest: manifest, AdapterDir: dir, Request: models.AdapterRequest{
@@ -60,7 +66,9 @@ func (e *Engine) voiceStory(ctx context.Context, v db.Variant, sb topicStoryboar
 			Payload: map[string]any{"text": strings.Join(narration, " "), "language": v.Language, "voice": v.VoiceID, "rate": fmt.Sprintf("%+d%%", rate),
 				"provider": e.Config.TTSProvider, "scenes": narration,
 				"local_models_dir":  filepath.Join(e.Root, "tools", "models", "piper"),
-				"kokoro_models_dir": filepath.Join(e.Root, "tools", "models", "kokoro")},
+				"kokoro_models_dir": filepath.Join(e.Root, "tools", "models", "kokoro"),
+				"silero_models_dir": filepath.Join(e.Root, "tools", "models", "silero"),
+				"vad_trim":          vadTrim},
 		}})
 		if err != nil {
 			return out, coreOr(tts.CoreErr), "TTS: " + tts.ErrorReason

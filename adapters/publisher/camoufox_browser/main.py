@@ -85,6 +85,11 @@ def execute(req: Request, emit):
         )
 
     event("Camoufox", 5)
+    try:
+        if p.proxy:
+            browser.preflight_proxy(p.proxy)
+    except browser.ActionRequired as exc:
+        return {"status": "ACTION_REQUIRED", "error_code": exc.code, "screenshot": ""}
     with browser.launch(p.profile, p.proxy) as ctx:
         page = ctx.new_page()
         try:

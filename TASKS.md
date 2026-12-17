@@ -182,6 +182,11 @@
 - [x] `tests/workbench_audit.py`: DOM-аудит щільної ферми (19 і 37 нод) при 1440×900 та 1280×800 у двох темах, знімки в `temp/ui_audit/`.
 - [ ] Прогнати ADB-публікацію на справжньому телефоні: профілі кнопок відкалібровано лише на синтетичному екрані, `ALLOW_EXPERIMENTAL_ADB=false`.
 
+## Етап 1 (F1 + M2) · Заборони, PO-token, крос-брендовий хеш, VAD і Overlays
+- [ ] Зафіксувати Hard Architectural Bans у `CLAUDE.md` і `docs/future_phases.md` (постійна заборона AI-відео/важких моделей на 8 GB без CUDA, важкого voice cloning і зовнішніх оркестраторів).
+- [ ] Міграція `migrations/0014_f1_content_upgrades.sql`: `topic_shots.dhash`/`phash` з частковими індексами, `brand_feeds.auto_draft` і медіа-перемикачі бренду (`vad_trim_enabled`, `music_enabled`, `memes_enabled`, `overlays_enabled`).
+- [ ] Конфіг і allowlist `YTDLP_POT_PROVIDER_URL` (`bgutil` + graceful fallback), крос-брендова перцептуальна дедуплікація шотів (`Hamming <= 6`), Silero VAD ONNX CPU pause trim, `rembg` ONNX CPU overlays і OpenCV YuNet smart crop.
+
 ## Майбутні фази (орієнтир — не реалізувати до відкриття фази)
 Детальні специфікації — у [`docs/future_phases.md`](docs/future_phases.md); читати лише при відкритті відповідної фази.
 - Поза відкритим блоком залишаються Keep-Awake, LLM_MAX_RPM, B-roll, повний Triage, Visual Diversity Gate та спліт-скрін.

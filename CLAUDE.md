@@ -47,6 +47,11 @@
 - **Великі аудити (`Repomix` CLI):** для експорту цілої підсистеми або репо без постійного MCP використовуй `.\scripts\pack_context.ps1 <шлях>` (конфіг `repomix.config.json`, Tree-sitter `compress: true` + `Secretlint`, вивід у `temp/repomix/`).
 - **MCP-конфіг (`.mcp.json`):** містить рівно 3 сервери (`gitnexus`, `serena`, `playwright`). Локальні кеші `.gitnexus/`, `.serena/cache/` та `temp/repomix/` ігноруються в `.gitignore`.
 
+## Hard Architectural Bans (ЗАБОРОНЕНО ДОДАВАТИ)
+- ЗАБОРОНЕНО локальну генерацію AI-відео/важких зображень (`Flux`, `SDXL`, `Wan`, `Stable Diffusion`, `ComfyUI`) на Windows + AMD RX 6600 XT 8 GB без CUDA.
+- ЗАБОРОНЕНО важкий локальний voice cloning (`XTTS`, `F5-TTS`, `Bark`, `Tortoise`) на CPU — лише `kokoro-onnx`, `edge-tts`, `piper`.
+- ЗАБОРОНЕНО зовнішні оркестратори (`n8n`, `Airflow`, `Prefect`, `Temporal`) — єдиний оркестратор це Go-ядро + нодовий канвас.
+
 ---
 
 ## 2. АДАПТЕРИ, РЕЦЕПТИ ТА ГЕЙТИ
@@ -243,6 +248,7 @@
 - **Діагностика.** Для активації Kokoro потрібні [обидва файли моделі](https://github.com/thewh1teagle/kokoro-onnx/releases/tag/model-files-v1.0) `kokoro-v1.0.onnx` та `voices-v1.0.bin` у `tools/models/kokoro/`. У `factory doctor --root <шлях>` перевірка `tts:kokoro` запускає пробний синтез окремо від Piper. Без обох файлів або в режимі `edge` буде `SKIP`, із неповною чи пошкодженою моделлю — `WARN`.
 - **Накладки та кроп.** FFmpeg застосовує `colorkey=0x00ff00` до локальних `data/assets/memes/*.{mp4,mov,webm}` перед субтитрами. Накладка зберігає пропорції в межах 360×240 над зоною караоке. За наявності хука й тривалості від 6,1 с вона з’являється після нього. Без файлів цей крок пропускається. Для кожного плану `smart_crop.py` визначає одну позицію кропу за обличчям або контрастними контурами в опорному кадрі. Якщо кадр недоступний, центр залишається на `0.5`.
 - **Субтитри.** Репліки розділяються на межах сцен, речень і пауз від 500 мс. Якщо залишається п’ять слів, вони діляться на групи з трьох і двох. Тривалості `\kf` враховують проміжки між словами до початку наступного слова в групі.
+- **Етап 1 (`0014_f1_content_upgrades.sql`):** `YTDLP_POT_PROVIDER_URL` для HTTP PO-token (`bgutil`, із graceful fallback без нього), крос-брендові перцептуальні хеші `dhash`/`phash` (`Hamming <= 6` у `InsertTopicShots`), `auto_draft` на фідах, а також per-brand перемикачі для Silero VAD ONNX CPU pause trim, `rembg` ONNX CPU overlays і OpenCV YuNet smart crop.
 
 Для перевірки M2+ з кореня проєкту запустіть у PowerShell команди нижче. Потрібні середовища адаптерів, FFmpeg, англійський Piper та обидва файли Kokoro. Змінна `FARMS_KOKORO_DIR` задає абсолютний шлях до окремої папки з вагами лише для тесту. Без неї використовується `tools/models/kokoro/`. Відео й накладка створюються в тимчасовому каталозі без робочої БД. Тест використовує `libx264`, а за наявності `$env:FFMPEG_ENCODER = 'h264_amf'` вимагає апаратного кодування без переходу на CPU.
 
