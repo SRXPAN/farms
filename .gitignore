@@ -24,3 +24,13 @@ __pycache__/
 .pytest_cache/
 .ruff_cache/
 .vscode/
+.gitnexus/
+.graphify/
+graphify-out/
+.serena/cache/
+.serena/logs/
+.serena/*.log
+.serena/.gitignore
+.serena/project.local.yml
+repomix-output.*
+temp/repomix/

@@ -1,0 +1,39 @@
+{
+  "$schema": "https://repomix.com/schemas/latest/schema.json",
+  "output": {
+    "filePath": "temp/repomix/repomix-output.xml",
+    "style": "xml",
+    "compress": true,
+    "removeEmptyLines": true,
+    "showLineNumbers": true,
+    "topFilesLength": 10
+  },
+  "include": ["**/*"],
+  "ignore": {
+    "useGitignore": true,
+    "useDefaultPatterns": true,
+    "customPatterns": [
+      "data/**",
+      "backups/**",
+      "logs/**",
+      "outbox/**",
+      "temp/**",
+      "tools/**",
+      "bin/**",
+      ".cache/**",
+      ".env",
+      ".env.local",
+      ".gitnexus/**",
+      ".serena/cache/**",
+      "**/.venv/**",
+      "**/node_modules/**",
+      "**/uv.lock",
+      "**/*.db",
+      "**/*.onnx",
+      "**/*.bin"
+    ]
+  },
+  "security": {
+    "enableSecurityCheck": true
+  }
+}

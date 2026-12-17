@@ -1,0 +1,15 @@
+# Індекс графа бачить лише власний вихідний код (Go, Python, JS/HTML/CSS).
+tools/
+.cache/
+bin/
+data/
+temp/
+logs/
+outbox/
+backups/
+**/.venv/
+**/node_modules/
+*.lock
+.serena/
+.gitnexus/
+repomix-output.*

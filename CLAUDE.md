@@ -40,6 +40,13 @@
    - Workbench UI: без Node-білда (vanilla JS), перевірка в headless-браузері — 0 помилок консолі.
 7. **LF для Go:** `.gitattributes` фіксує `*.go text eol=lf` (інакше `gofmt -l` на Windows спрацьовує на CRLF).
 
+### 1.3. Інструменти ШІ-агента (Dev-оточення)
+- **Архітектура та вплив змін (`GitNexus`):** перед правками між модулями або API спочатку запитуй `GitNexus` (`impact` / `query` / `detect_changes`) і звіряйся з `PROJECT_MAP.md`. Оновлення локального індексу `.gitnexus/` — `.\scripts\update_graph.ps1` (лише `--index-only`, без втручання у промпти).
+- **Точне редагування коду (`Serena` LSP):** для Go (`gopls`), Python і JS використовуй символьні інструменти `Serena` (`find_symbol`, `replace_symbol_body` тощо) замість перечитування й переписування великих файлів цілком. Конфіг поліглотного проєкту — `.serena/project.yml`.
+- **Жива перевірка UI (`Playwright MCP`):** будь-які зміни в `internal/server/web/` перевіряй наживо через `Playwright MCP` (системний Edge `--browser msedge --headless`) на `http://127.0.0.1:8080` (кліки по нодах, перевірка SVG-дротів, 0 помилок консолі).
+- **Великі аудити (`Repomix` CLI):** для експорту цілої підсистеми або репо без постійного MCP використовуй `.\scripts\pack_context.ps1 <шлях>` (конфіг `repomix.config.json`, Tree-sitter `compress: true` + `Secretlint`, вивід у `temp/repomix/`).
+- **MCP-конфіг (`.mcp.json`):** містить рівно 3 сервери (`gitnexus`, `serena`, `playwright`). Локальні кеші `.gitnexus/`, `.serena/cache/` та `temp/repomix/` ігноруються в `.gitignore`.
+
 ---
 
 ## 2. АДАПТЕРИ, РЕЦЕПТИ ТА ГЕЙТИ
