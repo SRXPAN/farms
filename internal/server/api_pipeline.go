@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"farms/internal/db"
+	"farms/internal/models"
 	"farms/internal/pipeline"
 )
 
@@ -58,6 +59,20 @@ func (s *Server) handleClips(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) handleVariants(w http.ResponseWriter, r *http.Request) {
+	// Calendar entries can outlive the 300 most recent variants.
+	if id := r.URL.Query().Get("preview_id"); id != "" {
+		if !models.IsValidSafeID(id) {
+			invalid(w)
+			return
+		}
+		v, err := s.opts.Store.GetVariantView(r.Context(), id)
+		if err != nil {
+			writeErr(w, http.StatusNotFound, fmt.Errorf("відео не знайдено"))
+			return
+		}
+		writeJSON(w, http.StatusOK, []variantPreview{s.preview(v)})
+		return
+	}
 	list, err := s.opts.Store.ListVariantViews(r.Context(), 300)
 	if err != nil {
 		writeErr(w, http.StatusInternalServerError, err)

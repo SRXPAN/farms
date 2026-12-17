@@ -1,0 +1,125 @@
+/* Infinite dotted canvas, wires and floating controls. */
+.canvas {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  background-color: var(--canvas);
+  background-image: radial-gradient(circle at 1px 1px, var(--dots) 1px, transparent 1.2px);
+  background-size: 24px 24px;
+  cursor: grab;
+  touch-action: none;
+  user-select: none;
+}
+.canvas:focus-visible { outline-offset: -2px; }
+.canvas.panning { cursor: grabbing; }
+.world { position: absolute; top: 0; left: 0; width: 0; height: 0; transform-origin: 0 0; }
+.world.gliding { transition: transform .26s cubic-bezier(.2, .7, .3, 1); }
+.caption {
+  position: absolute;
+  top: 0;
+  left: 0;
+  white-space: nowrap;
+  color: var(--muted);
+  font-size: 15px;
+  font-weight: 600;
+}
+.loop-note {
+  position: absolute;
+  top: 0;
+  left: 0;
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  padding: 4px 12px;
+  border-radius: 99px;
+  background: var(--canvas);
+  color: var(--muted);
+  font-size: 13.5px;
+  white-space: nowrap;
+}
+.wires { position: absolute; top: 0; left: 0; overflow: visible; pointer-events: none; }
+.wire path { fill: none; stroke-linecap: round; }
+.wire-base { stroke: var(--wire); stroke-width: 1.75; transition: stroke var(--ease), opacity var(--ease); }
+.wire-flow { stroke: none; }
+.wire.muted .wire-base { opacity: .5; }
+.wire.ghost .wire-base { stroke-dasharray: 2 7; opacity: .7; }
+.wire.loop .wire-base { stroke-dasharray: 7 7; }
+.wire.near .wire-base { stroke: var(--blue); stroke-width: 2; opacity: 1; }
+.wire.flow .wire-base { stroke: var(--wire-flow); stroke-width: 2.25; stroke-dasharray: none; opacity: .38; }
+.wire.flow .wire-flow { stroke: var(--wire-flow); stroke-width: 4; stroke-dasharray: 9 23; animation: flow .9s linear infinite; }
+.wire.error .wire-base { stroke: var(--wire-bad); stroke-width: 2.5; opacity: 1; }
+@keyframes flow { to { stroke-dashoffset: -32; } }
+@media (prefers-reduced-motion: reduce) {
+  .wire.flow .wire-flow, .dot.pulse { animation: none; }
+}
+.canvas-controls {
+  position: absolute;
+  left: 16px;
+  bottom: 16px;
+  z-index: 3;
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  padding: 4px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--surface);
+  box-shadow: var(--node-shadow);
+}
+.canvas-controls .btn { min-height: 32px; box-shadow: none; }
+.canvas-controls .btn.icon-only { width: 32px; padding: 6px; }
+.canvas-controls > button:not(.btn) { min-width: 48px; height: 32px; font-size: 12px; font-weight: 600; color: var(--body); border-radius: 6px; }
+.canvas-controls > button:not(.btn):hover { background: var(--soft); }
+#reset-layout { margin-left: 4px; }
+.chip {
+  position: absolute;
+  top: 14px;
+  left: 16px;
+  z-index: 3;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 34px;
+  padding: 0 14px 0 11px;
+  border: 1px solid var(--line);
+  border-radius: 99px;
+  background: var(--surface);
+  box-shadow: var(--node-shadow);
+  color: var(--ink);
+  font-size: 13px;
+  font-weight: 500;
+}
+.chip .icon { color: var(--tone); }
+.chip:not(:disabled):hover { border-color: var(--tone); }
+.chip:disabled { cursor: default; }
+#onboarding:empty { display: none; }
+#onboarding { position: absolute; left: 50%; bottom: 72px; z-index: 3; width: min(880px, calc(100% - 32px)); transform: translateX(-50%); }
+.guide {
+  display: grid;
+  gap: 10px;
+  padding: 14px 16px 16px;
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  background: var(--surface);
+  box-shadow: var(--elevation);
+}
+.guide-steps { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; }
+.guide-steps .btn { justify-content: flex-start; align-items: flex-start; gap: 10px; padding: 11px 12px; text-align: left; box-shadow: none; }
+.guide-steps .btn.done { opacity: .75; background: var(--soft); }
+.guide-steps .choice-copy { gap: 2px; }
+.guide-steps .choice-copy strong { font-size: 13px; }
+.guide-steps small { font-size: 12px; }
+.guide-mark { display: grid; place-items: center; flex: none; width: 22px; height: 22px; border-radius: 50%; background: var(--blue-bg); color: var(--blue); font-size: 12px; font-weight: 600; }
+.done .guide-mark { background: var(--green-bg); color: var(--green); }
+.inspecting #onboarding { display: none; }
+body:has(.inspecting:not([hidden])) > #toasts { right: 436px; }
+#view-canvas > .skeleton { padding: 80px; }
+#view-canvas > .empty { margin: 80px auto; max-width: 520px; }
+@media (max-width: 940px) {
+  .guide-steps { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+@media (max-width: 860px) { body:has(.inspecting) > #toasts { right: 20px; } }
+@media (max-width: 560px) {
+  .guide-steps { grid-template-columns: 1fr; }
+  #reset-layout { display: none; }
+}

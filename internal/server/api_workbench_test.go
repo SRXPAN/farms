@@ -13,7 +13,6 @@ import (
 	"time"
 
 	"farms/internal/db"
-	"farms/internal/pipeline"
 )
 
 type requestCheck func(method, path string, body any, status int) string
@@ -237,6 +236,14 @@ func TestWorkbenchStoryboard(t *testing.T) {
 	for i := 0; i < 7; i++ {
 		shots = append(shots, db.TopicShot{FilePath: fmt.Sprint(i), DurationMs: 3000})
 	}
+	shots[0].FilePath = filepath.Join(s.opts.Root, "data", "first.mp4")
+	shots[0].ThumbPath = filepath.Join(s.opts.Root, "data", "first.jpg")
+	for _, name := range []string{shots[0].FilePath, shots[0].ThumbPath} {
+		if err := os.WriteFile(name, []byte("first frame"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	shots[1].ThumbPath = filepath.Join(s.opts.Root, "data", "retired.jpg")
 	shots, err := store.InsertTopicShots(ctx, topic.ID, shots, now)
 	if err != nil {
 		t.Fatal(err)
@@ -259,9 +266,15 @@ func TestWorkbenchStoryboard(t *testing.T) {
 		t.Fatalf("draft visibility: %v %v", due, err)
 	}
 	path := "/api/variants/" + id + "/storyboard"
-	var editor pipeline.StoryEditor
+	var editor storyPreview
 	if err = json.Unmarshal([]byte(request("GET", path, nil, 200)), &editor); err != nil || len(editor.Choices) != 6 {
 		t.Fatal(err)
+	}
+	if len(editor.Media) != len(editor.Choices) || editor.Media[shots[0].ID] != (choiceMedia{Video: true, Thumb: true}) {
+		t.Fatalf("expected playable clean shot in preview: %+v", editor.Media)
+	}
+	if _, ok := editor.Media[shots[6].ID]; ok || editor.Media[shots[1].ID] != (choiceMedia{}) {
+		t.Fatal("rejected or missing files must not be offered as playable previews")
 	}
 	edit := editor.Edit
 	original := edit.Scenes[0].ShotID

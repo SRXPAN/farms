@@ -1,0 +1,138 @@
+package server
+
+import (
+	"io/fs"
+	"regexp"
+	"strings"
+	"testing"
+)
+
+func TestStaticAssetsHaveExplicitTypes(t *testing.T) {
+	srv, _, _ := newTestServer(t)
+	h := srv.Handler()
+
+	assets := map[string]string{
+		"/":                          "text/html",
+		"/mark.svg":                  "image/svg+xml",
+		"/style.css":                 "text/css",
+		"/styles/analytics.css":      "text/css",
+		"/styles/canvas.css":         "text/css",
+		"/styles/components.css":     "text/css",
+		"/styles/forms.css":          "text/css",
+		"/styles/inspector.css":      "text/css",
+		"/styles/nodes.css":          "text/css",
+		"/styles/shell.css":          "text/css",
+		"/styles/studio.css":         "text/css",
+		"/styles/system.css":         "text/css",
+		"/styles/tokens.css":         "text/css",
+		"/styles/views.css":          "text/css",
+		"/js/api.js":                 "text/javascript",
+		"/js/calendar.js":            "text/javascript",
+		"/js/canvas_activity.js":     "text/javascript",
+		"/js/canvas_engine.js":       "text/javascript",
+		"/js/canvas_graph.js":        "text/javascript",
+		"/js/canvas_issues.js":       "text/javascript",
+		"/js/canvas_layout.js":       "text/javascript",
+		"/js/canvas_nodes.js":        "text/javascript",
+		"/js/canvas_view.js":         "text/javascript",
+		"/js/canvas_wires.js":        "text/javascript",
+		"/js/charts.js":              "text/javascript",
+		"/js/controls.js":            "text/javascript",
+		"/js/delivery.js":            "text/javascript",
+		"/js/economics.js":           "text/javascript",
+		"/js/editor.js":              "text/javascript",
+		"/js/forms.js":               "text/javascript",
+		"/js/i18n_labels.js":         "text/javascript",
+		"/js/icons.js":               "text/javascript",
+		"/js/inspector.js":           "text/javascript",
+		"/js/inspector_analytics.js": "text/javascript",
+		"/js/inspector_channels.js":  "text/javascript",
+		"/js/inspector_forms.js":     "text/javascript",
+		"/js/inspector_phone.js":     "text/javascript",
+		"/js/inspector_sources.js":   "text/javascript",
+		"/js/inspector_stages.js":    "text/javascript",
+		"/js/live.js":                "text/javascript",
+		"/js/media.js":               "text/javascript",
+		"/js/policy.js":              "text/javascript",
+		"/js/publisher.js":           "text/javascript",
+		"/js/shell.js":               "text/javascript",
+		"/js/shots.js":               "text/javascript",
+		"/js/studio.js":              "text/javascript",
+		"/js/theme.js":               "text/javascript",
+		"/js/view_analytics.js":      "text/javascript",
+		"/js/view_system.js":         "text/javascript",
+		"/js/view_videos.js":         "text/javascript",
+	}
+	for path, ctype := range assets {
+		rec := do(t, h, "GET", path, nil, nil)
+		if rec.Code != 200 || !strings.HasPrefix(rec.Header().Get("Content-Type"), ctype) {
+			t.Errorf("%s: code=%d type=%q (want %q)", path, rec.Code, rec.Header().Get("Content-Type"), ctype)
+		}
+		if got := rec.Header().Get("X-Content-Type-Options"); got != "nosniff" {
+			t.Errorf("%s: X-Content-Type-Options=%q, want nosniff", path, got)
+		}
+		if got := rec.Header().Get("Cache-Control"); got != "no-store" {
+			t.Errorf("%s: Cache-Control=%q, want no-store", path, got)
+		}
+		csp := rec.Header().Get("Content-Security-Policy")
+		for _, directive := range []string{
+			"default-src 'self'",
+			"img-src 'self' data:",
+			"media-src 'self' blob:",
+			"style-src 'self'",
+			"script-src 'self'",
+			"connect-src 'self'",
+			"frame-ancestors 'none'",
+		} {
+			if !strings.Contains(csp, directive) {
+				t.Errorf("%s: CSP %q missing %q", path, csp, directive)
+			}
+		}
+	}
+
+	body := do(t, h, "GET", "/", nil, nil).Body.String()
+	if !strings.Contains(body, "Farm Workbench") {
+		t.Error("index.html not embedded")
+	}
+	for _, required := range []string{`id="toolbar"`, `id="theme"`, `id="pilot"`, `id="brand-filter"`, `href="/mark.svg"`} {
+		if !strings.Contains(body, required) {
+			t.Errorf("index.html missing %s", required)
+		}
+	}
+	for _, view := range []string{"canvas", "videos", "analytics", "system"} {
+		if !strings.Contains(body, `data-view="`+view+`"`) || !strings.Contains(body, `id="view-`+view+`"`) {
+			t.Errorf("Workbench must expose the %q mode", view)
+		}
+	}
+	if n := strings.Count(body, `data-view="`); n != 4 {
+		t.Errorf("Workbench must have exactly 4 modes, got %d", n)
+	}
+	// Every module on the page is checked above, so a new file cannot ship without a MIME type.
+	for _, src := range regexp.MustCompile(`(?:src|href)="(/(?:js|styles)/[^"]+)"`).FindAllStringSubmatch(body, -1) {
+		if _, ok := assets[src[1]]; !ok {
+			t.Errorf("%s is loaded by index.html but not covered by this test", src[1])
+		}
+	}
+	for _, forbidden := range []string{"<script>", "<style", "onclick="} {
+		if strings.Contains(body, forbidden) {
+			t.Errorf("index.html violates CSP with inline %q", forbidden)
+		}
+	}
+}
+
+// One file, one responsibility: the hard ceiling of CLAUDE.md applies to the embedded UI as well.
+func TestWebFilesStaySmall(t *testing.T) {
+	err := fs.WalkDir(webFS, "web", func(path string, d fs.DirEntry, err error) error {
+		if err != nil || d.IsDir() {
+			return err
+		}
+		raw, err := webFS.ReadFile(path)
+		if n := strings.Count(string(raw), "\n"); n > 400 {
+			t.Errorf("%s has %d lines, limit is 400", path, n)
+		}
+		return err
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+}

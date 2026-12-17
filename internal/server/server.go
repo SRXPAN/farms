@@ -96,6 +96,7 @@ func (s *Server) routes() error {
 	s.mux.HandleFunc("GET /api/accounts", s.handleAccounts)
 	s.mux.HandleFunc("POST /api/accounts", s.handleAccountCreate)
 	s.mux.HandleFunc("POST /api/accounts/{id}/action", s.handleAccountAction)
+	s.mux.HandleFunc("PUT /api/accounts/{id}/limits", s.handleAccountLimits)
 
 	s.mux.HandleFunc("GET /api/sources", s.handleSources)
 	s.mux.HandleFunc("POST /api/sources", s.handleSourceAdd)

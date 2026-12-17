@@ -1,0 +1,94 @@
+/* The live inspector slides over the right edge of the canvas. */
+#inspector {
+  position: absolute;
+  inset: 0 0 0 auto;
+  z-index: 5;
+  display: flex;
+  flex-direction: column;
+  width: min(420px, 100%);
+  border-left: 1px solid var(--line);
+  background: var(--surface);
+  box-shadow: var(--elevation);
+  animation: slide .2s ease-out;
+}
+.inspector-head { display: flex; align-items: center; gap: 12px; padding: 14px 12px 14px 20px; border-bottom: 1px solid var(--line); }
+.inspector-head h2 { font-size: 16px; }
+.inspector-head .node-icon { width: 38px; height: 38px; }
+.inspector-scroll { flex: 1; overflow: hidden auto; overscroll-behavior: contain; padding: 16px 20px 28px; }
+.inspector-now { display: grid; gap: 8px; margin-bottom: 16px; }
+.inspector-now .split { min-height: 24px; }
+#inspector h3 { font-size: 14px; }
+.inspector-body { display: grid; gap: 20px; }
+.inspector-body > *, .section > *, .line > *, .idea > * { min-width: 0; }
+.now-card { display: grid; gap: 7px; padding: 12px 14px; border-radius: var(--radius); background: var(--blue-bg); }
+.now-card small, .now-card b { color: var(--blue); }
+.trouble { display: flex; align-items: flex-start; gap: 10px; padding: 11px 12px; border-radius: var(--radius); background: var(--wash); }
+.trouble > .icon { margin-top: 1px; color: var(--tone); }
+.trouble strong { display: block; font-size: 13px; }
+.trouble small { color: var(--body); font-size: 12.5px; }
+.trouble .btn { flex: none; align-self: center; }
+.inspector-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding-bottom: 18px; border-bottom: 1px solid var(--line); }
+.count-box { width: 58px !important; min-height: 36px !important; padding: 5px 8px !important; text-align: center; }
+.section { display: grid; gap: 10px; }
+.section > .split { flex-wrap: nowrap; }
+.section > small { line-height: 1.5; }
+.lines { display: grid; }
+.line { display: flex; align-items: center; gap: 10px; padding: 9px 0; }
+.lines > .line + .line { border-top: 1px solid var(--line); }
+.line > .icon { flex: none; color: var(--muted); }
+.line strong { display: block; font-size: 13.5px; }
+.line small { font-size: 12.5px; }
+.line .row { flex-wrap: nowrap; }
+.line .platform-logo { width: 32px; height: 32px; border-radius: 8px; }
+.line .avatar { width: 32px; height: 32px; border-radius: 8px; font-size: 14px; }
+.line progress { height: 5px; }
+.ideas { display: grid; gap: 8px; }
+.idea { display: grid; gap: 6px; padding: 11px 12px; border: 1px solid var(--line); border-radius: var(--radius); background: var(--soft); }
+.idea .split { align-items: flex-start; flex-wrap: nowrap; }
+.idea .split .badge { flex: none; max-width: 55%; }
+.idea .text-link { display: inline; text-align: left; font-weight: 600; min-height: 0; }
+.idea .text-link .icon { margin-left: 4px; }
+.idea select { max-width: 150px; min-height: 30px; padding-block: 4px; font-size: 12px; }
+.live-mark { display: inline-flex; align-items: center; gap: 6px; color: var(--muted); font-size: 12px; }
+.quick-policy .field { grid-template-columns: 1fr; }
+.quick-policy select { font-size: 13px; }
+.gauges { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
+.gauge { display: grid; gap: 4px; align-content: start; padding: 10px 11px; border: 1px solid var(--line); border-radius: var(--radius); background: var(--soft); }
+.gauge strong { display: flex; align-items: center; gap: 5px; font-size: 14px; }
+.gauge small { font-size: 12px; }
+.phone-shot { display: block; width: 168px; padding: 6px; border-radius: 20px; background: #2B303A; }
+.phone-shot img { width: 100%; max-height: 330px; object-fit: contain; border-radius: 15px; background: var(--soft); }
+.shot-preview { width: 100%; border: 1px solid var(--line); border-radius: var(--radius); background: var(--soft); }
+.shot-strip { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
+.shot-tile { display: block; overflow: hidden; aspect-ratio: 16 / 9; border: 1px solid var(--line); border-radius: 6px; background: var(--soft); }
+.shot-tile:hover { border-color: var(--action); }
+.shot-tile img { width: 100%; height: 100%; object-fit: cover; }
+.shot-tile .thumb-placeholder { gap: 2px; padding: 4px; }
+.shot-tile .thumb-placeholder small { display: none; }
+
+/* 9:16 player inside the panel. */
+.deck { display: grid; gap: 10px; }
+.mini-player { display: grid; grid-template-columns: 156px minmax(0, 1fr); gap: 12px 14px; }
+.mini-frame { position: relative; overflow: hidden; aspect-ratio: 9 / 16; border: 1px solid var(--line); border-radius: 12px; background: #0E1015; }
+.mini-frame > :is(img, video, video-frame) { width: 100%; height: 100%; object-fit: cover; }
+.mini-frame > video { object-fit: contain; }
+.mini-frame .thumb-placeholder { background: var(--soft); }
+.mini-play.btn { position: absolute; top: 50%; left: 50%; width: 46px; min-height: 46px; padding: 0; border: 0; border-radius: 50%; background: rgb(10 15 22 / 66%); color: #fff; transform: translate(-50%, -50%); }
+.mini-play.btn:hover:not(:disabled) { background: var(--action); }
+.mini-info { display: grid; align-content: start; gap: 8px; }
+.mini-info strong { font-size: 14px; }
+.mini-actions { display: grid; gap: 6px; }
+.mini-actions .btn { min-height: 32px; padding: 6px 10px; font-size: 12.5px; }
+.mini-cues { grid-column: 1 / -1; }
+.mini-cues:empty { display: none; }
+.mini-cues .cues { max-height: 150px; margin-top: 6px; }
+.deck-strip { display: flex; gap: 8px; padding: 2px; overflow-x: auto; scrollbar-width: thin; }
+.deck-item { position: relative; flex: none; width: 46px; aspect-ratio: 9 / 16; overflow: hidden; border: 2px solid transparent; border-radius: 8px; background: var(--soft); }
+.deck-item.active { border-color: var(--action); }
+.deck-item :is(img, video-frame) { width: 100%; height: 100%; object-fit: cover; }
+.deck-item .thumb-placeholder { padding: 0; }
+.deck-item .thumb-placeholder small { display: none; }
+.deck-item .dot { position: absolute; top: 4px; right: 4px; }
+.inspector-body .trend-axis { font-size: 17px; }
+.inspector-body .trend-tip text { font-size: 13px; }
+.how-to { display: grid; gap: 10px; padding-left: 20px; line-height: 1.5; }

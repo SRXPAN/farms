@@ -266,7 +266,12 @@ func (s *Server) storyboard(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if r.Method == "GET" {
-		writeJSON(w, 200, editor)
+		preview, err := s.storyPreview(r.Context(), editor)
+		if err != nil {
+			writeErr(w, 500, errors.New("не вдалося перевірити кадри теми"))
+			return
+		}
+		writeJSON(w, 200, preview)
 		return
 	}
 	var edit pipeline.StoryEdit

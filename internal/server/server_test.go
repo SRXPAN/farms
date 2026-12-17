@@ -78,101 +78,6 @@ func TestGuardBlocksRebindingAndCrossSiteRequests(t *testing.T) {
 	}
 }
 
-func TestStaticAssetsHaveExplicitTypes(t *testing.T) {
-	srv, _, _ := newTestServer(t)
-	h := srv.Handler()
-
-	assets := map[string]string{
-		"/":                      "text/html",
-		"/mark.svg":              "image/svg+xml",
-		"/style.css":             "text/css",
-		"/styles/tokens.css":     "text/css",
-		"/styles/layout.css":     "text/css",
-		"/styles/components.css": "text/css",
-		"/styles/forms.css":      "text/css",
-		"/styles/dashboard.css":  "text/css",
-		"/styles/studio.css":     "text/css",
-		"/styles/library.css":    "text/css",
-		"/styles/analytics.css":  "text/css",
-		"/styles/system.css":     "text/css",
-		"/theme.js":              "text/javascript",
-		"/app.js":                "text/javascript",
-		"/icons.js":              "text/javascript",
-		"/i18n_labels.js":        "text/javascript",
-		"/controls.js":           "text/javascript",
-		"/forms.js":              "text/javascript",
-		"/activity.js":           "text/javascript",
-		"/dashboard.js":          "text/javascript",
-		"/outbox.js":             "text/javascript",
-		"/studio.js":             "text/javascript",
-		"/delivery.js":           "text/javascript",
-		"/editor.js":             "text/javascript",
-		"/calendar.js":           "text/javascript",
-		"/pipeline.js":           "text/javascript",
-		"/topics.js":             "text/javascript",
-		"/feeds.js":              "text/javascript",
-		"/registry.js":           "text/javascript",
-		"/policy.js":             "text/javascript",
-		"/publisher.js":          "text/javascript",
-		"/analytics.js":          "text/javascript",
-		"/charts.js":             "text/javascript",
-		"/economics.js":          "text/javascript",
-		"/system.js":             "text/javascript",
-		"/devices.js":            "text/javascript",
-	}
-	for path, ctype := range assets {
-		rec := do(t, h, "GET", path, nil, nil)
-		if rec.Code != 200 || !strings.HasPrefix(rec.Header().Get("Content-Type"), ctype) {
-			t.Errorf("%s: code=%d type=%q (want %q)", path, rec.Code, rec.Header().Get("Content-Type"), ctype)
-		}
-		if got := rec.Header().Get("X-Content-Type-Options"); got != "nosniff" {
-			t.Errorf("%s: X-Content-Type-Options=%q, want nosniff", path, got)
-		}
-		if got := rec.Header().Get("Cache-Control"); got != "no-store" {
-			t.Errorf("%s: Cache-Control=%q, want no-store", path, got)
-		}
-		csp := rec.Header().Get("Content-Security-Policy")
-		for _, directive := range []string{
-			"default-src 'self'",
-			"img-src 'self' data:",
-			"media-src 'self' blob:",
-			"style-src 'self'",
-			"script-src 'self'",
-			"connect-src 'self'",
-			"frame-ancestors 'none'",
-		} {
-			if !strings.Contains(csp, directive) {
-				t.Errorf("%s: CSP %q missing %q", path, csp, directive)
-			}
-		}
-	}
-
-	body := do(t, h, "GET", "/", nil, nil).Body.String()
-	if !strings.Contains(body, "Farm Workbench") {
-		t.Error("index.html not embedded")
-	}
-	for _, required := range []string{`id="sidebar"`, `id="theme"`, `href="/mark.svg"`} {
-		if !strings.Contains(body, required) {
-			t.Errorf("index.html missing %s", required)
-		}
-	}
-	for _, tab := range []string{"dashboard", "outbox", "topics", "registry", "analytics", "system"} {
-		if !strings.Contains(body, `data-tab="`+tab+`"`) || !strings.Contains(body, `id="tab-`+tab+`"`) {
-			t.Errorf("Workbench must expose the %q section", tab)
-		}
-	}
-	for _, legacy := range []string{`data-tab="pipeline"`, `id="tab-pipeline"`, `data-tab="devices"`, `id="tab-devices"`} {
-		if strings.Contains(body, legacy) {
-			t.Errorf("Workbench should fold %s into the 6-section IA", legacy)
-		}
-	}
-	for _, forbidden := range []string{"<script>", "<style", "onclick="} {
-		if strings.Contains(body, forbidden) {
-			t.Errorf("index.html violates CSP with inline %q", forbidden)
-		}
-	}
-}
-
 func TestRegistrySourceAndConfirmFlow(t *testing.T) {
 	srv, store, _ := newTestServer(t)
 	h := srv.Handler()
@@ -234,6 +139,24 @@ func TestMediaIsServedByIDOnlyInsideProject(t *testing.T) {
 	_ = os.WriteFile(vid, []byte("0123456789"), 0o644)
 	_ = os.WriteFile(filepath.Join(filepath.Dir(vid), "subs.ass"), []byte("Dialogue: 0,0:00:00.50,0:00:01.50,Default,,0,0,0,,Hi"), 0o644)
 	id := seedVariantWithVideo(t, store, vid)
+	preview := func(video, subs bool) {
+		t.Helper()
+		resp := do(t, h, "GET", "/api/variants?preview_id="+id, nil, nil)
+		var items []variantPreview
+		if resp.Code != 200 || json.Unmarshal(resp.Body.Bytes(), &items) != nil || len(items) != 1 {
+			t.Fatalf("preview request: %d %s", resp.Code, resp.Body)
+		}
+		item := items[0]
+		if item.ID != id || item.Video != video || item.Subs != subs || item.Cover {
+			t.Fatalf("wrong preview for %q: %+v", id, item)
+		}
+	}
+	preview(true, true)
+	for bad, want := range map[string]int{"..%2Fetc": 400, "var_retired": 404} {
+		if r := do(t, h, "GET", "/api/variants?preview_id="+bad, nil, nil); r.Code != want {
+			t.Errorf("preview %q: got %d, want %d", bad, r.Code, want)
+		}
+	}
 
 	rec := do(t, h, "GET", "/media/variant/"+id+"/video", nil, func(r *http.Request) { r.Header.Set("Range", "bytes=2-5") })
 	if rec.Code != http.StatusPartialContent || rec.Body.String() != "2345" || rec.Header().Get("Content-Type") != "video/mp4" {
@@ -249,6 +172,7 @@ func TestMediaIsServedByIDOnlyInsideProject(t *testing.T) {
 	outside := filepath.Join(t.TempDir(), "secret.mp4")
 	_ = os.WriteFile(outside, []byte("secret"), 0o644)
 	_, _ = store.Writer().Exec(`UPDATE variants SET video_path=? WHERE id=?`, outside, id)
+	preview(false, false)
 	if rec := do(t, h, "GET", "/media/variant/"+id+"/video", nil, nil); rec.Code != 403 {
 		t.Errorf("file outside the project must be forbidden, got %d", rec.Code)
 	}

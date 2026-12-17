@@ -1,9 +1,11 @@
 @import url("/styles/tokens.css");
-@import url("/styles/layout.css");
+@import url("/styles/shell.css");
 @import url("/styles/components.css");
 @import url("/styles/forms.css");
-@import url("/styles/dashboard.css");
+@import url("/styles/canvas.css");
+@import url("/styles/nodes.css");
+@import url("/styles/inspector.css");
+@import url("/styles/views.css");
 @import url("/styles/studio.css");
-@import url("/styles/library.css");
 @import url("/styles/analytics.css");
 @import url("/styles/system.css");

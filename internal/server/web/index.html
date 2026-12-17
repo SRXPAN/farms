@@ -3,71 +3,80 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Головна · Farm Workbench</title>
+  <title>Схема ферми · Farm Workbench</title>
   <link rel="icon" href="/mark.svg" type="image/svg+xml">
-  <script src="/theme.js"></script>
+  <script src="/js/theme.js"></script>
   <link rel="stylesheet" href="/style.css">
 </head>
 <body>
   <a class="skip" href="#main">До вмісту</a>
-  <div id="shade" hidden></div>
-  <aside id="sidebar" aria-label="Панель керування">
-    <a class="logo" href="#dashboard" aria-label="FastCore — Головна">
-      <img src="/mark.svg" width="32" height="32" alt=""><span>FastCore</span>
+  <header id="toolbar">
+    <a class="logo" href="#canvas" aria-label="FastCore — схема ферми">
+      <img src="/mark.svg" width="28" height="28" alt=""><span>FastCore</span>
     </a>
-    <nav id="nav" aria-label="Основні розділи">
-      <a href="#dashboard" data-tab="dashboard" data-glyph="home">Головна</a>
-      <a href="#outbox" data-tab="outbox" data-glyph="videos">Відео та Черга</a>
-      <a href="#topics" data-tab="topics" data-glyph="bulb">Ідеї та Авто-теми</a>
-      <a href="#registry" data-tab="registry" data-glyph="layers">Канали та Бренди</a>
-      <a href="#analytics" data-tab="analytics" data-glyph="chart">Гроші та Ріст</a>
-      <a href="#system" data-tab="system" data-glyph="settings">Система і Пристрої</a>
+    <nav id="nav" aria-label="Режими">
+      <a href="#canvas" data-view="canvas" data-glyph="flow">Схема ферми</a>
+      <a href="#videos" data-view="videos" data-glyph="videos">Відео (9:16)</a>
+      <a href="#analytics" data-view="analytics" data-glyph="chart">Аналітика</a>
+      <a href="#system" data-view="system" data-glyph="settings">Система</a>
     </nav>
-    <footer>
-      <a class="autopilot-state" href="#dashboard"><i class="dot"></i>
-        <span><b>Автопілот</b><small id="automation">З’єднання…</small></span>
-      </a>
-      <button id="theme" type="button"></button>
-    </footer>
-  </aside>
+    <div id="scope">
+      <select id="brand-filter" aria-label="Бренд на екрані"><option value="">Уся ферма</option></select>
+      <button class="btn icon-only ghost" id="brand-settings" type="button"></button>
+      <div class="menu-host">
+        <button class="btn" id="add" type="button" aria-haspopup="menu" aria-expanded="false"></button>
+        <div id="add-menu" class="menu" role="menu" hidden></div>
+      </div>
+    </div>
+    <div id="pilot-area">
+      <button id="pilot" type="button" role="switch" aria-checked="false" disabled></button>
+      <button class="btn" id="tick" type="button" disabled></button>
+      <button class="btn icon-only ghost" id="theme" type="button"></button>
+    </div>
+  </header>
+  <div id="connection" role="status" hidden></div>
   <main id="main" tabindex="-1">
-    <header class="masthead">
-      <button class="btn icon-only menu" id="toggle-menu" aria-label="Меню" aria-controls="sidebar" aria-expanded="false"></button>
-      <h1 id="page-title">Головна</h1>
-      <div id="tools" class="row"></div>
-    </header>
-    <div id="connection" role="status" hidden></div>
-    <div id="task" hidden></div>
-    <section id="tab-dashboard" class="page"></section>
-    <section id="tab-outbox" class="page" hidden></section>
-    <section id="tab-topics" class="page" hidden></section>
-    <section id="tab-registry" class="page" hidden></section>
-    <section id="tab-analytics" class="page" hidden></section>
-    <section id="tab-system" class="page" hidden></section>
+    <section id="view-canvas" class="view"></section>
+    <section id="view-videos" class="view page" hidden></section>
+    <section id="view-analytics" class="view page" hidden></section>
+    <section id="view-system" class="view page" hidden></section>
   </main>
+  <button id="task" type="button" hidden></button>
   <div id="toasts" aria-live="polite"></div>
-  <script src="/app.js"></script>
-  <script src="/icons.js"></script>
-  <script src="/i18n_labels.js"></script>
-  <script src="/controls.js"></script>
-  <script src="/forms.js"></script>
-  <script src="/activity.js"></script>
-  <script src="/dashboard.js"></script>
-  <script src="/outbox.js"></script>
-  <script src="/studio.js"></script>
-  <script src="/delivery.js"></script>
-  <script src="/editor.js"></script>
-  <script src="/calendar.js"></script>
-  <script src="/pipeline.js"></script>
-  <script src="/topics.js"></script>
-  <script src="/feeds.js"></script>
-  <script src="/registry.js"></script>
-  <script src="/policy.js"></script>
-  <script src="/publisher.js"></script>
-  <script src="/analytics.js"></script>
-  <script src="/charts.js"></script>
-  <script src="/economics.js"></script>
-  <script src="/system.js"></script>
-  <script src="/devices.js"></script>
+  <script src="/js/api.js"></script>
+  <script src="/js/icons.js"></script>
+  <script src="/js/i18n_labels.js"></script>
+  <script src="/js/controls.js"></script>
+  <script src="/js/forms.js"></script>
+  <script src="/js/live.js"></script>
+  <script src="/js/media.js"></script>
+  <script src="/js/policy.js"></script>
+  <script src="/js/publisher.js"></script>
+  <script src="/js/delivery.js"></script>
+  <script src="/js/studio.js"></script>
+  <script src="/js/editor.js"></script>
+  <script src="/js/shots.js"></script>
+  <script src="/js/canvas_layout.js"></script>
+  <script src="/js/canvas_engine.js"></script>
+  <script src="/js/canvas_activity.js"></script>
+  <script src="/js/canvas_issues.js"></script>
+  <script src="/js/canvas_graph.js"></script>
+  <script src="/js/canvas_wires.js"></script>
+  <script src="/js/canvas_nodes.js"></script>
+  <script src="/js/canvas_view.js"></script>
+  <script src="/js/inspector.js"></script>
+  <script src="/js/inspector_forms.js"></script>
+  <script src="/js/inspector_sources.js"></script>
+  <script src="/js/inspector_stages.js"></script>
+  <script src="/js/inspector_channels.js"></script>
+  <script src="/js/inspector_phone.js"></script>
+  <script src="/js/inspector_analytics.js"></script>
+  <script src="/js/charts.js"></script>
+  <script src="/js/view_videos.js"></script>
+  <script src="/js/calendar.js"></script>
+  <script src="/js/view_analytics.js"></script>
+  <script src="/js/economics.js"></script>
+  <script src="/js/view_system.js"></script>
+  <script src="/js/shell.js"></script>
 </body>
 </html>

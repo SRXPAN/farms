@@ -11,17 +11,20 @@ from contextlib import closing
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
+import workbench_canvas as canvas
+import workbench_layout as checks
 from devices_smoke_helper import (
     check_badges,
-    check_devices_tab,
+    check_channels,
+    check_donor_channel,
+    check_phone,
     check_policies,
-    check_sections_and_subviews,
-    check_theme_toggle,
-    open_section,
     replace_first_shot,
     seed_devices,
 )
 from playwright.sync_api import expect, sync_playwright
+from workbench_canvas import node, open_node
+from workbench_layout import open_mode
 
 BASE = Path(__file__).resolve().parents[1]
 KOKORO_DIR = os.getenv("FARMS_KOKORO_DIR")
@@ -86,6 +89,7 @@ def seed(root, client, url):
                 "VALUES(?,?,?,?,3000,1,?,'fixture')",
                 (shot, t, str(video), str(media / "thumb.jpg"), ts),
             )
+        db.execute("UPDATE topic_shots SET thumb_path='retired.jpg' WHERE id='shot_7'")
         story = {
             "topic_id": t,
             "shot_ids": ids[:6],
@@ -128,6 +132,8 @@ def seed(root, client, url):
                         "public" if not i else None,
                     ),
                 )
+        db.execute("UPDATE variants SET video_path=? WHERE id='var_0'", (str(media / "shot.mp4"),))
+        db.execute("UPDATE variants SET cover_path=? WHERE id='var_2'", (str(media / "thumb.jpg"),))
         db.execute("UPDATE variants SET storyboard_hold=1 WHERE id='var_4'")
         db.execute(
             "UPDATE variants SET cta_applied=1,resolved_offer_url='https://example.com/?utm_content=var_0',"
@@ -156,7 +162,14 @@ def exercise(page, url, root):
     errors = []
     page.on("pageerror", lambda e: errors.append(str(e)))
     page.on("console", lambda msg: errors.append(msg.text) if msg.type == "error" else None)
-    page.on("requestfailed", lambda r: errors.append((r.url, r.failure)))
+    # Closing a player cancels its read of an in-memory blob. It never reaches the server, and
+    # the videos themselves are checked by readyState and error below. Everything else is a failure.
+    page.on(
+        "requestfailed",
+        lambda r: None
+        if r.url.startswith("blob:") and "ERR_ABORTED" in str(r.failure)
+        else errors.append((r.url, r.failure)),
+    )
     page.on(
         "request",
         lambda r: errors.append("external request") if not r.url.startswith((url, "blob:" + url)) else None,
@@ -170,106 +183,74 @@ def exercise(page, url, root):
     try:
         page.goto(url)
         page.wait_for_selector("#health.ok, #health.warn, #health.bad", timeout=70000)
-        nav_links = page.locator("#nav a")
-        expect(nav_links).to_have_count(6)
-        assert [nav_links.nth(i).get_attribute("data-tab") for i in range(6)] == [
-            "dashboard",
-            "outbox",
-            "topics",
-            "registry",
-            "analytics",
-            "system",
-        ]
-        check_theme_toggle(page)
-        check_sections_and_subviews(page, root)
+        links = page.locator("#nav a")
+        assert links.evaluate_all("l => l.map(a => a.dataset.view)") == ["canvas", "videos", "analytics", "system"]
+        expect(page.locator("#view-canvas")).to_be_visible()
+        canvas.check_canvas(page, root)
+        checks.check_theme_toggle(page)
+        checks.check_modes(page, root)
         check_policies(page, root)
         check_badges(page)
+        checks.check_drafts(page)
+        checks.check_money(page)
+        checks.check_calendar(page)
+        check_donor_channel(page)
 
-        open_section(page, "analytics")
-        expect(page.locator("#tab-analytics .kpi strong").first).to_have_text("1")
-        page.locator("#tab-analytics .clicks-inline input").fill("27")
-        page.locator("#tab-analytics .clicks-inline button").click()
-        expect(page.locator("#tab-analytics .kpi", has_text=re.compile(r"Клік")).locator("strong")).to_have_text("27")
-        open_section(page, "analytics", "health")
-        page.locator("#tab-analytics").get_by_text("Зняти паузу", exact=True).click()
+        open_mode(page, "analytics")
+        expect(page.locator("#view-analytics .kpi strong").first).to_have_text("1")
+        page.locator("#view-analytics .clicks-inline input").fill("27")
+        page.locator("#view-analytics .clicks-inline button").click()
+        expect(page.locator("#view-analytics .kpi", has_text="Кліки").locator("strong")).to_have_text("27")
+        page.locator("#view-analytics select").first.select_option(index=1)
+        open_mode(page, "canvas")
+        panel = open_node(page, "analytics")
+        expect(panel).to_contain_text("27")
+        panel.get_by_role("button", name="Зняти паузу").click()
         page.locator("dialog.drawer.confirm[open] button.primary").click()
-        expect(page.locator("#tab-analytics")).to_contain_text("Активний")
-        open_section(page, "analytics")
-        if page.locator("#tab-analytics select").count():
-            page.locator("#tab-analytics select").first.select_option(index=1)
+        expect(panel).to_contain_text("Охоплення в нормі")
 
-        open_section(page, "topics")
+        # Storyboard draft from the script node, a real local voice-over and montage.
         assert page.evaluate("FW.human('GTA 6 · ACTION_REQUIRED')") == "GTA 6 · Потрібна ваша дія"
-        expect(page.locator("#tab-topics [data-badge='draft']")).to_contain_text("Чернетка кадрівки")
-        page.locator("#tab-topics button", has_text="Редагувати кадрівку").first.click()
+        panel = open_node(page, page.locator(".node.topic").get_attribute("data-node"))
+        expect(panel).to_contain_text("Чернетки кадрівки")
+        panel.locator("summary", has_text="Історія сюжетів").click()
+        expect(panel).to_contain_text("Hidden streets")
+        panel = open_node(page, "script")
+        panel.get_by_role("button", name="Редагувати кадрівку").first.click()
         drawer = page.locator("dialog.drawer[open]")
-        expect(drawer).to_be_visible()
-        expect(drawer).to_contain_text("Чернетка кадрівки")
-        page.wait_for_selector("dialog.drawer[open] .scene-card")
-        expect(drawer.locator("img[src*='/media/shot/shot_0/thumb']")).to_be_visible()
-        page.keyboard.press("Escape")
-        expect(drawer).to_be_hidden()
-        page.locator("#tab-topics details summary").first.click()
-        expect(page.locator("#tab-topics")).to_contain_text("Hidden streets")
-
-        open_section(page, "outbox", "calendar")
-        expect(page.locator("#tab-outbox .slot-card")).to_have_count(4)
-        queue = page.locator("#publications-queue")
-        expect(queue).to_be_visible()
-        queue.get_by_text("Вирішити", exact=True).first.click()
-        resolve_drawer = page.locator("dialog.drawer[open]")
-        for label in ("Підтвердити вручну (URL)", "Дозволити повтор", "Скасувати слот"):
-            expect(resolve_drawer.get_by_text(label, exact=True)).to_be_visible()
-        page.keyboard.press("Escape")
-        expect(resolve_drawer).to_be_hidden()
-        page.get_by_text("7 днів →", exact=True).click()
-        expect(page.locator("#tab-outbox")).to_contain_text("У ці 7 днів слотів немає")
-
-        open_section(page, "topics", "channels")
-        page.locator("#tab-topics button", has_text=re.compile(r"Додати.*канал", re.IGNORECASE)).first.click()
-        cd = page.locator("dialog.drawer[open]")
-        cd.locator("input[name=url]").fill("https://youtube.com/@sample")
-        cd.locator("button[type=submit], .drawer-footer button.primary").first.click()
-        expect(cd).to_be_hidden()
-        expect(page.locator("#tab-topics")).to_contain_text("youtube.com/@sample")
-        page.locator("#tab-topics button", has_text=re.compile(r"Пауза|Призупинити", re.IGNORECASE)).first.click()
-        expect(page.locator("#tab-topics .badge", has_text="На паузі")).to_be_visible()
-        page.locator("#tab-topics button", has_text="Видалити").first.click()
-        page.locator("dialog.drawer.confirm[open] button.danger").click()
-        expect(page.locator("#tab-topics")).not_to_contain_text("youtube.com/@sample")
-
-        open_section(page, "outbox", "pipeline")
-        page.locator("#tab-outbox button", has_text="Редагувати кадрівку").first.click()
-        drawer = page.locator("dialog.drawer[open]")
-        page.wait_for_selector("dialog.drawer[open] .scene-card")
+        drawer.locator(".scene-card").first.wait_for()
         assert drawer.locator(".scene-card").count() == 6
+        expect(drawer).to_contain_text("Чернетка кадрівки")
+        expect(drawer.locator("img[src*='/media/shot/shot_0/thumb']")).to_be_visible()
         replace_first_shot(drawer, "shot_6")
         drawer.locator("input[name=hook_text]").fill("A new view of the city")
         drawer.locator(".drawer-footer button[type=submit]").click()
         expect(drawer).to_be_hidden()
-        expect(page.locator("#tab-outbox")).to_contain_text("Завершено", timeout=180000)
-        expect(page.locator("#tab-outbox dl.values")).to_contain_text("Відео")
+        expect(page.locator(".node.stage.working").first).to_be_visible()
+        expect(page.locator(".wire.flow").first).to_be_attached()
+        expect(page.locator(".node.stage.working")).to_have_count(0, timeout=180000)
+        panel = open_node(page, "render")
+        expect(panel).to_contain_text("Завершено")
+        expect(panel.locator(".mini-info strong", has_text="A new view")).to_be_visible()
+        panel.locator(".mini-play").click()
+        expect(panel.locator(".mini-frame video")).to_have_js_property("readyState", 4)
+        expect(panel.locator(".mini-cues .cues li").first).to_be_visible()
+        panel.locator(".mini-frame video").evaluate("v => v.pause()")
+        print("Storyboard -> voice -> montage seen live on the canvas, inline 9:16 player OK", flush=True)
 
-        open_section(page, "outbox")
-        expect(page.locator("#tab-outbox [data-badge='qc-pass']")).to_have_count(2)
-        expect(page.locator("#tab-outbox [data-badge='organic']")).to_have_count(5)
-        expect(page.locator("#tab-outbox .badge", has_text="Чекає перевірки")).to_have_count(1)
-        expect(page.locator("#tab-outbox .badge", has_text="Готується монтаж")).to_have_count(1)
-
-        page.locator("#tab-outbox").get_by_text("A new view").first.click()
+        open_mode(page, "videos")
+        gallery = page.locator("#view-videos")
+        expect(gallery.locator("[data-badge='qc-pass']")).to_have_count(2)
+        expect(gallery.locator("[data-badge='organic']")).to_have_count(5)
+        expect(gallery.locator(".badge", has_text="Чекає перевірки")).to_have_count(1)
+        gallery.get_by_text("A new view").first.click()
         studio = page.locator("dialog.drawer[aria-label='Студія відео'][open]")
-        expect(studio).to_be_visible()
-        page.wait_for_selector("dialog.drawer[aria-label='Студія відео'][open] .cues li")
+        studio.locator(".cues li").first.wait_for()
         expect(studio.locator("video")).to_have_js_property("readyState", 4)
         expect(studio.locator("video")).to_have_js_property("error", None)
         expect(studio.locator("video")).to_have_js_property("videoWidth", 1080)
-        assert "A new view" in studio.inner_text()
-        expect(studio.locator("[data-badge='qc-pass']")).to_be_visible()
-        expect(studio.locator("[data-badge='organic']")).to_be_visible()
-
         studio.locator("button", has_text="Редагувати кадрівку").click()
         ed = page.locator("dialog.drawer[aria-label='Редактор кадрівки'][open]")
-        expect(ed).to_be_visible()
         ed.locator(".scene-card").first.wait_for()
         ed.locator(".scene-card textarea").first.fill(
             "The old city is changing and you can feel it in every street of the map."
@@ -299,14 +280,24 @@ def exercise(page, url, root):
             ])
             assert int(frames) == edit["cuts"][-1]["end_frame"], (frames, edit["cuts"][-1])
 
-        open_section(page, "outbox", "calendar")
-        queue = page.locator("#publications-queue")
-        queue.get_by_text("Вирішити", exact=True).first.click()
+        # The quality node approves the video in place.
+        open_mode(page, "canvas")
+        panel = open_node(page, "qc")
+        panel.get_by_role("button", name="Схвалити").first.click()
+        expect(panel).to_contain_text("Нових відео на перевірку немає")
+        with closing(sqlite3.connect(root / "data/factory.db")) as db:
+            assert db.execute("SELECT status FROM variants WHERE id='var_4'").fetchone() == ("READY",)
+        # ACTION_REQUIRED is resolved from the node that stopped.
+        panel = open_node(page, "outbox")
+        panel.locator(".trouble").get_by_role("button", name="Вирішити").click()
         page.locator("dialog.drawer[open]").get_by_text("Скасувати слот", exact=True).click()
         page.locator("dialog.drawer.confirm[open] button.danger").click()
-        expect(queue).to_contain_text("Скасовано")
-        print("Review rerender, Studio drawer, and cancel slot OK", flush=True)
-        check_devices_tab(page, root)
+        expect(panel.locator(".trouble")).to_have_count(0)
+        expect(node(page, "outbox")).not_to_have_class(re.compile("tone-bad"))
+        print("Approve and cancel slot from the inspector OK", flush=True)
+        check_phone(page, root)
+        check_channels(page, root)
+        checks.check_ukrainian_brand(page, root)
     finally:
         print("Browser errors and failed requests:", errors, flush=True)
     assert not errors

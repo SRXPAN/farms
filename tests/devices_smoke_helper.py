@@ -1,4 +1,4 @@
-"""Device tab checks shared with tests/workbench_smoke.py (kept <= 400 lines per file)."""
+"""Phones, channels, donors and rules for tests/workbench_smoke.py (kept <= 400 lines per file)."""
 
 from __future__ import annotations
 
@@ -9,104 +9,12 @@ from contextlib import closing
 from pathlib import Path
 
 from playwright.sync_api import expect
+from workbench_canvas import node, open_node
+from workbench_layout import assert_ui_hygiene, open_mode
 
 _ONE_PIXEL_PNG = base64.b64decode(
     "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII="
 )
-
-_FORBIDDEN_ENUMS = (
-    "ACTION_REQUIRED",
-    "REVIEW_BUFFER",
-    "MUTATED",
-    "TRIAGED",
-    "SHADOWBAN_SUSPECTED",
-    "NEEDS_LOGIN",
-)
-
-
-def assert_ui_hygiene(page, root: Path, label: str) -> None:
-    """Verify zero raw DB enums, OS paths, or emoji in visible UI text."""
-    visible = page.locator("body").inner_text()
-    for token in _FORBIDDEN_ENUMS:
-        assert not re.search(rf"\b{token}\b", visible), f"{label}: raw enum {token} visible"
-    root_str = str(root)
-    assert root_str not in visible and "C:\\SRX\\" not in visible and "C:/SRX/" not in visible, (
-        f"{label}: raw OS path leaked into UI"
-    )
-    nav_text = page.locator("#nav").inner_text()
-    assert not re.search(r"[\U0001F300-\U0001FAFF\u2600-\u27BF]", nav_text), (
-        f"{label}: emoji found in navigation"
-    )
-
-
-def assert_responsive_viewports(page, label: str) -> None:
-    """Verify 1440x900, 1280x800, 768x1024 (collapsed sidebar rail), and zero horizontal scroll."""
-    for width, height in ((1440, 900), (1280, 800), (768, 1024)):
-        page.set_viewport_size({"width": width, "height": height})
-        ok = page.locator("html").evaluate("e => e.scrollWidth <= e.clientWidth")
-        assert ok, f"{label}: horizontal overflow at {width}x{height}"
-        if width == 768:
-            box = page.locator("#sidebar").bounding_box()
-            assert box and box["width"] <= 84, f"{label}: sidebar did not collapse at 768px ({box})"
-    page.set_viewport_size({"width": 1280, "height": 800})
-
-
-def open_section(page, tab: str, sub: str = "") -> None:
-    page.locator(f"#nav a[data-tab='{tab}']").click()
-    if sub:
-        page.locator(f"#tab-{tab} .subnav a[href='#{tab}/{sub}']").click()
-
-
-def check_theme_toggle(page) -> None:
-    assert page.evaluate("document.documentElement.dataset.theme || 'light'") == "light"
-    page.locator("#theme").click()
-    assert page.evaluate("document.documentElement.dataset.theme") == "dark"
-    assert page.evaluate("localStorage.getItem('fastcore.theme')") == "dark"
-    page.reload()
-    page.wait_for_selector("#health.ok, #health.warn, #health.bad", timeout=70000)
-    assert page.evaluate("document.documentElement.dataset.theme") == "dark"
-    assert page.evaluate("localStorage.getItem('fastcore.theme')") == "dark"
-    page.locator("#theme").click()
-    assert page.evaluate("document.documentElement.dataset.theme") == "light"
-    assert page.evaluate("localStorage.getItem('fastcore.theme')") == "light"
-    print("Light/Dark theme toggle & reload persistence OK", flush=True)
-
-
-def check_sections_and_subviews(page, root: Path) -> None:
-    for tab, selector in [
-        ("dashboard", "#tab-dashboard .hero .btn.switch"),
-        ("outbox", "#tab-outbox .subnav a"),
-        ("topics", "#tab-topics .subnav a"),
-        ("registry", "#tab-registry"),
-        ("analytics", "#tab-analytics svg"),
-        ("system", "#tab-system .subnav a"),
-    ]:
-        open_section(page, tab)
-        page.wait_for_selector(selector)
-        if tab == "system":
-            expect(page.locator("#tab-system")).to_contain_text("0013_feeds.sql")
-        assert_ui_hygiene(page, root, tab)
-        assert_responsive_viewports(page, tab)
-        page.set_viewport_size({"width": 390, "height": 844})
-        assert page.locator("html").evaluate("e => e.scrollWidth <= e.clientWidth"), f"{tab} 390px"
-        page.set_viewport_size({"width": 1280, "height": 800})
-        print(tab, "OK", flush=True)
-
-    for tab, sub, selector in [
-        ("outbox", "calendar", "#publications-queue"),
-        ("outbox", "pipeline", "#tab-outbox"),
-        ("topics", "feeds", "#tab-topics"),
-        ("topics", "channels", "#tab-topics"),
-        ("analytics", "health", "#tab-analytics"),
-        ("analytics", "reply", "#tab-analytics textarea"),
-        ("system", "maintenance", "#tab-system"),
-        ("system", "devices", "#tab-system"),
-        ("system", "logs", "#tab-system .event-list"),
-    ]:
-        open_section(page, tab, sub)
-        page.wait_for_selector(selector)
-        assert_ui_hygiene(page, root, f"{tab}/{sub}")
-        assert_responsive_viewports(page, f"{tab}/{sub}")
 
 
 def check_policies(page, root: Path) -> None:
@@ -118,45 +26,88 @@ def check_policies(page, root: Path) -> None:
                 f"SELECT target_duration_preset,cta_rotation_mode,auto_approve_policy FROM {table}"
             ).fetchone()
 
-    open_section(page, "dashboard")
-    expect(page.locator("#tab-dashboard .hero")).to_contain_text("Тем на автопілоті — 0")
-    open_section(page, "registry")
-    brand = page.locator("#tab-registry .policy-bar select")
+    open_mode(page, "canvas")
+    page.locator("#brand-filter").select_option(label="Field Notes")
+    page.locator("#brand-settings").click()
+    panel = page.locator("#inspector")
+    expect(panel).to_contain_text("Правила відео")
+    brand = panel.locator(".policy-bar select")
     expect(brand).to_have_count(3)
     assert [brand.nth(i).input_value() for i in range(3)] == ["short_40s", "ratio_80_20", "manual"]
-    brand.nth(1).select_option("always")
-    expect(page.locator(".toast", has_text=re.compile(r"збережено", re.IGNORECASE)).first).to_be_visible()
+    with page.expect_response(lambda r: r.request.method == "PUT" and r.url.endswith("/policy")) as reply:
+        brand.nth(1).select_option("always")
+    assert reply.value.ok
     assert stored("brands") == ("short_40s", "always", "manual")
-    open_section(page, "topics")
-    topic = page.locator("#tab-topics .policy-bar select")
+    page.locator("#brand-filter").select_option("")
+    panel = open_node(page, page.locator(".node.topic").get_attribute("data-node"))
+    panel.get_by_role("button", name="Усі налаштування теми").click()
+    dialog = page.locator("dialog[open]")
+    topic = dialog.locator("select")
     expect(topic.nth(1)).to_have_value("")
     expect(topic.nth(1).locator("option").first).to_contain_text("У кожному")
-    topic.nth(0).select_option("rewards_70s")
-    expect(page.locator(".toast", has_text=re.compile(r"збережено", re.IGNORECASE)).last).to_be_visible()
-    expect(topic.nth(0)).to_be_enabled()
-    assert stored("topics") == ("rewards_70s", None, None)
-    topic.nth(0).select_option("")
-    expect(topic.nth(0)).to_be_enabled()
-    expect(topic.nth(0)).to_have_value("")
-    assert stored("topics") == (None, None, None)
-    print("Policy selectors and Zero-Touch OK", flush=True)
+    dialog.locator("input[name=posts_per_day]").fill("3")
+    dialog.locator("button[type=submit]").click()
+    expect(dialog).to_be_hidden()
+    quick = panel.locator(".quick-policy select")
+    for value in ("rewards_70s", ""):
+        with page.expect_response(lambda r: r.request.method == "PUT" and r.url.endswith("/policy")) as reply:
+            quick.select_option(value)
+        assert reply.value.ok
+        expect(quick).to_be_enabled()
+        expect(quick).to_have_value(value)
+        assert stored("topics") == (value or None, None, None)
+    switch = panel.get_by_role("switch")
+    switch.click()
+    expect(panel.get_by_role("switch")).to_have_attribute("aria-checked", "true")
+    with closing(sqlite3.connect(root / "data/factory.db")) as db:
+        assert db.execute("SELECT posts_per_day, autopilot_enabled FROM topics").fetchone() == (3, 1)
+    expect(page.locator(".node.topic")).to_contain_text("Чекає на автопілот")
+    print("Brand rules, topic settings and topic autopilot OK", flush=True)
 
 
 def check_badges(page) -> None:
-    open_section(page, "outbox")
-    gallery = page.locator("#tab-outbox")
-    expect(gallery.locator("[data-badge='cta']")).to_have_attribute(
-        "title", "https://example.com/?utm_content=var_0"
-    )
+    open_mode(page, "videos")
+    gallery = page.locator("#view-videos")
+    expect(gallery.locator("[data-badge='cta']")).to_have_attribute("title", "Партнерське посилання · example.com")
     expect(gallery.locator("[data-badge='qc-fail']")).to_have_attribute("title", "Звук занадто тихий")
     expect(gallery.locator("[data-badge='qc-pass']")).to_have_count(1)
     expect(gallery.locator("[data-badge='organic']")).to_have_count(5)
     print("QC and CTA badges OK", flush=True)
 
 
+def check_donor_channel(page) -> None:
+    """The "add" menu puts a new node on the canvas, the inspector pauses and removes it."""
+    open_mode(page, "canvas")
+    page.locator("#add").click()
+    expect(page.locator("#add-menu [role=menuitem]")).to_have_count(7)
+    page.locator("#add-menu [role=menuitem]", has_text="Донорський канал").click()
+    dialog = page.locator("dialog.drawer[open]")
+    dialog.locator("input[name=url]").fill("https://youtube.com/@sample")
+    dialog.locator("button[type=submit]").click()
+    expect(dialog).to_be_hidden()
+    card = page.locator(".node.donor")
+    expect(card).to_contain_text("@sample")
+    key = card.get_attribute("data-node")
+    wire = page.locator(f"g[data-wire='{key}>import'] .wire-base")
+    assert wire.evaluate("p => p.getTotalLength()") > 12
+    panel = page.locator("#inspector")
+    expect(panel).to_contain_text("@sample")
+    panel.get_by_role("button", name="Пауза").click()
+    expect(card).to_contain_text("На паузі")
+    panel.get_by_role("button", name="Видалити").click()
+    page.locator("dialog.drawer.confirm[open] button.danger").click()
+    expect(card).to_have_count(0)
+    expect(panel).to_be_hidden()
+    print("New node from the menu, pause and delete OK", flush=True)
+
+
 def replace_first_shot(drawer, shot_id: str) -> None:
     drawer.locator("button", has_text=re.compile(r"Замінити кадр", re.IGNORECASE)).first.click()
     picker = drawer.page.locator("dialog.drawer[open]").last
+    expect(picker.locator(".shot-choice.used:disabled")).to_have_count(5)
+    frame = picker.locator("video-frame")
+    frame.scroll_into_view_if_needed()
+    expect(frame.locator("img")).to_be_visible()
     choice = picker.locator(f"button.shot-choice:has(img[src*='/media/shot/{shot_id}/thumb'])").first
     choice.click()
 
@@ -177,58 +128,112 @@ def seed_devices(root: Path, ts: str) -> str:
     return dev_id
 
 
-def check_devices_tab(page, root: Path) -> None:
-    page.locator("#nav a[data-tab='system']").click()
-    page.locator("#tab-system .subnav a[href='#system/devices']").click()
-    sec = page.locator("#tab-system")
-    expect(sec).to_contain_text("Pixel-US-1")
-    expect(sec).to_contain_text("82%")
-    assert_ui_hygiene(page, root, "system/devices")
+def check_phone(page, root: Path) -> None:
+    card = node(page, "dev:dev_smoke01")
+    expect(card).to_have_class(re.compile("phone"))
+    for text in ("Pixel-US-1", "82%", "35°C", "Підключено", "Каналів ще немає"):
+        expect(card).to_contain_text(text)
+    expect(card.locator("svg.battery.ok")).to_be_visible()
+    panel = open_node(page, "dev:dev_smoke01")
+    for text in ("82%", "34.5 °C", "Останній знімок екрана"):
+        expect(panel).to_contain_text(text)
+    expect(panel.locator("img[src*='/media/devices/dev_smoke01']")).to_be_visible()
+    for name in ("Відкрити екран", "Зняти UI Dump", "Сканувати ADB"):
+        button = panel.get_by_role("button", name=name)
+        expect(button).to_be_visible()
+        assert button.is_enabled() or button.get_attribute("title"), name
+    assert_ui_hygiene(page, root, "phone")
+    panel.get_by_role("button", name="Змінити").click()
+    dialog = page.locator("dialog.drawer[open]")
+    dialog.locator("input[name=label]").fill("Pixel-Calibrated")
+    dialog.locator("button[type=submit]").click()
+    expect(dialog).to_be_hidden()
+    expect(card).to_contain_text("Pixel-Calibrated")
+    expect(panel.locator("h2")).to_have_text("Pixel-Calibrated")
 
-    sec.locator("button", has_text="Скріншот").first.click()
-    drawer = page.locator("dialog.drawer[open]")
-    expect(drawer).to_be_visible()
-    expect(drawer.locator("img[src*='/media/devices/dev_smoke01']")).to_be_visible()
-    drawer.locator("button[aria-label='Закрити']").click()
-    expect(drawer).to_be_hidden()
-
-    screen_btn = sec.locator("button", has_text=re.compile(r"Екран")).first
-    if screen_btn.is_disabled():
-        assert "scrcpy" in (screen_btn.get_attribute("title") or "").lower()
-
-    sec.locator("button", has_text="Редагувати").first.click()
-    drawer = page.locator("dialog.drawer[open]")
-    expect(drawer).to_be_visible()
-    drawer.locator("input[name=label]").fill("Pixel-Calibrated")
-    drawer.locator("button[type=submit], .drawer-footer button.primary").first.click()
-    expect(drawer).to_be_hidden()
-    expect(page.locator(".toast", has_text=re.compile(r"збережено", re.IGNORECASE)).last).to_be_visible()
-    expect(sec).to_contain_text("Pixel-Calibrated")
-    with closing(sqlite3.connect(root / "data/factory.db")) as db:
-        assert db.execute("SELECT label FROM android_devices WHERE id='dev_smoke01'").fetchone() == (
-            "Pixel-Calibrated",
-        )
-
-    # Verify Brands & Accounts offers adb_android via Publisher Drawer and saves device binding
-    with page.expect_response(lambda r: r.url.endswith("/api/accounts") and r.request.method == "GET"):
-        page.locator("#nav a[data-tab='registry']").click()
-    reg = page.locator("#tab-registry")
-    expect(reg).to_contain_text("@field")
-    reg.locator("button", has_text=re.compile(r"Налаштувати публікацію|Публікація|Редагувати", re.IGNORECASE)).first.click()
-    drawer = page.locator("dialog.drawer[open]")
-    expect(drawer).to_be_visible()
-    for summary in drawer.locator("details:not([open]) summary").all():
-        summary.click()
-    drawer.locator("select[name=publish_mode]").select_option("adb_android")
-    dev_sel = drawer.locator("select[name=device_id]")
-    expect(dev_sel).to_be_enabled()
-    dev_sel.select_option("dev_smoke01")
-    drawer.locator("button[type=submit], .drawer-footer button.primary").first.click()
-    expect(drawer).to_be_hidden()
-    expect(reg).to_contain_text("Смартфон Android")
+    # Binding a channel moves it from the manual outbox to the phone.
+    panel = open_node(page, "outbox")
+    panel.locator(".line", has_text="@field").get_by_role("button", name="Налаштувати").click()
+    expect(panel.locator("h2")).to_have_text("@field")
+    panel.locator(".inspector-actions").get_by_role("button", name="Налаштувати").click()
+    expect(dialog.locator("input[name=app_package]")).to_be_disabled()
+    dialog.locator("select[name=publish_mode]").select_option("adb_android")
+    dialog.locator("select[name=device_id]").select_option("dev_smoke01")
+    dialog.locator("input[name=max_posts_per_day]").fill("4")
+    dialog.locator("button[type=submit]").click()
+    expect(dialog).to_be_hidden()
+    expect(node(page, "outbox")).to_have_count(0)
+    expect(card).to_contain_text("@field")
+    expect(panel).to_contain_text("Смартфон Android")
     with closing(sqlite3.connect(root / "data/factory.db")) as db:
         assert db.execute(
-            "SELECT a.adb_serial, b.device_id FROM platform_accounts a "
+            "SELECT a.adb_serial, b.device_id, a.max_posts_per_day FROM platform_accounts a "
             "JOIN account_device_bindings b ON b.account_id = a.id WHERE a.handle='@field'"
-        ).fetchone() == ("PIXSMOKE1", "dev_smoke01")
-    print("Devices sub-view and adb_android binding OK", flush=True)
+        ).fetchone() == ("PIXSMOKE1", "dev_smoke01", 4)
+
+    # The upload has no adapter events. The canvas reads it from row states.
+    with closing(sqlite3.connect(root / "data/factory.db")) as db, db:
+        db.execute("UPDATE publications SET status='PUBLISHING' WHERE status='SCHEDULED'")
+        db.execute("UPDATE android_devices SET status='BUSY'")
+    page.evaluate("FW.canvas.refresh()")
+    expect(card).to_have_class(re.compile("working"))
+    expect(card).to_contain_text("Публікуємо відео")
+    expect(page.locator("g[data-wire='qc>dev:dev_smoke01']")).to_have_class(re.compile(r"\bflow\b"))
+    with closing(sqlite3.connect(root / "data/factory.db")) as db, db:
+        db.execute("UPDATE publications SET status='SCHEDULED' WHERE status='PUBLISHING'")
+        db.execute("UPDATE android_devices SET status='ONLINE', temperature_c=46")
+    page.evaluate("FW.canvas.refresh()")
+    expect(card).to_have_class(re.compile("tone-bad"))
+    expect(card).to_contain_text("Телефон перегрівся")
+    expect(page.locator("g[data-wire='qc>dev:dev_smoke01']")).to_have_class(re.compile("error"))
+    with closing(sqlite3.connect(root / "data/factory.db")) as db, db:
+        db.execute("UPDATE android_devices SET temperature_c=34")
+    page.evaluate("FW.canvas.refresh()")
+    expect(card).not_to_have_class(re.compile("tone-bad"))
+    print("Phone card, limits, binding, live upload and overheating OK", flush=True)
+
+
+def check_channels(page, root: Path) -> None:
+    """A browser channel gets its own card. One video can need help on one channel only."""
+    page.locator("#add").click()
+    page.locator("#add-menu [role=menuitem]", has_text="Новий канал").click()
+    dialog = page.locator("dialog[open]")
+    dialog.locator("select[name=platform]").select_option("tiktok")
+    dialog.locator("input[name=handle]").fill("@walks")
+    dialog.locator("select[name=publish_mode]").select_option("camoufox")
+    dialog.locator("button[type=submit]").click()
+    expect(dialog).to_be_hidden()
+    card = page.locator(".node.channel", has_text="@walks")
+    expect(card).to_be_visible()
+    expect(card.locator("svg.tiktok")).to_be_visible()
+    panel = page.locator("#inspector")
+    expect(panel.locator("h2")).to_have_text("@walks")
+    expect(panel.get_by_role("button", name="Увійти (Camoufox)")).to_be_visible()
+    expect(panel.get_by_role("button", name="Опублікувати зараз")).to_be_disabled()
+    expect(panel).to_contain_text("Ліміти й публікація")
+    panel.locator("summary", has_text="Правила бренду").click()
+    expect(panel.locator("select[name=cta_rotation_mode]")).to_have_value("always")
+    assert_ui_hygiene(page, root, "channel")
+    with closing(sqlite3.connect(root / "data/factory.db")) as db, db:
+        db.execute(
+            "INSERT INTO publications(id,variant_id,account_id,platform,scheduled_at,status,created_at,updated_at) "
+            "SELECT 'pub_other',variant_id,a.id,'tiktok',scheduled_at,'ACTION_REQUIRED',p.created_at,p.updated_at "
+            "FROM publications p CROSS JOIN platform_accounts a WHERE p.id='pub_var_0' AND a.handle='@walks'"
+        )
+    open_mode(page, "videos")
+    video = page.locator(".video-card:has([data-badge='cta'])")
+    expect(video).to_contain_text("Потрібна ваша дія")
+    expect(video.locator(".platform-logo")).to_have_count(2)
+    video.click()
+    picker = dialog.get_by_label("Канал публікації")
+    expect(picker).to_have_value("pub_other")
+    expect(dialog.get_by_text("Вирішити", exact=True)).to_be_visible()
+    picker.select_option("pub_var_0")
+    expect(dialog.get_by_text("Вирішити", exact=True)).to_have_count(0)
+    assert_ui_hygiene(page, root, "studio")
+    dialog.locator("summary", has_text="Партнерське посилання").click()
+    expect(dialog.locator("code", has_text="example.com")).to_contain_text("utm_content=var_0")
+    expect(dialog.locator("video")).to_have_js_property("readyState", 4)
+    page.keyboard.press("Escape")
+    expect(dialog).to_be_hidden()
+    print("Browser channel card, its settings and multi-channel delivery OK", flush=True)

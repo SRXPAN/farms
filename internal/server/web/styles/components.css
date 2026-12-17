@@ -26,7 +26,7 @@
 .btn[aria-busy] { cursor: progress; }
 .btn.primary { background: var(--action); color: #fff; border-color: transparent; }
 .btn.primary:not(:disabled):hover { background: var(--action-hover); border-color: transparent; }
-.masthead .btn.primary, .drawer-footer .btn { min-height: 40px; font-size: 14px; padding-inline: 16px; }
+.drawer-footer .btn { min-height: 40px; font-size: 14px; padding-inline: 16px; }
 .btn.icon-only { padding: 8px; width: 36px; flex-shrink: 0; color: var(--body); }
 .btn.small { min-height: 30px; padding: 5px 10px; font-size: 12px; }
 .btn.ghost, .btn.link, .text-link { box-shadow: none; background: none; border-color: transparent; }
@@ -56,7 +56,10 @@
 .dot.ok { background: #23AF76; }
 .dot.warn { background: #E99F28; }
 .dot.bad { background: #DD5454; }
+.dot.blue { background: var(--wire-flow); }
 .badge .dot { width: 6px; height: 6px; background: currentColor; }
+.dot.pulse { animation: pulse 1.6s ease-out infinite; }
+@keyframes pulse { from { box-shadow: 0 0 0 0 rgb(59 130 246 / 45%); } 70%, to { box-shadow: 0 0 0 7px rgb(59 130 246 / 0%); } }
 .callout {
   display: flex;
   gap: 10px;

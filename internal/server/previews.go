@@ -2,12 +2,14 @@ package server
 
 import (
 	"context"
+	"encoding/json"
 	"os"
 	"path/filepath"
 	"time"
 
 	"farms/internal/db"
 	"farms/internal/models"
+	"farms/internal/pipeline"
 )
 
 // The guard may have retired the files of an old publication. A non-empty
@@ -97,4 +99,48 @@ func recentSnapshots(root string) []snapshotInfo {
 		}
 	}
 	return out
+}
+
+type choiceMedia struct {
+	Video bool `json:"has_video"`
+	Thumb bool `json:"has_thumb"`
+}
+
+type storyPreview struct {
+	pipeline.StoryEditor
+	Media map[string]choiceMedia `json:"media"`
+}
+
+// Only expose availability for choices already approved by OpenStory. A gallery
+// may survive an expired thumbnail or a file removed after the script was saved.
+func (s *Server) storyPreview(ctx context.Context, editor pipeline.StoryEditor) (storyPreview, error) {
+	out := storyPreview{StoryEditor: editor, Media: make(map[string]choiceMedia)}
+	ids := make([]string, 0, len(editor.Choices))
+	for _, choice := range editor.Choices {
+		if models.IsValidSafeID(choice.ID) {
+			ids = append(ids, choice.ID)
+		}
+	}
+	if len(ids) == 0 {
+		return out, nil
+	}
+	raw, err := json.Marshal(ids)
+	if err != nil {
+		return out, err
+	}
+	rows, err := s.opts.Store.Reader().QueryContext(ctx, `
+SELECT id, file_path, coalesce(thumb_path,'') FROM topic_shots
+WHERE id IN (SELECT value FROM json_each(?))`, string(raw))
+	if err != nil {
+		return out, err
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var id, video, thumb string
+		if err := rows.Scan(&id, &video, &thumb); err != nil {
+			return out, err
+		}
+		out.Media[id] = choiceMedia{Video: s.available(video), Thumb: s.available(thumb)}
+	}
+	return out, rows.Err()
 }

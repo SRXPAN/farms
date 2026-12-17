@@ -173,6 +173,29 @@
     grid-template-columns: 1fr;
   }
 }
+
+.money-glance { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px 24px; }
+.money-glance > .row:first-child .icon { color: var(--blue); }
+.money-glance .text-link { margin-left: auto; }
+.perf-title { flex: 1 1 280px; }
+.perf-cover {
+  width: 52px;
+  height: 72px;
+  flex: none;
+  background: var(--soft);
+  border-radius: var(--radius);
+  overflow: hidden;
+  color: var(--blue);
+}
+.perf-cover img { width: 100%; height: 100%; object-fit: cover; }
+.trend-tip { pointer-events: none; }
+.bar-row:focus-within .bar-fill, .bar-row:hover .bar-fill { fill: var(--action-hover); }
+@media (max-width: 720px) {
+  .money-glance { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
+  .money-glance > :first-child { grid-column: 1/-1; }
+  .money-glance > .row { align-items: start; }
+  .perf-stats { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
 @media (max-width: 560px) {
   .cohort-grid,
   .pl-numbers {
