@@ -45,8 +45,8 @@
 | `farms/internal/replication` | Package replication clones high-performing public topic videos across brands and languages. | `replication.go`, `shots.go`, `translate.go` | так |
 | `farms/internal/runner` | Package runner executes isolated external adapters inside OS process trees with watchdogs, 16 MB JSONL streaming, secret guards, and batch isolation. | `env.go`, `manifest.go`, `proc_other.go`, `proc_windows.go`, `runner.go`, `whisper.go` | так |
 | `farms/internal/sanity` | Package sanity enforces the Content Sanity Gate for language matching, LLM refusal detection, stopword euphemisms, and speaking-rate duration bounds. | `loader.go`, `sanity.go` | так |
-| `farms/internal/scheduler` | Package scheduler runs one bounded sequence at a time for the UI or headless daemon. | `scheduler.go` | так |
-| `farms/internal/server` | Package server hosts the Workbench UI 2.0: an embedded, loopback-only web UI over the Go core (doctor, brands/accounts, pipeline runs, outbox preview) with Server-Sent Events logs. | `api_dashboard.go`, `api_devices.go`, `api_economics.go`, `api_feeds.go`, `api_growth_f2.go`, `api_limits.go`, `api_outbox.go`, `api_pipeline.go`, `api_policy.go`, `api_publisher.go`, `api_registry.go`, `api_topics.go`, `api_workbench.go`, `build.go`, `capacity_other.go`, `capacity_windows.go`, `commands.go`, `events.go`, `growth.go`, `jobs.go`, `json_guard.go`, `maintenance.go`, `previews.go`, `server.go` | так |
+| `farms/internal/scheduler` | Package scheduler runs one bounded sequence at a time for the UI or headless daemon. | `scheduler.go`, `scheduler_replication.go` | так |
+| `farms/internal/server` | Package server hosts the Workbench UI 2.0: an embedded, loopback-only web UI over the Go core (doctor, brands/accounts, pipeline runs, outbox preview) with Server-Sent Events logs. | `api_dashboard.go`, `api_devices.go`, `api_economics.go`, `api_feeds.go`, `api_growth_f2.go`, `api_limits.go`, `api_outbox.go`, `api_pipeline.go`, `api_policy.go`, `api_publisher.go`, `api_registry.go`, `api_topics.go`, `api_workbench.go`, `build.go`, `capacity_other.go`, `capacity_windows.go`, `commands.go`, `events.go`, `growth.go`, `jobs.go`, `json_guard.go`, `maintenance.go`, `maintenance_runtime.go`, `previews.go`, `server.go` | так |
 | `farms/internal/shield` | Package shield pauses publishing on consecutive low reach, without inferring the cause. | `shield.go` | так |
 | `farms/internal/telegram` | Package telegram provides a single-chat Telegram Bot API client. | `alerts.go`, `bot.go` | так |
 | `farms/internal/toolchain` | Package toolchain resolves bundled portable binaries under tools/, configures isolated subprocess environments, and auto-detects host hardware capabilities. | `detect.go`, `toolchain.go` | так |
@@ -82,6 +82,7 @@
 | `migrations/0013_feeds.sql` | M2+: open-source $0 trend & news feeds per brand with deduplicated items and draft topic promotion. |
 | `migrations/0014_f1_content_upgrades.sql` | F1+M2: cross-brand perceptual shot hashes, feed auto-draft policy, and VAD/overlay media toggles. |
 | `migrations/0015_m3_f2_monetize_scale.sql` | M3+F2: QC-gated CTA slots, hit replication rules, brand offers for BioPage, and Android sing-box proxy fields. |
+| `migrations/0016_m4_scale_indexes_and_leases.sql` | M4: composite scale indexes for 20+ channels, stage lease recovery indexes, and warmup ramp-up index. |
 
 ## Рецепти обробки (`config/recipes/*.json`)
 

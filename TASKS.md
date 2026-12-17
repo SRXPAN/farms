@@ -193,6 +193,12 @@
 - [x] QC-gated ротація CTA (`PolicyFor`, `saveCTA`, `CompleteVariantQC`), `Views`/`RPM` у `Economics`, репозиторії `replication.go`, `offers.go` і `devices_proxy.go`.
 - [ ] Пайплайн реплікації хітів, BioPage + offers UI/API, інтеграція `sing-box` шлюзу та `factory doctor` (Phase 2B).
 
+## Етап 3 (M4) · Масштаб 20+ каналів і 24/7 автономність
+- [x] Міграція `migrations/0016_m4_scale_indexes_and_leases.sql`: композитні індекси черг публікацій/акаунтів/варіантів та індекс `idx_stage_leases_expires`.
+- [x] Конфіг `AUTOPILOT_PERSIST` (`internal/config/growth.go`) та інспекція/відновлення лізів (`ListStageLeases`, `RecoverExpiredStageLeases` у `RecoverStartup`).
+- [ ] Паралельні stage-воркери (`collect`, `produce`, `publish`), `replication.RunAuto` у планувальнику, збереження `AUTOPILOT_PERSIST` у UI/сервері та lifecycle `sing-box` шлюзу.
+- [ ] Навантажувальна перевірка 20+ каналів і 24/7 автономності.
+
 ## Майбутні фази (орієнтир — не реалізувати до відкриття фази)
 Детальні специфікації — у [`docs/future_phases.md`](docs/future_phases.md); читати лише при відкритті відповідної фази.
 - Поза відкритим блоком залишаються Keep-Awake, LLM_MAX_RPM, B-roll, повний Triage, Visual Diversity Gate та спліт-скрін.

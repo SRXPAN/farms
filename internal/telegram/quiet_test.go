@@ -34,8 +34,8 @@ func recorder(t *testing.T, quiet string) (*Bot, *[]string) {
 
 func TestQuietModeKeepsCriticalAlerts(t *testing.T) {
 	ctx := context.Background()
-	keys := []string{"disk", "shield:acc", "publisher:p1", "publisher:recovery", "qc:v1", "backup", "budget", "collector", "digest", "posted:p1", "video:v1", "failed:v1", "auto:t1", "generate:t1", "tts", "llm", "autopilot:topics"}
-	for quiet, want := range map[string]int{"true": 9, "false": len(keys), "": len(keys), "broken": len(keys)} {
+	keys := []string{"disk", "shield:acc", "publisher:p1", "publisher:recovery", "qc:v1", "device:d1", "backup", "budget", "collector", "digest", "posted:p1", "video:v1", "failed:v1", "auto:t1", "generate:t1", "tts", "llm", "autopilot:topics"}
+	for quiet, want := range map[string]int{"true": 10, "false": len(keys), "": len(keys), "broken": len(keys)} {
 		b, texts := recorder(t, quiet)
 		for _, key := range keys {
 			b.Notify(ctx, key, key, "")
@@ -92,5 +92,58 @@ func TestFailedQualityControlIsReported(t *testing.T) {
 		}) {
 			t.Fatal(*texts)
 		}
+	}
+}
+
+func TestSenderAllowedPrivateAndGroupChats(t *testing.T) {
+	priv := FromConfig(config.Config{TelegramBotToken: "secret", TelegramChatID: "77"})
+	if !priv.senderAllowed(77) || priv.senderAllowed(999) || priv.senderAllowed(0) {
+		t.Fatalf("unexpected private chat senderAllowed defaults")
+	}
+	privAllow := FromConfig(config.Config{
+		TelegramBotToken: "secret",
+		TelegramChatID:   "77",
+		Extras:           map[string]string{"TELEGRAM_ALLOWED_USER_IDS": "101, 202"},
+	})
+	if !privAllow.senderAllowed(101) || !privAllow.senderAllowed(202) || privAllow.senderAllowed(77) || privAllow.senderAllowed(999) {
+		t.Fatalf("unexpected private allowlisted senderAllowed behavior")
+	}
+
+	grpAllow := FromConfig(config.Config{
+		TelegramBotToken: "secret",
+		TelegramChatID:   "-100123456",
+		Extras:           map[string]string{"TELEGRAM_ALLOWED_USER_IDS": "101, 202"},
+	})
+	if !grpAllow.senderAllowed(101) || !grpAllow.senderAllowed(202) || grpAllow.senderAllowed(303) || grpAllow.senderAllowed(0) || grpAllow.senderAllowed(-100123456) {
+		t.Fatalf("unexpected group allowlisted senderAllowed behavior")
+	}
+
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		fmt.Fprint(w, `{"ok":true,"result":true}`)
+	}))
+	defer srv.Close()
+	grpAllow.base = srv.URL
+
+	var ran []int64
+	for _, tc := range []struct {
+		sender int64
+		raw    string
+	}{
+		{303, `{"message":{"chat":{"id":-100123456},"from":{"id":303},"text":"/status"}}`},
+		{303, `{"callback_query":{"id":"cb1","from":{"id":303},"message":{"chat":{"id":-100123456}},"data":"approve v1"}}`},
+		{101, `{"message":{"chat":{"id":-100123456},"from":{"id":101},"text":"/status"}}`},
+		{202, `{"callback_query":{"id":"cb2","from":{"id":202},"message":{"chat":{"id":-100123456}},"data":"approve v1"}}`},
+	} {
+		var u update
+		if err := json.Unmarshal([]byte(tc.raw), &u); err != nil {
+			t.Fatal(err)
+		}
+		grpAllow.handle(context.Background(), u, func(_ context.Context, _ string, _ []string) string {
+			ran = append(ran, tc.sender)
+			return "ok"
+		})
+	}
+	if !slices.Equal(ran, []int64{101, 202}) {
+		t.Fatalf("expected only allowlisted group senders [101 202], got %v", ran)
 	}
 }

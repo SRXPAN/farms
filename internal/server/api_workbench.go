@@ -54,11 +54,13 @@ func (s *Server) autopilot(w http.ResponseWriter, r *http.Request) {
 		case "on", "off":
 			on := b.Action == "on"
 			s.loop.Set(on)
-			val := "false"
-			if on {
-				val = "true"
+			if s.loop.Settings.Persist {
+				val := "false"
+				if on {
+					val = "true"
+				}
+				_ = s.opts.Store.SetRuntimeState(r.Context(), "autopilot_enabled", val, time.Now())
 			}
-			_ = s.opts.Store.SetRuntimeState(r.Context(), "autopilot_enabled", val, time.Now())
 		case "tick":
 			if !s.loop.Tick() {
 				writeErr(w, 409, errors.New("цикл на паузі або вже працює"))

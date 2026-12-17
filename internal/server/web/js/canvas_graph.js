@@ -67,7 +67,10 @@
     const post = ids => { const p = FW.nextPost(ids); return p ? FW.when(p.scheduled_at) : ''; };
     const out = mine.filter(a => FW.accountNode(a.id) === 'acc:' + a.id).map(a => {
       const active = FW.activeAccount(a) && a.account_status === 'ACTIVE';
-      return { id: 'acc:' + a.id, type: 'channel', col: 'channel', icon: a.platform, title: a.handle, data: a, line: post([a.id]) || 'Без розкладу',
+      const days = a.warmup_days || 4, started = Date.parse(a.warmup_started_at);
+      const day = Math.min(days, Math.max(1, started ? Math.floor((Date.now() - started) / 86400000) + 1 : 1));
+      const line = post([a.id]) || (a.account_status === 'WARMING_UP' ? 'Прогрів · день ' + day + '/' + days : 'Без розкладу');
+      return { id: 'acc:' + a.id, type: 'channel', col: 'channel', icon: a.platform, title: a.handle, data: a, line,
         tone: active ? 'ok' : 'warn', state: active ? 'Активний' : a.account_status === 'WARMING_UP' ? 'Прогрів' : 'Пауза' };
     });
     for (const d of devices()) {

@@ -151,3 +151,66 @@ func (l *StageLease) Release() error {
 	})
 	return releaseErr
 }
+
+// StageLeaseInfo describes the current or expired SQLite lease row for a pipeline stage.
+type StageLeaseInfo struct {
+	Stage       string `json:"stage"`
+	OwnerID     string `json:"owner_id,omitempty"`
+	AcquiredAt  string `json:"acquired_at,omitempty"`
+	HeartbeatAt string `json:"heartbeat_at,omitempty"`
+	ExpiresAt   string `json:"expires_at,omitempty"`
+	Active      bool   `json:"active"`
+}
+
+var canonicalStages = [3]string{StageCollect, StageProduce, StagePublish}
+
+// ListStageLeases returns stage lease state in canonical order (collect, produce, publish).
+func (s *Store) ListStageLeases(ctx context.Context, now time.Time) ([]StageLeaseInfo, error) {
+	rows, err := s.reader.QueryContext(ctx, `SELECT stage, owner_id, acquired_at, heartbeat_at, expires_at FROM stage_leases`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+
+	nowStr := FormatTime(now)
+	byStage := make(map[string]StageLeaseInfo, len(canonicalStages))
+	for rows.Next() {
+		var info StageLeaseInfo
+		if err := rows.Scan(&info.Stage, &info.OwnerID, &info.AcquiredAt, &info.HeartbeatAt, &info.ExpiresAt); err != nil {
+			return nil, err
+		}
+		info.Active = info.ExpiresAt > nowStr
+		byStage[info.Stage] = info
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+
+	out := make([]StageLeaseInfo, len(canonicalStages))
+	for i, stage := range canonicalStages {
+		if info, ok := byStage[stage]; ok {
+			out[i] = info
+		} else {
+			out[i] = StageLeaseInfo{Stage: stage}
+		}
+	}
+	return out, nil
+}
+
+// RecoverExpiredStageLeases removes stale stage_leases rows whose expires_at is at or before now.
+func (s *Store) RecoverExpiredStageLeases(ctx context.Context, now time.Time) (int, error) {
+	var removed int
+	err := s.WithWriteTx(ctx, func(c *sql.Conn) error {
+		res, err := c.ExecContext(ctx, `DELETE FROM stage_leases WHERE expires_at <= ?`, FormatTime(now))
+		if err != nil {
+			return err
+		}
+		n, err := res.RowsAffected()
+		if err != nil {
+			return err
+		}
+		removed = int(n)
+		return nil
+	})
+	return removed, err
+}

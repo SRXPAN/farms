@@ -48,7 +48,7 @@
   // Long groups continue in a second column when this makes the whole farm larger on screen.
   function auto(nodes, size) {
     let best = null;
-    const parts = col => Math.min(3, nodes.filter(n => n.col === col).length);
+    const parts = col => Math.min(col === 'channel' ? 4 : 3, nodes.filter(n => n.col === col).length);
     for (let s = 1; s <= parts('source'); s++) {
       for (let c = 1; c <= parts('channel'); c++) {
         const next = arrange(nodes, size, s, c);

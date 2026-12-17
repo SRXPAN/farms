@@ -223,7 +223,9 @@ func (s Service) Run(ctx context.Context, o Options) (Report, error) {
 				problems = append(problems, mErr)
 				continue
 			}
-			if state == "PUBLISHED" {
+			if state == "IN_PROGRESS" {
+				planned[a.ID]++
+			} else if state == "PUBLISHED" {
 				r.Published++
 				recentPosts[a.ID] = append(recentPosts[a.ID], s.now().UTC())
 				lastPosts[a.ID] = s.now().UTC()
@@ -337,7 +339,11 @@ func (s Service) allowedWithCache(ctx context.Context, a db.PublisherAccount, p 
 		return errors.New("потрібна активна сесія автопублікації")
 	}
 	if wp.ShouldGraduate {
-		_ = s.Store.GraduateWarmupAccount(ctx, a.ID, s.now())
+		if gErr := s.Store.GraduateWarmupAccount(ctx, a.ID, s.now()); gErr == nil && a.Mode == "camoufox" && a.Session == "ACTIVE" {
+			// Trigger publisher_pause (0003_publisher.sql) resets session_status to NEEDS_LOGIN on any
+			// account_status change; preserve ACTIVE session when a camoufox account graduates warmup.
+			_ = s.Store.SetSession(ctx, a.ID, "ACTIVE", "")
+		}
 	}
 	if isMetaPolling {
 		return nil // Finish already-created container even if posting window just closed.

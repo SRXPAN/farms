@@ -8,7 +8,7 @@ import (
 
 // StartupReport describes what an abrupt shutdown left behind.
 type StartupReport struct {
-	Jobs, Topics, Parts int
+	Jobs, Topics, Parts, ExpiredLeases int
 	// Check counts submissions interrupted in the browser. They are never repeated automatically.
 	Check int
 }
@@ -35,6 +35,11 @@ func (s *Store) RecoverStartup(ctx context.Context, bootID string, now time.Time
 		return r, err
 	}
 	r.Jobs, r.Parts = jobs.RecoveredJobs, jobs.RemovedPartFiles
+	expired, err := s.RecoverExpiredStageLeases(ctx, now)
+	if err != nil {
+		return r, err
+	}
+	r.ExpiredLeases = expired
 	err = s.WithWriteTx(ctx, func(c *sql.Conn) error {
 		res, err := c.ExecContext(ctx, `UPDATE topics SET updated_at=?,
  status=CASE WHEN EXISTS(SELECT 1 FROM topic_shots WHERE topic_id=topics.id) THEN 'READY' ELSE 'NEW' END

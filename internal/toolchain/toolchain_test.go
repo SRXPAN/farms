@@ -286,3 +286,38 @@ func TestDetectHardwareModes(t *testing.T) {
 		}
 	})
 }
+
+func TestFilterAllowedEnvExcludesAllSecrets(t *testing.T) {
+	secrets := []string{
+		"LLM_API_KEY",
+		"PROXY_YT_1",
+		"TELEGRAM_BOT_TOKEN",
+		"META_ACCESS_TOKEN",
+		"TRACKER_PULL_TOKEN",
+		"TRACKER_SIGNING_SECRET",
+		"PEXELS_API_KEY",
+		"PIXABAY_API_KEY",
+		"LOCAL_LLM_API_KEY",
+	}
+	src := []string{"PATH=C:\\Windows\\System32", "PYTHONUTF8=1"}
+	for _, k := range secrets {
+		val := "secret-" + strings.ToLower(k)
+		src = append(src, k+"="+val)
+		t.Setenv(k, val)
+	}
+	filtered := FilterAllowedEnv(src)
+	adapterEnv := Resolve(t.TempDir()).Env(nil)
+	for _, envSlice := range [][]string{filtered, adapterEnv} {
+		for _, k := range secrets {
+			for _, kv := range envSlice {
+				name, _, _ := strings.Cut(kv, "=")
+				if strings.EqualFold(strings.TrimSpace(name), k) {
+					t.Fatalf("secret %s leaked into adapter environment: %v", k, envSlice)
+				}
+			}
+		}
+	}
+	if !slices.Contains(filtered, "PYTHONUTF8=1") {
+		t.Fatalf("expected PYTHONUTF8=1 in filtered env: %v", filtered)
+	}
+}

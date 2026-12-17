@@ -62,11 +62,18 @@ func (s *Server) maintenanceInfo(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, 500, err)
 		return
 	}
+	leases, err := s.opts.Store.ListStageLeases(r.Context(), time.Now().UTC())
+	if err != nil || leases == nil {
+		leases = []db.StageLeaseInfo{}
+	}
 	gb := float64(free) / (1 << 30)
 	writeJSON(w, 200, map[string]any{
 		"telegram": s.bot.Status(), "last_backup": stamp, "backups": recentSnapshots(s.opts.Root),
 		"free_gb": gb, "total_gb": capacityGB(s.opts.Root), "min_free_gb": c.DiskMinFreeGB,
-		"blocked": gb < float64(c.DiskMinFreeGB),
+		"blocked":      gb < float64(c.DiskMinFreeGB),
+		"stage_leases": leases,
+		"watchdog":     s.readWatchdogStatus(time.Now().UTC()),
+		"singbox":      s.singboxStatus(),
 	})
 }
 
@@ -122,6 +129,7 @@ func (s *Server) recoverStartup(ctx context.Context) {
 // Start only after binding the HTTP listener. Join workers before closing SQLite.
 func (s *Server) startMaintenance(parent context.Context) func() {
 	ctx, cancel := context.WithCancel(parent)
+	stopSingBox := s.startSingBoxGateway(ctx)
 	var wg sync.WaitGroup
 	spawn := func(fn func()) { wg.Add(1); go func() { defer wg.Done(); fn() }() }
 	ready := make(chan struct{})
@@ -175,5 +183,5 @@ func (s *Server) startMaintenance(parent context.Context) func() {
 			}
 		}
 	})
-	return func() { cancel(); wg.Wait() }
+	return func() { cancel(); stopSingBox(); wg.Wait() }
 }

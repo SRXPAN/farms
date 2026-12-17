@@ -45,7 +45,7 @@ def check_modes(page, root: Path) -> None:
             open_mode(page, mode, sub)
             label = f"{mode}/{sub}"
             if label == "system/":
-                expect(page.locator("#view-system")).to_contain_text("0015_m3_f2_monetize_scale.sql")
+                expect(page.locator("#view-system")).to_contain_text("0016_m4_scale_indexes_and_leases.sql")
                 expect(page.locator("#view-system .check-row").first).to_be_visible()
             if label == "videos/":
                 expect(page.locator(".video-card video-frame.loaded img").first).to_be_visible()

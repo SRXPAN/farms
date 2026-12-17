@@ -32,7 +32,8 @@
     body({ data: a }) {
       const device = a.publish_mode === 'adb_android' && FW.deviceOf(a);
       const health = (D.analytics?.accounts || []).find(x => x.id === a.id) || {};
-      const started = Date.parse(a.warmup_started_at);
+      const started = Date.parse(a.warmup_started_at), days = a.warmup_days || 4;
+      const day = Math.min(days, Math.max(1, started ? Math.floor((Date.now() - started) / 86400000) + 1 : 1));
       return [queue([a]),
         a.last_error_screenshot && section('Знімок помилки', el('img', { class: 'shot-preview', loading: 'lazy', alt: 'Знімок помилки',
           src: '/media/publisher/' + encodeURIComponent(a.id) + '?t=' + encodeURIComponent(a.updated_at) })),
@@ -40,7 +41,7 @@
           Телефон: device && btn(device.label || device.model, () => FW.openNode('dev:' + device.id), null, 'link') || null,
           Видимість: a.publish_mode !== 'manual_outbox' && FW.label(a.default_visibility) || null, Ліміт: a.max_posts_per_day + '/день',
           Години: a.posting_window_start + '–' + a.posting_window_end, Заклик: FW.label(a.cta_mode), Проксі: a.proxy_env_key && 'Увімкнено',
-          Прогрів: a.account_status === 'WARMING_UP' ? `День ${started ? Math.floor((Date.now() - started) / 86400000) + 1 : 0} / ${a.warmup_days || 4}` : null,
+          Прогрів: a.account_status === 'WARMING_UP' ? `День ${day} / ${days}` : null,
           Shield: FW.shielded(a) ? 'Пауза до ' + FW.when(health.cooldown_until) : null })),
         section('', FW.accountActions(a))];
     }

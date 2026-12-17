@@ -125,6 +125,9 @@ func (l *Loop) Run(ctx context.Context) {
 
 func (l *Loop) cycle(ctx context.Context) {
 	o := l.Options
+	if o.Store == nil {
+		return
+	}
 	o.StageLock = true
 	c := analytics.Collector{Root: o.Root, Lock: o.LockPath, Store: o.Store, Config: o.Config, Bot: o.Bot}
 	svc := publisher.Service{Root: o.Root, LockPath: o.LockPath, Store: o.Store, Config: o.Config, Bot: o.Bot}
@@ -154,6 +157,9 @@ func (l *Loop) cycle(ctx context.Context) {
 		} else if len(rep.Errors) > 0 && l.Warn != nil {
 			l.Warn("Feeds · часткові помилки: " + rep.Errors[0])
 		}
+	}
+	if ctx.Err() == nil {
+		l.report(ctx, "replication", l.runReplication(ctx))
 	}
 }
 func (l *Loop) report(ctx context.Context, stage string, err error) {

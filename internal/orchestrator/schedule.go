@@ -36,15 +36,15 @@ func ComputeScheduleSlot(in ScheduleInput, jitterFn func(minMin, maxMin int) int
 		return time.Time{}, fmt.Errorf("невідома таймзона %q: %w", tzName, err)
 	}
 
-	startOff, err := parseHHMMOffset(in.WindowStart, 9*time.Hour)
+	startHH, startMM, err := parseHHMM(in.WindowStart, 9, 0)
 	if err != nil {
 		return time.Time{}, err
 	}
-	endOff, err := parseHHMMOffset(in.WindowEnd, 21*time.Hour)
+	endHH, endMM, err := parseHHMM(in.WindowEnd, 21, 0)
 	if err != nil {
 		return time.Time{}, err
 	}
-	if endOff <= startOff {
+	if endHH*60+endMM <= startHH*60+startMM {
 		return time.Time{}, fmt.Errorf("posting_window_end (%s) має бути пізніше за start (%s)", in.WindowEnd, in.WindowStart)
 	}
 
@@ -76,8 +76,6 @@ func ComputeScheduleSlot(in ScheduleInput, jitterFn func(minMin, maxMin int) int
 		dayOffset = in.BrandOrderIndex / maxBrandsDay
 	}
 
-	winSpan := endOff - startOff
-	slotStep := winSpan / time.Duration(maxPosts)
 	platformStagger := time.Duration(max(0, in.PlatformOrderIndex)) * 25 * time.Minute
 
 	minGap := in.MinGapDays
@@ -94,16 +92,21 @@ func ComputeScheduleSlot(in ScheduleInput, jitterFn func(minMin, maxMin int) int
 		if used >= maxPosts {
 			continue
 		}
-		if minGap > 1 && hasNeighborDayPost(in.ExistingDayCounts, day, minGap-1) {
+		if minGap > 1 && (used > 0 || hasNeighborDayPost(in.ExistingDayCounts, day, minGap-1)) {
 			continue
 		}
 
-		winStart := day.Add(startOff)
-		winEnd := day.Add(endOff)
+		winStart := time.Date(day.Year(), day.Month(), day.Day(), startHH, startMM, 0, 0, loc)
+		winEnd := time.Date(day.Year(), day.Month(), day.Day(), endHH, endMM, 0, 0, loc)
+		if !winEnd.After(winStart) {
+			continue
+		}
 		if d == 0 && !localNow.Before(winEnd) {
 			continue
 		}
 
+		winSpan := winEnd.Sub(winStart)
+		slotStep := winSpan / time.Duration(maxPosts)
 		slotCenter := winStart.Add(time.Duration(used)*slotStep + slotStep/2)
 		candidate := slotCenter.Add(platformStagger).Add(time.Duration(jitter) * time.Minute)
 		if candidate.Before(winStart) {
@@ -148,19 +151,19 @@ func defaultJitter(minMin, maxMin int) int {
 	return minMin + rand.IntN(maxMin-minMin+1)
 }
 
-func parseHHMMOffset(raw string, def time.Duration) (time.Duration, error) {
+func parseHHMM(raw string, defH, defM int) (int, int, error) {
 	s := strings.TrimSpace(raw)
 	if s == "" {
-		return def, nil
+		return defH, defM, nil
 	}
 	parts := strings.Split(s, ":")
 	if len(parts) != 2 {
-		return 0, fmt.Errorf("очікується HH:MM, отримано %q", raw)
+		return 0, 0, fmt.Errorf("очікується HH:MM, отримано %q", raw)
 	}
 	hh, err1 := strconv.Atoi(parts[0])
 	mm, err2 := strconv.Atoi(parts[1])
 	if err1 != nil || err2 != nil || hh < 0 || hh > 23 || mm < 0 || mm > 59 {
-		return 0, fmt.Errorf("некоректний час %q", raw)
+		return 0, 0, fmt.Errorf("некоректний час %q", raw)
 	}
-	return time.Duration(hh)*time.Hour + time.Duration(mm)*time.Minute, nil
+	return hh, mm, nil
 }

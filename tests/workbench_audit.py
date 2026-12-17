@@ -4,11 +4,21 @@ Run with the publisher adapter's Python and installed Edge. Screenshots go to te
 """
 
 import tempfile
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
 from playwright.sync_api import expect, sync_playwright
 from workbench_dom import assert_canvas, assert_hygiene, assert_layout
-from workbench_farm import BASE, running, seed_full, watch
+from workbench_farm import (
+    BASE,
+    HEADERS,
+    database,
+    poster,
+    running,
+    seed_full,
+    stamp,
+    watch,
+)
 
 OUT = BASE / "temp/ui_audit"
 SIZES = ((1440, 900), (1280, 800))
@@ -145,6 +155,27 @@ def shoot(page) -> None:
     page.screenshot(path=OUT / "videos_view.png")
 
 
+def seed_scale_accounts(root: Path, client, url: str) -> tuple[str, str]:
+    """Adds two extra browser accounts on the same (brand_id, platform), one WARMING_UP."""
+    brands = client.get(url + "api/brands", headers=HEADERS).json()
+    brand_id = brands[0]["id"]
+    post = poster(client, url)
+    acc_active = post("accounts", brand_id=brand_id, platform="youtube", handle="@field.notes.extra")
+    acc_warm = post("accounts", brand_id=brand_id, platform="youtube", handle="@field.notes.warm")
+    started = stamp(datetime.now(UTC) - timedelta(days=1))
+    with database(root) as db:
+        db.execute(
+            "UPDATE platform_accounts SET publish_mode='camoufox',session_status='ACTIVE',account_status='ACTIVE' WHERE id=?",
+            (acc_active,),
+        )
+        db.execute(
+            "UPDATE platform_accounts SET publish_mode='camoufox',session_status='ACTIVE',"
+            "account_status='WARMING_UP',warmup_started_at=?,warmup_days=4 WHERE id=?",
+            (started, acc_warm),
+        )
+    return acc_active, acc_warm
+
+
 def audit(browser, extra: int = 0) -> None:
     with tempfile.TemporaryDirectory(dir=BASE / ".cache", ignore_cleanup_errors=True) as tmp:
         root = Path(tmp)
@@ -152,6 +183,7 @@ def audit(browser, extra: int = 0) -> None:
             page = browser.new_page(viewport={"width": 1440, "height": 900})
             errors = watch(page, url)
             seed_full(root, page.request, url, extra)
+            scale_accounts = seed_scale_accounts(root, page.request, url) if extra else ()
             page.goto(url)
             page.locator(".node").first.wait_for()
             for w, h in SIZES:
@@ -162,6 +194,12 @@ def audit(browser, extra: int = 0) -> None:
                     label = f"{w}x{h} {name} +{extra}"
                     found = assert_canvas(page, label, tidy=True)
                     if extra:
+                        node_ids = {n["id"] for n in found["nodes"]}
+                        acc_active, acc_warm = scale_accounts
+                        assert {f"acc:{acc_active}", f"acc:{acc_warm}"}.issubset(node_ids), (label, node_ids)
+                        warm_line = page.locator(f".node[data-node='acc:{acc_warm}'] .node-line").inner_text()
+                        assert "Прогрів" in warm_line, (label, warm_line)
+                        assert_hygiene(page, root, label)
                         continue
                     if name == "light":
                         check_motion(page, label)

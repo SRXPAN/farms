@@ -9,6 +9,7 @@ import (
 // Growth is opt-in. Invalid values never enable the background cycle.
 type Growth struct {
 	Enabled  bool
+	Persist  bool
 	Tick     time.Duration
 	MinViews int
 }
@@ -20,6 +21,11 @@ func (c Config) Growth() (Growth, error) {
 		return g, errors.New("AUTOPILOT_ENABLED must be true or false")
 	}
 	g.Enabled = raw == "true"
+	persistRaw, _ := c.LookupSecret("AUTOPILOT_PERSIST")
+	if persistRaw != "" && persistRaw != "false" && persistRaw != "true" {
+		return Growth{}, errors.New("AUTOPILOT_PERSIST must be true or false")
+	}
+	g.Persist = persistRaw != "false"
 	interval := 300
 	g.MinViews = 50
 	for key, dst := range map[string]*int{"AUTOPILOT_TICK_SEC": &interval, "SHADOWBAN_MIN_VIEWS": &g.MinViews} {
