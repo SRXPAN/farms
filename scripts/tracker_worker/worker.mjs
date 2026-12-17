@@ -55,19 +55,28 @@ async function postback(request, env) {
     }
     data = JSON.parse(text + decoder.decode())
   } catch { return empty(400) }
-  const {kind, click_id:click, transaction_id:reference, amount_cents:amount, currency} = data || {}
+  const {kind, click_id:click, transaction_id:rawRef, event_id:eventId, amount_cents:amount, currency, status:rawStatus} = data || {}
+  const reference = rawRef || eventId
   if (!['conversion','refund'].includes(kind) || currency!=='USD' || typeof click!=='string' || !id.test(click) ||
       !Number.isSafeInteger(amount) || amount<=0 || amount>100000000 || typeof reference!=='string' ||
       !/^[A-Za-z0-9_.:-]{1,120}$/.test(reference)) return empty(400)
+  let status
+  if (kind==='refund') {
+    if (rawStatus!==undefined && rawStatus!=='refund') return empty(400)
+    status = 'refund'
+  } else {
+    status = rawStatus===undefined ? 'approved' : rawStatus
+    if (typeof status!=='string' || !['pending','approved','paid'].includes(status)) return empty(400)
+  }
   const tx = await sha(reference)
   // Only a matching complete reversal is accepted. UNIQUE(kind,tx_id) also covers concurrent replays.
   const source = kind==='refund' ? "kind='conversion' AND tx_id=? AND amount_cents=?" : "kind='click'"
   const extra = kind==='refund' ? [tx,amount] : []
-  await env.DB.prepare('INSERT INTO events(slug,kind,click_id,tx_id,amount_cents,occurred_at) '+
-    'SELECT slug,?,click_id,?,?,? FROM events WHERE click_id=? AND '+source+' ON CONFLICT(kind,tx_id) DO NOTHING')
-    .bind(kind,tx,amount,new Date().toISOString(),click,...extra).run()
-  const row = await env.DB.prepare('SELECT amount_cents,click_id FROM events WHERE kind=? AND tx_id=?').bind(kind,tx).first()
-  if (!row || row.amount_cents!==amount || row.click_id!==click) return empty(409)
+  await env.DB.prepare('INSERT INTO events(slug,kind,click_id,tx_id,amount_cents,status,occurred_at) '+
+    'SELECT slug,?,click_id,?,?,?,? FROM events WHERE click_id=? AND '+source+' ON CONFLICT(kind,tx_id) DO NOTHING')
+    .bind(kind,tx,amount,status,new Date().toISOString(),click,...extra).run()
+  const row = await env.DB.prepare('SELECT amount_cents,click_id,status FROM events WHERE kind=? AND tx_id=?').bind(kind,tx).first()
+  if (!row || row.amount_cents!==amount || row.click_id!==click || row.status!==status) return empty(409)
   return ok({accepted:true})
 }
 

@@ -5,6 +5,7 @@ CREATE TABLE IF NOT EXISTS events (
   click_id TEXT NOT NULL,
   tx_id TEXT NOT NULL,
   amount_cents INTEGER NOT NULL CHECK(amount_cents BETWEEN 0 AND 100000000),
+  status TEXT NOT NULL DEFAULT 'approved' CHECK(status IN ('pending','approved','paid','refund')),
   occurred_at TEXT NOT NULL,
   UNIQUE(kind,tx_id)
 );

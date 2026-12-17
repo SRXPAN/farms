@@ -63,12 +63,97 @@ func TestPolicyInheritanceAndRotationSlots(t *testing.T) {
 	if p, err = s.PolicyFor(ctx, b.ID, topic.ID); err != nil || p.Slot != 2 {
 		t.Fatal(p.Slot, err)
 	}
+	// Neither script has passed QC yet, so persisted brands.cta_slot must still be 0.
+	var rawSlot int
+	if err := s.Reader().QueryRow("SELECT cta_slot FROM brands WHERE id=?", b.ID).Scan(&rawSlot); err != nil || rawSlot != 0 {
+		t.Fatalf("expected persisted cta_slot=0 before QC, got %d err=%v", rawSlot, err)
+	}
 	if preset, err := s.VariantPreset(ctx, first.ID); err != nil || preset.ID != monetize.Rewards70 {
 		t.Fatal(preset, err)
 	}
 	var n int
 	if err := s.Reader().QueryRow("SELECT count(*) FROM variants").Scan(&n); err != nil || n != 2 {
 		t.Fatal("the rejected script left a variant", n, err)
+	}
+}
+
+func TestQCGatedCTASlotCounting(t *testing.T) {
+	s, b := openTopicStore(t)
+	ctx, now := context.Background(), time.Now()
+	topic, err := s.CreateTopic(ctx, b.ID, "GTA 6", nil, now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	vFail, err := s.CreateStoryboard(ctx, topic, Storyboard{Script: "{}", Preset: monetize.Short40, CTA: VideoCTA{Rotate: true, Slot: 0}}, now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	vPass, err := s.CreateStoryboard(ctx, topic, Storyboard{Script: "{}", Preset: monetize.Short40, CTA: VideoCTA{Rotate: true, Slot: 1}}, now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	vOrganic, err := s.CreateStoryboard(ctx, topic, Storyboard{Script: "{}", Preset: monetize.Short40, CTA: VideoCTA{Rotate: false}}, now)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	// PolicyFor must count both in-flight rotating variants (0+2=2).
+	if p, err := s.PolicyFor(ctx, b.ID, topic.ID); err != nil || p.Slot != 2 {
+		t.Fatalf("expected effective slot 2 while 2 variants in-flight, got %d err=%v", p.Slot, err)
+	}
+
+	for _, id := range []string{vFail.ID, vPass.ID, vOrganic.ID} {
+		if _, err := s.Writer().Exec("UPDATE variants SET status='VALIDATING' WHERE id=?", id); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	// QC FAILED must not increment brands.cta_slot and frees the in-flight reservation.
+	if _, err := s.CompleteVariantQC(ctx, vFail.ID, QCFailed, true, `{"reasons":["black"]}`, 40, now); err != nil {
+		t.Fatal(err)
+	}
+	var rawSlot, counted int
+	if err := s.Reader().QueryRow("SELECT cta_slot FROM brands WHERE id=?", b.ID).Scan(&rawSlot); err != nil || rawSlot != 0 {
+		t.Fatalf("QC FAILED incremented cta_slot to %d err=%v", rawSlot, err)
+	}
+	if err := s.Reader().QueryRow("SELECT cta_slot_counted FROM variants WHERE id=?", vFail.ID).Scan(&counted); err != nil || counted != 0 {
+		t.Fatalf("QC FAILED set cta_slot_counted=%d err=%v", counted, err)
+	}
+	if p, err := s.PolicyFor(ctx, b.ID, topic.ID); err != nil || p.Slot != 1 {
+		t.Fatalf("expected slot 1 after vFail freed, got %d err=%v", p.Slot, err)
+	}
+
+	// Non-rotating variant passing QC must not increment brands.cta_slot.
+	if _, err := s.CompleteVariantQC(ctx, vOrganic.ID, QCPassed, true, `{}`, 40, now); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.Reader().QueryRow("SELECT cta_slot FROM brands WHERE id=?", b.ID).Scan(&rawSlot); err != nil || rawSlot != 0 {
+		t.Fatalf("organic variant incremented cta_slot to %d err=%v", rawSlot, err)
+	}
+
+	// Rotating variant passing QC atomically increments brands.cta_slot once and sets cta_slot_counted=1.
+	if _, err := s.CompleteVariantQC(ctx, vPass.ID, QCPassed, true, `{}`, 40, now); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.Reader().QueryRow("SELECT cta_slot FROM brands WHERE id=?", b.ID).Scan(&rawSlot); err != nil || rawSlot != 1 {
+		t.Fatalf("expected cta_slot=1 after QCPassed, got %d err=%v", rawSlot, err)
+	}
+	if err := s.Reader().QueryRow("SELECT cta_slot_counted FROM variants WHERE id=?", vPass.ID).Scan(&counted); err != nil || counted != 1 {
+		t.Fatalf("expected cta_slot_counted=1 after QCPassed, got %d err=%v", counted, err)
+	}
+	if p, err := s.PolicyFor(ctx, b.ID, topic.ID); err != nil || p.Slot != 1 {
+		t.Fatalf("expected effective slot 1 after vPass counted, got %d err=%v", p.Slot, err)
+	}
+
+	// Re-passing QC on an already counted variant must remain idempotent.
+	if _, err := s.Writer().Exec("UPDATE variants SET status='VALIDATING' WHERE id=?", vPass.ID); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.CompleteVariantQC(ctx, vPass.ID, QCPassed, true, `{}`, 40, now); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.Reader().QueryRow("SELECT cta_slot FROM brands WHERE id=?", b.ID).Scan(&rawSlot); err != nil || rawSlot != 1 {
+		t.Fatalf("expected idempotent cta_slot=1, got %d err=%v", rawSlot, err)
 	}
 }
 

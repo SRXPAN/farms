@@ -21,11 +21,30 @@ func checkAndroidTools(ctx context.Context, deps Deps, layout toolchain.Layout, 
 		{name: "scrcpy", override: androidCfg.ScrcpyPath, args: []string{"--version"}},
 	}
 
-	checks := make([]Check, 0, len(specs))
+	checks := make([]Check, 0, len(specs)+1)
 	for _, spec := range specs {
 		checks = append(checks, probeOptionalAndroidTool(ctx, deps, layout, spec.name, spec.override, spec.args...))
 	}
+	checks = append(checks, checkSingBox(ctx, deps, layout, cfg))
 	return checks
+}
+
+func checkSingBox(ctx context.Context, deps Deps, layout toolchain.Layout, cfg config.Config) Check {
+	sbCfg, err := cfg.SingBox()
+	if err != nil {
+		return Check{
+			Name:     "singbox",
+			Status:   StatusWARN,
+			Detail:   err.Error(),
+			Required: false,
+		}
+	}
+	chk := probeOptionalAndroidTool(ctx, deps, layout, "sing-box", sbCfg.Path, "version")
+	chk.Name = "singbox"
+	if chk.Status == StatusSKIP {
+		chk.Detail = "не встановлено (опціонально для Android Wi-Fi проксі)"
+	}
+	return chk
 }
 
 func probeOptionalAndroidTool(ctx context.Context, deps Deps, layout toolchain.Layout, name, override string, args ...string) Check {

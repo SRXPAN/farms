@@ -66,6 +66,10 @@ func (p videoPlan) rule() string {
 	switch {
 	case !p.cta.Applied:
 		return "none. This is an organic video: no offers, no links, nothing is promoted or sold, and the viewer is not asked to buy, click or visit anything."
+	case p.cta.Platform == "youtube" && p.text == "":
+		return "end with a short natural invitation pointing viewers to the link in the channel bio/profile header, never mention URLs or ask to click a link in the description. Never read a URL aloud."
+	case p.cta.Platform == "youtube":
+		return fmt.Sprintf("end with a natural call to action pointing viewers to the link in the channel bio/profile header, never mention URLs in the description: %q (mode: %s). Do not sell anywhere else.", p.text, p.mode)
 	case p.text == "":
 		return "end with a short natural invitation to open the link in the profile. Never read a URL aloud."
 	}

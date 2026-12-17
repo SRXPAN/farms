@@ -32,6 +32,9 @@ type AndroidDevice struct {
 	LastSeenAt      *string  `json:"last_seen_at,omitempty"`
 	LastError       string   `json:"last_error"`
 	LastScreenshot  string   `json:"-"`
+	ProxyEnvKey     string   `json:"proxy_env_key"`
+	WiFiProxyHost   string   `json:"wifi_proxy_host"`
+	WiFiProxyPort   int      `json:"wifi_proxy_port"`
 	CreatedAt       string   `json:"created_at"`
 	UpdatedAt       string   `json:"updated_at"`
 }
@@ -69,6 +72,9 @@ type DeviceMetaUpdate struct {
 	GeoTag          string `json:"geo_tag"`
 	ProfileOverride string `json:"profile_override"`
 	Status          string `json:"status"`
+	ProxyEnvKey     string `json:"proxy_env_key"`
+	WiFiProxyHost   string `json:"wifi_proxy_host"`
+	WiFiProxyPort   int    `json:"wifi_proxy_port"`
 }
 
 // DefaultAppPackage returns the default Android package name for a platform.
@@ -217,13 +223,23 @@ WHERE id = ?`,
 	return out, nil
 }
 
+const androidDeviceSelectCols = `id, serial, label, model, android_version, geo_tag, profile_override, status,
+       battery_pct, temperature_c, last_seen_at, last_error, last_screenshot,
+       proxy_env_key, wifi_proxy_host, wifi_proxy_port, created_at, updated_at`
+
+func scanAndroidDevice(r rowScanner) (AndroidDevice, error) {
+	var d AndroidDevice
+	err := r.Scan(
+		&d.ID, &d.Serial, &d.Label, &d.Model, &d.AndroidVersion, &d.GeoTag, &d.ProfileOverride,
+		&d.Status, &d.BatteryPct, &d.TemperatureC, &d.LastSeenAt, &d.LastError, &d.LastScreenshot,
+		&d.ProxyEnvKey, &d.WiFiProxyHost, &d.WiFiProxyPort, &d.CreatedAt, &d.UpdatedAt,
+	)
+	return d, err
+}
+
 // ListDevices returns all registered Android devices together with their bound accounts.
 func (s *Store) ListDevices(ctx context.Context) ([]AndroidDeviceView, error) {
-	rows, err := s.reader.QueryContext(ctx, `
-SELECT id, serial, label, model, android_version, geo_tag, profile_override, status,
-       battery_pct, temperature_c, last_seen_at, last_error, last_screenshot, created_at, updated_at
-FROM android_devices
-ORDER BY label ASC, serial ASC`)
+	rows, err := s.reader.QueryContext(ctx, `SELECT `+androidDeviceSelectCols+` FROM android_devices ORDER BY label ASC, serial ASC`)
 	if err != nil {
 		return nil, err
 	}
@@ -232,13 +248,9 @@ ORDER BY label ASC, serial ASC`)
 	var devices []AndroidDeviceView
 	idxByID := make(map[string]int)
 	for rows.Next() {
-		var d AndroidDevice
-		if err := rows.Scan(
-			&d.ID, &d.Serial, &d.Label, &d.Model, &d.AndroidVersion, &d.GeoTag, &d.ProfileOverride,
-			&d.Status, &d.BatteryPct, &d.TemperatureC, &d.LastSeenAt, &d.LastError, &d.LastScreenshot,
-			&d.CreatedAt, &d.UpdatedAt,
-		); err != nil {
-			return nil, err
+		d, sErr := scanAndroidDevice(rows)
+		if sErr != nil {
+			return nil, sErr
 		}
 		idxByID[d.ID] = len(devices)
 		devices = append(devices, AndroidDeviceView{
@@ -277,17 +289,8 @@ ORDER BY pa.platform ASC, pa.handle ASC`)
 
 // GetDevice loads one device by its ID or ADB serial.
 func (s *Store) GetDevice(ctx context.Context, idOrSerial string) (AndroidDevice, error) {
-	var d AndroidDevice
-	err := s.reader.QueryRowContext(ctx, `
-SELECT id, serial, label, model, android_version, geo_tag, profile_override, status,
-       battery_pct, temperature_c, last_seen_at, last_error, last_screenshot, created_at, updated_at
-FROM android_devices
-WHERE id = ? OR serial = ?`, strings.TrimSpace(idOrSerial), strings.TrimSpace(idOrSerial)).Scan(
-		&d.ID, &d.Serial, &d.Label, &d.Model, &d.AndroidVersion, &d.GeoTag, &d.ProfileOverride,
-		&d.Status, &d.BatteryPct, &d.TemperatureC, &d.LastSeenAt, &d.LastError, &d.LastScreenshot,
-		&d.CreatedAt, &d.UpdatedAt,
-	)
-	return d, err
+	key := strings.TrimSpace(idOrSerial)
+	return scanAndroidDevice(s.reader.QueryRowContext(ctx, `SELECT `+androidDeviceSelectCols+` FROM android_devices WHERE id = ? OR serial = ?`, key, key))
 }
 
 // UpdateDeviceMeta updates editable device fields and allowed operator statuses (ONLINE|OFFLINE|PAUSED).
@@ -305,6 +308,9 @@ func (s *Store) UpdateDeviceMeta(ctx context.Context, id string, upd DeviceMetaU
 	}
 	if upd.Status != "" && upd.Status != "ONLINE" && upd.Status != "OFFLINE" && upd.Status != "PAUSED" {
 		return AndroidDevice{}, errors.New("статус пристрою можна змінити лише на ONLINE, OFFLINE або PAUSED")
+	}
+	if err := validateDeviceProxy(&upd); err != nil {
+		return AndroidDevice{}, err
 	}
 
 	ts := FormatTime(now)
@@ -330,9 +336,10 @@ func (s *Store) UpdateDeviceMeta(ctx context.Context, id string, upd DeviceMetaU
 		_, err := conn.ExecContext(ctx, `
 UPDATE android_devices
 SET label = ?, geo_tag = ?, profile_override = ?, status = ?,
+    proxy_env_key = ?, wifi_proxy_host = ?, wifi_proxy_port = ?,
     last_error = CASE WHEN ? THEN '' ELSE last_error END,
     updated_at = ?
-WHERE id = ?`, upd.Label, upd.GeoTag, upd.ProfileOverride, nextStatus, clearErr, ts, id)
+WHERE id = ?`, upd.Label, upd.GeoTag, upd.ProfileOverride, nextStatus, upd.ProxyEnvKey, upd.WiFiProxyHost, upd.WiFiProxyPort, clearErr, ts, id)
 		return err
 	})
 	if err != nil {

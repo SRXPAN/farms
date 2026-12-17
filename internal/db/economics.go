@@ -15,6 +15,7 @@ type ChannelPL struct {
 	Handle      string   `json:"handle"`
 	Platform    string   `json:"platform"`
 	Posts       int      `json:"posts"`
+	Views       int64    `json:"views"`
 	CTA         int      `json:"cta"`
 	Tracked     int      `json:"tracked"`
 	Clicks      int64    `json:"clicks"`
@@ -22,6 +23,7 @@ type ChannelPL struct {
 	Refunds     int      `json:"refunds"`
 	CPA         int64    `json:"cpa_cents"`
 	Payout      int64    `json:"payout_cents"`
+	RPM         *float64 `json:"rpm_usd"`
 	Proxy       *int64   `json:"proxy_cents"`
 	Fixed       *int64   `json:"fixed_cents"`
 	API         int64    `json:"api_micro"`
@@ -92,6 +94,10 @@ const channelReport = `WITH
  public AS (SELECT * FROM publications WHERE status='PUBLISHED' AND studio_visibility='public' AND published_at<?2),
  pub AS (SELECT account_id,count(*) posts,sum(ps.cta) cta,count(redirect_slug) tracked
   FROM public p JOIN publication_snapshot ps ON ps.publication_id=p.id WHERE published_at>=?1 GROUP BY account_id),
+ pub_views AS (SELECT p.account_id,sum(m.views) views
+  FROM public p JOIN publication_metrics m ON m.id=(SELECT id FROM publication_metrics pm
+   WHERE pm.publication_id=p.id AND pm.views IS NOT NULL ORDER BY pm.collected_at DESC,pm.id DESC LIMIT 1)
+  WHERE p.published_at>=?1 GROUP BY p.account_id),
  lag AS (SELECT account_id,count(*) stale FROM public p LEFT JOIN tracker_cursor t ON t.origin=p.tracker_origin
   WHERE redirect_slug IS NOT NULL AND (t.synced_at IS NULL OR t.synced_at<?4 OR t.incomplete=1 OR t.synced_at<p.published_at)
   GROUP BY account_id),
@@ -103,11 +109,11 @@ const channelReport = `WITH
  costs AS (SELECT account_id,sum(amount_micro) api,sum(amount_micro IS NULL) missing FROM usage_share u
   JOIN llm_usage l ON l.id=u.usage_id WHERE at>=?1 AND at<?2 GROUP BY account_id),
  payouts AS (SELECT account_id,sum(cents) revenue FROM platform_revenue WHERE month=?3 GROUP BY account_id)
- SELECT a.id,a.platform,a.handle,coalesce(posts,0),coalesce(cta,0),coalesce(tracked,0),coalesce(clicks,0),
+ SELECT a.id,a.platform,a.handle,coalesce(posts,0),coalesce(pub_views.views,0),coalesce(cta,0),coalesce(tracked,0),coalesce(clicks,0),
  coalesce(sales,0),coalesce(refunds,0),coalesce(cents,0),coalesce(revenue,0),r.proxy_cents,r.fixed_cents,
  coalesce(api,0),coalesce(missing,0),coalesce(stale,0)
  FROM platform_accounts a
- LEFT JOIN pub ON pub.account_id=a.id LEFT JOIN cash ON cash.account_id=a.id LEFT JOIN lag ON lag.account_id=a.id
+ LEFT JOIN pub ON pub.account_id=a.id LEFT JOIN pub_views ON pub_views.account_id=a.id LEFT JOIN cash ON cash.account_id=a.id LEFT JOIN lag ON lag.account_id=a.id
  LEFT JOIN costs ON costs.account_id=a.id LEFT JOIN payouts ON payouts.account_id=a.id
  LEFT JOIN account_rates r ON r.account_id=a.id AND r.month=(SELECT max(month) FROM account_rates WHERE account_id=a.id AND month<=?3)
  WHERE a.created_at<?2 OR posts>0 OR costs.account_id IS NOT NULL OR revenue IS NOT NULL OR cents IS NOT NULL
@@ -151,8 +157,12 @@ func (s *Store) Economics(ctx context.Context, month string, now time.Time) (Eco
 	defer rows.Close()
 	for rows.Next() {
 		var a ChannelPL
-		if err := rows.Scan(&a.ID, &a.Platform, &a.Handle, &a.Posts, &a.CTA, &a.Tracked, &a.Clicks, &a.Conversions, &a.Refunds, &a.CPA, &a.Payout, &a.Proxy, &a.Fixed, &a.API, &a.Unknown, &a.Stale); err != nil {
+		if err := rows.Scan(&a.ID, &a.Platform, &a.Handle, &a.Posts, &a.Views, &a.CTA, &a.Tracked, &a.Clicks, &a.Conversions, &a.Refunds, &a.CPA, &a.Payout, &a.Proxy, &a.Fixed, &a.API, &a.Unknown, &a.Stale); err != nil {
 			return out, err
+		}
+		if a.Views > 0 {
+			rpm := float64(a.CPA+a.Payout) * 10.0 / float64(a.Views)
+			a.RPM = &rpm
 		}
 		if a.Proxy != nil && a.Fixed != nil && a.Unknown == 0 && a.Stale == 0 && out.Unmatched == 0 {
 			cost := (*a.Proxy+*a.Fixed)*10000 + a.API

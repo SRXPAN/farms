@@ -17,6 +17,7 @@ _SAFE_PACKAGE_RE = re.compile(r"^[A-Za-z][A-Za-z0-9_]*(\.[A-Za-z][A-Za-z0-9_]*)+
 _REMOTE_FARM_DIR = "/sdcard/Movies/Farm"
 _ADB_KEYBOARD = "com.android.adbkeyboard/.AdbIME"
 _IME_RE = re.compile(r"^[A-Za-z0-9_.]+/[A-Za-z0-9_.]+$")
+HOST_PORT_RE = re.compile(r"^[A-Za-z0-9._-]{1,253}:[0-9]{1,5}$")
 
 
 class AdbError(RuntimeError):
@@ -45,6 +46,16 @@ def validate_package(package: str) -> str:
     if not p or not _SAFE_PACKAGE_RE.match(p):
         raise AdbError(f"некоректний Android package: {package!r}")
     return p
+
+
+def validate_host_port(host_port: str) -> str:
+    if not HOST_PORT_RE.fullmatch(host_port):
+        raise AdbError(f"некоректний host:port проксі: {host_port!r}")
+    host, port_str = host_port.rsplit(":", 1)
+    port = int(port_str)
+    if host.startswith("-") or not (1 <= port <= 65535):
+        raise AdbError(f"некоректний порт проксі: {host_port!r}")
+    return host_port
 
 
 def _default_run(argv: list[str], timeout: int) -> CommandResult:
@@ -308,3 +319,29 @@ class AdbClient:
             part.write_text(xml_text, encoding="utf-8")
             os.replace(part, dest_xml)
         return xml_text
+
+    def set_wifi_proxy(self, serial: str, host_port: str) -> None:
+        hp = validate_host_port(host_port)
+        self._shell(serial, "settings", "put", "global", "http_proxy", hp)
+
+    def clear_wifi_proxy(self, serial: str) -> None:
+        self._shell(serial, "settings", "put", "global", "http_proxy", ":0")
+
+
+def set_wifi_proxy(
+    serial: str,
+    host_port: str,
+    adb_bin: str = "adb",
+    *,
+    client: AdbClient | None = None,
+) -> None:
+    (client or AdbClient(adb_bin)).set_wifi_proxy(serial, host_port)
+
+
+def clear_wifi_proxy(
+    serial: str,
+    adb_bin: str = "adb",
+    *,
+    client: AdbClient | None = None,
+) -> None:
+    (client or AdbClient(adb_bin)).clear_wifi_proxy(serial)

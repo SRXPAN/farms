@@ -250,6 +250,13 @@
 - **Субтитри.** Репліки розділяються на межах сцен, речень і пауз від 500 мс. Якщо залишається п’ять слів, вони діляться на групи з трьох і двох. Тривалості `\kf` враховують проміжки між словами до початку наступного слова в групі.
 - **Етап 1 (`0014_f1_content_upgrades.sql`):** `YTDLP_POT_PROVIDER_URL` для HTTP PO-token (`bgutil`, із graceful fallback без нього), крос-брендові перцептуальні хеші `dhash`/`phash` (`Hamming <= 6` у `InsertTopicShots`), `auto_draft` на фідах, а також per-brand перемикачі для Silero VAD ONNX CPU pause trim, `rembg` ONNX CPU overlays і OpenCV YuNet smart crop.
 
+### 5.11. M3+F2 · Монетизація, реплікація хітів, Bio-сторінки та sing-box
+
+- **QC-gated CTA слоти (`0015_m3_f2_monetize_scale.sql`, `internal/db/monetization.go`, `quality.go`):** `saveCTA` фіксує `cta_rotate` і UTM-посилання без інкременту `brands.cta_slot`; `PolicyFor` рахує `b.cta_slot` плюс in-flight варіанти (`MUTATED|RENDERING|RENDERED|VALIDATING`), щоб паралельні сценарії не дублювали слот; `CompleteVariantQC` інкрементує `brands.cta_slot` і ставить `cta_slot_counted=1` лише при `qc_status='PASSED'` (провал QC не спалює слот).
+- **Реплікація хітів (`internal/db/replication.go`):** `replication_rules` і `variant_replications` (ключ `(source_publication_id, target_brand_id)`) дозволяють виявляти публічні хіти (`ListPublicHits` за `24h`/`72h` когортами або останніми переглядами) і клонувати їх у цільовий бренд іншою мовою.
+- **Bio-офери та RPM (`internal/db/offers.go`, `economics.go`):** `brand_offers` зберігає структуровані `https://`-офери для BioPage (без облікових даних у URL, заголовок `<= 80` символів, сортування `sort_order`). `ChannelPL` у `Economics` додає `views` і розрахунок `rpm_usd` (`(CPA + Payout) * 10 / Views`).
+- **Android `sing-box` проксі (`internal/config/singbox.go`, `internal/db/devices_proxy.go`):** `android_devices` отримує `proxy_env_key`, `wifi_proxy_host` і `wifi_proxy_port`; `.env` додає `SINGBOX_PATH`, `SINGBOX_BIND_HOST` (дефолт `127.0.0.1`), `SINGBOX_PORT_BASE` (дефолт `18100`, діапазон `1024..60000`), а також опційні аліаси `TRACKER_API_URL` / `TRACKER_API_TOKEN`.
+
 Для перевірки M2+ з кореня проєкту запустіть у PowerShell команди нижче. Потрібні середовища адаптерів, FFmpeg, англійський Piper та обидва файли Kokoro. Змінна `FARMS_KOKORO_DIR` задає абсолютний шлях до окремої папки з вагами лише для тесту. Без неї використовується `tools/models/kokoro/`. Відео й накладка створюються в тимчасовому каталозі без робочої БД. Тест використовує `libx264`, а за наявності `$env:FFMPEG_ENCODER = 'h264_amf'` вимагає апаратного кодування без переходу на CPU.
 
 ```powershell

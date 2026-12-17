@@ -63,7 +63,8 @@ func (s *Store) SetTopicPolicy(ctx context.Context, id string, p monetize.Policy
 }
 
 const policyColumns = `coalesce(t.target_duration_preset,b.target_duration_preset),
- coalesce(t.cta_rotation_mode,b.cta_rotation_mode),coalesce(t.auto_approve_policy,b.auto_approve_policy),b.cta_slot`
+ coalesce(t.cta_rotation_mode,b.cta_rotation_mode),coalesce(t.auto_approve_policy,b.auto_approve_policy),
+ b.cta_slot + (SELECT COUNT(*) FROM variants v WHERE v.brand_id=b.id AND v.cta_rotate=1 AND v.cta_slot_counted=0 AND v.status IN ('MUTATED','RENDERING','RENDERED','VALIDATING'))`
 
 // PolicyFor resolves topic overrides over the brand defaults. Donor videos have no topic.
 func (s *Store) PolicyFor(ctx context.Context, brandID, topicID string) (BrandPolicy, error) {
@@ -80,14 +81,22 @@ func (s *Store) VariantPreset(ctx context.Context, id string) (monetize.Preset, 
 	return monetize.PresetFor(preset), err
 }
 
-// saveCTA takes the rotation slot and records the decision inside the caller's transaction.
+// saveCTA takes the rotation slot and records the decision inside the caller's transaction
+// without incrementing brands.cta_slot until QC passes.
 func saveCTA(ctx context.Context, c *sql.Conn, variantID, brandID string, cta VideoCTA) error {
 	if cta.Rotate {
-		res, err := c.ExecContext(ctx, "UPDATE brands SET cta_slot=cta_slot+1 WHERE id=? AND cta_slot=?", brandID, cta.Slot)
+		var expected int
+		err := c.QueryRowContext(ctx, `
+SELECT b.cta_slot + (
+    SELECT COUNT(*) FROM variants v
+    WHERE v.brand_id = b.id AND v.id != ? AND v.cta_rotate = 1 AND v.cta_slot_counted = 0
+      AND v.status IN ('MUTATED','RENDERING','RENDERED','VALIDATING')
+)
+FROM brands b WHERE b.id = ?`, variantID, brandID).Scan(&expected)
 		if err != nil {
 			return err
 		}
-		if n, _ := res.RowsAffected(); n != 1 {
+		if expected != cta.Slot {
 			return errors.New("слот ротації CTA вже зайнято, повторіть генерацію")
 		}
 	}
@@ -98,6 +107,6 @@ func saveCTA(ctx context.Context, c *sql.Conn, variantID, brandID string, cta Vi
 			return err
 		}
 	}
-	_, err := c.ExecContext(ctx, "UPDATE variants SET cta_applied=?,resolved_offer_url=? WHERE id=?", cta.Applied, link, variantID)
+	_, err := c.ExecContext(ctx, "UPDATE variants SET cta_rotate=?,cta_applied=?,resolved_offer_url=? WHERE id=?", cta.Rotate, cta.Applied, link, variantID)
 	return err
 }

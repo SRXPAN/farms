@@ -13,7 +13,8 @@ from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field
 
-from adb_client import AdbClient, AdbError
+import adb_client
+from adb_client import AdbClient, AdbError, validate_serial
 from flow_runner import HardwarePauseError, dump_ui_calibration, run_publish_flow
 from screen import ActionRequiredError
 
@@ -26,8 +27,9 @@ def force_utf8_stdio() -> None:
 
 class Payload(BaseModel):
     model_config = ConfigDict(extra="forbid")
-    action: Literal["scan", "health", "dump_ui", "publish"]
+    action: Literal["scan", "health", "dump_ui", "publish", "set_proxy", "clear_proxy"]
     serial: str = ""
+    host_port: str = ""
     platform: Literal["youtube", "tiktok", "instagram", ""] = ""
     app_package: str = ""
     visibility: Literal["private", "unlisted", "draft", "public"] = "private"
@@ -103,6 +105,18 @@ def execute(req: Request, emit, adb: AdbClient | None = None) -> dict:
     if p.action == "dump_ui":
         event("Зняття скріншота та UIAutomator XML", 50)
         return dump_ui_calibration(client, p.serial, logs_dir)
+
+    if p.action == "set_proxy":
+        serial = validate_serial(p.serial)
+        event("Налаштування Wi-Fi проксі на пристрої", 50)
+        adb_client.set_wifi_proxy(serial, p.host_port, client.adb_bin, client=client)
+        return {"status": "OK", "serial": serial, "host_port": p.host_port}
+
+    if p.action == "clear_proxy":
+        serial = validate_serial(p.serial)
+        event("Скидання Wi-Fi проксі на пристрої", 50)
+        adb_client.clear_wifi_proxy(serial, client.adb_bin, client=client)
+        return {"status": "OK", "serial": serial}
 
     if p.action == "publish":
         if not p.platform or not p.app_package:

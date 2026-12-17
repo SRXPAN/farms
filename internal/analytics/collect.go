@@ -34,10 +34,14 @@ type Collector struct {
 	Config     config.Config
 	Bot        shield.Alerts
 	fetch      func(context.Context, string, string) (map[string]any, error)
+	fetchProxy func(context.Context, string, string, string) (map[string]any, error)
 	next       time.Time
 }
 
 func (c *Collector) read(ctx context.Context, mode, raw, proxy string) (map[string]any, error) {
+	if c.fetchProxy != nil {
+		return c.fetchProxy(ctx, mode, raw, proxy)
+	}
 	if c.fetch != nil {
 		return c.fetch(ctx, mode, raw)
 	}

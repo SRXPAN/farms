@@ -54,13 +54,36 @@
     }
   };
 
+  function cloneDrawer(hit) {
+    const targets = (D.brands || []).filter(b => b.id !== hit.brand_id && b.status === 'ACTIVE');
+    if (!targets.length) return FW.toast('Додайте інший активний бренд', 'bad');
+    FW.form(FW.drawer('Клонувати хіт'), 'Клонувати', async data => {
+      const res = await FW.send('replication/clone', { source_publication_id: hit.publication_id, target_brand_id: data.target_brand_id });
+      FW.toast(res?.reused ? 'Клон уже існує' : 'Хіт клоновано');
+    }, FW.field('Цільовий бренд', FW.select('target_brand_id', targets.map(b => [b.id, `${b.name} (${FW.label(b.language)})`]), targets[0].id, { required: true })));
+  }
+
   // Only the totals. Charts, money and tables live in the Analytics mode.
   FW.inspectors.analytics = {
     actions: () => [primary('Відкрити аналітику', () => FW.go('analytics'), 'chart')],
-    body() {
+    async body() {
       const videos = (D.analytics?.videos || []).filter(v => FW.inBrand(v.brand_id));
       const total = (key, known = v => v[key] != null) => videos.some(known) ? FW.num(FW.sum(videos.filter(known), key)) : null;
-      return [section('', FW.values({ Публікації: videos.length, Перегляди: total('views'), Кліки: total('clicks', v => v.clicks_known) }))];
+      const repData = await FW.get('replication/hits').catch(() => ({ hits: [], replications: [] }));
+      const brandHits = (repData?.hits || []).filter(h => FW.inBrand(h.brand_id));
+      const hitIDs = new Set(brandHits.map(h => h.publication_id));
+      const hits = brandHits.slice(0, 6);
+      const reps = (repData?.replications || []).filter(r => !FW.brand || r.target_brand_id === FW.brand || hitIDs.has(r.source_publication_id));
+      const canClone = hit => (D.brands || []).some(b => b.id !== hit.brand_id && b.status === 'ACTIVE');
+      const repBadge = r => r.status === 'CREATED' ? FW.pill('Створено', 'ok') : FW.badge(r.status, null, { title: r.error_reason ? FW.human(r.error_reason) : '' });
+      return [
+        section('', FW.values({ Публікації: videos.length, Перегляди: total('views'), Кліки: total('clicks', v => v.clicks_known) })),
+        section('Хіти', hits.length ? lines(hits.map(h => line(h.platform, h.angle_title || h.brand_name,
+          [h.brand_name, FW.num(h.views) + ' · ' + (h.age_hours ?? 0) + 'г'].join(' · '),
+          btn('Клонувати', () => cloneDrawer(h), null, 'small', { disabled: !canClone(h) })))) : FW.none()),
+        reps.length > 0 && FW.detail('Клони · ' + reps.length, lines(reps.map(r =>
+          line(null, FW.brandName(r.target_brand_id), FW.label(r.target_language, r.target_language), repBadge(r)))))
+      ];
     }
   };
 })();

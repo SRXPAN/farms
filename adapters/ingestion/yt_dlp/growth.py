@@ -13,7 +13,15 @@ def extract(mode, url, run):
         if proc.returncode:
             raise ValueError("metadata unavailable")
         info = json.loads(proc.stdout)
-        return {k: info.get(k) for k in ("view_count", "like_count", "comment_count")}
+        if not isinstance(info, dict):
+            raise ValueError("metadata unavailable")
+        out = {}
+        for k in ("view_count", "like_count", "comment_count"):
+            val = info.get(k)
+            if val is not None and (isinstance(val, bool) or not isinstance(val, int) or val < 0):
+                raise ValueError(f"invalid {k}")
+            out[k] = val
+        return out
 
     proc = run(
         [
@@ -32,7 +40,7 @@ def extract(mode, url, run):
     if proc.returncode:
         raise ValueError("channel unavailable")
     items = []
-    for row in json.loads(proc.stdout).get("entries", [])[:10]:
+    for row in (json.loads(proc.stdout).get("entries") or [])[:10]:
         if not row or row.get("live_status") in ("is_live", "is_upcoming"):
             continue
         key = str(row.get("id", ""))

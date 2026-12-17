@@ -59,11 +59,12 @@
     const { profit, income, cost } = FW.finances(report);
     const accounts = report.accounts || [];
     const rows = accounts.map(a => [box('table-name', FW.icon(a.platform, 16), el('span', { class: 'ellipsis' }, a.handle)), num(a.posts), num(a.clicks), num(a.conversions), usd(a.cpa_cents + a.payout_cents),
+      a.rpm_usd == null ? '—' : usd(Math.round(a.rpm_usd * 100)),
       a.proxy_cents == null || a.fixed_cents == null ? '—' : usd(a.proxy_cents + a.fixed_cents), usd(a.api_micro, 1e6), usd(a.profit_micro, 1e6), a.roi == null ? '—' : num(a.roi) + '%',
       box('table-actions', btn('Витрати', () => costsForm(a, report.month, reload), null, 'small'), btn('Виплата', () => payoutForm(a, report.month, reload), null, 'small'))]);
     const body = box('stack sections', ...[
       box('stats', stat('Дохід', FW.money(income)), stat('Витрати', FW.money(cost)), stat('Прибуток', FW.money(profit)), stat('ШІ', usd(report.api_micro, 1e6))),
-      rows.length ? FW.table(['Канал', 'Відео', 'Кліки', 'Конверсії', 'Дохід', 'Витрати', 'ШІ', 'Прибуток', 'ROI', ''], rows) : FW.empty('Каналів ще немає'),
+      rows.length ? FW.table(['Канал', 'Відео', 'Кліки', 'Конверсії', 'Дохід', 'RPM', 'Витрати', 'ШІ', 'Прибуток', 'ROI', ''], rows) : FW.empty('Каналів ще немає'),
       report.unknown > 0 && FW.detail('Виклики без ціни · ' + num(report.unknown), FW.lines((report.unpriced || []).map(u =>
         FW.line(null, u.model, date(u.at), btn('Вказати', () => settleForm(u, report.month, reload), null, 'small'))))),
       report.last_sync && small('Трекер: ' + FW.when(report.last_sync))].filter(Boolean));

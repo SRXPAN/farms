@@ -1,7 +1,7 @@
 'use strict';
 // Inspector panels of channels, the manual outbox and brands.
 (() => {
-  const { el, btn, primary, badge, lines, line, section, data: D } = FW;
+  const { el, box, row, btn, primary, badge, lines, line, section, data: D } = FW;
   const ORDER = ['ACTION_REQUIRED', 'NEEDS_HUMAN', 'FAILED', 'PUBLISHING', 'EXPORTED', 'SCHEDULED'];
 
   function queue(accounts) {
@@ -50,15 +50,50 @@
   };
 
   // ---------- brands ----------
+  function offerForm(b) {
+    FW.form(FW.drawer('Новий офер'), 'Зберегти', async data => {
+      await FW.send('brands/' + encodeURIComponent(b.id) + '/offers', {
+        title: data.title,
+        url: data.url,
+        badge: data.badge,
+        description: data.description,
+        active: true
+      }, 'Офер додано');
+    },
+    FW.field('Назва', FW.input('title', '', { required: true, maxlength: 80, placeholder: 'VPN зі знижкою' })),
+    FW.field('Посилання', FW.input('url', '', { type: 'url', required: true, pattern: 'https://.+', placeholder: 'https://…' }), 'Лише HTTPS'),
+    FW.field('Мітка', FW.input('badge', '', { maxlength: 24, placeholder: 'ТОП' })),
+    FW.field('Опис', FW.input('description', '', { maxlength: 160 })));
+  }
+
   FW.inspectors.brand = {
     actions: ({ data: b }) => {
       const on = b.status === 'ACTIVE';
       return [btn(on ? 'Пауза' : 'Увімкнути', () => FW.act('brands/' + b.id + '/status', { status: on ? 'PAUSED' : 'ACTIVE' }, on ? 'Бренд на паузі' : 'Бренд увімкнено'), on ? 'pause' : 'play')];
     },
     ids: ({ data: b }) => [b.id, b.slug],
-    body: ({ data: b }) => [section('Нові відео', FW.policyEditor('brands', b)),
-      section('Параметри', FW.values({ Країна: b.market_country, 'Часовий пояс': b.target_timezone, Стиль: b.persona_prompt, Заклик: b.cta_text,
-        Посилання: b.offer_url && FW.link(b.offer_url, 'Відкрити') }))]
+    async body({ data: b }) {
+      const res = await FW.get('brands/' + encodeURIComponent(b.id) + '/offers').catch(() => ({ offers: [] }));
+      const offers = res?.offers || [];
+      const offerLine = o => line(null,
+        box('stack-tight', FW.link(o.url, o.title) || el('strong', { class: 'ellipsis' }, o.title),
+          [o.badge, o.description].filter(Boolean).length ? FW.small([o.badge, o.description].filter(Boolean).join(' · ')) : null),
+        null,
+        FW.ib('Видалити', 'trash', async () => {
+          if (await FW.confirm('Видалити офер?', o.title, 'Видалити', true)) {
+            await FW.act('brands/' + encodeURIComponent(b.id) + '/offers/' + encodeURIComponent(o.id), undefined, 'Офер видалено', 'DELETE');
+          }
+        }, 'small'));
+      return [
+        section('Нові відео', FW.policyEditor('brands', b)),
+        section(box('split', el('h3', {}, 'Офери (Bio)'), row(
+          btn('Додати', () => offerForm(b), 'plus', 'small'),
+          btn('Зібрати Bio', () => FW.act('brands/' + encodeURIComponent(b.id) + '/biopage/build', {}, 'Bio-сторінку зібрано'), null, 'small'))),
+          offers.length ? lines(offers.map(offerLine)) : FW.none()),
+        section('Параметри', FW.values({ Країна: b.market_country, 'Часовий пояс': b.target_timezone, Стиль: b.persona_prompt, Заклик: b.cta_text,
+          Посилання: b.offer_url && FW.link(b.offer_url, 'Відкрити') }))
+      ];
+    }
   };
   FW.inspectors.brands = {
     actions: () => [primary('Новий бренд', () => FW.brandForm(), 'plus')],

@@ -63,3 +63,40 @@ test('batches are bounded without skipped events', async ()=>{
   assert.equal(b.events.length,3)
   assert.equal(b.more,false)
 })
+
+test('event_id alias and postback status validation and persistence', async ()=>{
+  const send = fixture()
+  const r = await send(url)
+  assert.equal(r.status,302)
+  const clickId = new URL(r.headers.get('Location')).searchParams.get('subid')
+  const post = body => send('/postback',partner,{click_id:clickId,currency:'USD',amount_cents:1200,...body})
+
+  // Reject mismatched or unknown status values.
+  assert.equal((await post({kind:'conversion',event_id:'evt-bad-1',status:'refund'})).status,400)
+  assert.equal((await post({kind:'conversion',event_id:'evt-bad-2',status:'bogus'})).status,400)
+  assert.equal((await post({kind:'conversion',event_id:'evt-bad-3',status:123})).status,400)
+
+  // Support event_id alias + pending/approved/paid conversion statuses, plus default approved.
+  assert.equal((await post({kind:'conversion',event_id:'evt-pending',status:'pending'})).status,200)
+  assert.equal((await post({kind:'conversion',event_id:'evt-paid',status:'paid'})).status,200)
+  assert.equal((await post({kind:'conversion',event_id:'evt-default'})).status,200)
+  // Replay with identical event_id and status succeeds; mismatched status conflicts.
+  assert.equal((await post({kind:'conversion',event_id:'evt-pending',status:'pending'})).status,200)
+  assert.equal((await post({kind:'conversion',event_id:'evt-pending',status:'approved'})).status,409)
+
+  // Refund enforces status='refund' when provided and defaults to 'refund'.
+  assert.equal((await post({kind:'refund',event_id:'evt-paid',status:'approved'})).status,400)
+  assert.equal((await post({kind:'refund',event_id:'evt-paid',status:'refund'})).status,200)
+  assert.equal((await post({kind:'refund',event_id:'evt-default'})).status,200)
+
+  const page = await (await send('/events?after=0',pull)).json()
+  assert.deepEqual(page.events.map(e=>[e.kind,e.status]),[
+    ['click','approved'],
+    ['conversion','pending'],
+    ['conversion','paid'],
+    ['conversion','approved'],
+    ['refund','refund'],
+    ['refund','refund'],
+  ])
+  assert.equal(JSON.stringify(page).includes('evt-pending'),false)
+})

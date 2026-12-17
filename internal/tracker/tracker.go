@@ -34,18 +34,34 @@ type Client struct {
 var keyPattern = regexp.MustCompile("^[!-~]{32,256}$")
 var errConfig = errors.New("tracker: перевірте HTTPS origin, два різні ключі та режим підпису")
 
+// New constructs a tracker Client from config.
+//
+// Supported keys:
+//   - TRACKER_ORIGIN (alias: TRACKER_API_URL): HTTPS origin without path or credentials
+//   - TRACKER_PULL_TOKEN (alias: TRACKER_API_TOKEN): Bearer token for /events pulls
+//   - TRACKER_SIGNING_SECRET: optional for pull-only setups; required to sign /r/... redirect URLs.
+//     When set, it must match keyPattern and differ from TRACKER_PULL_TOKEN/TRACKER_API_TOKEN.
+//   - TRACKER_APPEND_CAPTION: "true" or "false"
 func New(c config.Config) (Client, error) {
 	var t Client
 	raw, _ := c.LookupSecret("TRACKER_ORIGIN")
+	if raw == "" {
+		raw, _ = c.LookupSecret("TRACKER_API_URL")
+	}
 	t.sign, _ = c.LookupSecret("TRACKER_SIGNING_SECRET")
 	t.token, _ = c.LookupSecret("TRACKER_PULL_TOKEN")
+	if t.token == "" {
+		t.token, _ = c.LookupSecret("TRACKER_API_TOKEN")
+	}
 	caption, _ := c.LookupSecret("TRACKER_APPEND_CAPTION")
 	if raw == "" && t.sign == "" && t.token == "" && caption != "true" {
 		return t, nil
 	}
 	u, err := url.Parse(raw)
 	if err != nil || u.Scheme != "https" || u.Hostname() == "" || u.User != nil || strings.TrimSuffix(raw, "/") != "https://"+u.Host ||
-		!keyPattern.MatchString(t.sign) || !keyPattern.MatchString(t.token) || t.sign == t.token || caption != "" && caption != "true" && caption != "false" {
+		!keyPattern.MatchString(t.token) ||
+		(t.sign != "" && (!keyPattern.MatchString(t.sign) || t.sign == t.token)) ||
+		caption != "" && caption != "true" && caption != "false" {
 		return Client{}, errConfig
 	}
 	t.Origin = "https://" + strings.ToLower(u.Host)
@@ -62,7 +78,7 @@ func (t Client) signLink(brand, platform, slug, offer string) string {
 
 // Do not redirect a previously rendered CTA to a different offer after a brand edit.
 func (t Client) Attach(p *db.Publication, brand, offer, resolved string) error {
-	if t.Origin == "" || resolved == "" {
+	if t.Origin == "" || t.sign == "" || resolved == "" {
 		return nil
 	}
 	u, err := url.Parse(offer)
@@ -82,73 +98,56 @@ func (t Client) Attach(p *db.Publication, brand, offer, resolved string) error {
 	p.RedirectSlug = &slug
 	p.TrackerOrigin = t.Origin
 	p.TrackingURL = t.signLink(brand, p.Platform, slug, offer)
-	if t.appendCaption {
+	// YouTube Shorts descriptions do not make URLs clickable; keep TrackingURL for BioPage/channel links only.
+	if t.appendCaption && p.Platform != "youtube" {
 		p.CaptionText = strings.TrimSpace(p.CaptionText + "\n" + p.TrackingURL)
 	}
 	return nil
 }
 
+type wireEvent struct {
+	db.TrackerEvent
+	Status string `json:"status,omitempty"`
+}
+
+type wirePage struct {
+	Events []wireEvent `json:"events"`
+	More   *bool       `json:"more"`
+}
+
 type page struct {
-	Events []db.TrackerEvent `json:"events"`
-	More   *bool             `json:"more"`
+	Events []db.TrackerEvent
+	More   bool
 }
 
 func (t Client) read(ctx context.Context, seq int64) (page, error) {
-	var p page
+	var wp wirePage
 	client := http.Client{Timeout: 12 * time.Second, Transport: t.transport, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
 	req, err := http.NewRequestWithContext(ctx, "GET", fmt.Sprintf("%s/events?after=%d", t.Origin, seq), nil)
 	if err != nil {
-		return p, errConfig
+		return page{}, errConfig
 	}
 	req.Header.Set("Authorization", "Bearer "+t.token)
 	resp, err := client.Do(req)
 	if err != nil {
-		return p, fmt.Errorf("tracker: немає зв’язку")
+		return page{}, fmt.Errorf("tracker: немає зв’язку")
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode != 200 {
-		return p, fmt.Errorf("tracker HTTP %d", resp.StatusCode)
+		return page{}, fmt.Errorf("tracker HTTP %d", resp.StatusCode)
 	}
 	body, err := io.ReadAll(io.LimitReader(resp.Body, 65537))
 	if err != nil || len(body) > 65536 {
-		return p, fmt.Errorf("tracker: некоректна відповідь")
+		return page{}, fmt.Errorf("tracker: некоректна відповідь")
 	}
 	dec := json.NewDecoder(bytes.NewReader(body))
 	dec.DisallowUnknownFields()
-	if dec.Decode(&p) != nil || dec.Decode(&struct{}{}) != io.EOF || p.Events == nil || p.More == nil {
+	if dec.Decode(&wp) != nil || dec.Decode(&struct{}{}) != io.EOF || wp.Events == nil || wp.More == nil {
 		return page{}, fmt.Errorf("tracker: некоректна сторінка")
 	}
+	p := page{Events: make([]db.TrackerEvent, len(wp.Events)), More: *wp.More}
+	for i, ev := range wp.Events {
+		p.Events[i] = ev.TrackerEvent
+	}
 	return p, nil
-}
-
-func (t Client) Sync(ctx context.Context, s *db.Store) (err error) {
-	if t.Origin == "" {
-		return nil
-	}
-	ctx, cancel := context.WithTimeout(ctx, 60*time.Second)
-	defer cancel()
-	defer func() {
-		if err != nil {
-			recovery, done := context.WithTimeout(context.WithoutCancel(ctx), 3*time.Second)
-			defer done()
-			err = errors.Join(err, s.TrackerFailed(recovery, t.Origin))
-		}
-	}()
-	for i := 0; i < 50; i++ {
-		after, err := s.TrackerCursor(ctx, t.Origin)
-		if err != nil {
-			return err
-		}
-		p, err := t.read(ctx, after)
-		if err != nil {
-			return err
-		}
-		if err = s.MirrorPage(ctx, t.Origin, after, p.Events, *p.More, time.Now()); err != nil {
-			return err
-		}
-		if !*p.More {
-			return nil
-		}
-	}
-	return errors.New("tracker: понад 5000 подій, потрібен наступний збір")
 }

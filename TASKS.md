@@ -187,6 +187,12 @@
 - [ ] Міграція `migrations/0014_f1_content_upgrades.sql`: `topic_shots.dhash`/`phash` з частковими індексами, `brand_feeds.auto_draft` і медіа-перемикачі бренду (`vad_trim_enabled`, `music_enabled`, `memes_enabled`, `overlays_enabled`).
 - [ ] Конфіг і allowlist `YTDLP_POT_PROVIDER_URL` (`bgutil` + graceful fallback), крос-брендова перцептуальна дедуплікація шотів (`Hamming <= 6`), Silero VAD ONNX CPU pause trim, `rembg` ONNX CPU overlays і OpenCV YuNet smart crop.
 
+## Етап 2 (M3 + F2) · Монетизація, реплікація, BioPage і sing-box
+- [x] Міграція `migrations/0015_m3_f2_monetize_scale.sql`: `variants.cta_rotate`/`cta_slot_counted`, `replication_rules`, `variant_replications`, `brand_offers`, `android_devices` (`proxy_env_key`, `wifi_proxy_host`, `wifi_proxy_port`).
+- [x] Конфіг і валідація `SINGBOX_PATH`/`SINGBOX_BIND_HOST`/`SINGBOX_PORT_BASE` (`internal/config/singbox.go`), аліаси `TRACKER_API_URL`/`TRACKER_API_TOKEN` у `.env.example`.
+- [x] QC-gated ротація CTA (`PolicyFor`, `saveCTA`, `CompleteVariantQC`), `Views`/`RPM` у `Economics`, репозиторії `replication.go`, `offers.go` і `devices_proxy.go`.
+- [ ] Пайплайн реплікації хітів, BioPage + offers UI/API, інтеграція `sing-box` шлюзу та `factory doctor` (Phase 2B).
+
 ## Майбутні фази (орієнтир — не реалізувати до відкриття фази)
 Детальні специфікації — у [`docs/future_phases.md`](docs/future_phases.md); читати лише при відкритті відповідної фази.
 - Поза відкритим блоком залишаються Keep-Awake, LLM_MAX_RPM, B-roll, повний Triage, Visual Diversity Gate та спліт-скрін.

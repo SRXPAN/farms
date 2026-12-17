@@ -32,6 +32,12 @@ func CacheKey(prompt LoadedPrompt, baseRendered string) string {
 	return prefix + "_" + h
 }
 
+// CacheKeyWithModel computes a deterministic key combining prompt template SHA-256, model ID,
+// and rendered input so outputs from different models never collide on disk.
+func CacheKeyWithModel(prompt LoadedPrompt, model, baseRendered string) string {
+	return CacheKey(prompt, model+"\n"+baseRendered)
+}
+
 // WriteAtomic writes data to destPath via a .part file + Sync + Rename.
 func WriteAtomic(destPath string, data []byte) error {
 	if err := os.MkdirAll(filepath.Dir(destPath), 0o755); err != nil {

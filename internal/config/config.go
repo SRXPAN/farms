@@ -183,6 +183,9 @@ func (c Config) Validate() []error {
 	if _, err := c.Android(); err != nil {
 		errs = append(errs, err)
 	}
+	if _, err := c.SingBox(); err != nil {
+		errs = append(errs, err)
+	}
 	if _, err := c.PotProviderURL(); err != nil {
 		errs = append(errs, err)
 	}
