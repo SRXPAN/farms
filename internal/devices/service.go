@@ -66,14 +66,24 @@ type PublishRequest struct {
 
 // PublishOutcome summarizes an adb_android publish attempt.
 type PublishOutcome struct {
-	State          string
-	Link           string
-	Screenshot     string
-	XMLPath        string
-	Reason         string
-	HardwarePaused bool
-	BatteryPct     *int
-	TemperatureC   *float64
+	State        string
+	Link         string
+	Screenshot   string
+	XMLPath      string
+	Reason       string
+	RetryAfter   time.Duration // set when nothing was sent, so the slot may simply be repeated later
+	BatteryPct   *int
+	TemperatureC *float64
+}
+
+// Waiting times before the next attempt. A hot or discharged phone needs longer than a busy one.
+const (
+	hardwareRetry = 20 * time.Minute
+	busyRetry     = 5 * time.Minute
+)
+
+func deferred(reason string, after time.Duration) (PublishOutcome, error) {
+	return PublishOutcome{State: "DEFERRED", Reason: reason, RetryAfter: after}, errors.New(reason)
 }
 
 // Scan probes connected ADB devices and synchronizes telemetry in SQLite.
@@ -156,16 +166,20 @@ func (s *Service) Publish(ctx context.Context, req PublishRequest) (PublishOutco
 	}
 	release, err := pools.AcquireOrdered(ctx, orchestrator.ADBDeviceLock(dev.Serial))
 	if err != nil {
-		return PublishOutcome{}, err
+		return deferred("Телефон "+dev.Label+" зайнятий іншою операцією", busyRetry)
 	}
 	defer release()
+	shared, err := s.Store.DeviceChannels(ctx, dev.ID, req.Platform)
+	if err != nil {
+		return PublishOutcome{}, err
+	}
 
 	claimed, err := s.Store.ClaimDeviceBusy(ctx, dev.ID, now)
 	if err != nil {
 		return PublishOutcome{}, err
 	}
 	if !claimed {
-		return PublishOutcome{}, fmt.Errorf("пристрій %s (%s) недоступний або зайнятий", dev.Label, dev.Status)
+		return deferred("Телефон "+dev.Label+" зайнятий або не на зв'язку", busyRetry)
 	}
 	released := false
 	defer func() {
@@ -184,6 +198,7 @@ func (s *Service) Publish(ctx context.Context, req PublishRequest) (PublishOutco
 		"title":            req.Title,
 		"description":      req.Description,
 		"expected_handle":  req.AccountHandle,
+		"require_profile":  shared > 1,
 		"profile_override": dev.ProfileOverride,
 		"profiles_dir":     filepath.Join(root, "config", "android_profiles"),
 		"logs_dir":         filepath.Join(root, "logs", "devices"),
@@ -211,20 +226,21 @@ func (s *Service) Publish(ctx context.Context, req PublishRequest) (PublishOutco
 		reason = "Перевірте видимість на пристрої"
 	}
 
-	if status == "HARDWARE_PAUSED" {
-		if reason == "" {
-			reason = "Пристрій тимчасово призупинено через батарею або температуру"
+	// Both states are reported before the upload starts: the post does not exist anywhere yet.
+	if status == "HARDWARE_PAUSED" || status == "OFFLINE" {
+		next, title, wait := "ONLINE", "HARDWARE PAUSE", hardwareRetry
+		if status == "OFFLINE" {
+			next, title, wait = "OFFLINE", "OFFLINE", busyRetry
 		}
-		_ = s.Store.ReleaseDeviceFromBusy(context.WithoutCancel(ctx), dev.ID, "ONLINE", reason, "", bat, tempC, now)
+		if reason == "" {
+			reason = "Телефон тимчасово недоступний"
+		}
+		_ = s.Store.ReleaseDeviceFromBusy(context.WithoutCancel(ctx), dev.ID, next, reason, "", bat, tempC, now)
 		released = true
-		s.notify(ctx, "device:"+dev.Serial, fmt.Sprintf("HARDWARE PAUSE · %s (%s)\n%s", dev.Label, dev.Serial, reason))
-		return PublishOutcome{
-			State:          "HARDWARE_PAUSED",
-			Reason:         reason,
-			HardwarePaused: true,
-			BatteryPct:     bat,
-			TemperatureC:   tempC,
-		}, errors.New(reason)
+		s.notify(ctx, "device:"+dev.Serial, fmt.Sprintf("%s · %s (%s)\n%s", title, dev.Label, dev.Serial, reason))
+		outcome, err := deferred(reason, wait)
+		outcome.BatteryPct, outcome.TemperatureC = bat, tempC
+		return outcome, err
 	}
 
 	if runErr != nil || (status != "PUBLISHED" && status != "DRAFT_UPLOADED") {

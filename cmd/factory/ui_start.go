@@ -67,9 +67,16 @@ func uiInstance(root, env, db string, explicitDB bool) string {
 	return fmt.Sprintf("%x", sha256.Sum256([]byte(key+"\x00"+executableDigest())))
 }
 
+type runningUI struct {
+	server.BuildInfo
+	Version   string `json:"version"`
+	Instance  string `json:"workbench_instance"`
+	Migration string `json:"db_migration"`
+}
+
 // Only probe local listeners, without proxies, redirects, cookies or credentials.
 // A response can identify a matching instance but never supplies the browser URL.
-func sameUI(url, id string) bool {
+func probeUI(url string) (info runningUI, ok bool) {
 	client := http.Client{
 		Timeout:       900 * time.Millisecond,
 		Transport:     &http.Transport{DisableKeepAlives: true},
@@ -77,16 +84,45 @@ func sameUI(url, id string) bool {
 	}
 	resp, err := client.Get(url + "api/info")
 	if err != nil {
-		return false
+		return info, false
 	}
 	defer resp.Body.Close()
-	var info struct {
-		server.BuildInfo
-		Version  string `json:"version"`
-		Instance string `json:"workbench_instance"`
+	return info, resp.StatusCode == http.StatusOK && json.NewDecoder(io.LimitReader(resp.Body, 64<<10)).Decode(&info) == nil && info.Version != ""
+}
+
+func sameUI(url, id string) bool {
+	info, ok := probeUI(url)
+	return ok && info.Instance == id && info.Version == Version && info.Commit == server.Build().Commit && executableDigest() != ""
+}
+
+func buildLabel(version string, b server.BuildInfo) string {
+	label := version
+	if b.Commit != "" {
+		label += " · " + b.Commit
 	}
-	return resp.StatusCode == http.StatusOK && json.NewDecoder(io.LimitReader(resp.Body, 64<<10)).Decode(&info) == nil &&
-		info.Instance == id && info.Version == Version && info.Commit == server.Build().Commit && executableDigest() != ""
+	if b.Modified != nil && *b.Modified {
+		label += " (з локальними змінами)"
+	}
+	return label
+}
+
+// findRunningUI explains who owns the scheduler lock: usually an older build in another window.
+func findRunningUI(addr string) string {
+	host, raw, _ := net.SplitHostPort(addr)
+	port, err := strconv.Atoi(raw)
+	if err != nil || port == 0 {
+		return ""
+	}
+	if strings.EqualFold(host, "localhost") {
+		host = "127.0.0.1"
+	}
+	for n := port; n <= min(65535, port+5); n++ {
+		url := "http://" + net.JoinHostPort(host, strconv.Itoa(n)) + "/"
+		if info, ok := probeUI(url); ok {
+			return fmt.Sprintf("Працює %s · %s · БД %s. Ця збірка: %s", url, buildLabel(info.Version, info.BuildInfo), info.Migration, buildLabel(Version, server.Build()))
+		}
+	}
+	return ""
 }
 
 func bindUI(addr, id string, allowFallback bool) (net.Listener, string, error) {

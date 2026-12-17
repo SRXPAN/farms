@@ -179,6 +179,40 @@ func TestBadProxyDoesNotAbortBatch(t *testing.T) {
 	}
 }
 
+func TestUnsupportedVisibilityDoesNotAbortBatch(t *testing.T) {
+	ctx := context.Background()
+	s, _, good := fixture(t, "youtube")
+	rows, err := s.Store.ListBrowserPublications(ctx, "SCHEDULED")
+	if err != nil || len(rows) != 1 {
+		t.Fatal(err)
+	}
+	old := s.now().AddDate(0, 0, -20) // the broken slot is first in the queue
+	bad, err := s.Store.CreateAccount(ctx, db.PlatformAccount{BrandID: rows[0].BrandID, Handle: "@other", Platform: "tiktok"}, old)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err = s.Store.ConfigurePublisher(ctx, bad.ID, db.PublisherSettings{Mode: "camoufox"}); err != nil {
+		t.Fatal(err)
+	}
+	p, _, err := s.Store.CreateOrGetPublication(ctx, db.Publication{VariantID: rows[0].VariantID, AccountID: bad.ID, Platform: "tiktok", ScheduledAt: db.FormatTime(old)}, old)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err = s.Store.Writer().Exec("UPDATE publications SET studio_visibility='unlisted' WHERE id=?", p.ID); err != nil {
+		t.Fatal(err)
+	}
+	s.execute = func(ctx context.Context, _ string, q request) (outcome, error) {
+		if q.id != good {
+			t.Fatal("wrong publication", q.id)
+		}
+		return outcome{state: "PUBLISHED", link: "https://www.youtube.com/shorts/dQw4w9WgXcQ"}, q.commit(ctx)
+	}
+	r, err := s.Run(ctx, Options{})
+	if r.Published != 1 || r.Blocked != 1 || err == nil || !strings.Contains(err.Error(), "видимість") {
+		t.Fatal(r, err)
+	}
+}
+
 func TestLimits(t *testing.T) {
 	ctx := context.Background()
 	s, id, _ := fixture(t, "youtube")

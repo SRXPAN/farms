@@ -142,7 +142,7 @@ func TestDevicesServiceScanDumpPublishAndExclusivity(t *testing.T) {
 		VideoPath:     "video.mp4",
 		Title:         "trigger_hw_pause",
 	})
-	if err == nil || !hwOut.HardwarePaused {
+	if err == nil || hwOut.RetryAfter <= 0 {
 		t.Fatalf("expected hardware pause, got %+v err=%v", hwOut, err)
 	}
 

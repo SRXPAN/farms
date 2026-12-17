@@ -82,3 +82,10 @@ CREATE TABLE IF NOT EXISTS schema_migrations (
 		return nil
 	})
 }
+
+// LatestMigration names the newest applied schema version.
+func (s *Store) LatestMigration(ctx context.Context) (string, error) {
+	var version string
+	err := s.reader.QueryRowContext(ctx, "SELECT coalesce(max(version),'') FROM schema_migrations").Scan(&version)
+	return version, err
+}

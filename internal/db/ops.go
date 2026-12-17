@@ -231,8 +231,13 @@ WHERE id = ?`, table)
 
 // ResolvePublication reconciles one uncertain delivery. Reauthorizing an account is a separate action.
 func (s *Store) ResolvePublication(ctx context.Context, id, action, link, visibility string, now time.Time) error {
+	// NEEDS_HUMAN is the same question after a crash past the commit point: is the post online?
+	var status string
+	if err := s.reader.QueryRowContext(ctx, "SELECT status FROM publications WHERE id=?", id).Scan(&status); err != nil || (status != "ACTION_REQUIRED" && status != "NEEDS_HUMAN") {
+		return errors.New("слот уже не чекає на перевірку, оновіть список")
+	}
 	if action == "confirm" {
-		return s.confirmPost(ctx, id, link, visibility, "ACTION_REQUIRED", now)
+		return s.confirmPost(ctx, id, link, visibility, status, now)
 	}
 	if link != "" || visibility != "" || (action != "retry" && action != "cancel") {
 		return errors.New("некоректна дія зі слотом")
@@ -244,9 +249,9 @@ func (s *Store) ResolvePublication(ctx context.Context, id, action, link, visibi
 	return s.WithWriteTx(ctx, func(c *sql.Conn) error {
 		err := c.QueryRowContext(ctx, `UPDATE publications SET status=?,commit_point_reached=CASE WHEN ?='SCHEDULED' THEN 0 ELSE commit_point_reached END,
  retry_count=0, next_retry_at=NULL,worker_boot_id=NULL,locked_at=NULL,error_code=NULL,error_reason=NULL,updated_at=?
- WHERE id=? AND status='ACTION_REQUIRED' RETURNING id`, target, target, FormatTime(now), id).Scan(&id)
+ WHERE id=? AND status=? RETURNING id`, target, target, FormatTime(now), id, status).Scan(&id)
 		if errors.Is(err, sql.ErrNoRows) {
-			return errors.New("слот не в ACTION_REQUIRED, оновіть список")
+			return errors.New("слот уже не чекає на перевірку, оновіть список")
 		}
 		return err
 	})

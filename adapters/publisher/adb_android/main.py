@@ -14,12 +14,8 @@ from typing import Literal
 from pydantic import BaseModel, ConfigDict, Field
 
 from adb_client import AdbClient, AdbError
-from flow_runner import (
-    ActionRequiredError,
-    HardwarePauseError,
-    dump_ui_calibration,
-    run_publish_flow,
-)
+from flow_runner import HardwarePauseError, dump_ui_calibration, run_publish_flow
+from screen import ActionRequiredError
 
 
 def force_utf8_stdio() -> None:
@@ -39,6 +35,7 @@ class Payload(BaseModel):
     title: str = ""
     description: str = ""
     expected_handle: str = ""
+    require_profile: bool = False
     profile_override: str = ""
     profiles_dir: str = ""
     logs_dir: str = ""
@@ -122,6 +119,7 @@ def execute(req: Request, emit, adb: AdbClient | None = None) -> dict:
             title=p.title,
             description=p.description,
             expected_handle=p.expected_handle,
+            require_profile=p.require_profile,
             profiles_dir=profiles_dir,
             logs_dir=logs_dir,
             profile_override=p.profile_override,

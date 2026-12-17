@@ -74,6 +74,9 @@ func runUI(args []string, stdout, stderr io.Writer, logger *slog.Logger) int {
 	owner, err := server.LockScheduler(absRoot)
 	if err != nil {
 		fmt.Fprintln(stderr, err)
+		if other := findRunningUI(listen); other != "" {
+			fmt.Fprintln(stderr, other)
+		}
 		return 1
 	}
 	defer owner.Release()
@@ -105,8 +108,14 @@ func runUI(args []string, stdout, stderr io.Writer, logger *slog.Logger) int {
 		logger.Error("не вдалося створити UI", "err", err)
 		return 1
 	}
+	migration, err := store.LatestMigration(ctx)
+	if err != nil {
+		logger.Error("не вдалося прочитати міграцію БД", "err", err)
+		return 1
+	}
 	err = srv.Serve(ctx, ln, func(url string) {
 		announceUI(stdout, stderr, url, *noBrowser, false)
+		fmt.Fprintf(stdout, "Збірка: %s · БД %s\n", buildLabel(Version, server.Build()), migration)
 	})
 	if err != nil {
 		logger.Error("UI зупинено з помилкою", "err", err)

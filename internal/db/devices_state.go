@@ -133,30 +133,34 @@ WHERE id = ?`, devStatus, devStatus, strings.TrimSpace(reason), strings.TrimSpac
 	})
 }
 
-// RevertAndroidHardwarePause returns a pre-commit publication to SCHEDULED with a stabilization
-// cooldown (next_retry_at = now + 20m) so battery/temperature recover before the next attempt.
-func (s *Store) RevertAndroidHardwarePause(ctx context.Context, pubID, deviceID, reason string, battery *int, tempC *float64, now time.Time) error {
-	ts := FormatTime(now)
-	retryAt := FormatTime(now.Add(20 * time.Minute))
-	return s.WithWriteTx(ctx, func(c *sql.Conn) error {
-		if _, err := c.ExecContext(ctx, `
+// DeferAndroid returns a slot that was never sent to SCHEDULED with a new attempt time.
+// It reports false when the commit point was reached: such a post needs the operator.
+func (s *Store) DeferAndroid(ctx context.Context, pubID, reason string, retryAt, now time.Time) (bool, error) {
+	var ok bool
+	err := s.WithWriteTx(ctx, func(c *sql.Conn) error {
+		res, err := c.ExecContext(ctx, `
 UPDATE publications
 SET status='SCHEDULED', error_code=NULL, error_reason=?, next_retry_at=?, worker_boot_id=NULL, locked_at=NULL, updated_at=?
 WHERE id=? AND status='PUBLISHING' AND commit_point_reached=0`,
-			strings.TrimSpace(reason), retryAt, ts, pubID); err != nil {
+			strings.TrimSpace(reason), FormatTime(retryAt), FormatTime(now), pubID)
+		if err != nil {
 			return err
 		}
-		_, err := c.ExecContext(ctx, `
-UPDATE android_devices
-SET status = CASE WHEN status='BUSY' THEN 'ONLINE' ELSE status END,
-    last_error = ?,
-    battery_pct = COALESCE(?, battery_pct),
-    temperature_c = COALESCE(?, temperature_c),
-    last_seen_at = ?,
-    updated_at = ?
-WHERE id = ?`, strings.TrimSpace(reason), battery, tempC, ts, ts, deviceID)
+		n, err := res.RowsAffected()
+		ok = n == 1
 		return err
 	})
+	return ok, err
+}
+
+// DeviceChannels counts live channels of one platform on a phone. With several of them the
+// adapter must see the right profile on the screen before it may publish.
+func (s *Store) DeviceChannels(ctx context.Context, deviceID, platform string) (int, error) {
+	var n int
+	err := s.reader.QueryRowContext(ctx, `SELECT count(*) FROM account_device_bindings b
+JOIN platform_accounts a ON a.id=b.account_id
+WHERE b.device_id=? AND a.platform=? AND a.account_status!='BANNED'`, deviceID, platform).Scan(&n)
+	return n, err
 }
 
 // RecoverAndroid runs under factory.lock and marks crashed ADB publishing jobs as ACTION_REQUIRED.

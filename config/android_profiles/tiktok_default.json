@@ -65,6 +65,10 @@
         },
         "draft": null
       },
+      "confirm_selectors": {
+        "public": {"any_of": [{"text_regex": "(?i)^(everyone|public|усі|всі)( can view| can watch| this post|$)"}]},
+        "private": {"any_of": [{"text_regex": "(?i)^(only me|only you|private|лише я|приватне)( can view| can watch| this post|$)"}]}
+      },
       "delay_ms": [500, 950]
     },
     {

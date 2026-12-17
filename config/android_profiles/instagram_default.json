@@ -63,6 +63,10 @@
         },
         "draft": null
       },
+      "confirm_selectors": {
+        "public": {"any_of": [{"text_regex": "(?i)^(everyone|public|усі)$"}]},
+        "private": {"any_of": [{"text_regex": "(?i)^(only me|лише я)$"}]}
+      },
       "delay_ms": [500, 950]
     },
     {

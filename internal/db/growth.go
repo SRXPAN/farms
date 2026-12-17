@@ -161,20 +161,6 @@ func (s *Store) MarkTopicRan(ctx context.Context, topicID string, now time.Time)
 	return s.growthUpdate(ctx, `UPDATE topics SET last_run_at=? WHERE id=? AND autopilot_enabled=1`, FormatTime(now), topicID)
 }
 
-// Reserve a slot under factory.lock. Retained for compatibility; autopilot uses CanRunTopic + MarkTopicRan.
-func (s *Store) ReserveTopic(ctx context.Context, t AutoTopic, now time.Time) (bool, error) {
-	ok, err := s.CanRunTopic(ctx, t, now)
-	if err != nil || !ok {
-		return false, err
-	}
-	if err := s.MarkTopicRan(ctx, t.ID, now); errors.Is(err, sql.ErrNoRows) {
-		return false, nil
-	} else if err != nil {
-		return false, err
-	}
-	return true, nil
-}
-
 func (s *Store) ReadyAutoVariants(ctx context.Context) (map[string]bool, error) {
 	return s.idSet(ctx, `SELECT a.variant_id FROM topic_angles a JOIN topics t ON t.id=a.topic_id
  JOIN brands b ON b.id=t.brand_id JOIN variants v ON v.id=a.variant_id

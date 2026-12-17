@@ -5,7 +5,9 @@ from __future__ import annotations
 import base64
 import os
 import re
+import shlex
 import subprocess
+import time
 from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
@@ -13,6 +15,8 @@ from pathlib import Path
 _SAFE_SERIAL_RE = re.compile(r"^[A-Za-z0-9._:-]{1,64}$")
 _SAFE_PACKAGE_RE = re.compile(r"^[A-Za-z][A-Za-z0-9_]*(\.[A-Za-z][A-Za-z0-9_]*)+$")
 _REMOTE_FARM_DIR = "/sdcard/Movies/Farm"
+_ADB_KEYBOARD = "com.android.adbkeyboard/.AdbIME"
+_IME_RE = re.compile(r"^[A-Za-z0-9_.]+/[A-Za-z0-9_.]+$")
 
 
 class AdbError(RuntimeError):
@@ -109,30 +113,13 @@ def parse_wm_size(raw: str) -> tuple[int, int]:
     return (w, h)
 
 
-def escape_adb_input_text(text: str) -> str:
-    """Escape ASCII text for `adb shell input text`."""
-    special = set("\\\"'&|;()<>`$~*?[]{}")
-    parts: list[str] = []
-    for ch in text:
-        if ch in ("\r", "\n"):
-            parts.append(" ")
-        elif ch == " ":
-            parts.append("%s")
-        elif ch in special:
-            parts.append("\\" + ch)
-        elif 32 <= ord(ch) < 127:
-            parts.append(ch)
-        else:
-            parts.append(" ")
-    return "".join(parts)
-
-
 class AdbClient:
     """Thin process wrapper around `adb` with strict per-command timeouts."""
 
-    def __init__(self, adb_bin: str = "adb", run_fn: RunFn | None = None) -> None:
+    def __init__(self, adb_bin: str = "adb", run_fn: RunFn | None = None, sleep_fn: Callable[[float], None] = time.sleep) -> None:
         self.adb_bin = adb_bin or "adb"
         self._run = run_fn or _default_run
+        self._sleep = sleep_fn
 
     def _exec(self, args: list[str], serial: str | None = None, timeout: int = 20) -> CommandResult:
         cmd = [self.adb_bin]
@@ -214,6 +201,8 @@ class AdbClient:
             safe_name += ".mp4"
         remote_path = f"{_REMOTE_FARM_DIR}/{safe_name}"
         self.exec_text(["shell", "mkdir", "-p", _REMOTE_FARM_DIR], serial, timeout=10)
+        # Files of uploads that ended without a confirmation.
+        self.exec_text(["shell", "rm", "-f", f"{_REMOTE_FARM_DIR}/farm_*.mp4"], serial, timeout=15)
         self.exec_text(["push", str(local_path), remote_path], serial, timeout=120)
         self.exec_text(
             ["shell", "am", "broadcast", "-a", "android.intent.action.MEDIA_SCANNER_SCAN_FILE", "-d", f"file://{remote_path}"],
@@ -244,36 +233,56 @@ class AdbClient:
         ]
         self.exec_text(args, serial, timeout=15)
 
+    def _shell(self, serial: str, *args: str, timeout: int = 10) -> str:
+        """`adb shell` joins its arguments and lets the phone's sh parse them again, so quote each one."""
+        return self.exec_text(["shell", " ".join(shlex.quote(a) for a in args)], serial, timeout=timeout)
+
     def input_text_safe(self, serial: str, text: str) -> None:
-        cleaned = " ".join(text.splitlines()).strip()
+        """Type text into the focused field. The caller checks on the screen that it has arrived."""
+        cleaned = " ".join(text.split())
         if not cleaned:
             return
-        if all(32 <= ord(ch) < 127 for ch in cleaned):
-            self.exec_text(["shell", "input", "text", escape_adb_input_text(cleaned)], serial, timeout=15)
+        # `input text` knows ASCII only and turns %s into a space.
+        if cleaned.isascii() and cleaned.isprintable() and "%s" not in cleaned:
+            self._shell(serial, "input", "text", cleaned.replace(" ", "%s"), timeout=15)
             return
-        b64 = base64.b64encode(cleaned.encode("utf-8")).decode("ascii")
-        try:
-            out = self.exec_text(["shell", "am", "broadcast", "-a", "ADB_INPUT_B64", "--es", "msg", b64], serial, timeout=10)
-            if "result=-1" in out:
-                return
-        except AdbError:
-            pass
-        # Android 13+ clipboard paste fallback when ADBKeyboard is not installed.
-        try:
-            self.exec_text(["shell", "cmd", "clipboard", "set", "text", cleaned], serial, timeout=10)
-            self.keyevent(serial, "279")
+        if self._type_with_adb_keyboard(serial, cleaned) or self._paste(serial, cleaned):
             return
-        except AdbError:
-            pass
-        # Clipper broadcast fallback for older Android builds.
+        raise AdbError("пристрій не підтримує UTF-8/кирилицю: встановіть ADBKeyboard")
+
+    def _type_with_adb_keyboard(self, serial: str, text: str) -> bool:
         try:
-            out = self.exec_text(["shell", "am", "broadcast", "-a", "clipper.set", "-e", "text", cleaned], serial, timeout=10)
-            if "result=-1" in out:
-                self.keyevent(serial, "279")
-                return
+            if _ADB_KEYBOARD not in self._shell(serial, "ime", "list", "-a", "-s").split():
+                return False
+            previous = self._shell(serial, "settings", "get", "secure", "default_input_method").strip()
+            self._shell(serial, "ime", "enable", _ADB_KEYBOARD)
+            self._shell(serial, "ime", "set", _ADB_KEYBOARD)
         except AdbError:
-            pass
-        raise AdbError("пристрій не підтримує UTF-8/кирилицю: встановіть ADBKeyboard або Android 13+ clipboard")
+            return False
+        try:
+            self._sleep(0.6)
+            # The broadcast reports result=0 even when the text was typed, so its output proves nothing.
+            encoded = base64.b64encode(text.encode("utf-8")).decode("ascii")
+            self._shell(serial, "am", "broadcast", "-a", "ADB_INPUT_B64", "--es", "msg", encoded)
+            self._sleep(0.6)
+        finally:
+            if previous != _ADB_KEYBOARD and _IME_RE.match(previous):
+                self._shell(serial, "ime", "set", previous)
+        return True
+
+    def _paste(self, serial: str, text: str) -> bool:
+        """Clipboard helpers exist on some builds only. A refusal may still exit with code 0."""
+        for args, ready in (
+            (("cmd", "clipboard", "set", "text", text), lambda out: "implementation" not in out.lower() and "unknown" not in out.lower()),
+            (("am", "broadcast", "-a", "clipper.set", "-e", "text", text), lambda out: "result=-1" in out),
+        ):
+            try:
+                if ready(self._shell(serial, *args)):
+                    self.keyevent(serial, "279")
+                    return True
+            except AdbError:
+                continue
+        return False
 
     def capture_screenshot(self, serial: str, dest_png: Path) -> Path:
         raw = self._exec(["exec-out", "screencap", "-p"], serial=serial, timeout=20).stdout

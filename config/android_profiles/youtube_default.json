@@ -67,6 +67,11 @@
           ]
         }
       },
+      "confirm_selectors": {
+        "public": {"any_of": [{"text_regex": "(?i)^(public|відкритий доступ|публічне)$"}]},
+        "unlisted": {"any_of": [{"text_regex": "(?i)^(unlisted|не для всіх|за посиланням)$"}]},
+        "private": {"any_of": [{"text_regex": "(?i)^(private|приватне|обмежений доступ)$"}]}
+      },
       "delay_ms": [500, 950]
     },
     {

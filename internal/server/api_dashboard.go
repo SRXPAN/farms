@@ -37,10 +37,12 @@ type infoResponse struct {
 func (s *Server) handleInfo(w http.ResponseWriter, r *http.Request) {
 	resp := infoResponse{Version: s.opts.Version, Instance: s.opts.Instance, Root: s.opts.Root, EnvPath: s.opts.EnvPath, Providers: config.LLMProviders}
 	resp.BuildInfo = Build()
-	if err := s.opts.Store.Reader().QueryRowContext(r.Context(), "SELECT coalesce(max(version),'') FROM schema_migrations").Scan(&resp.Migration); err != nil {
+	migration, err := s.opts.Store.LatestMigration(r.Context())
+	if err != nil {
 		writeErr(w, 500, err)
 		return
 	}
+	resp.Migration = migration
 	cfg, err := s.loadConfig()
 	if err != nil {
 		resp.ConfigErrors = []string{err.Error()}

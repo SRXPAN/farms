@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import shlex
 import subprocess
 import sys
 from pathlib import Path
@@ -14,8 +15,9 @@ REPO_ROOT = ADAPTER_DIR.parents[2]
 sys.path.insert(0, str(ADAPTER_DIR))
 
 from adb_client import AdbClient, AdbError, CommandResult, validate_serial
-from flow_runner import ActionRequiredError, HardwarePauseError, run_publish_flow, wait_for_approval
+from flow_runner import HardwarePauseError, run_publish_flow, wait_for_approval
 from main import Payload, Request, execute
+from screen import ActionRequiredError, Screen
 from ui_tree import detect_blocker, find_target, parse_ui_tree
 
 TIKTOK_EDITOR_XML = """<?xml version='1.0' encoding='UTF-8' standalone='yes' ?>
@@ -71,7 +73,8 @@ class FakeAdbEnv:
         if args == ["shell", "getprop", "ro.build.version.release"]:
             return CommandResult(0, b"14\n", b"")
         if args == ["shell", "dumpsys", "battery"]:
-            return CommandResult(0, f"  level: {self.battery}\n  temperature: {self.temp_tenths}\n".encode(), b"")
+            level = f"  level: {self.battery}\n" if self.battery >= 0 else ""
+            return CommandResult(0, f"{level}  temperature: {self.temp_tenths}\n".encode(), b"")
         if args == ["shell", "dumpsys", "power"]:
             return CommandResult(0, b"mWakefulness=Awake\n", b"")
         if args == ["shell", "wm", "size"]:
@@ -81,8 +84,12 @@ class FakeAdbEnv:
         if args[:2] == ["exec-out", "cat"]:
             xml = self.xml_queue.pop(0) if len(self.xml_queue) > 1 else self.xml_queue[0]
             return CommandResult(0, xml.encode("utf-8"), b"")
-        if "ADB_INPUT_B64" in joined:
-            return CommandResult(0, b"Broadcasting: Intent { act=ADB_INPUT_B64 }\nBroadcast completed: result=-1\n", b"")
+        if args[:1] == ["shell"] and "ime list" in joined:
+            return CommandResult(0, b"com.google.android.inputmethod.latin/.LatinIME\ncom.android.adbkeyboard/.AdbIME\n", b"")
+        if "default_input_method" in joined:
+            return CommandResult(0, b"com.google.android.inputmethod.latin/.LatinIME\n", b"")
+        if "ADB_INPUT_B64" in joined:  # the real keyboard reports result=0 as well
+            return CommandResult(0, b"Broadcasting: Intent { act=ADB_INPUT_B64 }\nBroadcast completed: result=0\n", b"")
         return CommandResult(0, b"OK\n", b"")
 
 
@@ -104,7 +111,7 @@ def test_scan_devices_and_serial_validation():
         validate_serial("--help")
 
 
-@pytest.mark.parametrize("battery,temp_tenths,frag", [(12, 330, "Низький заряд"), (85, 445, "Перегрів")])
+@pytest.mark.parametrize("battery,temp_tenths,frag", [(12, 330, "Низький заряд"), (85, 445, "Перегрів"), (-1, 330, "не передав")])
 def test_hardware_guard_blocks_before_push(tmp_path: Path, battery: int, temp_tenths: int, frag: str):
     vid = tmp_path / "clip.mp4"
     vid.write_bytes(b"mp4bytes")
@@ -144,9 +151,18 @@ def test_ui_tree_matching_cyrillic_and_dtd_guard():
     assert find_target(nodes + nodes, selector, (1080, 2400), critical=True) is None
 
     fake = FakeAdbEnv()
-    client = AdbClient("adb", run_fn=fake.run)
+    client = AdbClient("adb", run_fn=fake.run, sleep_fn=lambda _: None)
     client.input_text_safe("R58M123", "Привіт світ 🔥 #тест")
-    assert any("ADB_INPUT_B64" in " ".join(c) for c in fake.calls)
+    sent = [" ".join(c) for c in fake.calls]
+    assert sum("ADB_INPUT_B64" in c for c in sent) == 1 and not any("clipboard" in c for c in sent)
+    assert sent[-1].endswith("ime set com.google.android.inputmethod.latin/.LatinIME")
+
+
+@pytest.mark.parametrize("text", ["#shorts don't; $(reboot)", "a & b | c > d `e`", 'say "hi"'])
+def test_ascii_text_stays_one_shell_argument(text: str):
+    fake = FakeAdbEnv()
+    AdbClient("adb", run_fn=fake.run).input_text_safe("R58M123", text)
+    assert shlex.split(fake.calls[-1][-1]) == ["input", "text", text.replace(" ", "%s")]
 
 
 def test_approval_times_out(tmp_path):
@@ -158,8 +174,9 @@ def test_publish_tiktok_draft_push_media_scan_and_cleanup(tmp_path: Path):
     vid = tmp_path / "video.mp4"
     vid.write_bytes(b"mp4data")
     saved = TIKTOK_POST_XML.replace('text="Drafts"', 'text="Saved to drafts"')
-    fake = FakeAdbEnv(xml_queue=[TIKTOK_EDITOR_XML, TIKTOK_POST_XML, TIKTOK_POST_XML, saved])
-    client = AdbClient("adb", run_fn=fake.run)
+    typed = TIKTOK_POST_XML.replace("Describe your post", "Привіт #shorts")
+    fake = FakeAdbEnv(xml_queue=[TIKTOK_EDITOR_XML, TIKTOK_POST_XML, typed, typed, saved])
+    client = AdbClient("adb", run_fn=fake.run, sleep_fn=lambda _: None)
     events: list[str] = []
     children = []
 
@@ -230,7 +247,7 @@ def test_circuit_breaker_skips_sensitive_artifacts_and_cleans_phone(tmp_path: Pa
 def test_missing_visibility_never_commits(tmp_path, visibility):
     vid = tmp_path / "clip.mp4"
     vid.touch()
-    xml = TIKTOK_POST_XML.replace('text="Everyone"', 'text="Other"')
+    xml = TIKTOK_POST_XML.replace('text="Everyone"', 'text="Other"').replace("Describe your post", "Describe your post. Test")
     fake = FakeAdbEnv(xml_queue=[TIKTOK_EDITOR_XML, xml])
     events = []
     with pytest.raises(ActionRequiredError, match="visibility"):
@@ -269,18 +286,33 @@ def test_dump_ui_calibration_and_profile_json_files(tmp_path: Path):
         for step in data["steps"]:
             if step["action"] in {"select_visibility", "wait_for"} or "for_visibility" in step:
                 assert not step.get("optional")
+            if step["action"] == "select_visibility":
+                assert {k for k, v in step["selectors"].items() if v} == set(step["confirm_selectors"])
 
 
 def test_cyrillic_input_refuses_silent_ascii_drop():
     def failing_utf8(cmd: list[str], _timeout: int) -> CommandResult:
         joined = " ".join(cmd)
-        if "ADB_INPUT_B64" in joined or "clipper.set" in joined:
+        if "clipper.set" in joined:
             return CommandResult(0, b"Broadcast completed: result=0", b"")
+        if "clipboard" in joined:
+            return CommandResult(0, b"No shell command implementation.", b"")
         return CommandResult(1, b"", b"unsupported")
 
     client = AdbClient("adb", run_fn=failing_utf8)
     with pytest.raises(AdbError, match="UTF-8"):
         client.input_text_safe("R58M123", "Привіт світ")
+
+
+def test_own_mentions_do_not_count_as_another_profile(tmp_path: Path):
+    xml = TIKTOK_POST_XML.replace("Describe your post", "thanks @friend")
+    adb = AdbClient("adb", run_fn=FakeAdbEnv(xml_queue=[xml]).run)
+    screen = Screen(adb, "R58M123", tmp_path, (1080, 2400), lambda _: None, handle="@owner", own_text="thanks @friend")
+    screen.read("caption")
+    assert not screen.profile_seen
+    screen.own_text = ""
+    with pytest.raises(ActionRequiredError, match="friend"):
+        screen.read("caption")
 
 
 def test_active_profile_mismatch_trips_breaker_before_commit(tmp_path: Path):

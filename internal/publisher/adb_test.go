@@ -166,3 +166,28 @@ func TestRouterADBHardwarePauseAndBreaker(t *testing.T) {
 		t.Fatalf("breaker state invalid: dev=%+v acc=%+v msgs=%+v", dev, acc, bot.messages)
 	}
 }
+
+func TestADBUnsentSlotNeverAsksTheOperator(t *testing.T) {
+	ctx := context.Background()
+	svc, accID, pubID, devID := androidFixture(t, "tiktok")
+	svc.executeADB = func(context.Context, string, string, []orchestrator.LockKey, func(context.Context) error, string, map[string]any) (map[string]any, error) {
+		return map[string]any{"status": "OFFLINE", "reason": "adb завершився з кодом 1"}, context.DeadlineExceeded
+	}
+	if _, err := svc.Run(ctx, Options{Account: accID}); err == nil {
+		t.Fatal("expected a reported problem")
+	}
+	pubs, _ := svc.Store.ListAndroidPublications(ctx, "SCHEDULED")
+	dev, _ := svc.Store.GetDevice(ctx, devID)
+	acc, _ := svc.Store.PublisherAccount(ctx, accID)
+	if len(pubs) != 1 || pubs[0].ID != pubID || pubs[0].NextRetryAt == nil || dev.Status != "OFFLINE" || acc.Session != "ACTIVE" {
+		t.Fatalf("slot must wait for the phone: %+v dev=%s session=%s", pubs, dev.Status, acc.Session)
+	}
+
+	// The same report after the commit point is a different story: the post may be online.
+	if _, err := svc.Store.Writer().Exec("UPDATE publications SET status='PUBLISHING',commit_point_reached=1 WHERE id=?", pubID); err != nil {
+		t.Fatal(err)
+	}
+	if ok, err := svc.Store.DeferAndroid(ctx, pubID, "offline", svc.now(), svc.now()); err != nil || ok {
+		t.Fatal("a committed upload was rescheduled", ok, err)
+	}
+}

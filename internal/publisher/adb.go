@@ -77,28 +77,21 @@ func (s Service) publishADB(ctx context.Context, a db.PublisherAccount, p db.Pub
 		Commit:        commit,
 	})
 
-	if outcome.HardwarePaused {
-		_ = s.Store.RevertAndroidHardwarePause(
-			context.WithoutCancel(ctx),
-			p.ID, a.DeviceID, outcome.Reason, outcome.BatteryPct, outcome.TemperatureC, s.now(),
-		)
-		return "", runErr
-	}
-
-	if outcome.State == "" && runErr != nil {
-		// Device became busy/offline or failed before completion.
-		_ = s.Store.FinishAndroid(
-			context.WithoutCancel(ctx),
-			p.ID, a.ID, a.DeviceID, "ACTION_REQUIRED", "", outcome.Screenshot, runErr.Error(), vis,
-			outcome.BatteryPct, outcome.TemperatureC, s.now(),
-		)
-		return "", runErr
+	// Nothing left the computer: the slot waits for the phone instead of asking the operator.
+	if outcome.RetryAfter > 0 {
+		clean := context.WithoutCancel(ctx)
+		if ok, err := s.Store.DeferAndroid(clean, p.ID, outcome.Reason, s.now().Add(outcome.RetryAfter), s.now()); err != nil || ok {
+			return "", errors.Join(runErr, err)
+		}
 	}
 
 	state := outcome.State
 	if runErr != nil || (state != "PUBLISHED" && state != "DRAFT_UPLOADED") {
 		state = "ACTION_REQUIRED"
 		outcome.Link = ""
+		if outcome.Reason == "" && runErr != nil {
+			outcome.Reason = runErr.Error()
+		}
 	}
 	if err = s.Store.FinishAndroid(
 		context.WithoutCancel(ctx),

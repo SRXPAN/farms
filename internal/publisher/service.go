@@ -239,7 +239,9 @@ func (s Service) Run(ctx context.Context, o Options) (Report, error) {
 			vis = a.Visibility
 		}
 		if !db.ValidVisibility(p.Platform, vis) {
-			return r, errors.New("несумісна видимість")
+			r.Blocked++
+			problems = append(problems, fmt.Errorf("%s · несумісна видимість %q", a.ID, vis))
+			continue
 		}
 		if err = s.allowedWithCache(ctx, a, p.Publication, planned[a.ID], recentPosts[a.ID], lastPosts[a.ID]); err != nil {
 			r.Blocked++

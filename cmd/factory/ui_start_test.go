@@ -113,3 +113,26 @@ func TestUIBusyPort(t *testing.T) {
 		}
 	}
 }
+
+// A new build must say which old window blocks it instead of opening a second UI on another port.
+func TestUINamesTheRunningBuild(t *testing.T) {
+	root := t.TempDir()
+	lock, err := server.LockScheduler(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer lock.Release()
+	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		_ = json.NewEncoder(w).Encode(map[string]any{"version": "0.9.0", "git_commit": "0ldbu1ld", "vcs_modified": true, "db_migration": "0005_workbench.sql"})
+	}))
+	defer ts.Close()
+	got := findRunningUI(ts.Listener.Addr().String())
+	for _, want := range []string{ts.URL, "0.9.0", "0ldbu1ld", "локальними змінами", "0005_workbench.sql", Version} {
+		if !strings.Contains(got, want) {
+			t.Errorf("%q is missing in %q", want, got)
+		}
+	}
+	if findRunningUI("127.0.0.1:0") != "" || findRunningUI("bad") != "" {
+		t.Error("nothing to report without a port")
+	}
+}

@@ -95,9 +95,15 @@ func TestTopicSlots(t *testing.T) {
 	}
 	now := time.Date(2026, 3, 29, 1, 1, 0, 0, time.UTC)
 	for i, want := range []bool{true, false, true, false} {
-		got, e := s.ReserveTopic(ctx, ts[0], now.Add([]time.Duration{0, time.Hour, 12 * time.Hour, 13 * time.Hour}[i]))
+		at := now.Add([]time.Duration{0, time.Hour, 12 * time.Hour, 13 * time.Hour}[i])
+		got, e := s.CanRunTopic(ctx, ts[0], at)
 		if e != nil || got != want {
 			t.Fatal(i, e, got)
+		}
+		if got {
+			if e = s.MarkTopicRan(ctx, ts[0].ID, at); e != nil {
+				t.Fatal(i, e)
+			}
 		}
 	}
 }

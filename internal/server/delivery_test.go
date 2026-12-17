@@ -20,7 +20,12 @@ func TestReconcileDelivery(t *testing.T) {
 			t.Fatal(key)
 		}
 	}
-	for _, action := range []string{"retry", "cancel", "confirm"} {
+	// NEEDS_HUMAN is what a crash past the commit point leaves behind. It needs the same three exits.
+	for _, stuck := range []string{"retry", "cancel", "confirm", "retry NEEDS_HUMAN", "cancel NEEDS_HUMAN", "confirm NEEDS_HUMAN"} {
+		action, state, _ := strings.Cut(stuck, " ")
+		if state == "" {
+			state = "ACTION_REQUIRED"
+		}
 		v, err := store.CreateTopicVideo(ctx, topic, "", "{}", now)
 		if err != nil {
 			t.Fatal(err)
@@ -29,10 +34,10 @@ func TestReconcileDelivery(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if _, err = store.Writer().Exec(`UPDATE publications SET status='ACTION_REQUIRED',studio_visibility='private',commit_point_reached=1,retry_count=2,error_code='CAPTCHA' WHERE id=?`, p.ID); err != nil {
+		if _, err = store.Writer().Exec(`UPDATE publications SET status=?,studio_visibility='private',commit_point_reached=1,retry_count=2,error_code='CAPTCHA' WHERE id=?`, state, p.ID); err != nil {
 			t.Fatal(err)
 		}
-		if _, err = store.ManualRetry(ctx, "publication", p.ID, true, now); err == nil {
+		if _, err = store.ManualRetry(ctx, "publication", p.ID, state == "ACTION_REQUIRED", now); err == nil {
 			t.Fatal("bypassed operator check")
 		}
 		path := "/api/publications/" + p.ID + "/resolve"
@@ -45,7 +50,11 @@ func TestReconcileDelivery(t *testing.T) {
 				body["url"] = link
 				call("POST", path, body, 400)
 			}
-			body["url"] = "https://www.youtube.com/shorts/abc12345678?si=discard"
+			suffix := "8"
+			if state == "NEEDS_HUMAN" {
+				suffix = "9" // one post cannot close two slots
+			}
+			body["url"] = "https://www.youtube.com/shorts/abc1234567" + suffix + "?si=discard"
 		}
 		call("POST", path, body, 200)
 		call("POST", path, body, 400)
@@ -56,7 +65,7 @@ func TestReconcileDelivery(t *testing.T) {
 		}
 		switch action {
 		case "confirm":
-			if status != "PUBLISHED" || vis != "public" || link != "https://youtube.com/shorts/abc12345678" {
+			if status != "PUBLISHED" || vis != "public" || !strings.HasPrefix(link, "https://youtube.com/shorts/abc1234567") || strings.Contains(link, "?") {
 				t.Fatal(status, vis, link)
 			}
 		case "retry":
