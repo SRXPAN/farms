@@ -1,23 +1,8 @@
 'use strict';
+// Fields and the standard "form in a drawer" flow. A hint is a tooltip of its field, never a text on screen.
 (() => {
-  const { el, box, btn, row } = FW;
+  const { el, box, btn } = FW;
   let seq = 0;
-  FW.hint = text => {
-    const id = 'hint-' + ++seq;
-    const toggle = el('button', { type: 'button', class: 'question', 'aria-label': 'Підказка',
-      'aria-describedby': id, onclick: e => e.currentTarget.focus() }, '?');
-    const tip = el('span', { class: 'tooltip', id, role: 'tooltip' }, text);
-    const host = el('span', { class: 'help' }, toggle, tip);
-    const align = () => {
-      const r = toggle.getBoundingClientRect();
-      const bounds = toggle.closest('.drawer-body')?.getBoundingClientRect();
-      host.classList.toggle('align-end', r.right > (bounds?.right || window.innerWidth) - 260);
-      host.classList.toggle('align-up', r.bottom > (bounds?.bottom || window.innerHeight) - 120);
-    };
-    toggle.addEventListener('focus', align);
-    toggle.addEventListener('mouseenter', align);
-    return host;
-  };
   FW.input = (name, value = '', attrs = {}) => el('input', { name, value, ...attrs });
   FW.number = (name, value, min = 0, max, attrs = {}) => FW.input(name, value, { type: 'number', required: true, min, max, ...attrs });
   FW.area = (name, value, rows = 3, attrs = {}) => el('textarea', { name, rows, ...attrs }, value || '');
@@ -29,20 +14,20 @@
     if (value != null && Array.from(control.options).some(o => o.value === String(value))) control.value = value;
     return control;
   };
-  FW.field = (name, control, hint, note) => {
+  FW.field = (name, control, hint) => {
     if (!control.id) control.id = 'field-' + ++seq;
-    return box('field', row(el('label', { for: control.id }, name), hint && FW.hint(hint)), control,
-      note && FW.small(note));
+    if (hint) control.title = hint;
+    return box('field', el('label', { for: control.id, title: hint }, name), control);
   };
-  FW.check = (name, label, checked, help) => box('check-field', el('label', { class: 'check' },
-    FW.input(name, 'yes', { type: 'checkbox', checked }), label), help && FW.hint(help));
+  FW.check = (name, label, checked, hint) => el('label', { class: 'check', title: hint },
+    FW.input(name, 'yes', { type: 'checkbox', checked }), label);
   FW.search = (placeholder, onChange, value = '') => box('search', FW.icon('search', 16),
     FW.input(null, value, { type: 'search', placeholder, 'aria-label': placeholder, oninput: e => onChange(e.target.value) }));
   FW.fields = (...children) => box('fields', children);
-  FW.brandSelect = brandID => FW.select('brand_id', FW.data.brands.map(b => [b.id, b.name]), brandID, { required: true });
+  FW.brandSelect = brandID => FW.select('brand_id', FW.data.brands.map(b => [b.id, b.name]), brandID || FW.brand, { required: true });
   FW.brandName = id => FW.data.brands?.find(b => b.id === id)?.name || 'Бренд';
-  FW.advanced = (...children) => FW.detail('Розширені налаштування', children);
-  FW.readForm = form => Object.fromEntries([...new FormData(form)].map(([key,v]) => [key, String(v).trim()]));
+  FW.advanced = (...children) => FW.detail('Додатково', children);
+  FW.readForm = form => Object.fromEntries([...new FormData(form)].map(([key, v]) => [key, String(v).trim()]));
   FW.form = (d, text, save, ...fields) => {
     const form = el('form', { class: 'stack', id: 'editor-' + ++seq }, fields);
     const primary = el('button', { class: 'btn primary', type: 'submit', form: form.id }, text);
@@ -69,7 +54,7 @@
   };
   FW.withBrand = async fn => {
     await FW.load('brands');
-    if (!FW.data.brands.length) return FW.brandForm(null, async () => {
+    if (!FW.data.brands.length) return FW.brandForm(async () => {
       try { await FW.load('brands'); await fn(); }
       catch (error) { FW.toast(FW.errorText(error), 'bad'); }
     });

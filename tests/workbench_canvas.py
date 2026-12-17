@@ -1,30 +1,40 @@
-"""The live farm canvas: geometry, navigation, dragging, inspectors and animated wires."""
+"""The live farm canvas: navigation, dragging, inspectors, animated wires. Geometry is in workbench_dom.py."""
 
 import re
-import sqlite3
-from contextlib import closing
 from datetime import UTC, datetime
 from pathlib import Path
 
 from playwright.sync_api import expect
-from workbench_layout import assert_layout, assert_ui_hygiene, open_mode
+from workbench_dom import assert_canvas, assert_hygiene, assert_layout
+from workbench_farm import database, insert, stamp
+from workbench_layout import open_mode
 
-STAGES = ("scout", "import", "script", "voice", "render", "qc", "analytics")
-WIRES = ("scout>script", "import>script", "script>voice", "voice>render", "render>qc", "analytics>script")
+STAGES = {"scout", "import", "script", "voice", "render", "qc", "analytics"}
+WIRES = {"scout>script", "import>script", "script>voice", "voice>render", "render>qc", "analytics>script"}
+KEY = "fastcore.canvas.v2"
 
 
 def node(page, key: str):
     return page.locator(f".node[data-node='{key}']")
 
 
-def open_node(page, key: str):
-    """A real click on the card, as the operator does it."""
-    if page.locator("#inspector").is_visible():
-        page.locator("#inspector button[aria-label='Закрити інспектор']").click()
+def close_inspector(page) -> None:
+    if page.locator("#inspector.open").count():
+        page.locator("#inspector button[aria-label='Закрити']").click()
+    expect(page.locator("#inspector")).to_be_hidden()
+
+
+def fit(page) -> None:
     page.locator(".canvas-controls button[aria-label='Вмістити все']").click()
     page.wait_for_timeout(350)
-    node(page, key).locator(".node-name").first.click()
-    panel = page.locator("#inspector")
+
+
+def open_node(page, key: str):
+    """A real click on the card, as the operator does it."""
+    close_inspector(page)
+    fit(page)
+    node(page, key).locator("strong").click()
+    panel = page.locator("#inspector.open")
     expect(panel).to_be_visible()
     panel.locator(".inspector-body > :not(.skeleton)").first.wait_for()
     return panel
@@ -34,49 +44,33 @@ def scale(page) -> int:
     return int(page.locator(".canvas-controls > button:not(.btn)").inner_text().rstrip("%"))
 
 
-def check_geometry(page) -> None:
-    boxes = page.locator(".node").evaluate_all(
-        "list => list.map(n => { const r = n.getBoundingClientRect(); return [n.dataset.node, r.x, r.y, r.width, r.height]; })"
-    )
-    assert {b[0] for b in boxes} >= set(STAGES), boxes
-    for key, x, y, w, h in boxes:
-        assert w > 60 and h > 60 and x >= 0 and y >= 56 and x + w <= page.viewport_size["width"], (key, x, y, w, h)
-    for i, a in enumerate(boxes):
-        for b in boxes[i + 1 :]:
-            apart = a[1] + a[3] <= b[1] or b[1] + b[3] <= a[1] or a[2] + a[4] <= b[2] or b[2] + b[4] <= a[2]
-            assert apart, ("cards overlap", a, b)
-    wires = dict(
-        page.locator(".wires g[data-wire]").evaluate_all(
-            "list => list.map(g => [g.dataset.wire, [g.firstChild.getAttribute('d'), g.firstChild.getTotalLength()]])"
-        )
-    )
-    assert set(wires) >= set(WIRES), wires.keys()
+def check_graph(page) -> None:
+    found = assert_canvas(page, f"graph {page.viewport_size}", tidy=True)
+    wires = {w["id"] for w in found["wires"]}
+    assert {n["id"] for n in found["nodes"]} >= STAGES
+    assert wires >= WIRES
     assert any(k.startswith("topic:") and k.endswith(">scout") for k in wires), "topic is not wired"
     assert any(k.startswith("qc>") for k in wires), "distribution is not wired"
-    for key, (path, length) in wires.items():
-        assert "NaN" not in path and length > 12, (key, path, length)
-    print(f"{len(boxes)} nodes and {len(wires)} wires at {page.viewport_size} OK", flush=True)
+    for item in found["nodes"]:
+        x, y, w, _ = item["box"]
+        assert x >= 0 and y >= 56 and x + w <= page.viewport_size["width"], ("fit to view", item)
+    print(f"{len(found['nodes'])} nodes and {len(wires)} wires at {page.viewport_size} OK", flush=True)
 
 
 def check_navigation(page) -> None:
-    view = page.locator(".canvas")
-    area = view.bounding_box()
+    area = page.locator(".canvas").bounding_box()
     cx, cy = area["x"] + area["width"] / 2, area["y"] + area["height"] - 60
     start = scale(page)
     page.mouse.move(cx, cy)
     page.mouse.wheel(0, -400)
     page.wait_for_timeout(80)
     assert scale(page) > start, "wheel must zoom in"
-    for _ in range(14):
-        page.mouse.wheel(0, 900)
-    page.wait_for_timeout(80)
-    assert scale(page) == 40, scale(page)
-    for _ in range(22):
-        page.mouse.wheel(0, -900)
-    page.wait_for_timeout(80)
-    assert scale(page) == 180, scale(page)
-    page.get_by_role("button", name="Вмістити все").click()
-    page.wait_for_timeout(350)
+    for delta, limit in ((900, 40), (-900, 180)):
+        for _ in range(22):
+            page.mouse.wheel(0, delta)
+        page.wait_for_timeout(80)
+        assert scale(page) == limit, scale(page)
+    fit(page)
     assert scale(page) == start
     before = node(page, "script").bounding_box()
     page.mouse.move(cx, cy)
@@ -88,8 +82,7 @@ def check_navigation(page) -> None:
     page.get_by_role("button", name="Збільшити").click()
     page.wait_for_timeout(350)
     assert scale(page) > start
-    page.get_by_role("button", name="Вмістити все").click()
-    page.wait_for_timeout(350)
+    fit(page)
     print(f"Zoom 40–180%, pan and fit ({start}%) OK", flush=True)
 
 
@@ -103,15 +96,15 @@ def check_dragging(page) -> None:
     assert wire.get_attribute("d") != path, "the wire must follow the card while it is dragged"
     page.mouse.up()
     expect(page.locator("#inspector")).to_be_hidden()
-    moved = page.evaluate("JSON.parse(localStorage.getItem('fastcore.canvas.positions'))")
-    assert list(moved) == ["voice"], moved
+    assert list(page.evaluate(f"JSON.parse(localStorage.getItem('{KEY}'))")) == ["voice"]
     path = wire.get_attribute("d")
     page.reload()
     node(page, "voice").wait_for()
     assert wire.get_attribute("d") == path, "the position must survive a reload"
+    assert_canvas(page, "saved position")
     page.get_by_role("button", name="Скинути розкладку").click()
     page.wait_for_timeout(350)
-    assert page.evaluate("localStorage.getItem('fastcore.canvas.positions')") is None
+    assert page.evaluate(f"localStorage.getItem('{KEY}')") is None
     expect(page.locator("#reset-layout")).to_be_hidden()
     back = node(page, "voice").bounding_box()
     assert abs(back["x"] - home["x"]) < 2 and abs(back["y"] - home["y"]) < 2, (home, back)
@@ -119,30 +112,30 @@ def check_dragging(page) -> None:
 
 
 def add_event(root: Path, job: str, stage: str, status: str, pct: int, label: str) -> None:
-    now = datetime.now(UTC).isoformat(timespec="milliseconds").replace("+00:00", "Z")
-    with closing(sqlite3.connect(root / "data/factory.db", timeout=10)) as db, db:
-        db.execute(
-            "INSERT INTO pipeline_events(job_id,node_id,item_id,entity_type,entity_id,stage,status,progress_pct,step_label,"
-            "created_at) VALUES(?,'','','','',?,?,?,?,?)",
-            (job, stage, status, pct, label, now),
+    with database(root) as db:
+        insert(
+            db, "pipeline_events", job_id=job, node_id="", item_id="", entity_type="", entity_id="", stage=stage,
+            status=status, progress_pct=pct, step_label=label, created_at=stamp(datetime.now(UTC)),
         )
 
 
 def check_live_flow(page, root: Path) -> None:
     """An adapter event lights up the stage, its incoming wire and the open inspector."""
-    with closing(sqlite3.connect(root / "data/factory.db")) as db:
+    with database(root) as db:
         topic = db.execute("SELECT id FROM topics").fetchone()[0]
     panel = open_node(page, "scout")
-    add_event(root, topic, "ingestion", "RUNNING", 62, "завантаження відео без звуку 4/6")
+    add_event(root, topic, "ingestion", "RUNNING", 62, "завантаження 4/6")
     card = node(page, "scout")
     expect(card).to_have_class(re.compile("working"))
     expect(card.locator("progress")).to_have_js_property("value", 62)
-    expect(card).to_contain_text("City walks")
-    expect(panel.locator(".inspector-now")).to_contain_text("62%")
-    expect(panel.locator(".event-list")).to_contain_text("завантаження відео без звуку 4/6")
+    expect(card).to_contain_text("62%")
+    expect(card).to_have_attribute("title", re.compile("City walks"))
+    expect(panel.locator(".inspector-live")).to_contain_text("62%")
+    expect(panel.locator(".event-list")).to_contain_text("завантаження 4/6")
     wire = page.locator(f"g[data-wire='topic:{topic}>scout']")
     expect(wire).to_have_class(re.compile(r"\bflow\b"))
     assert wire.locator(".wire-flow").evaluate("e => getComputedStyle(e).animationName") == "flow"
+    assert_canvas(page, "live flow")
     add_event(root, topic, "ingestion", "DONE", 100, "готово")
     expect(card).not_to_have_class(re.compile("working"))
     expect(wire).not_to_have_class(re.compile(r"\bflow\b"))
@@ -155,7 +148,6 @@ def check_pilot(page) -> None:
     pilot = page.locator("#pilot")
     expect(pilot).to_have_attribute("aria-checked", "false")
     expect(pilot).to_contain_text("OFF")
-    expect(pilot).to_have_attribute("title", re.compile("Тем на автопілоті — 0"))
     expect(page.locator("#tick")).to_be_disabled()
     pilot.click()
     dialog = page.locator("dialog.drawer.confirm[open]")
@@ -169,12 +161,12 @@ def check_pilot(page) -> None:
 def check_errors_visible(page) -> None:
     """The seeded channel has an unresolved post and a Shield pause."""
     card = page.locator(".node.channel, .node.outbox").first
-    expect(card).to_have_class(re.compile("tone-bad"))
-    expect(card.locator(".node-alert")).to_be_visible()
+    expect(card).to_have_class(re.compile("failed"))
+    expect(card.locator(".node-line.bad")).to_have_text("Перевірте пост")
     expect(page.locator(f"g[data-wire='qc>{card.get_attribute('data-node')}']")).to_have_class(re.compile("error"))
     page.locator("#attention").click()
     drawer = page.locator("dialog[open]")
-    expect(drawer).to_contain_text("Перевірте публікацію")
+    expect(drawer).to_contain_text("Перевірте пост · @field")
     page.keyboard.press("Escape")
     expect(drawer).to_be_hidden()
 
@@ -182,19 +174,16 @@ def check_errors_visible(page) -> None:
 def check_inspectors(page, root: Path) -> None:
     for key in page.locator(".node:not(.ghost)").evaluate_all("list => list.map(n => n.dataset.node)"):
         panel = open_node(page, key)
+        page.wait_for_timeout(200)
         assert panel.bounding_box()["width"] == 420, key
-        expect(panel.locator(".inspector-now h3")).to_have_text("Зараз")
-        expect(panel.locator(".event-list")).to_have_count(1)
-        assert panel.locator(".inspector-actions button").count(), (key, "no actions")
+        assert panel.locator(".inspector-body > *").count(), (key, "empty panel")
         expect(node(page, key)).to_have_class(re.compile("selected"))
         assert_layout(page, key)
-        assert_ui_hygiene(page, root, key)
-    page.keyboard.press("Escape")
-    page.locator("#inspector button[aria-label='Закрити інспектор']").click()
-    expect(page.locator("#inspector")).to_be_hidden()
+        assert_hygiene(page, root, key)
+    close_inspector(page)
     node(page, "qc").focus()
     page.keyboard.press("Enter")
-    expect(page.locator("#inspector")).to_contain_text("Контроль якості")
+    expect(page.locator("#inspector h2")).to_have_text("Якість")
     page.locator(".canvas").click(position={"x": 400, "y": 780})
     expect(page.locator("#inspector")).to_be_hidden()
     print("Every node opens its live inspector OK", flush=True)
@@ -205,10 +194,11 @@ def check_canvas(page, root: Path) -> None:
     for w, h in ((1280, 800), (1440, 900)):
         page.set_viewport_size({"width": w, "height": h})
         page.wait_for_timeout(150)
-        check_geometry(page)
+        check_graph(page)
     check_navigation(page)
     check_dragging(page)
     check_pilot(page)
     check_errors_visible(page)
     check_inspectors(page, root)
     check_live_flow(page, root)
+    close_inspector(page)

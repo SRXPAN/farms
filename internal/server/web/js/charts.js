@@ -1,13 +1,11 @@
 'use strict';
 (() => {
-  const { el, box, svg, num, empty, select } = FW;
+  const { el, box, svg, num, select } = FW;
   const compact = new Intl.NumberFormat('uk-UA', { notation: 'compact', maximumFractionDigits: 1 });
   const shortDate = iso => String(iso || '').slice(5).split('-').reverse().join('.');
 
   FW.trend = days => {
-    if (!Array.isArray(days) || !days.length) {
-      return empty('chart', 'Поки немає вимірів', 'Динаміка переглядів з’явиться після збору статистики.');
-    }
+    if (!days?.length) return null;
     const W = 560, H = 204, left = 56, right = 540, top = 22, bottom = 166;
     const spanX = right - left, spanY = bottom - top;
     const peak = Math.max(1, ...days.map(d => Number(d.views) || 0));
@@ -116,7 +114,7 @@
       }
       const rows = [...totals.entries()].sort((a, b) => b[1] - a[1]);
       if (!rows.length) {
-        list.replaceChildren(FW.small('Поки немає публічних переглядів для порівняння.'));
+        list.replaceChildren();
         return;
       }
       const peak = Math.max(1, rows[0][1]);
@@ -135,6 +133,6 @@
 
     mode.addEventListener('change', draw);
     draw();
-    return box('card stack', FW.h('Перегляди за групами', mode), list);
+    return FW.section(box('split', el('h3', {}, 'Розподіл'), mode), list);
   };
 })();

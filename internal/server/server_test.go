@@ -94,7 +94,7 @@ func TestRegistrySourceAndConfirmFlow(t *testing.T) {
 	if rec := do(t, h, "POST", "/api/sources", map[string]string{"url": "https://www.youtube.com/watch?v=dQw4w9WgXcQ"}, nil); rec.Code != 200 {
 		t.Fatalf("add source: %d %s", rec.Code, rec.Body)
 	}
-	for _, p := range []string{"/api/brands", "/api/accounts", "/api/sources", "/api/clips", "/api/variants", "/api/publications", "/api/status", "/api/info", "/api/run"} {
+	for _, p := range []string{"/api/brands", "/api/accounts", "/api/sources", "/api/clips", "/api/variants", "/api/publications", "/api/info", "/api/run"} {
 		if rec := do(t, h, "GET", p, nil, nil); rec.Code != 200 {
 			t.Errorf("GET %s: %d %s", p, rec.Code, rec.Body)
 		}

@@ -1,15 +1,15 @@
 'use strict';
 // Toolbar, modes, brand filter, theme and refresh rules.
 (() => {
-  const { el, by, btn, icon, data: D, views } = FW;
-  const TITLES = { canvas: 'Схема ферми', videos: 'Відео (9:16)', analytics: 'Аналітика', system: 'Система' };
+  const { el, by, icon, data: D, views } = FW;
+  const TITLES = { canvas: 'Схема', videos: 'Відео', analytics: 'Аналітика', system: 'Система' };
   const OLD = { dashboard: 'canvas', outbox: 'videos', calendar: 'videos/calendar', 'outbox/calendar': 'videos/calendar',
     topics: 'canvas', registry: 'canvas', pipeline: 'canvas', devices: 'canvas' };
 
   function theme() {
     const dark = document.documentElement.dataset.theme === 'dark';
     const title = dark ? 'Світла тема' : 'Темна тема';
-    by('theme').replaceChildren(icon(dark ? 'sun' : 'moon'));
+    by('theme').replaceChildren(icon(dark ? 'sun' : 'moon', 16));
     by('theme').title = title;
     by('theme').setAttribute('aria-label', title);
   }
@@ -22,16 +22,13 @@
   FW.pilotOn = () => Boolean(D.autopilot?.online && D.autopilot.enabled);
   FW.pilotNote = () => {
     const a = D.autopilot;
-    if (!a) return 'Очікуємо стан автопілота';
-    if (!a.online) return 'Автопілот недоступний. Перевірте розділ «Система»';
-    if (a.running) return a.enabled ? 'Цикл триває' : 'Завершуємо поточний цикл';
-    if (!a.enabled) return 'Автопілот на паузі';
-    return a.next_tick ? 'Наступний цикл о ' + FW.clock(a.next_tick) : 'Готуємо наступний цикл';
+    if (!a?.online) return 'Недоступний';
+    if (a.running) return 'Цикл триває';
+    return a.enabled && a.next_tick ? 'Цикл о ' + FW.clock(a.next_tick) : '';
   };
   async function pilot(action) {
-    if (action === 'on' && !await FW.confirm('Увімкнути автопілот?',
-      'Ферма запускатиме цикли й публікуватиме заплановані відео автоматично. Цей вибір збережеться після перезапуску.', 'Увімкнути')) return;
-    const message = { on: 'Автопілот увімкнено', off: 'Автопілот на паузі', tick: 'Цикл запущено' };
+    if (action === 'on' && !await FW.confirm('Увімкнути автопілот?', 'Заплановані відео публікуватимуться без підтвердження.', 'Увімкнути')) return;
+    const message = { on: 'Автопілот увімкнено', off: 'Автопілот вимкнено', tick: 'Цикл запущено' };
     D.autopilot = await FW.send('autopilot', { action }, message[action]);
     status();
     await FW.refresh();
@@ -45,12 +42,11 @@
     switcher.setAttribute('aria-checked', String(on));
     switcher.className = on ? a.running ? 'on running' : 'on' : '';
     const z = D['zero-touch'];
-    switcher.title = FW.pilotNote() + (z ? `. Тем на автопілоті — ${z.topics}, без ручного схвалення — ${z.hands_off}` : '');
+    switcher.title = [FW.pilotNote(), z && `Тем: ${z.topics}, без схвалення: ${z.hands_off}`].filter(Boolean).join(' · ');
     if (!switcher.hasAttribute('aria-busy')) switcher.disabled = !a?.online;
     switcher.replaceChildren(el('i', { class: 'dot' }), el('span', {}, 'Автопілот'), el('b', {}, on ? 'ON' : 'OFF'));
     const tick = by('tick');
     if (!tick.hasAttribute('aria-busy')) tick.disabled = !on || !a.next_tick || a.running;
-    tick.title = on ? 'Почати цикл поза розкладом. ' + FW.pilotNote() : 'Спочатку увімкніть автопілот';
     const issue = m?.blocked || doctor?.has_failures || D.info?.config_errors?.length;
     const warning = FW.backupDue() || D.doctorFailed || doctor?.checks?.some(c => ['WARN', 'FAIL'].includes(c.status));
     const dot = by('health');
@@ -65,7 +61,7 @@
     const list = D.brands || [];
     if (FW.brand && list.length && !list.some(b => b.id === FW.brand)) FW.brand = '';
     filter.replaceChildren(el('option', { value: '' }, 'Уся ферма'), ...list.map(b =>
-      el('option', { value: b.id }, b.name + (b.status === 'ACTIVE' ? '' : ' · на паузі'))));
+      el('option', { value: b.id }, b.name + (b.status === 'ACTIVE' ? '' : ' · пауза'))));
     filter.value = FW.brand;
   };
   FW.inBrand = id => !FW.brand || id === FW.brand;
@@ -87,7 +83,7 @@
       const page = await views[FW.mode](FW.sub);
       if (revision !== key) return;
       const top = by('main').scrollTop;
-      host.replaceChildren(FW.box('masthead', el('h1', {}, TITLES[FW.mode]), FW.box('tools row', page.tools || [])), page.body);
+      host.replaceChildren(el('h1', { class: 'sr-only' }, TITLES[FW.mode]), FW.box('masthead', page.nav, FW.box('tools', page.tools || [])), page.body);
       if (!start) by('main').scrollTop = top;
     } catch (error) {
       if (revision === key) host.replaceChildren(FW.failure(error, () => renderPage(true)));
@@ -106,7 +102,7 @@
     [...host.querySelectorAll('video')].some(v => !v.paused));
   FW.backgroundRefresh = () => {
     if (FW.mode === 'canvas') return FW.canvas.refresh(true, false);
-    if (['system/logs', 'analytics/reply', 'analytics/money'].includes(FW.route) || FW.editing(by('view-' + FW.mode))) return;
+    if (['system/logs', 'analytics/reply'].includes(FW.route) || FW.editing(by('view-' + FW.mode))) return;
     return FW.refresh();
   };
 
@@ -145,7 +141,7 @@
     document.title = TITLES[FW.mode] + ' · Farm Workbench';
     by('main').scrollTop = 0;
     FW.renderTask();
-    if (FW.mode === 'canvas') { revision++; FW.canvas.show(); } else { FW.canvas.hide(); renderPage(true); }
+    if (FW.mode === 'canvas') { revision++; FW.canvas.show(); } else { FW.stopMiniPlayer(); renderPage(true); }
   }
 
   const nav = [...by('nav').querySelectorAll('a')];
@@ -155,7 +151,7 @@
       const title = a.textContent;
       a.setAttribute('aria-label', title);
       a.title = title;
-      a.replaceChildren(icon(a.dataset.glyph, 17), el('span', {}, title));
+      a.replaceChildren(icon(a.dataset.glyph, 16), el('span', {}, title));
       if (a.dataset.view === 'system') a.append(el('i', { id: 'health', class: 'dot' }));
     });
     document.querySelector('.skip').onclick = event => { event.preventDefault(); by('main').focus(); };
@@ -172,13 +168,14 @@
       theme();
     };
     wire('pilot', () => pilot(FW.pilotOn() ? 'off' : 'on').finally(status));
-    by('tick').append(icon('bolt', 16), el('span', {}, 'Запустити тік'));
+    by('tick').append(icon('bolt', 16), el('span', {}, 'Тік'));
+    by('tick').title = 'Запустити цикл зараз';
     wire('tick', () => pilot('tick').finally(status));
-    by('add').append(icon('plus', 17), el('span', {}, 'Додати'));
+    by('add').append(icon('plus', 16), el('span', {}, 'Додати'));
     FW.menu(by('add'), by('add-menu'), FW.addItems());
     const gear = by('brand-settings');
-    gear.append(icon('sliders', 17));
-    gear.title = 'Налаштування брендів';
+    gear.append(icon('sliders', 16));
+    gear.title = 'Бренди';
     gear.setAttribute('aria-label', gear.title);
     gear.onclick = () => FW.openNode(FW.brand ? 'brand:' + FW.brand : 'brands');
     FW.brand = FW.store.read('fastcore.brand', '');

@@ -1,38 +1,38 @@
 'use strict';
 (() => {
   const labels = {
-    PENDING: 'У черзі', TRIAGED: 'Оброблено', CLIPPED: 'Оброблено', MUTATED: 'Готується монтаж',
-    REVIEW_BUFFER: 'Чекає перевірки', READY: 'Готово до публікації', SCHEDULED: 'Заплановано',
-    EXPORTED: 'Готово в папці', PUBLISHED: 'Опубліковано', ACTION_REQUIRED: 'Потрібна ваша дія',
-    NEEDS_LOGIN: 'Потрібен вхід', COOLDOWN: 'Захисна пауза', SHADOWBAN_SUSPECTED: 'Захисна пауза',
-    short_40s: 'Коротке (~40 с · Shorts / CPA)', rewards_70s: 'Довге (~70 с · TikTok Rewards)',
-    ratio_80_20: 'Розумна 80/20 (кожен 5-й з посиланням)', always: 'У кожному відео', off: 'Без посилань',
-    ACTIVE: 'Активний', HEALTHY: 'Активний', PAUSED: 'На паузі', BANNED: 'Заблоковано',
-    WARMING_UP: 'Прогрів', VALID: 'Вхід виконано', OK: 'Усе гаразд', WARN: 'Є зауваження',
-    FAIL: 'Помилка', SKIP: 'Пропущено', UNKNOWN: 'Немає даних', EXPIRED: 'Час входу сплив',
-    OFFLINE: 'Немає зв’язку', ONLINE: 'Підключено', BUSY: 'Зайнято', NEW: 'Нове', DISMISSED: 'Приховано',
-    DOWNLOADING: 'Завантажуємо', TRANSCRIBING: 'Розпізнаємо мову', CUTTING: 'Нарізаємо фрагменти',
-    SCOUTING: 'Шукаємо кадри', MUTATING: 'Створюємо сценарій', RENDERING: 'Монтуємо',
-    RENDERED: 'Змонтовано', VALIDATING: 'Перевіряємо', PUBLISHING: 'Публікуємо', PROMOTED: 'Тему додано',
+    PENDING: 'У черзі', TRIAGED: 'Перевірено', CLIPPED: 'Оброблено', MUTATED: 'Чекає монтажу',
+    REVIEW_BUFFER: 'На перевірці', READY: 'Готово', SCHEDULED: 'Заплановано',
+    EXPORTED: 'Є пакет', PUBLISHED: 'Опубліковано', ACTION_REQUIRED: 'Потрібна дія',
+    NEEDS_LOGIN: 'Потрібен вхід', COOLDOWN: 'Пауза', SHADOWBAN_SUSPECTED: 'Під наглядом',
+    short_40s: '40 с', rewards_70s: '70 с',
+    ratio_80_20: 'Кожне 5-те', always: 'Завжди', off: 'Ніколи',
+    ACTIVE: 'Активний', HEALTHY: 'Норма', PAUSED: 'Пауза', BANNED: 'Заблоковано',
+    WARMING_UP: 'Прогрів', VALID: 'Активна', OK: 'Усе гаразд', WARN: 'Увага',
+    FAIL: 'Помилка', SKIP: 'Пропущено', UNKNOWN: 'Невідомо', EXPIRED: 'Сплив вхід',
+    OFFLINE: 'Офлайн', ONLINE: 'Онлайн', BUSY: 'Зайнято', NEW: 'Нове', DISMISSED: 'Приховано',
+    DOWNLOADING: 'Завантаження', TRANSCRIBING: 'Розпізнавання', CUTTING: 'Нарізка',
+    SCOUTING: 'Пошук кадрів', MUTATING: 'Сценарій', RENDERING: 'Монтаж',
+    RENDERED: 'Змонтовано', VALIDATING: 'Перевірка', PUBLISHING: 'Публікація', PROMOTED: 'Тему додано',
     CANCELLED: 'Скасовано', FAILED: 'Помилка', NEEDS_HUMAN: 'Потрібна перевірка', SUPERSEDED: 'Замінено',
-    QUARANTINE: 'Відкладено після помилки', PASSED: 'Перевірку пройдено', RUNNING: 'У роботі',
-    INVALID: 'Недійсний', NORMAL: 'Охоплення в нормі', NO_BASELINE: 'Замало даних для порівняння',
-    LOW_REACH: 'Падіння охоплення', MISSING_24H: 'Немає виміру за добу', RESET: 'Захист скинуто',
-    COLLECTOR_ERROR: 'Не вдалось оновити статистику', CONTENT_REJECTED: 'Платформа відхилила матеріал',
-    VERIFY_IF_PUBLISHED: 'Перевірте, чи вийшло відео', DRAFT_UPLOADED: 'Збережено в чернетках',
-    INVALID_MEDIA: 'Пошкоджене або непідтримуване відео', PROXY_DOWN: 'Проксі недоступний',
-    EXTRACTOR_OUTDATED: 'Потрібне оновлення завантажувача', TRANSIENT_ERROR: 'Тимчасовий збій, буде повтор',
-    TIMEOUT: 'Перевищено час очікування', UNSUPPORTED_SOURCE: 'Непідтримуваний тип джерела',
-    CAPTCHA: 'Платформа вимагає перевірку (Captcha)', NO_DATA: 'Немає вимірів',
-    IDLE: 'Очікує', DONE: 'Завершено', storyboard_hold: 'Чернетка кадрівки',
-    QC_PASSED: 'Перевірку пройдено', QC_FAILED: 'Помилка якості',
-    CTA_APPLIED: 'З посиланням', ORGANIC: 'Органічне',
+    QUARANTINE: 'Зупинено', PASSED: 'Перевірку пройдено', RUNNING: 'У роботі',
+    INVALID: 'Недійсний', NORMAL: 'Норма', NO_BASELINE: 'Замало даних',
+    LOW_REACH: 'Мало переглядів', MISSING_24H: 'Немає виміру за добу', RESET: 'Захист скинуто',
+    COLLECTOR_ERROR: 'Збій збору', CONTENT_REJECTED: 'Текст відхилено',
+    VERIFY_IF_PUBLISHED: 'Перевірте, чи вийшло', DRAFT_UPLOADED: 'Чернетка на платформі',
+    INVALID_MEDIA: 'Пошкоджене відео', PROXY_DOWN: 'Проксі недоступний',
+    EXTRACTOR_OUTDATED: 'Застарілий завантажувач', TRANSIENT_ERROR: 'Тимчасовий збій',
+    TIMEOUT: 'Час вичерпано', UNSUPPORTED_SOURCE: 'Тип не підтримано',
+    CAPTCHA: 'Captcha', NO_DATA: 'Немає вимірів',
+    IDLE: 'Очікує', DONE: 'Завершено', storyboard_hold: 'Чернетка',
+    QC_PASSED: 'Перевірку пройдено', QC_FAILED: 'Брак',
+    CTA_APPLIED: 'Є посилання',
     'вимкнено': 'Вимкнено', 'налаштовано': 'Налаштовано', 'активний': 'Активний',
     'помилка зв’язку': 'Помилка зв’язку', "помилка зв'язку": 'Помилка зв’язку',
-    manual: 'Перевіряю самостійно', qc_pass: 'Автоматично після перевірки якості',
-    manual_outbox: 'Ручний експорт', camoufox: 'Браузер Camoufox', adb_android: 'Смартфон Android',
-    bio_link: 'Посилання у профілі', search_phrase: 'Фраза для пошуку', dm_keyword: 'Ключове слово в повідомленні',
-    pinned_comment: 'У закріпленому коментарі', link_sticker: 'Наліпка з посиланням', none: 'Без заклику',
+    manual: 'Вручну', qc_pass: 'Після перевірки',
+    manual_outbox: 'Вручну', camoufox: 'Браузер', adb_android: 'Телефон',
+    bio_link: 'Профіль', search_phrase: 'Пошукова фраза', dm_keyword: 'Слово в повідомленні',
+    pinned_comment: 'Коментар', link_sticker: 'Наліпка', none: 'Без заклику',
     youtube: 'YouTube', tiktok: 'TikTok', facebook: 'Facebook', instagram: 'Instagram', x: 'X', threads: 'Threads',
     private: 'Приватне', public: 'Публічне', unlisted: 'За посиланням', draft: 'Чернетка',
     'en-US': 'Англійська', 'uk-UA': 'Українська', 'pl-PL': 'Польська', 'es-ES': 'Іспанська',
@@ -92,14 +92,14 @@
   FW.errorText = e => {
     const message = String(e?.message || e || '');
     const raw = message.trim();
-    if (/^[A-Z][A-Z0-9_]{2,}$/.test(raw)) return FW.label(raw, 'Не вдалося виконати дію. Перевірте журнал подій у розділі «Система».');
-    if (/failed to fetch|networkerror/i.test(message)) return 'Немає зв’язку з фермою. Перевірте, чи запущена програма.';
-    if (/\block\b|\bbusy\b|вже виконується/i.test(message)) return 'Ферма зайнята. Дочекайтеся завершення поточної роботи.';
-    if (/stale|revision|застаріл/i.test(message)) return 'Дані змінилися. Відкрийте редактор знову.';
-    if (/unique|duplicate/i.test(message)) return 'Такий запис уже існує. Перевірте назву й налаштування.';
-    if (/timeout|watchdog/i.test(message)) return 'Операція триває занадто довго. Спробуйте ще раз.';
+    if (/^[A-Z][A-Z0-9_]{2,}$/.test(raw)) return FW.label(raw, 'Не вдалося. Деталі в журналі.');
+    if (/failed to fetch|networkerror/i.test(message)) return 'Немає зв’язку з фермою';
+    if (/\block\b|\bbusy\b|вже виконується/i.test(message)) return 'Ферма зайнята іншою задачею';
+    if (/stale|revision|застаріл/i.test(message)) return 'Дані змінилися, відкрийте знову';
+    if (/unique|duplicate/i.test(message)) return 'Такий запис уже є';
+    if (/timeout|watchdog/i.test(message)) return 'Час очікування вичерпано';
     const clean = FW.human(message);
-    return /[а-яіїєґ]/i.test(clean) ? clean.slice(0, 360) : 'Не вдалося виконати дію. Перевірте журнал подій у розділі «Система».';
+    return /[а-яіїєґ]/i.test(clean) ? clean.slice(0, 360) : 'Не вдалося. Деталі в журналі.';
   };
   FW.num = n => n == null ? '—' : Number(n).toLocaleString('uk-UA', { maximumFractionDigits: 2 });
   FW.money = n => n == null ? '—' : Number(n).toLocaleString('uk-UA', { style: 'currency', currency: 'USD' });

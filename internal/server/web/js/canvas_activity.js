@@ -3,11 +3,10 @@
 // The LLM and the publishers emit no adapter events, so their activity comes from row states.
 (() => {
   const { data: D } = FW;
-  FW.STAGES = { scout: 'Пошук кадрів', import: 'Імпорт відео', script: 'Сценарій', voice: 'Озвучка',
-    render: 'Монтаж', qc: 'Контроль якості', analytics: 'Аналітика' };
+  FW.STAGES = { scout: 'Кадри', import: 'Імпорт', script: 'Сценарій', voice: 'Озвучка', render: 'Монтаж', qc: 'Якість', analytics: 'Аналітика' };
   const NEXT = {
-    scout: ['scout', 'Vision перевіряє кадри'], voice: ['render', 'Готуємо монтаж'],
-    render: ['qc', 'Перевіряємо готовий файл'], import: ['script', 'Обираємо найкращі фрагменти']
+    scout: ['scout', 'Vision'], voice: ['render', 'Підготовка'],
+    render: ['qc', 'Перевірка файлу'], import: ['script', 'Вибір фрагментів']
   };
 
   FW.stageOf = event => {
@@ -74,7 +73,7 @@
 
     // 2. Rows that are being processed, whoever started them.
     for (const t of D.topics?.topics || []) {
-      if (t.status === 'SCOUTING') put('scout', 'Шукаємо чисті кадри', { subject: t.query, from: ['topic:' + t.id] });
+      if (t.status === 'SCOUTING') put('scout', 'Пошук кадрів', { subject: t.query, from: ['topic:' + t.id] });
     }
     for (const s of D.sources || []) {
       if (['DOWNLOADING', 'TRANSCRIBING'].includes(s.status)) put('import', FW.label(s.status), { subject: s.title });
@@ -82,19 +81,19 @@
     if ((D.clips || []).some(c => c.status === 'CUTTING')) put('import', FW.label('CUTTING'));
     for (const v of D.variants || []) {
       const info = { subject: FW.videoName(v) };
-      if (v.status === 'MUTATING') put('script', 'Пишемо сценарій', { ...info, from: back('script', v) });
-      if (v.status === 'VALIDATING') put('qc', 'Перевіряємо якість', { ...info, from: ['render'] });
+      if (v.status === 'MUTATING') put('script', 'Сценарій', { ...info, from: back('script', v) });
+      if (v.status === 'VALIDATING') put('qc', 'Перевірка файлу', { ...info, from: ['render'] });
       if (v.status === 'RENDERING' && !out.has('voice') && !out.has('render')) {
-        put('render', 'Монтуємо відео', { ...info, from: ['voice'] });
+        put('render', 'Монтаж', { ...info, from: ['voice'] });
       }
     }
     for (const p of D.publications || []) {
       if (p.status !== 'PUBLISHING') continue;
       const name = (D.variants || []).find(v => v.id === p.variant_id);
-      put(FW.accountNode(p.account_id), 'Публікуємо відео', { subject: name ? FW.videoName(name) : p.handle, from: ['qc'] });
+      put(FW.accountNode(p.account_id), 'Публікація', { subject: name ? FW.videoName(name) : p.handle, from: ['qc'] });
     }
     for (const d of D.devices?.devices || []) {
-      if (d.status === 'BUSY') put('dev:' + d.id, 'Виконуємо операцію на телефоні', { from: ['qc'] });
+      if (d.status === 'BUSY') put('dev:' + d.id, 'Операція ADB', { from: ['qc'] });
     }
 
     // 3. The job itself, until its first event or state arrives.
@@ -104,17 +103,17 @@
     const topic = query && topicBy(t => t.query === query);
     const from = topic ? ['topic:' + topic.id] : [];
     const login = kind.match(/login (\S+)/)?.[1];
-    if (login) put(FW.accountNode(login), 'Чекаємо на вхід у вікні браузера');
-    else if (/Метрики/.test(kind)) put('analytics', 'Збираємо перегляди', { from: FW.channelNodes() });
+    if (login) put(FW.accountNode(login), 'Вхід у браузері');
+    else if (/Метрики/.test(kind)) put('analytics', 'Збір метрик', { from: FW.channelNodes() });
     else if (/Канали/.test(kind)) {
       const donors = (D.channels || []).filter(c => !c.paused).map(c => 'donor:' + c.id);
-      put('import', 'Шукаємо нові відео на каналах', { from: donors });
-      donors.forEach(id => put(id, 'Перевіряємо нові відео'));
+      put('import', 'Перевірка каналів', { from: donors });
+      donors.forEach(id => put(id, 'Перевірка'));
     } else if (run && !out.size && !/publish/.test(kind)) {
-      if (/Scout/.test(kind)) put('scout', 'Готуємо пошук кадрів', { subject: query, from });
-      else if (/Generate|^Кадрівка ·/.test(kind)) put('script', 'Пишемо сценарій', { subject: query, from: ['scout'] });
-      else if (/^Кадрівка|Retry/.test(kind)) put('voice', 'Готуємо озвучку', { from: ['script'] });
-      else put('import', run.dry_run ? 'Пробний запуск черги' : 'Перевіряємо чергу');
+      if (/Scout/.test(kind)) put('scout', 'Пошук кадрів', { subject: query, from });
+      else if (/Generate|^Кадрівка ·/.test(kind)) put('script', 'Сценарій', { subject: query, from: ['scout'] });
+      else if (/^Кадрівка|Retry/.test(kind)) put('voice', 'Озвучка', { from: ['script'] });
+      else put('import', run.dry_run ? 'Пробний запуск' : 'Обробка черги');
     }
     // Scripts read the angles that worked before: this is the feedback loop.
     if (out.has('script') && Object.values(D.analytics?.angles || {}).some(a => a?.length)) {

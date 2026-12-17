@@ -1,129 +1,45 @@
-/* Cards of the canvas: sources, stages, channels, phones and analytics. */
+/* Cards of the canvas: icon, name, one line, status dot. Sizes are multiples of 8. */
 .node {
   position: absolute;
   top: 0;
   left: 0;
   display: flex;
-  flex-direction: column;
-  gap: 11px;
-  width: 232px;
-  padding: 13px 14px 12px;
-  border: 1.5px solid var(--node-line);
-  border-radius: 14px;
-  background: var(--node);
-  box-shadow: var(--node-shadow);
-  color: var(--ink);
-  cursor: pointer;
-  transition: border-color var(--ease), box-shadow var(--ease);
-}
-.node:hover { border-color: var(--muted); z-index: 2; }
-.node:focus-visible { outline-offset: 4px; }
-.node.tone-bad { border-color: var(--wire-bad); }
-.node.tone-warn { border-color: #DDA445; }
-[data-theme="dark"] .node.tone-warn { border-color: #8C6A30; }
-.node.working { border-color: var(--wire-flow); box-shadow: 0 0 0 4px rgb(59 130 246 / 14%), var(--node-shadow); }
-.node.selected { border-color: var(--action); box-shadow: 0 0 0 3px rgb(59 130 246 / 28%), var(--node-shadow); z-index: 3; }
-.node.dragging { cursor: grabbing; z-index: 4; box-shadow: var(--elevation); transition: none; }
-.node.fresh { animation: fresh 1.1s ease-out 2; }
-@keyframes fresh { from { box-shadow: 0 0 0 0 rgb(59 130 246 / 55%); } to { box-shadow: 0 0 0 22px rgb(59 130 246 / 0%); } }
-.port {
-  position: absolute;
-  top: 50%;
-  width: 11px;
-  height: 11px;
-  border: 2px solid var(--wire);
-  border-radius: 50%;
-  background: var(--node);
-  transform: translateY(-50%);
-}
-.port.in { left: -6.5px; }
-.port.out { right: -6.5px; }
-.port.down { top: auto; bottom: -6.5px; left: 50%; transform: translateX(-50%); }
-.working .port { border-color: var(--wire-flow); }
-.tone-bad .port.in { border-color: var(--wire-bad); }
-.node-head { display: flex; align-items: center; gap: 10px; min-width: 0; }
-.node-name { display: grid; flex: 1; min-width: 0; gap: 1px; }
-.node-name strong { font-size: 15px; line-height: 1.35; }
-.node-name small { font-size: 13px; line-height: 1.4; }
-.node-icon { display: grid; place-items: center; flex: none; width: 36px; height: 36px; border-radius: 10px; background: var(--soft); color: var(--body); }
-.node-icon:is(.topic, .feed) { background: var(--amber-bg); color: var(--amber); }
-.node-icon.stage { background: var(--blue-bg); color: var(--blue); }
-.node-icon.analytics { background: var(--green-bg); color: var(--green); }
-.node-quick.btn { width: 30px; min-height: 30px; padding: 0; flex: none; box-shadow: none; color: var(--blue); }
-.node-stats { display: flex; flex-wrap: wrap; gap: 2px 14px; color: var(--muted); font-size: 13.5px; line-height: 1.5; }
-.node-stats b { font-size: 15px; }
-.node-stats .warn, .node-stats .warn b { color: var(--amber); }
-.node-stats .blue, .node-stats .blue b { color: var(--blue); }
-.node-foot { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding-top: 9px; border-top: 1px solid var(--line); }
-.node-state { display: flex; align-items: center; gap: 7px; min-width: 0; color: var(--body); font-size: 13px; }
-.node-shield { display: inline-flex; color: var(--amber); }
-.node-live { display: grid; grid-template-columns: minmax(0, 1fr); gap: 4px; padding: 8px 10px; border-radius: var(--radius); background: var(--blue-bg); font-size: 12px; }
-.node-live > * { min-width: 0; }
-.node-live strong { font-size: 13px; }
-.node-live .split { flex-wrap: nowrap; gap: 6px; }
-.node-live small { font-size: 12px; color: var(--blue); }
-.node-live b { flex: none; font-size: 12px; color: var(--blue); white-space: nowrap; }
-.node-live progress, .now-card progress { height: 4px; background: var(--surface); }
-.node-live progress::-webkit-progress-bar, .now-card progress::-webkit-progress-bar { background: var(--surface); }
-progress:indeterminate { background: linear-gradient(90deg, var(--surface) 20%, var(--wire-flow) 50%, var(--surface) 80%); background-size: 200% 100%; animation: sweep 1.3s linear infinite; }
-progress:indeterminate::-webkit-progress-bar { background: transparent; }
-@keyframes sweep { from { background-position: 150% 0; } to { background-position: -50% 0; } }
-.node-alert {
-  position: absolute;
-  top: -11px;
-  right: 12px;
-  display: inline-flex;
   align-items: center;
-  gap: 4px;
-  min-width: 22px;
-  height: 22px;
-  justify-content: center;
-  padding: 0 8px;
-  border: 2px solid var(--node);
-  border-radius: 99px;
-  background: #D5921E;
-  color: #fff;
-  font-size: 12px;
-  font-weight: 600;
+  gap: 8px;
+  width: 200px;
+  height: 64px;
+  padding: 0 11px;
+  border: 1px solid var(--stroke);
+  border-radius: var(--card);
+  background: var(--surface);
+  cursor: pointer;
 }
-.node-alert.bad { background: #CF4141; }
-
-/* Stages are compact tiles of the production line. */
-.node.stage { width: 158px; min-height: 178px; gap: 9px; border-radius: 16px; }
-.node.stage .node-icon { width: 40px; height: 40px; border-radius: 12px; }
-.node.stage .node-name { flex: none; }
-.node.stage .node-stats { display: grid; gap: 0; }
-.node.stage .node-live { margin-inline: -5px; padding: 7px 8px; }
-.node.analytics { width: 222px; }
-.node.analytics .node-stats { display: grid; gap: 1px; }
-.node.analytics .node-stats b { font-size: 15px; }
-.node.ghost { width: 232px; border-style: dashed; background: transparent; box-shadow: none; }
-.node.ghost .node-icon { color: var(--blue); background: var(--blue-bg); }
-.node.ghost:hover { border-color: var(--blue); background: var(--node); }
-
-/* A phone looks like a phone: frame, speaker, screen and home bar. */
-.node.phone { width: 204px; min-height: 272px; gap: 0; padding: 7px; border-width: 2px; border-color: #49505D; border-radius: 30px; background: #2B303A; }
-[data-theme="dark"] .node.phone { border-color: #5A6476; background: #0B0D12; }
-.node.phone.tone-bad { border-color: var(--wire-bad); }
-.node.phone.working { border-color: var(--wire-flow); }
-.node.phone.selected { border-color: var(--action); }
-.phone-top { display: grid; place-items: center; height: 15px; }
-.phone-speaker { width: 44px; height: 5px; border-radius: 9px; background: #59616F; }
-.phone-screen { display: flex; flex: 1; flex-direction: column; gap: 10px; padding: 10px 12px 12px; border-radius: 16px; background: var(--node); }
-.phone-bar { display: flex; align-items: center; justify-content: space-between; color: var(--muted); font-size: 13px; font-weight: 500; }
-.phone-bar span { display: inline-flex; align-items: center; gap: 4px; }
-.phone-bar .bad { color: var(--red); }
-.phone-bar .warn { color: var(--amber); }
-.battery { color: var(--tone); }
-.phone-screen .node-name { flex: none; }
-.phone-state { display: grid; gap: 3px; }
-.phone-state small { padding-left: 14px; font-size: 13px; }
-.phone-accounts { display: grid; gap: 5px; margin-top: auto; padding-top: 9px; border-top: 1px solid var(--line); }
-.phone-accounts small { font-size: 12px; }
-.phone-account { display: flex; align-items: center; gap: 7px; min-width: 0; font-size: 13.5px; font-weight: 500; }
-.phone-account .icon:last-child:not(:first-child) { margin-left: auto; color: var(--amber); }
-.phone-home { display: grid; place-items: center; height: 14px; }
-.phone-home i { width: 56px; height: 4px; border-radius: 9px; background: #59616F; }
-.phone .port { background: var(--node); }
-/* Far away only the essentials stay readable. */
-.far .node-name strong { font-size: 17px; }
+.node.stage { width: 152px; }
+.node:hover { border-color: var(--muted); z-index: 1; }
+.node:focus-visible { outline-offset: 2px; }
+.node.working { border-color: var(--accent); }
+.node.failed { border-color: var(--wire-bad); }
+.node.selected { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent); z-index: 2; }
+.node.dragging { z-index: 3; box-shadow: var(--popup); cursor: grabbing; }
+.node-icon { display: grid; place-items: center; flex: none; width: 32px; height: 32px; border-radius: var(--radius); background: var(--soft); color: var(--body); }
+.node-text { display: grid; flex: 1; min-width: 0; }
+.node-text strong { font-size: 14px; line-height: 20px; }
+.node-line { color: var(--muted); font-size: 13px; line-height: 20px; }
+.node-line.bad { color: var(--red); }
+.node-line:has(progress) { display: flex; align-items: center; gap: 8px; height: 20px; }
+.node-line b { color: var(--body); font-size: 12px; }
+.node > .dot { align-self: flex-start; margin-top: 12px; }
+.node.ghost { border-style: dashed; background: none; }
+.node.ghost .node-icon { background: none; }
+.phone-glyph { flex: none; margin: 0 4px; color: var(--muted); }
+.phone-charge { fill: #2FA876; }
+.phone-glyph.warn .phone-charge { fill: #DE9B2E; }
+.phone-glyph.bad .phone-charge { fill: #D64545; }
+/* The 12px port sits on the card border, its centre is exactly on the edge. */
+.port { position: absolute; width: 12px; height: 12px; border: 2px solid var(--wire); border-radius: 50%; background: var(--surface); }
+.port.in, .port.out { top: calc(50% - 6px); }
+.port.in { left: -7px; }
+.port.out { right: -7px; }
+.port.down { left: calc(50% - 6px); bottom: -7px; }
+.working .port { border-color: var(--accent); }
+.failed .port.in { border-color: var(--wire-bad); }

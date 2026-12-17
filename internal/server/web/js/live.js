@@ -1,18 +1,36 @@
 'use strict';
 // The SSE stream: run state, adapter progress and the operator journal.
 (() => {
-  const { el, box, btn, row, by, data: D } = FW;
+  const { el, box, by, data: D } = FW;
   FW.job = run => {
     const k = run?.kind || '';
     if (k.includes('Generate')) return 'Створення відео';
     if (k.includes('Scout')) return 'Пошук кадрів';
-    if (k.includes('Кадрівка')) return 'Робота з кадрівкою';
+    if (k.includes('Кадрівка')) return 'Кадрівка';
     if (k.includes('Retry')) return 'Повторна спроба';
     if (k.includes('login')) return 'Вхід у канал';
     if (k.includes('publish')) return 'Публікація';
-    if (k.includes('Метрики')) return 'Оновлення статистики';
+    if (k.includes('Метрики')) return 'Оновлення метрик';
     if (k.includes('Канали')) return 'Перевірка каналів';
     return run?.dry_run ? 'Пробний запуск' : 'Обробка черги';
+  };
+  // Messages of the core keep their identifiers for matching, the journal shows plain words.
+  const PLAIN = [
+    [/^Створено акаунт .*\(\w+ (.+)\)$/, 'Канал додано · $1'], [/^Створено бренд .*/, 'Бренд додано'], [/^Створено тему («.+»).*/, 'Тему додано · $1'],
+    [/^Варіант .* схвалено.*/, 'Відео схвалено'], [/^Публікацію .* підтверджено.*/, 'Публікацію підтверджено'], [/^Retry \S+ -> .*/, 'Повернуто в чергу'],
+    [/^Export to Outbox: експортовано (\d+), з помилкою (\d+)/, 'Експортовано · $1, помилок · $2'], [/^ADB scan: оновлено пристроїв \((\d+)\)/, 'Телефонів · $1'],
+    [/^UI Dump збережено.*/, 'Знімок збережено'], [/^Оновлено пристрій (.+) \(\w+\)$/, 'Телефон змінено · $1'], [/^Workbench запущено.*/, 'Ферму запущено'],
+    [/^Тест LLM .* OK: .*/, 'Модель відповідає'], [/^Тест LLM .* не пройдено: /, 'Модель не відповідає: ']
+  ];
+  const JOB = /^(Run|Dry-Run|Camoufox · \S+|Метрики|Канали|Кадрівка|Retry now|Scout|Generate)(?: .*?)?( запущено$|: | завершився з помилкою: )/;
+  const plain = message => {
+    const job = JOB.exec(message);
+    if (job) {
+      const name = [FW.job({ kind: job[1], dry_run: job[1] === 'Dry-Run' }), /«.+?»/.exec(job[0])?.[0]].filter(Boolean).join(' ');
+      return name + ' · ' + (job[2].includes('запущено') ? 'Розпочато' : (job[2] === ': ' ? '' : 'Помилка: ') + message.slice(job[0].length));
+    }
+    const rule = PLAIN.find(([pattern]) => pattern.test(message));
+    return rule ? message.replace(...rule) : message;
   };
   const time = stamp => FW.date(stamp, { hour: '2-digit', minute: '2-digit', second: '2-digit' });
 
@@ -27,7 +45,7 @@
     const description = pipeline ? [
       FW.STAGES[stage] || FW.label(event.entity_type, 'Обробка'),
       FW.label(event.status, ''), event.progress_pct != null && Math.round(event.progress_pct) + '%', event.step_label
-    ].filter(Boolean).join(' · ') : event.message;
+    ].filter(Boolean).join(' · ') : plain(event.message);
     const entry = { time: time(stamp), stamp, level, title: FW.human(description), stage, pipeline, event };
     FW.live.push(entry);
     if (FW.live.length > 400) FW.live.shift();
@@ -36,12 +54,12 @@
   }
 
   // match narrows the journal to one node of the canvas.
-  FW.eventList = ({ compact = false, match = null, empty = 'Подій ще немає.' } = {}) => {
+  FW.eventList = ({ compact = false, match = null } = {}) => {
     const host = box('event-list' + (compact ? ' compact' : ''));
     const filter = FW.select(null, [['', 'Усі події'], ['pipeline', 'Обробка'], ['info', 'Повідомлення'],
       ['warn', 'Застереження'], ['error', 'Помилки']], '', { 'aria-label': 'Тип події', onchange: () => draw() });
     let text = '';
-    const search = FW.search('Пошук у журналі', value => { text = value.toLowerCase(); draw(); });
+    const search = FW.search('Пошук', value => { text = value.toLowerCase(); draw(); });
     const limit = compact ? 60 : 400;
     host.addEntry = it => {
       const key = it.level === 'warning' ? 'warn' : it.level;
@@ -49,28 +67,18 @@
       if (filter.value && filter.value !== key) return;
       if (text && ![it.title, it.event.entity_id, it.event.job_id, it.event.step_label, it.event.message]
         .join(' ').toLowerCase().includes(text)) return;
-      host.querySelector('.event-empty')?.remove();
       const follow = host.scrollHeight - host.scrollTop - host.clientHeight < 32;
-      const title = key === 'pipeline' ? 'Обробка' : FW.label(key, 'Подія');
-      const ids = compact ? null : FW.ids({ Запис: it.event.entity_id, Задача: it.event.job_id, Бренд: it.event.brand_id });
-      host.append(box('event ' + FW.tone(key), el('time', { title: FW.date(it.stamp) }, it.time),
-        compact ? el('i', { class: 'dot', title }) : FW.pill(title, FW.tone(key)), box('event-text', it.title, ids)));
+      host.append(box('event ' + FW.tone(key), el('time', { title: FW.date(it.stamp) }, it.time), el('i', { class: 'dot ' + FW.tone(key) }), el('span', {}, it.title)));
       if (host.childElementCount > limit) host.firstElementChild.remove();
       if (follow) host.scrollTop = host.scrollHeight;
     };
     function draw() {
-      host.replaceChildren(el('small', { class: 'event-empty' }, empty));
+      host.replaceChildren();
       FW.live.forEach(host.addEntry);
       requestAnimationFrame(() => { host.scrollTop = host.scrollHeight; });
     }
     draw();
-    if (compact) return host;
-    const clear = btn('Очистити вигляд', () => {
-      FW.live.length = 0;
-      document.querySelectorAll('.event-list').forEach(node => node.replaceChildren());
-      FW.toast('Вигляд журналу очищено');
-    }, 'trash', 'ghost');
-    return box('card stack', box('split', row(search, filter), clear), host);
+    return compact ? host : { filters: [search, filter], list: host };
   };
 
   // The floating chip keeps the current job visible in every mode.
@@ -81,8 +89,7 @@
     if (chip.hidden) return;
     const at = FW.activity().find(a => FW.STAGES[a.key]);
     const note = at && [FW.STAGES[at.key], at.pct != null && Math.round(at.pct) + '%'].filter(Boolean).join(' · ');
-    chip.replaceChildren(el('i', { class: 'dot pulse blue' }), el('strong', {}, FW.job(run)),
-      FW.small(note || 'від ' + time(run.started_at)));
+    chip.replaceChildren(el('i', { class: 'dot pulse blue' }), FW.job(run), note && FW.small(note));
     chip.onclick = () => FW.openNode(at?.key || 'import');
   };
 
@@ -109,21 +116,18 @@
     receive(run, true);
   };
   FW.runSummary = run => {
-    if (!run?.started_at) return FW.small('У цій сесії ще не було запусків.');
-    const s = run.summary;
-    return FW.stack(row(el('strong', {}, FW.job(run)), FW.small(FW.date(run.started_at)),
-      FW.pill(run.running ? 'Триває' : run.error ? 'Помилка' : 'Завершено', run.running ? 'blue' : run.error ? 'bad' : 'ok')),
-    run.error && FW.callout(FW.errorText(run.error), 'bad', 'alert'),
-    s ? FW.values({ Джерела: s.sources_processed, Фрагменти: s.clips_ready, Відео: s.variants_rendered,
-      Експортовано: s.publications_exported, 'Збої публікації': s.publications_failed })
-      : run.message && FW.small(FW.human(run.message)),
-    s?.warnings?.length && FW.detail('Застереження', s.warnings.map(w => FW.small(FW.human(w)))) || null);
+    if (!run?.started_at) return null;
+    const warnings = run.summary?.warnings || [];
+    return FW.stack(FW.lines(FW.line(null, FW.job(run), [FW.when(run.started_at), run.message && FW.human(run.message)].filter(Boolean).join(' · '),
+      FW.pill(run.running ? 'Працює' : run.error ? 'Помилка' : 'Готово', run.running ? 'blue' : run.error ? 'bad' : 'ok'))),
+    run.error && FW.callout(FW.errorText(run.error), 'bad'),
+    warnings.length > 0 && FW.detail('Застереження · ' + warnings.length, warnings.map(w => FW.small(FW.human(w)))));
   };
 
   FW.offline = down => {
     const state = by('connection');
     state.hidden = !down;
-    if (down) state.replaceChildren(FW.callout('Зв’язок із фермою перервано. Відновлюємо з’єднання…', 'warn', 'alert'));
+    if (down) state.replaceChildren(FW.icon('alert', 16), 'Немає зв’язку з фермою');
   };
   FW.connect = () => {
     const es = new EventSource('/api/events/stream');

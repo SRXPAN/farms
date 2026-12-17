@@ -82,7 +82,6 @@ func (s *Server) routes() error {
 	s.mux.Handle("GET /", staticHandler(static))
 
 	s.mux.HandleFunc("GET /api/info", s.handleInfo)
-	s.mux.HandleFunc("GET /api/status", s.handleStatus)
 	s.mux.HandleFunc("GET /api/doctor", s.handleDoctor)
 	s.mux.HandleFunc("POST /api/llm/test", s.handleLLMTest)
 

@@ -1,6 +1,6 @@
 'use strict';
 (() => {
-  const { el, box, row, data: D } = FW;
+  const { row, data: D } = FW;
 
   const MODES = ['manual_outbox', 'camoufox', 'adb_android'];
   const VISIBILITIES = ['private', 'unlisted', 'draft', 'public'];
@@ -20,7 +20,7 @@
   FW.login = async account => {
     if (!account) return;
     if (account.publish_mode !== 'camoufox') return FW.publisherForm(account);
-    await FW.act('accounts/' + account.id + '/login', {}, 'Увійдіть вручну у вікні браузера на ПК');
+    await FW.act('accounts/' + account.id + '/login', {}, 'Увійдіть у вікні браузера');
   };
 
   FW.publisherFields = (values = {}, getPlatform = () => 'youtube') => {
@@ -31,7 +31,7 @@
       placeholder: 'PROXY_YT_1', pattern: 'PROXY_[A-Z0-9_]{1,80}', autocomplete: 'off'
     });
     const devChoices = [
-      ['', devices.length ? '— оберіть пристрій —' : 'Немає пристроїв (натисніть «Додати → Сканувати телефон»)'],
+      ['', devices.length ? 'Оберіть телефон' : 'Немає телефонів'],
       ...devices.map(d => [d.id, (d.label || d.serial) + ' · ' + FW.label(d.status)])
     ];
     const devSel = FW.select('device_id', devChoices, values.device_id || '');
@@ -72,18 +72,10 @@
 
     return {
       basic: [
-        FW.field('Спосіб публікації', modeSel,
-          'Ручний експорт готує файли на диску. Браузер підтримує YouTube і TikTok, а смартфон також Instagram.'),
-        FW.field('Видимість за замовчуванням', visSel,
-          'Для ручного експорту завжди використовується «Приватне». «За посиланням» доступне для YouTube, «Чернетка» — для TikTok та Instagram.'),
-        FW.field('Android-пристрій', devSel,
-          'Виберіть телефон зі схеми ферми. Для публікації зі смартфона це поле обов’язкове.')
+        FW.field('Спосіб', modeSel), FW.field('Видимість', visSel), FW.field('Телефон', devSel)
       ],
       advanced: [
-        FW.field('Ключ проксі в .env', keyInput,
-          'Лише назва змінної з файлу .env (напр. PROXY_YT_1), без самого URL і пароля. Доступно лише для Camoufox.'),
-        FW.field('Android-пакет застосунку', pkgInput,
-          'Ідентифікатор застосунку, наприклад com.google.android.youtube або com.zhiliaoapp.musically.')
+        FW.field('Змінна проксі', keyInput, 'Назва змінної з .env, не сама адреса'), FW.field('Android-пакет', pkgInput)
       ],
       sync,
       read: () => ({
@@ -100,11 +92,11 @@
   // Shared by the create form and the settings of an existing channel.
   FW.limitFields = (a = {}) => [
     FW.fields(
-      FW.field('Публікацій на день', FW.number('max_posts_per_day', a.max_posts_per_day || 2, 1, 20), 'Від 1 до 20 на добу. Ліміт діє для одного каналу.'),
-      FW.field('Де розмістити заклик', FW.select('cta_mode', CTA_MODES, a.cta_mode || 'bio_link'), 'Куди спрямувати глядача після перегляду ролика.')),
+      FW.field('Постів на день', FW.number('max_posts_per_day', a.max_posts_per_day || 2, 1, 20)),
+      FW.field('Заклик', FW.select('cta_mode', CTA_MODES, a.cta_mode || 'bio_link'))),
     FW.fields(
-      FW.field('Публікувати з', FW.input('posting_window_start', a.posting_window_start || '09:00', { type: 'time', required: true })),
-      FW.field('Публікувати до', FW.input('posting_window_end', a.posting_window_end || '21:00', { type: 'time', required: true })))
+      FW.field('З', FW.input('posting_window_start', a.posting_window_start || '09:00', { type: 'time', required: true })),
+      FW.field('До', FW.input('posting_window_end', a.posting_window_end || '21:00', { type: 'time', required: true })))
   ];
   FW.readLimits = v => ({ max_posts_per_day: Number(v.max_posts_per_day) || 2, posting_window_start: v.posting_window_start || '09:00',
     posting_window_end: v.posting_window_end || '21:00', cta_mode: v.cta_mode || 'bio_link' });
@@ -112,36 +104,30 @@
   // Pause, resume and ban. The inspector shows them next to the channel queue.
   FW.accountActions = a => {
     const change = async (action, text) => {
-      if (action === 'ban' && !await FW.confirm('Позначити канал як заблокований?',
-        'Ферма спробує перенести заплановані публікації на інший активний канал бренду. Скасувати блокування тут не можна.',
-        'Заблокувати', true)) return;
+      if (action === 'ban' && !await FW.confirm('Позначити як заблокований?', 'Скасувати не можна. Заплановані пости перейдуть на інший канал бренду.', 'Заблокувати', true)) return;
       await FW.act('accounts/' + a.id + '/action', { action }, text);
     };
     const status = a.account_status;
     return row(
-      ['ACTIVE', 'WARMING_UP'].includes(status) && FW.btn('Призупинити', () => change('pause', 'Канал на паузі'), 'pause', 'small'),
-      ['NEW', 'COOLDOWN', 'NEEDS_HUMAN'].includes(status) && FW.btn('Відновити канал', () => change('resume', 'Канал активовано'), 'play', 'small primary'),
-      status !== 'BANNED' && FW.btn('Заблокувати', () => change('ban', 'Канал позначено як заблокований'), 'alert', 'small danger ghost'));
+      ['ACTIVE', 'WARMING_UP'].includes(status) && FW.btn('Пауза', () => change('pause', 'Канал на паузі'), 'pause'),
+      ['NEW', 'COOLDOWN', 'NEEDS_HUMAN'].includes(status) && FW.btn('Увімкнути', () => change('resume', 'Канал увімкнено'), 'play'),
+      status !== 'BANNED' && FW.btn('Заблокований', () => change('ban', 'Позначено як заблокований'), null, 'danger ghost'));
   };
 
   FW.publisherForm = async (account, onDone = null) => {
     await FW.load('devices');
-    const d = FW.drawer('Налаштування каналу · ' + account.handle);
+    const d = FW.drawer(account.handle);
     const pub = FW.publisherFields(account, () => account.platform);
     const before = JSON.stringify(pub.read());
     const limits = JSON.stringify(FW.readLimits(account));
-    FW.form(d, 'Зберегти налаштування', async values => {
+    FW.form(d, 'Зберегти', async values => {
       const settings = pub.read(), next = FW.readLimits(values);
       // Publisher settings need an idle factory. Limits can be changed at any time.
       if (JSON.stringify(next) !== limits) await FW.send('accounts/' + account.id + '/limits', next, null, 'PUT');
       if (JSON.stringify(settings) !== before) await FW.send('accounts/' + account.id + '/publisher', settings);
-      FW.toast('Налаштування публікації збережено');
+      FW.toast('Збережено');
       if (typeof onDone === 'function') return { afterClose: () => onDone(account) };
     },
-    box('split', row(FW.logo(account.platform, 22), el('strong', {}, account.handle), FW.small(FW.label(account.platform))),
-      ['camoufox', 'adb_android'].includes(account.publish_mode) && FW.badge(account.session_status)),
-    ...pub.basic, el('h3', {}, 'Ліміти та розклад'), ...FW.limitFields(account),
-    FW.small('Нові межі діють для наступних слотів. Уже заплановані публікації зберігають свій час.'),
-    FW.advanced(...pub.advanced, FW.ids({ Канал: account.id, Бренд: account.brand_id, Пристрій: account.device_id })));
+    ...pub.basic, ...FW.limitFields(account), FW.advanced(...pub.advanced));
   };
 })();

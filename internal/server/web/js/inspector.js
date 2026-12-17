@@ -1,88 +1,86 @@
 'use strict';
-// The live side panel of the selected node: what happens now, actions, details and its journal.
+// The side panel of the selected node: current process, actions, details and its own journal.
 (() => {
-  const { el, box, row, btn, icon, small, badge } = FW;
+  const { el, box, btn, icon, small } = FW;
   FW.INSPECTOR = 420;
-  let host, head, now, body, current = null, stamp = '', ticket = 0;
+  let host, head, body, current = null, stamp = '', ticket = 0;
 
   FW.inspectorHost = () => {
-    head = el('header', { class: 'inspector-head' });
-    now = el('section', { class: 'inspector-now', 'aria-live': 'polite' });
+    head = box('inspector-top');
     body = box('inspector-body');
-    host = el('aside', { id: 'inspector', 'aria-label': 'Live-Інспектор', hidden: true }, head, box('inspector-scroll', now, body));
+    host = el('aside', { id: 'inspector', 'aria-label': 'Інспектор', inert: true }, head, body);
     host.addEventListener('keydown', e => { if (e.key === 'Escape') FW.closeInspector(); });
     return host;
   };
+  const isOpen = () => host?.classList.contains('open');
 
   // Brands are a filter, not a step of the pipeline, so they have a panel without a card.
+  // Channels inside a phone or the outbox open the same panel as browser channels.
   function panelNode(id) {
     const node = FW.canvas.node(id);
     if (node) return node;
     const [type, key] = id.split(':');
-    if (type === 'brands') return { id, type: 'brands', icon: 'layers', title: 'Бренди', sub: 'Правила, канали та паузи', stats: [] };
+    if (type === 'brands') return { id, type, icon: 'layers', title: 'Бренди', data: {} };
     const brand = type === 'brand' && (FW.data.brands || []).find(b => b.id === key);
-    const account = type === 'acc' && (FW.data.accounts || []).find(a => a.id === key);
     if (brand) {
-      return { id, type: 'brand', icon: 'layers', title: brand.name, sub: brand.niche + ' · ' + FW.label(brand.language), data: brand,
-        tone: brand.status === 'ACTIVE' ? 'ok' : 'warn', state: brand.status === 'ACTIVE' ? 'Бренд активний' : 'Бренд на паузі', stats: [] };
+      const on = brand.status === 'ACTIVE';
+      return { id, type: 'brand', icon: 'layers', title: brand.name, data: brand, tone: on ? 'ok' : 'warn', state: on ? 'Активний' : 'Пауза' };
     }
-    // Channels inside a phone or the outbox open the same panel as browser channels.
-    if (account) {
-      const trouble = FW.issues().filter(i => i.node === FW.accountNode(key) && i.title.includes(account.handle));
-      return { id, type: 'channel', icon: account.platform, title: account.handle, data: account, stats: [],
-        sub: FW.label(account.platform) + ' · ' + FW.brandName(account.brand_id), tone: trouble.length ? 'bad' : account.account_status === 'ACTIVE' ? 'ok' : 'warn',
-        state: FW.label(account.account_status), trouble: trouble.length ? { tone: 'bad', items: trouble } : null };
-    }
-    return null;
+    const account = type === 'acc' && (FW.data.accounts || []).find(a => a.id === key);
+    if (!account) return null;
+    const items = FW.issues().filter(i => i.node === FW.accountNode(key) && i.subject === account.handle);
+    return { id, type: 'channel', icon: account.platform, title: account.handle, data: account, trouble: items.length ? { tone: 'bad', items } : null,
+      tone: items.length ? 'bad' : account.account_status === 'ACTIVE' ? 'ok' : 'warn', state: FW.label(account.account_status) };
   }
   const viewOf = node => FW.inspectors[node.type === 'stage' ? node.id : node.type];
+  const subtitle = ({ type, data: d }) => ({
+    topic: () => FW.brandName(d.brand_id), feed: () => FW.brandName(d.brand_id), donor: () => FW.brandName(d.brand_id),
+    channel: () => FW.label(d.platform) + ' · ' + FW.brandName(d.brand_id), phone: () => [d.model, d.geo_tag].filter(Boolean).join(' · '),
+    brand: () => d.niche + ' · ' + FW.label(d.language) })[type]?.();
 
   function drawHead(node) {
-    const tone = node.live ? 'blue' : node.tone;
-    const text = node.live ? 'У роботі' : node.trouble ? node.trouble.tone === 'bad' ? 'Потрібна увага' : 'Є зауваження' : node.state || 'Очікує';
-    head.replaceChildren(el('span', { class: 'node-icon ' + node.type }, icon(node.icon, 20)),
-      box('node-name', el('h2', { class: 'ellipsis', title: node.title }, node.title), el('small', { class: 'ellipsis' }, node.sub)),
-      FW.ib('Закрити інспектор', 'close', () => FW.closeInspector()));
-    host.dataset.tone = tone || 'idle';
-    return FW.pill(text, tone, true);
-  }
-  function drawNow(node, state) {
+    const state = node.live ? ['Працює', 'blue'] : node.trouble ? [node.trouble.items[0].short, node.trouble.tone] : node.state && [node.state, node.tone];
+    const sub = subtitle(node);
+    const parts = [box('inspector-head', el('span', { class: 'node-icon' }, icon(node.icon, 18)),
+      box('grow', el('h2', { class: 'ellipsis', title: node.title }, node.title), sub && el('small', { class: 'ellipsis' }, sub)),
+      state && FW.pill(...state), FW.ib('Закрити', 'close', () => FW.closeInspector()))];
     if (node.live) {
       const { label, pct, subject } = node.live;
-      now.replaceChildren(box('split', el('h3', {}, 'Зараз'), state), box('now-card', el('strong', {}, subject || label),
-        box('split', small(subject ? label : 'Виконуємо…'), pct != null && el('b', {}, Math.round(pct) + '%')),
+      parts.push(box('inspector-live', box('split', el('span', { class: 'ellipsis' }, [subject, label].filter(Boolean).join(' · ')), pct != null && el('b', {}, Math.round(pct) + '%')),
         el('progress', { max: 100, value: pct == null ? null : Math.round(pct), 'aria-label': 'Прогрес' })));
-      return;
     }
-    const items = node.trouble?.items || [];
-    now.replaceChildren(box('split', el('h3', {}, 'Зараз'), state), ...(items.length
-      ? items.slice(0, 3).map(item => box('trouble ' + item.tone, icon('alert', 17),
-        box('grow', el('strong', {}, item.title), small(item.detail)), item.run && btn(item.action, item.run, null, 'small')))
-      : [small(viewOf(node)?.idle?.(node) || 'Активних задач немає. Нода чекає на роботу.')]),
-    items.length > 3 && small('І ще ' + (items.length - 3)) || '');
+    const items = (node.trouble?.items || []).filter(i => !i.shown.split(' ').includes(node.type === 'stage' ? node.id : node.type));
+    const single = ['topic', 'feed', 'donor', 'channel'].includes(node.type);
+    for (const item of items.slice(0, 3)) {
+      const text = [(items.length > 1 || !item.detail) && item.short, !single && item.subject, item.detail].filter(Boolean).join(' · ');
+      parts.push(box('trouble ' + item.tone, el('i', { class: 'dot ' + item.tone }), el('span', { class: 'grow clamp', title: text }, text),
+        item.run && btn(item.action, item.run, null, 'small')));
+    }
+    head.replaceChildren(...parts);
   }
-  const signature = n => JSON.stringify([n.stats, n.state, Boolean(n.live), n.trouble?.items.map(i => i.title), n.data?.updated_at, n.data?.status]);
+  const signature = n => JSON.stringify([n.line, n.state, Boolean(n.live), n.trouble?.items.map(i => i.title), n.data?.updated_at, n.data?.status]);
 
+  function journal(node) {
+    const match = FW.entryOf(node.id);
+    if (!FW.live.some(match)) return null;
+    return FW.section('Події', FW.eventList({ compact: true, match }));
+  }
   async function drawBody(node, keep) {
     const mine = ++ticket;
     const view = viewOf(node);
-    const scroll = host.querySelector('.inspector-scroll');
-    const top = scroll.scrollTop;
+    const top = body.scrollTop;
     const opened = keep ? [...body.querySelectorAll('details[open] > summary')].map(s => s.textContent) : [];
-    if (!keep) body.replaceChildren(FW.skeleton(2));
     try {
       const parts = (await view.body(node)).flat().filter(Boolean);
       if (mine !== ticket) return;
       FW.stopMiniPlayer();
       const actions = (view.actions?.(node) || []).filter(Boolean);
-      const log = FW.eventList({ compact: true, match: FW.entryOf(node.id), empty: 'Подій цієї ноди поки немає. Вони з’являться тут наживо.' });
-      body.replaceChildren(...[actions.length && box('inspector-actions', actions), ...parts,
-        view.log !== false && box('section', box('split', el('h3', {}, 'Події ноди'), el('span', { class: 'live-mark' }, el('i', { class: 'dot ok' }), 'наживо')), log)]
-        .filter(Boolean));
+      const ids = view.ids?.(node);
+      body.replaceChildren(...[actions.length && box('inspector-actions', actions), ...parts, journal(node), ids && FW.ids(...ids)].filter(Boolean));
       for (const summary of body.querySelectorAll('details > summary')) {
         if (opened.includes(summary.textContent)) summary.parentElement.open = true;
       }
-      scroll.scrollTop = keep ? top : 0;
+      body.scrollTop = keep ? top : 0;
     } catch (error) {
       if (mine === ticket) body.replaceChildren(FW.failure(error, () => drawBody(node, false)));
     }
@@ -91,35 +89,38 @@
   FW.inspect = async (id, given = null) => {
     const node = given || panelNode(id);
     if (!node || !viewOf(node)) return FW.closeInspector();
-    const same = current === id && !host.hidden;
+    const same = current === id && isOpen();
     current = id;
     stamp = signature(node);
-    host.hidden = false;
-    drawNow(node, drawHead(node));
+    host.inert = false;
+    host.classList.add('open');
+    document.getElementById('view-canvas').classList.add('inspecting');
+    drawHead(node);
+    if (!same) body.replaceChildren(FW.skeleton(2));
     await drawBody(node, same);
   };
   FW.closeInspector = () => {
-    if (!host || host.hidden) return;
+    if (!isOpen()) return;
     const card = document.querySelector(`.node[data-node="${CSS.escape(current || '')}"]`);
-    host.hidden = true;
+    host.classList.remove('open');
+    host.inert = true;
+    document.getElementById('view-canvas').classList.remove('inspecting');
     ticket++;
-    FW.stopMiniPlayer();
-    body.replaceChildren();
     current = null;
+    FW.stopMiniPlayer();
     FW.canvas.select(null);
     card?.focus({ preventScroll: true });
   };
   // Cheap update on every event: the header and the current process.
   FW.inspectorLive = () => {
-    if (!current || host.hidden) return;
-    const node = panelNode(current);
-    if (node) drawNow(node, drawHead(node));
+    const node = current && isOpen() && panelNode(current);
+    if (node) drawHead(node);
   };
   FW.refreshInspector = async (force = false) => {
-    if (!current || !host || host.hidden) return;
+    if (!current || !isOpen()) return;
     const node = panelNode(current);
     if (!node) return FW.closeInspector();
-    drawNow(node, drawHead(node));
+    drawHead(node);
     const key = signature(node);
     if (!force && (key === stamp || FW.editing(body))) return;
     stamp = key;
@@ -127,13 +128,11 @@
   };
 
   // ---------- shared blocks ----------
-  FW.section = (title, ...content) => box('section', typeof title === 'string' ? el('h3', {}, title) : title, content);
-  FW.rowLine = (glyph, title, note, end) => box('line', glyph, box('grow', typeof title === 'string' ? el('strong', { class: 'ellipsis' }, title) : title,
-    note && (typeof note === 'string' ? el('small', { class: 'ellipsis' }, note) : note)), end);
-  // Recent videos of any node: the first one plays in place with its subtitles.
-  FW.videoDeck = (videos, note) => {
+  FW.section = (title, ...content) => box('section', title && (typeof title === 'string' ? el('h3', {}, title) : title), content);
+  // Recent videos of a node: the first one plays in place with its subtitles.
+  FW.videoDeck = videos => {
     const list = videos.filter(v => v.has_video || v.has_cover).slice(0, 12);
-    if (!list.length) return small(note);
+    if (!list.length) return null;
     const stage = box('deck-stage');
     const strip = box('deck-strip');
     async function show(v, play) {
@@ -141,15 +140,10 @@
       for (const item of strip.children) item.classList.toggle('active', item.dataset.id === v.id);
       stage.replaceChildren(await FW.miniPlayer(v, play));
     }
-    strip.append(...list.map(v => el('button', { type: 'button', 'data-id': v.id, class: 'deck-item', title: FW.videoName(v),
-      onclick: () => show(v, true) }, FW.preview(v, FW.videoName(v)),
-    v.status === 'REVIEW_BUFFER' && el('i', { class: 'dot ' + (v.qc_status === 'FAILED' ? 'bad' : 'warn') }))));
+    strip.append(...list.map(v => el('button', { type: 'button', 'data-id': v.id, class: 'deck-item', title: FW.videoName(v), onclick: () => show(v, true) },
+      FW.preview(v, FW.videoName(v)))));
     show(list[0], false);
     return box('deck', stage, list.length > 1 && strip);
   };
-  FW.brandRow = id => {
-    const brand = (FW.data.brands || []).find(b => b.id === id);
-    return brand && FW.rowLine(FW.avatar(brand.name), brand.name, brand.niche + ' · ' + FW.label(brand.language),
-      row(brand.status !== 'ACTIVE' && badge('PAUSED'), btn('Правила', () => FW.openNode('brand:' + id), 'sliders', 'small')));
-  };
+  FW.none = text => small(text || 'Порожньо');
 })();

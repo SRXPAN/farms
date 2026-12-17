@@ -1,6 +1,6 @@
 'use strict';
 (() => {
-  const { el, box, icon, small } = FW;
+  const { el, box, icon } = FW;
 
   // Players read from memory. The file on disk is never held open, so it can be replaced on Windows.
   FW.releaseVideo = (video, url = '') => {
@@ -84,9 +84,7 @@
   FW.preview = (asset, title, kind = 'variant') => {
     const shot = kind === 'shot';
     const base = '/media/' + kind + '/' + encodeURIComponent(asset.id) + '/';
-    const fallback = () => box('thumb-placeholder', icon(shot ? 'image' : 'film', 28),
-      small(shot ? 'Кадр недоступний' : asset.has_video ? 'Без прев’ю' :
-        asset.storyboard_hold ? 'Чернетка кадрівки' : 'Прев’ю ще немає'));
+    const fallback = () => box('thumb-placeholder', icon(shot ? 'image' : 'film', 24));
     const frame = () => {
       if (!asset.has_video) return fallback();
       const host = el('video-frame', { 'aria-label': title });

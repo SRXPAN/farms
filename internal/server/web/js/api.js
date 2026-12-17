@@ -21,7 +21,6 @@ const FW = (window.FW = { data: Object.create(null), live: [], views: {}, inspec
   FW.row = (...kids) => FW.box('row', kids);
   FW.stack = (...kids) => FW.box('stack', kids);
   FW.small = text => el('small', {}, text);
-  FW.h = (title, ...end) => FW.box('split', el('h2', {}, title), end.length && FW.row(end) || null);
   FW.link = (href, title, glyph = 'external') => {
     let url;
     try { url = new URL(href); } catch { return null; }

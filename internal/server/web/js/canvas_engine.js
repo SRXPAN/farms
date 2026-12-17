@@ -109,28 +109,23 @@
         if (w < 80 || h < 80) return;
         touched = false;
         if (animate) glide();
-        const pad = { x: 40, top: 64, bottom: 64 };
+        const pad = { x: 40, top: 56, bottom: 64 };
         view.k = clamp(Math.min((w - pad.x * 2) / b.w, (h - pad.top - pad.bottom) / b.h), MIN, 1.1);
-        // A farm wider than the minimum zoom starts at its sources, not in the middle.
+        // A farm wider than the minimum zoom starts at its sources, otherwise it is centred.
         view.x = b.w * view.k > w - 24 ? pad.x - b.x * view.k : (w - b.w * view.k) / 2 - b.x * view.k;
         view.y = pad.top + Math.max(0, h - pad.top - pad.bottom - b.h * view.k) / 2 - b.y * view.k;
         apply();
       },
       // Brings one rectangle into the visible part without changing the scale.
-      reveal({ x, y, w, h }, center = false) {
-        const area = room(), m = 28;
+      reveal({ x, y, w, h }) {
+        const area = room(), m = 32;
         const left = x * view.k + view.x, top = y * view.k + view.y;
         const width = w * view.k, height = h * view.k;
         let dx = 0, dy = 0;
-        if (center) {
-          dx = area.w / 2 - left - width / 2;
-          dy = area.h / 2 - top - height / 2;
-        } else {
-          if (left + width > area.w - m) dx = area.w - m - left - width;
-          if (left + dx < m) dx = m - left;
-          if (top + height > area.h - m) dy = area.h - m - top - height;
-          if (top + dy < m) dy = m - top;
-        }
+        if (left + width > area.w - m) dx = area.w - m - left - width;
+        if (left + dx < m) dx = m - left;
+        if (top + height > area.h - m) dy = area.h - m - top - height;
+        if (top + dy < m) dy = m - top;
         if (!dx && !dy) return;
         glide();
         view.x += dx;

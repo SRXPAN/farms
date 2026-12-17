@@ -1,209 +1,35 @@
-.analytics-kpis {
-  display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: 16px;
-}
-.chart-box {
-  width: 100%;
-  min-width: 0;
-}
-.trend-svg {
-  width: 100%;
-  height: auto;
-  display: block;
-  overflow: visible;
-}
-.trend-grid {
-  stroke: var(--line);
-  stroke-width: 1;
-}
-.trend-axis {
-  fill: var(--muted);
-  font-size: 11px;
-}
-.trend-area {
-  fill: var(--action);
-  opacity: .09;
-}
-.trend-line {
-  fill: none;
-  stroke: var(--action);
-  stroke-width: 2.25;
-  stroke-linecap: round;
-  stroke-linejoin: round;
-}
-.trend-dot {
-  fill: var(--surface);
-  stroke: var(--action);
-  stroke-width: 2;
-  pointer-events: none;
-}
-.trend-dot.active {
-  fill: var(--action);
-  stroke: var(--surface);
-}
-.trend-hit {
-  fill: transparent;
-  cursor: pointer;
-}
-.trend-tip rect {
-  fill: var(--ink);
-}
-.trend-tip text {
-  fill: var(--canvas);
-  font-size: 11px;
-  font-weight: 500;
-}
-.bar-list {
-  display: grid;
-  gap: 12px;
-}
-.bar-row {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) auto;
-  gap: 6px 12px;
-  align-items: center;
-}
-.bar-track {
-  grid-column: 1 / -1;
-  height: 8px;
-  border-radius: 99px;
-  background: var(--soft);
-  overflow: hidden;
-}
-.bar-svg {
-  width: 100%;
-  height: 8px;
-  display: block;
-}
-.bar-fill {
-  fill: var(--action);
-}
-.angles-split {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 16px;
-  align-items: start;
-}
-.angle-item {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 12px;
-}
-.perf-card {
-  display: grid;
-  gap: 12px;
-}
-.perf-stats {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(110px, 1fr));
-  gap: 10px 14px;
-  padding: 10px 12px;
-  border-radius: var(--radius);
-  background: var(--soft);
-  border: 1px solid var(--line);
-}
-.perf-stat {
-  display: grid;
-  gap: 2px;
-}
-.clicks-inline {
-  display: inline-flex;
-  align-items: center;
-  gap: 8px;
-}
-.clicks-inline input[type="number"] {
-  width: 88px;
-  min-height: 32px;
-  padding: 4px 8px;
-  font-size: 13px;
-}
-.cohort-grid {
-  display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: 10px;
-}
-.cohort-cell {
-  display: grid;
-  gap: 2px;
-  padding: 10px 12px;
-  border-radius: var(--radius);
-  background: var(--soft);
-  border: 1px solid var(--line);
-}
-.econ-summary {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(165px, 1fr));
-  gap: 12px;
-}
-.econ-stat {
-  display: grid;
-  gap: 4px;
-  padding: 12px 14px;
-  border-radius: var(--radius);
-  background: var(--soft);
-  border: 1px solid var(--line);
-}
-.pl-grid,
-.shield-grid {
-  display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(min(340px, 100%), 1fr));
-  gap: 16px;
-}
-.pl-numbers {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 8px 14px;
-  font-size: 13px;
-}
-.reply-output {
-  padding: 14px 16px;
-  border-radius: var(--radius);
-  background: var(--soft);
-  border: 1px solid var(--line);
-  white-space: pre-wrap;
-  line-height: 1.55;
-}
-@media (max-width: 940px) {
-  .analytics-kpis {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-  }
-  .angles-split {
-    grid-template-columns: 1fr;
-  }
-}
-
-.money-glance { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px 24px; }
-.money-glance > .row:first-child .icon { color: var(--blue); }
-.money-glance .text-link { margin-left: auto; }
-.perf-title { flex: 1 1 280px; }
-.perf-cover {
-  width: 52px;
-  height: 72px;
-  flex: none;
-  background: var(--soft);
-  border-radius: var(--radius);
-  overflow: hidden;
-  color: var(--blue);
-}
-.perf-cover img { width: 100%; height: 100%; object-fit: cover; }
+/* Numbers without boxes, one table style and the trend chart. */
+.stats { display: flex; flex-wrap: wrap; gap: 16px 48px; }
+.stats.compact { gap: 16px 24px; }
+.stat { display: grid; align-content: start; }
+.stat strong { font-size: 24px; line-height: 32px; }
+.compact .stat strong { font-size: 14px; line-height: 20px; }
+.table-scroll { overflow-x: auto; }
+table { width: 100%; border-collapse: collapse; white-space: nowrap; }
+th { color: var(--muted); font-size: 12px; font-weight: 500; text-align: right; }
+td { color: var(--ink); text-align: right; }
+th, td { height: 40px; padding: 0 8px; border-bottom: 1px solid var(--line); }
+:is(th, td):first-child { padding-left: 0; text-align: left; }
+:is(th, td):last-child { padding-right: 0; }
+td .btn { margin-left: auto; }
+.table-name { display: flex; align-items: center; gap: 8px; max-width: 320px; }
+.table-name small { flex: none; }
+.table-actions { display: flex; justify-content: flex-end; gap: 8px; }
+.table-actions .btn { margin: 0; }
+.trend-svg { display: block; width: 100%; height: auto; overflow: visible; }
+.trend-grid { stroke: var(--line); }
+.trend-axis { fill: var(--muted); font-size: 11px; }
+.trend-area { fill: var(--accent); opacity: .08; }
+.trend-line { fill: none; stroke: var(--accent); stroke-width: 2; }
+.trend-dot { fill: var(--surface); stroke: var(--accent); stroke-width: 2; pointer-events: none; }
+.trend-dot.active { fill: var(--accent); }
+.trend-hit { fill: transparent; cursor: pointer; }
 .trend-tip { pointer-events: none; }
-.bar-row:focus-within .bar-fill, .bar-row:hover .bar-fill { fill: var(--action-hover); }
-@media (max-width: 720px) {
-  .money-glance { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
-  .money-glance > :first-child { grid-column: 1/-1; }
-  .money-glance > .row { align-items: start; }
-  .perf-stats { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-}
-@media (max-width: 560px) {
-  .cohort-grid,
-  .pl-numbers {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-  }
-}
-@media (max-width: 420px) {
-  .analytics-kpis {
-    grid-template-columns: 1fr;
-  }
-}
+.trend-tip rect { fill: var(--ink); }
+.trend-tip text { fill: var(--canvas); font-size: 11px; }
+.bar-list { display: grid; gap: 16px; }
+.bar-row { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 4px 16px; }
+.bar-track { grid-column: 1 / -1; height: 4px; border-radius: 2px; background: var(--hover); }
+.bar-svg { display: block; width: 100%; height: 4px; }
+.bar-fill { fill: var(--accent); }
+.pair > .section > h3 { line-height: 32px; }

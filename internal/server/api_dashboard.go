@@ -62,16 +62,6 @@ func (s *Server) handleInfo(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, resp)
 }
 
-// handleStatus returns entity status counters, problem jobs and the current UI run state.
-func (s *Server) handleStatus(w http.ResponseWriter, r *http.Request) {
-	rep, err := s.opts.Store.GetStatusReport(r.Context(), s.opts.LockPath)
-	if err != nil {
-		writeErr(w, http.StatusInternalServerError, err)
-		return
-	}
-	writeJSON(w, http.StatusOK, map[string]any{"report": rep, "run": s.run.snapshot()})
-}
-
 // handleDoctor runs the same checks as `factory doctor`.
 func (s *Server) handleDoctor(w http.ResponseWriter, r *http.Request) {
 	ctx, cancel := context.WithTimeout(r.Context(), 60*time.Second)
