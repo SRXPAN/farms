@@ -6,6 +6,7 @@ data/scheduler.lock
 data/cache/
 data/browser_profiles/
 data/profiles/
+data/bio_pages/
 data/assets/*
 !data/assets/fonts/
 /outbox/

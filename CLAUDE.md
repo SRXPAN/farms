@@ -39,6 +39,7 @@
    - Python-адаптери: `ruff check` + `pytest` (з `tools/uv` і `tools/python`, офлайн).
    - Workbench UI: без Node-білда (vanilla JS), перевірка в headless-браузері — 0 помилок консолі.
 7. **LF для Go:** `.gitattributes` фіксує `*.go text eol=lf` (інакше `gofmt -l` на Windows спрацьовує на CRLF).
+8. **Єдина гілка розробки (`main`):** уся подальша розробка ведеться безпосередньо в `main` без довготривалих feature-гілок і зайвих `git worktree` (якщо субагент використовував тимчасовий worktree — одразу інтегрувати та прибрати після задачі).
 
 ### 1.3. Інструменти ШІ-агента (Dev-оточення)
 - **Архітектура та вплив змін (`GitNexus`):** перед правками між модулями або API спочатку запитуй `GitNexus` (`impact` / `query` / `detect_changes`) і звіряйся з `PROJECT_MAP.md`. Оновлення локального індексу `.gitnexus/` — `.\scripts\update_graph.ps1` (лише `--index-only`, без втручання у промпти).
