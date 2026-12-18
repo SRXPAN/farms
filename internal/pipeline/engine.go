@@ -1,4 +1,4 @@
-// Package pipeline coordinates Phase 2 end-to-end execution across ingestion, triage, transcription, LLM mutation, 9:16 rendering, validation, and manual_outbox export.
+// Package pipeline coordinates topic and donor workflows from footage selection and transcription through rendering, quality checks and export.
 package pipeline
 
 import (

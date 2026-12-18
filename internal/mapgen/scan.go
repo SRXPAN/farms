@@ -110,7 +110,7 @@ func scanRootFiles(root string) []rootFileInfo {
 	known := []rootFileInfo{
 		{Path: "CLAUDE.md", Role: "Конституція проєкту та архітектурні правила"},
 		{Path: "PROJECT_MAP.md", Role: "Жива карта файлів, пакетів і контрактів (`factory map`)"},
-		{Path: "TASKS.md", Role: "Активна фаза, дорожня карта та чеклісти"},
+		{Path: "TASKS.md", Role: "Поточний стан проєкту й відкриті перевірки"},
 		{Path: ".env.example", Role: "Шаблон змінних середовища"},
 		{Path: ".gitignore", Role: "Виключення секретів, кешів, бінарників і медіа"},
 		{Path: "go.mod", Role: "Модуль Go та дозволені залежності"},

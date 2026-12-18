@@ -1,15 +1,15 @@
 # CLAUDE.md — FAST-CORE FRANKENSTEIN CONTENT FACTORY CONSTITUTION
 
-Версія 1.0.0-rc6. Зміни після аудиту описані в розділах 5.6–5.10.
+Поточний стан і перевірки власника — у [TASKS.md](TASKS.md). Версію збірки показує `factory version`.
 
-Ти — Senior Solution Architect та Lead Systems/AI Engineer. Будуємо локальну систему: донор -> нарізка або ремікс -> до 10 брендів -> короткі вертикальні відео (YouTube Shorts, TikTok, Reels, Threads, X).
+Локальна ферма створює вертикальні відео для кількох брендів і керує їх розкладом, публікацією та аналітикою.
 
 **«Fast-Core Frankenstein Farm»:**
 - **Ядро на Go (`go 1.23+`)** — єдиний `factory.exe`: SQLite (`modernc.org/sqlite`), оркестратор рецептів, черги, Content Sanity Gate, валідатор, диспетчер процесів (Windows Job Objects), локальний Workbench UI.
 - **Ізольовані адаптери (`adapters/<stage>/<name>/`)** — не пишемо з нуля те, що вирішили open-source інструменти (`yt-dlp`, `faster-whisper`, FFmpeg/libass, `ExifTool`…). Кожен живе у власному середовищі (`binary` або `uv` + Python 3.11) і говорить із ядром лише через JSON/JSONL-контракт.
-- **Local-First:** оркестрація, БД, черги, медіа й рендер — 100% локально. Зовнішні сервіси — лише хмарний LLM API (Gemini/OpenAI, якщо не локальна модель), Telegram Bot API у 3A, YouTube Studio, TikTok Studio й проксі у 3B, опційні Instagram Graph / Threads у Фазі 4, а з наступних фаз — R2, редирект-домен. Для озвучки доступні `edge-tts` (хмарний TTS Microsoft) та локальні Piper і Kokoro на CPU (§ 5.10).
+- **Local-First.** Оркестрація, черги, SQLite, медіа та рендер працюють локально. Зовнішні виклики залежать від обраних джерел, провайдерів, каналів публікації й інтеграцій. Локальні Piper та Kokoro працюють на CPU, `edge-tts` потребує мережі.
 
-**Режими продукту:** (1) донорський `long_talking_basic` (Фаза 2); (2) **Topic-First Autopilot** (`topic_autopilot`, Фаза 2.7): тема (напр. `"GTA 6"`) -> чисті вихідники -> Gemini Vision тегує плани -> сценарій + кадрівка з пам'яттю кутів -> edge-tts -> монтаж по сценах. Ролики обох режимів зараховуються в інформаційний лічильник MVP (20 відео, без блокування Фази 3).
+**Режими продукту.** `topic_autopilot` створює відео за темою з Vision, пам’яттю сюжетів, озвучкою та монтажем за сценами (§2.6). `long_talking_basic` нарізає інтерв’ю й подкасти зі збереженням мови донора. Обидва рецепти використовують спільне ядро.
 
 **Реальне залізо (Windows 10):** AMD Radeon RX 6600 XT -> `HARDWARE_DEVICE=auto` дає ML на CPU (`faster-whisper` CTranslate2 `cpu/int8`, локальні моделі в `tools/models/`), кодер `h264_amf` з fallback на `libx264`. NVIDIA — опціональна підтримка: `cuda` + `h264_nvenc` (`NVENC` не займає `GPU_LOCK`); для Blackwell (`sm_120`) `torch`-адаптери фіксують `torch>=2.7` з індексу `cu128`, драйвер `>= 570` (перевіряє `factory doctor`).
 
@@ -20,13 +20,13 @@
 ### 1.1. Єдині джерела правди (не дублювати їх у цьому файлі)
 | Що | Де |
 |---|---|
-| Активна фаза, чеклісти, ворота, роадмап | `TASKS.md` (рядок `**Активна фаза:**`) |
+| Поточний стан і відкриті перевірки | `TASKS.md` |
 | Пакети, контракти, адаптери, міграції, рецепти | `PROJECT_MAP.md` (авто-секція, `factory map`) |
 | Схема БД (таблиці, колонки, індекси) | `migrations/*.sql` |
 | Змінні середовища та їх дефолти | `.env.example` (+ `internal/config`) |
 | Ігнор і переноси рядків | `.gitignore`, `.gitattributes` |
 | IPC-контракти | `contracts/*.schema.json` |
-| Специфікації Фаз 3–6 | `docs/future_phases.md` (читати лише при відкритті фази) |
+| Відкладені ідеї | `docs/future_phases.md` |
 
 ### 1.2. Правила
 1. **Початок сесії:** прочитай `PROJECT_MAP.md` і `TASKS.md`. Після структурних змін — `factory map` (не редагуй авто-секцію вручну); `factory map --check` повертає `1`, якщо карта застаріла.
@@ -35,11 +35,11 @@
 4. **Типізація:** JSON Schema + Go-структури для IPC; `Pydantic v2` в адаптерах.
 5. **Go-залежності:** stdlib + `modernc.org/sqlite` + `golang.org/x/sys/windows`. Будь-що інше — з обґрунтуванням у `PROJECT_MAP.md`. У `cmd/factory/main.go` — `import _ "time/tzdata"`.
 6. **Обов'язкові перевірки перед здачею коду:**
-   - Go: `gofmt -l cmd internal migrations` (порожньо), `go vet ./...`, `go test ./...`.
-   - Python-адаптери: `ruff check` + `pytest` (з `tools/uv` і `tools/python`, офлайн).
-   - Workbench UI: без Node-білда (vanilla JS), перевірка в headless-браузері — 0 помилок консолі.
+   - Go — `gofmt -l cmd internal migrations` (порожньо), `go vet ./...`, `go test ./... -count=1`.
+   - Python і трекер — `ruff check adapters tests`, офлайн `pytest` в кожному середовищі адаптера, `node --test`.
+   - Збірка — `factory map --check` та `factory doctor --json` без `FAIL`. Для змін Workbench також потрібен headless smoke-тест без помилок консолі.
 7. **LF для Go:** `.gitattributes` фіксує `*.go text eol=lf` (інакше `gofmt -l` на Windows спрацьовує на CRLF).
-8. **Єдина гілка розробки (`main`):** уся подальша розробка ведеться безпосередньо в `main` без довготривалих feature-гілок і зайвих `git worktree` (якщо субагент використовував тимчасовий worktree — одразу інтегрувати та прибрати після задачі).
+8. **Працюємо тільки на `main`.** Усі зміни й коміти роби безпосередньо на `main` в основному робочому дереві. Не залишай побічних гілок, додаткових `git worktree`, одноразових Markdown-звітів чи тимчасових файлів у корені. Результати паралельної роботи субагентів інтегруй у `main` у тій самій сесії. Перед завершенням видали тимчасові артефакти, перевір `git status`, `git branch` і `git worktree list`.
 
 ### 1.3. Інструменти ШІ-агента (Dev-оточення)
 - **Архітектура та вплив змін (`GitNexus`):** перед правками між модулями або API спочатку запитуй `GitNexus` (`impact` / `query` / `detect_changes`) і звіряйся з `PROJECT_MAP.md`. Оновлення локального індексу `.gitnexus/` — `.\scripts\update_graph.ps1` (лише `--index-only`, без втручання у промпти).
@@ -80,7 +80,8 @@
 Ядро не хардкодить пайплайн — рецепт обирається за `source_type`. Активний лише `long_talking_basic` (горизонтальне, з мовленням, `> 2 хв`; `max_brands_per_clip=1`; кліпи `20..60 с`). Інші рецепти — `docs/future_phases.md`. `topic_autopilot` (`source_type=topic`) — для тем, див. §2.6.
 
 ### 2.4. LLM, Sanity Gate, рендер і валідація
-- **LLM-клієнт (`internal/llm/`):** поки лише текст + JSON (multimodal/Vision для Gemini додається у Хвилі 3); провайдери `gemini` (дефолт), `lmstudio`, `openai`, `ollama` — усі через OpenAI-сумісний `/chat/completions`; порожній `LLM_BASE_URL` = дефолт провайдера. Ollama **не обов'язкова**; `keep_alive: 0` надсилається лише для `ollama`. **Гібрид (`LLM_ROUTING_MODE=hybrid`):** клас задачі за `prompt_id` — `caption` = routine -> локальний LM Studio (`LOCAL_LLM_*`, temperature 0.5), усе інше = strict -> хмарний `LLM_PROVIDER` (0.3); fallback local -> cloud, коли LM Studio недоступний (refused/timeout/401/404/5xx), і cloud -> local при будь-якій помилці хмари; ліміти 429 окремі на endpoint. Відповіді очищаються від `<think>…</think>` і ```` ```json ```` перед парсингом; до LM Studio йдуть `reasoning_effort: "none"` (вимикає thinking Qwen3.5: ~49 с -> ~0.5 с) і `presence_penalty: 0`; поле, відхилене HTTP 400, тихо прибирається з повтором. **`GPU_LOCK` береться лише для локальної моделі** (loopback URL); хмара (Gemini / віддалений OpenAI) його не займає. JSON-mode (`response_format=json_object`) — крім LM Studio; при HTTP 400 через `response_format` — повтор без нього. `429`/`Retry-After` + експоненційний backoff зі спільним `rateLimitUntil`. До 2 самокорекцій із зауваженням Sanity Gate перед `CONTENT_REJECTED`.
+- **LLM-клієнт (`internal/llm/`)** працює через OpenAI-сумісний `/chat/completions`. У режимі `hybrid` запит `caption` спершу йде в LM Studio (температура 0.5), `extract_clips` і `topic_storyboard` — до хмарної моделі (0.3). Текстові запити підтримують взаємний fallback. Для Vision потрібна хмарна мультимодальна модель (§2.6). Лише локальні виклики беруть `GPU_LOCK`.
+- Відповіді очищаються від `<think>…</think>` і Markdown-огорож. Для LM Studio використовуються `reasoning_effort: "none"` і `presence_penalty: 0`. Непідтримувані поля прибираються після HTTP 400. Інші провайдери використовують `response_format=json_object` з повтором без поля при його відхиленні. Обмеження 429 і `Retry-After` ведуться окремо для кожної адреси. Після зауважень Sanity Gate допускається до двох самокорекцій.
 - **Промпти (`config/prompts/*.md`):** суворий `{{placeholder}}` (невідомий/незаповнений = помилка, без `text/template`); `prompt_id` + `sha256` входять у ключ кешу.
 - **Мова:** бренди отримують варіанти лише з донорів **своєї мови** (кліп зберігає мову й субтитри донора); інші бренди пропускаються з попередженням.
 - **Content Sanity Gate (`internal/sanity/`):** відповідність мови (`config/sanity/stopwords_{lang}.txt` + абетка), шаблонні відмови LLM (`refusals_{lang}.txt`), евфемізми `config/blacklist/{lang}.json`; провал -> `FAILED (CONTENT_REJECTED)`.
@@ -159,11 +160,11 @@
 ### 5.2. Автономний цикл і аналітика (Фаза 4)
 
 - `factory daemon` працює до Ctrl+C без HTTP. `factory ui` запускає той самий цикл. Один власник `data/scheduler.lock` обслуговує Telegram, бекапи й таймери. Окремий `data/factory.lock` серіалізує роботи з Disk Guard. Щоденні бекапи та прибирання залишаються активними незалежно від автопілота.
-- `AUTOPILOT_ENABLED=false` за замовчуванням. `/autopilot on` дозволяє всі автоматичні дії до перезапуску, включно з відправленням SCHEDULED у Studio за видимістю акаунта. `/autopilot off` скасовує поточний цикл. Уже відправлений запит скасувати неможливо. Після перезапуску діє .env. Тік `AUTOPILOT_TICK_SEC=300` (30–86400 с) після завершення проходу.
+- `AUTOPILOT_ENABLED` задає початкове значення (типово `false`). За `AUTOPILOT_PERSIST=true` збережений у `runtime_state` стан перемикача має пріоритет після перезапуску. За `false` стартове значення знову береться з конфігурації. `/autopilot on` дозволяє автоматичну публікацію за розкладом, `/autopilot off` скасовує поточний цикл без відкликання вже відправлених запитів. Інтервал `AUTOPILOT_TICK_SEC` відлічується після завершення проходу.
 - Для теми виконайте `factory topic auto --posts 2 --shots 8 <topic_id> on`. Вимкнення — `factory topic auto <topic_id> off`. Квота враховує всі створені за місцеву добу варіанти теми. Слоти рівномірні по добі бренду, одна спроба на слот. Якщо планів недостатньо, спочатку Scout. Генерація ізольована, зберігає правила схвалення бренду. Публікація окремо перевіряє вікно й ліміт акаунта.
 - `factory channel add --brand <brand_id> --url https://www.youtube.com/@example --interval 60`, `factory channel list`. Підтримано також TikTok @handle. Повторне додавання оновлює інтервал у хвилинах. Вибірка до 10 останніх записів каналу з відомою датою за 14 днів. Дата YouTube може бути наближеною. Знайдені донори потрапляють у спільну чергу sources з дедуплікацією, їх обробляє звичайний Run.
-- `factory metrics collect` перевіряє до 20 PUBLISHED YouTube / TikTok за 14 днів, переважно раз на 6 годин, із додатковою перевіркою після 24 годин. Пауза 4 с між запитами, зупинка після трьох послідовних помилок. `factory metrics clicks <publication_id> <total>` записує накопичену кількість кліків. `/stats` показує останні зрізи та стан Shield. Сценарій отримує до 3 сильних і 2 слабких ракурсів бренду за сумою останніх переглядів по платформах.
-- Shield перевіряє три останні публікації віком від 24 годин. Кожна повинна мати вимір після 24 годин нижче `SHADOWBAN_MIN_VIEWS=50`. Відсутні дані переривають серію. Низьке охоплення є сигналом для паузи, причини невідомі. COOLDOWN триває 48 годин до наступної перевірки. `factory shield status [account_id]`, `factory shield reset <account_id>` або `/reset <account_id>`. Попередня серія після скидання не враховується. Пауза оператора зберігається.
+- `factory metrics collect` збирає показники публічних відео. `factory metrics clicks <publication_id> <total>` записує накопичену кількість кліків для ручного обліку. `/stats` показує останні зрізи та стан захисту. Правила когорт і відбору сюжетів описані в §5.8.
+- Для перевірки захисту використовуй `factory shield status [account_id]`, для скидання — `factory shield reset <account_id>` або `/reset <account_id>`. Після скидання попередня серія не враховується. Пауза оператора зберігається.
 - `factory reply "текст коментаря"` друкує чернетку через локальний LM Studio та GPU_LOCK без хмарного fallback і без надсилання.
 - За потреби задайте META_ACCESS_TOKEN і відповідний IG_USER_ID або THREADS_USER_ID для токена вибраної платформи. Doctor перевіряє конфігурацію локально. `factory meta create instagram` або `factory meta create threads` читає зі stdin JSON з полями `video_url` (доступний із мережі HTTPS) і `caption`. `factory meta status <platform> <container_id>` перевіряє обробку. Лише явний `factory meta publish <platform> <container_id>` відправляє готовий контейнер. Автопілот не викликає Meta.
 
@@ -193,7 +194,7 @@
 - **Автопоповнення футажу:** коли чистих невикористаних планів менше за потрібне, автопілот виконує до трьох пошуків із новими модифікаторами. `topic_footage` зберігає всі вже завантажені відео теми, повторно вони не скачуються. Якщо нового немає, використовуються найдавніше показані плани. `data/assets/topics/` автоматично не очищається.
 - **Telegram:** `TELEGRAM_QUIET_MODE=true` залишає миттєві сповіщення лише для ACTION_REQUIRED, Shield, Disk Guard і провалу QC та надсилає один звіт на добу о `TELEGRAM_DIGEST_HOUR` (місцевий час ПК). Пропущений через вимкнений ПК звіт надходить після запуску того ж дня. `/digest` працює завжди.
 - **Автозапуск Windows:** `powershell -ExecutionPolicy Bypass -File scripts\install_autostart.ps1` (`-WhatIf` — перегляд без змін) реєструє завдання `Farm Workbench` для поточного користувача. Workbench стартує через 30 с після входу у фоні, без браузера. `scripts/autostart_loop.ps1` перезапускає його після збою з паузою 5–300 с і пише `logs/autostart.log`. Видалення — `scripts\uninstall_autostart.ps1`, з `-Stop` також зупиняється фоновий процес. Запускає скрипти лише власник ПК.
-- Для роботи без ручних кліків потрібні `AUTOPILOT_ENABLED=true`, автопілот теми, `qc_pass` і акаунт Camoufox із чинним входом. Для `manual_outbox` останнім кроком залишається ручне завантаження.
+- Для автоматичної роботи потрібні увімкнені автопілоти ферми й теми, `qc_pass` і налаштований канал з чинною сесією. У режимі `manual_outbox` завантаження на платформу виконує оператор.
 
 ### 5.5. Фізична Android-ферма (Фаза 6, Блок 6B)
 
@@ -230,7 +231,7 @@
 ### 5.8. W3 · Когортна аналітика, Shield і локальна економіка
 
 - `0010_observations.sql` додає фіксовані вікові когорти (`2h`, `6h`, `24h`, `72h`, `7d`, `30d`), таблицю `cohort_samples` із пріоритетом ручного виміру власника (`owner`) та незмінний знімок публікації `publication_snapshot` (захищений тригером). `yt-dlp` використовує проксі відповідного акаунта; при збої колектора оновлення відкладається з ізольованим backoff (`DeferCollection`) без перезапису `last_polled_at`.
-- Адаптивний `Shadowban Shield` ігнорує збої колектора (`COLLECTOR_ERROR`), переводить акаунт у `SHADOWBAN_SUSPECTED` при 2 просіданнях проти медіани каналу на тому ж віці та в `COOLDOWN` лише при 3 підтверджених просіданнях. Feedback Loop у `topic_storyboard` порівнює кути за нормалізованою когортою (24h).
+- Адаптивний `Shadowban Shield` порівнює перегляди за 24 години з порогом каналу. За наявності базової медіани поріг становить чверть медіани, мінімум один перегляд. Два послідовні просідання дають `SHADOWBAN_SUSPECTED`, три за позитивної базової медіани — `COOLDOWN` на 48 годин. Пропущений вимір перериває серію, збій колектора не запускає захисну паузу. Для сценаріїв використовуються усереднені виміри за однаковий вік публікацій.
 - `0011_economics.sql` додає облік кліків/конверсій (`tracker_events`, `tracker_cursor`), витрат на LLM (`llm_usage`, `usage_share`), фіксованих/проксі витрат (`account_rates`) і виплат (`platform_revenue`). Зовнішній Cloudflare Worker у `scripts/tracker_worker/` підтримує HMAC-підписані редиректи `/r/`, дедупліковані postback `/postback` та курсорний `/events` для `internal/tracker` (якщо змінні `TRACKER_*` не задано — чистий `SKIP` у `factory doctor`).
 - `internal/llm` пише фактичні `prompt_tokens`/`completion_tokens` та `cost_micro` за тарифом (`LLM_PRICED_MODEL`, `LLM_INPUT_USD_PER_MILLION`, `LLM_OUTPUT_USD_PER_MILLION`), блокує запити понад `LLM_MONTHLY_CAP_USD` і включає модель у ключ кешу. Вкладка **Analytics** (`economics.js`) та вечірній `/digest` відображають P&L, ROI, незвірені виклики API і форму ручного запису вимірів/витрат/виплат.
 
@@ -275,4 +276,4 @@ Go виведе каталог `ARTIFACTS` з `preview.mp4`, `subs.ass` та `wo
 
 ---
 
-**Активна фаза, наступний крок і ворота — лише в `TASKS.md`.**
+**Поточний стан і відкриті перевірки ведемо в `TASKS.md`.**

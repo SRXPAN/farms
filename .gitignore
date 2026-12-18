@@ -1,30 +1,46 @@
+# Local configuration
 .env
-data/factory.db*
-data/factory.lock
-data/backup.lock
-data/scheduler.lock
-data/cache/
-data/browser_profiles/
-data/profiles/
-data/bio_pages/
-data/assets/*
-!data/assets/fonts/
+.env.*
+!.env.example
+.vscode/
+
+# Runtime data. Bundled fonts already tracked by Git stay versioned.
+/data/
 /outbox/
 /temp/
 /logs/
 /backups/
-tools/*
-!tools/README.md
-adapters/*/.venv/
-adapters/**/.venv/
-bin/
+/tools/*
+!/tools/README.md
+/bin/
+*.part
+*.log
+*.dmp
+*.tmp
+
+# Local toolchains and test caches
+.venv/
+node_modules/
 .cache/
 *.exe
 __pycache__/
 *.pyc
 .pytest_cache/
 .ruff_cache/
-.vscode/
+.mypy_cache/
+/.coverage
+
+# Browser captures and one-off audits
+/screenshots/
+/playwright-report/
+/test-results/
+/ui_audit/
+/*.png
+/*.jpg
+/*.jpeg
+/*.webp
+
+# Agent state and context exports
 .gitnexus/
 .graphify/
 graphify-out/
@@ -34,4 +50,3 @@ graphify-out/
 .serena/.gitignore
 .serena/project.local.yml
 repomix-output.*
-temp/repomix/

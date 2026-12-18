@@ -9,7 +9,7 @@
 |---|---|
 | `CLAUDE.md` | Конституція проєкту та архітектурні правила |
 | `PROJECT_MAP.md` | Жива карта файлів, пакетів і контрактів (`factory map`) |
-| `TASKS.md` | Активна фаза, дорожня карта та чеклісти |
+| `TASKS.md` | Поточний стан проєкту й відкриті перевірки |
 | `.env.example` | Шаблон змінних середовища |
 | `.gitignore` | Виключення секретів, кешів, бінарників і медіа |
 | `go.mod` | Модуль Go та дозволені залежності |
@@ -31,14 +31,14 @@
 | `farms/internal/doctor` | Package doctor probes system binaries, environment configuration, GPU, LLM, disk space, and runtime directories before starting the factory. | `checks_adb.go`, `checks_bin.go`, `checks_ct2.go`, `checks_env.go`, `checks_llm.go`, `checks_tts.go`, `doctor.go`, `growth.go`, `report.go`, `telegram.go` | так |
 | `farms/internal/events` | Package events provides secret redaction, rotating structured logging, and the SQLite-backed PipelineEvent bus. | `bus.go`, `logger.go`, `redactor.go` | так |
 | `farms/internal/feeds` | Package feeds polls free open-source news and trend APIs using Go stdlib only ($0 cost). | `feeds.go` | так |
-| `farms/internal/llm` | Package llm provides a strict placeholder prompt renderer, rate-limit-aware OpenAI/Ollama JSON client, and Sanity-gated disk caching. | `cache.go`, `client.go`, `prompts.go`, `provider.go`, `reply.go`, `router.go`, `sanitize.go`, `transport.go`, `usage.go`, `vision.go` | так |
+| `farms/internal/llm` | Package llm renders prompts, routes text and vision requests, and manages rate limits, usage and validated response caching. | `cache.go`, `client.go`, `prompts.go`, `provider.go`, `reply.go`, `router.go`, `sanitize.go`, `transport.go`, `usage.go`, `vision.go` | так |
 | `farms/internal/mapgen` | Package mapgen scans the repository and deterministically generates the auto-managed section of PROJECT_MAP.md between AUTO markers. | `mapgen.go`, `scan.go` | так |
 | `farms/internal/meta` | Package meta provides explicit container operations. | `client.go` | так |
 | `farms/internal/models` | Package models defines shared domain types, enums, and JSON IPC contracts used between the Go orchestrator and external adapters. | `contracts.go`, `states.go` | так |
 | `farms/internal/monetize` | Package monetize holds the pure rules of paid and organic videos: duration presets, CTA rotation and UTM links. | `policy.go`, `utm.go` | так |
 | `farms/internal/orchestrator` | Package orchestrator manages resource semaphore pools and lock ordering rules to prevent VRAM OOMs and deadlocks across concurrent workers. | `locks.go`, `schedule.go`, `warmup.go` | так |
 | `farms/internal/outbox` | Package outbox exports validated video variants into manual_outbox packages with strict secret-free metadata. | `export_due.go`, `outbox.go` | так |
-| `farms/internal/pipeline` | Package pipeline coordinates Phase 2 end-to-end execution across ingestion, triage, transcription, LLM mutation, 9:16 rendering, validation, and manual_outbox export. | `angle_memory.go`, `autopilot.go`, `bootstrap.go`, `editor.go`, `engine.go`, `footage_search.go`, `helpers.go`, `ingest_media.go`, `languages.go`, `manifest.go`, `scope.go`, `stage_qc.go`, `stages_fanout.go`, `stages_ingest.go`, `stages_publish.go`, `stages_render.go`, `timeline.go`, `topic_render.go`, `topic_scout.go`, `topic_storyboard.go`, `topic_voice.go`, `video_plan.go`, `vision.go` | так |
+| `farms/internal/pipeline` | Package pipeline coordinates topic and donor workflows from footage selection and transcription through rendering, quality checks and export. | `angle_memory.go`, `autopilot.go`, `bootstrap.go`, `editor.go`, `engine.go`, `footage_search.go`, `helpers.go`, `ingest_media.go`, `languages.go`, `manifest.go`, `scope.go`, `stage_qc.go`, `stages_fanout.go`, `stages_ingest.go`, `stages_publish.go`, `stages_render.go`, `timeline.go`, `topic_render.go`, `topic_scout.go`, `topic_storyboard.go`, `topic_voice.go`, `video_plan.go`, `vision.go` | так |
 | `farms/internal/publisher` | Package publisher drives isolated, explicitly requested Studio uploads. | `adapter.go`, `adb.go`, `meta_publish.go`, `publish.go`, `service.go` | так |
 | `farms/internal/qc` | Package qc decides whether a rendered video may be published without a human looking at it. | `qc.go` | так |
 | `farms/internal/recipes` | Package recipes loads declarative JSON processing recipes and computes brand re-fanout assignments. | `recipes.go` | так |
@@ -46,7 +46,7 @@
 | `farms/internal/runner` | Package runner executes isolated external adapters inside OS process trees with watchdogs, 16 MB JSONL streaming, secret guards, and batch isolation. | `env.go`, `manifest.go`, `proc_other.go`, `proc_windows.go`, `runner.go`, `whisper.go` | так |
 | `farms/internal/sanity` | Package sanity enforces the Content Sanity Gate for language matching, LLM refusal detection, stopword euphemisms, and speaking-rate duration bounds. | `loader.go`, `sanity.go` | так |
 | `farms/internal/scheduler` | Package scheduler runs one bounded sequence at a time for the UI or headless daemon. | `scheduler.go`, `scheduler_replication.go` | так |
-| `farms/internal/server` | Package server hosts the Workbench UI 2.0: an embedded, loopback-only web UI over the Go core (doctor, brands/accounts, pipeline runs, outbox preview) with Server-Sent Events logs. | `api_dashboard.go`, `api_devices.go`, `api_economics.go`, `api_feeds.go`, `api_growth_f2.go`, `api_limits.go`, `api_outbox.go`, `api_pipeline.go`, `api_policy.go`, `api_publisher.go`, `api_registry.go`, `api_topics.go`, `api_workbench.go`, `build.go`, `capacity_other.go`, `capacity_windows.go`, `commands.go`, `events.go`, `growth.go`, `jobs.go`, `json_guard.go`, `maintenance.go`, `maintenance_runtime.go`, `previews.go`, `server.go` | так |
+| `farms/internal/server` | Package server hosts the embedded loopback Workbench, streams live events and shares the scheduler with the headless daemon. | `api_dashboard.go`, `api_devices.go`, `api_economics.go`, `api_feeds.go`, `api_growth_f2.go`, `api_limits.go`, `api_outbox.go`, `api_pipeline.go`, `api_policy.go`, `api_publisher.go`, `api_registry.go`, `api_topics.go`, `api_workbench.go`, `build.go`, `capacity_other.go`, `capacity_windows.go`, `commands.go`, `events.go`, `growth.go`, `jobs.go`, `json_guard.go`, `maintenance.go`, `maintenance_runtime.go`, `previews.go`, `server.go` | так |
 | `farms/internal/shield` | Package shield pauses publishing on consecutive low reach, without inferring the cause. | `shield.go` | так |
 | `farms/internal/telegram` | Package telegram provides a single-chat Telegram Bot API client. | `alerts.go`, `bot.go` | так |
 | `farms/internal/toolchain` | Package toolchain resolves bundled portable binaries under tools/, configures isolated subprocess environments, and auto-detects host hardware capabilities. | `detect.go`, `toolchain.go` | так |
@@ -104,41 +104,52 @@
 | `ffmpeg-stable-ts` | `renderer` | `uv-python` | false | 600 / 120 | false | `adapters/renderer/ffmpeg_stable_ts/adapter.json` |
 <!-- AUTO:END -->
 
-## Як запускати
+## Запуск і перевірка
 
-Ядро `factory.exe` автоматично підхоплює портативні утиліти з `tools/` (`ffmpeg`, `ffprobe`, `yt-dlp`, `exiftool`, `uv`, `python`, `python-cache`) і має fallback на системний `PATH`.
+З кореня репозиторію запусти `start_factory.bat` або `.\bin\factory.exe ui`. Типова адреса — `http://127.0.0.1:8080`. Повторний запуск відкриє наявний Workbench для тієї самої БД й конфігурації. Якщо порт зайнято іншою програмою, сервер спробує до п’яти наступних портів. Явний `--addr` фіксує адресу, а `--addr 127.0.0.1:0` доручає вибір порту системі.
+
+Поточні задачі ведемо в [TASKS.md](TASKS.md), правила роботи на `main` — у [CLAUDE.md](CLAUDE.md). Для перевірки в PowerShell потрібні встановлені середовища адаптерів. Команди зупиняються за ненульового коду виходу.
 
 ```powershell
 $env:GOCACHE = Join-Path $PWD '.cache\go-build'
 $env:GOMODCACHE = Join-Path $PWD '.cache\gomod'
 $env:GOPATH = Join-Path $PWD '.cache\gopath'
 $env:GOTOOLCHAIN = 'local'
+$env:UV_OFFLINE = '1'
+$env:PYTHONDONTWRITEBYTECODE = '1'
 
-# Тести, лінтер і карта
-go test ./...
+$unformatted = gofmt -l cmd internal migrations
+if ($LASTEXITCODE -or $unformatted) { throw "gofmt $unformatted" }
 go vet ./...
-
-# Збірка, карта, діагностика
+if ($LASTEXITCODE) { throw 'go vet' }
+go test ./... -count=1
+if ($LASTEXITCODE) { throw 'go test' }
+.\tools\ruff\ruff.exe check adapters tests
+if ($LASTEXITCODE) { throw 'ruff' }
+foreach ($manifest in Get-ChildItem -Path 'adapters\*\*\adapter.json') {
+    $python = Join-Path $manifest.DirectoryName '.venv\Scripts\python.exe'
+    Push-Location $manifest.DirectoryName
+    try {
+        & $python -m pytest -q
+        if ($LASTEXITCODE) { throw "pytest $manifest" }
+    } finally { Pop-Location }
+}
+node --test
+if ($LASTEXITCODE) { throw 'node --test' }
 go build -o bin\factory.exe .\cmd\factory
+if ($LASTEXITCODE) { throw 'go build' }
 .\bin\factory.exe map
+if ($LASTEXITCODE) { throw 'factory map' }
 .\bin\factory.exe map --check
-.\bin\factory.exe doctor
+if ($LASTEXITCODE) { throw 'factory map --check' }
 .\bin\factory.exe doctor --json
-
-# Обслуговування (3A)
-.\bin\factory.exe cleanup --dry-run
-.\bin\factory.exe backup
-
-# Workbench UI 2.0 на HTTP_ADDR (127.0.0.1:8080)
-.\bin\factory.exe ui            # або подвійний клік по start_factory.bat
+if ($LASTEXITCODE) { throw 'factory doctor' }
 ```
 
-Для запуску залиште вікно сервера відкритим. Повторна команда відкриє наявний Workbench для тієї ж бази й конфігурації. Якщо на адресі з `HTTP_ADDR` працює інша програма, Workbench перевірить до п’яти наступних локальних портів і виведе адресу в терміналі. Явний `--addr` фіксує порт. Значення `--addr 127.0.0.1:0` дозволяє системі вибрати вільний порт.
+Після коміту перезбери `bin\factory.exe` з чистого дерева. У виводі `go version -m .\bin\factory.exe` перевір `vcs.revision` та `vcs.modified=false`. Онови граф через `.\scripts\update_graph.ps1`.
 
-Python-адаптери (офлайн, із портативним Python):
+## Обслуговування
 
-```powershell
-$env:UV_PYTHON_INSTALL_DIR = "$PWD\tools\python"; $env:UV_CACHE_DIR = "$PWD\tools\python-cache"; $env:UV_OFFLINE = '1'
-.\tools\ruff\ruff.exe check adapters
-.\tools\uv\uv.exe run --directory adapters\renderer\ffmpeg_stable_ts --python 3.11 pytest -q
-```
+- `.\bin\factory.exe cleanup --dry-run` покаже, що може прибрати Disk Guard.
+- `.\bin\factory.exe backup` створить резервну копію бази.
+- `.\scripts\deploy_bio_pages.ps1 -DryRun` перевірить готові Bio-сторінки без публікації.

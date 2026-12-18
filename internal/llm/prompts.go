@@ -1,4 +1,4 @@
-// Package llm provides a strict placeholder prompt renderer, rate-limit-aware OpenAI/Ollama JSON client, and Sanity-gated disk caching.
+// Package llm renders prompts, routes text and vision requests, and manages rate limits, usage and validated response caching.
 package llm
 
 import (

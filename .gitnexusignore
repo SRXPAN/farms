@@ -5,7 +5,7 @@ bin/
 data/
 temp/
 logs/
-outbox/
+/outbox/
 backups/
 **/.venv/
 **/node_modules/

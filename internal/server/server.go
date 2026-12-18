@@ -1,5 +1,4 @@
-// Package server hosts the Workbench UI 2.0: an embedded, loopback-only web UI over the
-// Go core (doctor, brands/accounts, pipeline runs, outbox preview) with Server-Sent Events logs.
+// Package server hosts the embedded loopback Workbench, streams live events and shares the scheduler with the headless daemon.
 package server
 
 import (
