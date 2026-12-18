@@ -15,7 +15,7 @@ func (c *Client) DraftReply(ctx context.Context, comment string) (string, error)
 	if comment == "" || len([]rune(comment)) > 2000 {
 		return "", errors.New("comment must contain 1..2000 characters")
 	}
-	ep, _ := c.route(TaskRoutine)
+	ep, _ := c.route(context.Background(), TaskRoutine) // never pinned: replies stay local
 	if ep.Provider != config.ProviderLMStudio || !ep.IsLocal() || c.gpuAcquire == nil {
 		return "", errors.New("local LM Studio with GPU lock required")
 	}

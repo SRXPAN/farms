@@ -34,6 +34,13 @@ type renderManifest struct {
 	ExpectedMs int64             `json:"expected_ms"`
 	Audio      []audioassets.Use `json:"audio_assets,omitempty"`
 	Cuts       []renderCut       `json:"cuts"`
+	// Node Studio: the pauses VAD removed and the music mix the brand chose.
+	VADPauseMs int        `json:"vad_pause_ms,omitempty"`
+	VADCuts    [][2]int64 `json:"vad_cuts,omitempty"`
+	MusicPct   *int       `json:"music_volume_pct,omitempty"`
+	Ducking    *bool      `json:"ducking,omitempty"`
+	OverlaysMS map[string][2]int64 `json:"overlays_ms,omitempty"`
+	RenderedMS int64 `json:"rendered_ms,omitempty"`
 }
 
 func (m renderManifest) encode() string {
@@ -45,7 +52,11 @@ func (m renderManifest) encode() string {
 func frameAt(ms int64) int64 { return (ms*30 + 500) / 1000 }
 
 func montage(segments []segment, voice storyVoice, model string) (renderManifest, []map[string]any) {
-	m := renderManifest{Mode: "multi_scene", FPS: 30, Model: model, Voice: voice.model, Engine: voice.engine, Rate: voice.rate, Seconds: voice.seconds, ExpectedMs: int64(math.Round(voice.seconds * 1000))}
+	m := renderManifest{Mode: "multi_scene", FPS: 30, Model: model, Voice: voice.model, Engine: voice.engine, Rate: voice.rate, Seconds: voice.seconds,
+		ExpectedMs: int64(math.Round(voice.seconds * 1000)), VADCuts: voice.cuts}
+	if len(voice.cuts) > 0 || voice.pauseMs > 0 {
+		m.VADPauseMs = voice.pauseMs
+	}
 	var pos int64
 	scenes := make([]map[string]any, len(segments))
 	for i, s := range segments {

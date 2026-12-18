@@ -52,13 +52,28 @@ func (c *Client) WithLogger(l *slog.Logger) *Client {
 	return c
 }
 
+type routeKey struct{}
+
+// WithRoute pins the endpoint of the calls made with ctx, as a brand chose in the Node Studio:
+// "local" tries LM Studio first with the cloud as fallback, "cloud" never uses the local model.
+// Any other value keeps the configured routing. Vision always stays in the cloud.
+func WithRoute(ctx context.Context, engine string) context.Context {
+	return context.WithValue(ctx, routeKey{}, engine)
+}
+
 // route returns the endpoint to try first and the fallback (nil in single mode).
 // Hybrid: routine -> local first, cloud fallback; strict -> cloud first, local fallback.
-func (c *Client) route(task TaskClass) (config.LLMEndpoint, *config.LLMEndpoint) {
+func (c *Client) route(ctx context.Context, task TaskClass) (config.LLMEndpoint, *config.LLMEndpoint) {
 	if c.local == nil || task == TaskVision {
 		return c.primary, nil
 	}
 	primary, local := c.primary, *c.local
+	switch pin, _ := ctx.Value(routeKey{}).(string); pin {
+	case "local":
+		return local, &primary
+	case "cloud":
+		return primary, nil
+	}
 	if task == TaskRoutine {
 		return local, &primary
 	}
@@ -86,7 +101,7 @@ func (c *Client) complete(ctx context.Context, promptID, prompt string, images [
 	if len(images) > 0 {
 		task = TaskVision
 	}
-	first, second := c.route(task)
+	first, second := c.route(ctx, task)
 	out, err := c.callEndpoint(ctx, first, task, prompt, images)
 	if err == nil || second == nil || !shouldFallback(first, err) {
 		return out, first.Model, err

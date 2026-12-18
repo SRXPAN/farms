@@ -275,6 +275,11 @@ def test_multi_scene_command_maps_only_narration_audio() -> None:
     with_music = multi_scene.build_command(scenes, "n.mp3", "bg.mp3", "s.ass", "h264_amf", Path("o.mp4"))
     g2 = with_music[with_music.index("-filter_complex") + 1]
     assert "sidechaincompress" in g2 and "[3:a]volume=0.22[bg]" in g2 and "-b:v" in with_music
+    quiet = multi_scene.build_command(scenes, "n.mp3", "bg.mp3", "s.ass", "libx264", Path("o.mp4"),
+                                      music_volume=0.1, ducking=False)
+    g3 = quiet[quiet.index("-filter_complex") + 1]
+    assert "[3:a]volume=0.10[bg]" in g3 and "sidechaincompress" not in g3 and "[2:a][bg]amix=inputs=2" in g3
+    assert multi_scene._music_volume({"music_volume": 2}) == 0.6 and multi_scene._music_volume({}) == 0.22
 
 
 def test_real_ffmpeg_multi_scene_montage(monkeypatch, tmp_path: Path) -> None:

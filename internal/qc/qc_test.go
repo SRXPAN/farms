@@ -165,6 +165,9 @@ func TestInspectRealMedia(t *testing.T) {
 			if !found || len(r.Reasons) > 1 && tc.reason != "A/V" {
 				t.Fatalf("reasons %q, expected %q", r.Reasons, tc.reason)
 			}
+			if tc.name == "good" && (r.Measure == nil || r.Measure.LUFS == nil || *r.Measure.LUFS > -5 || *r.Measure.LUFS < -40 || r.Measure.Width != 1080) {
+				t.Fatalf("a good file must carry its measured loudness for the dashboard: %+v", r.Measure)
+			}
 		})
 	}
 }

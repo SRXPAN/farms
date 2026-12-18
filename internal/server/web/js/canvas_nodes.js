@@ -38,7 +38,15 @@
       .filter(Boolean).map(side => el('i', { class: 'port ' + side }));
     host.replaceChildren(...[node.type === 'phone' ? phone(node) : el('span', { class: 'node-icon' }, icon(node.icon, 18)),
       box('node-text', el('strong', { class: 'ellipsis' }, node.title), second(node)),
-      node.type !== 'ghost' && el('i', { class: 'dot ' + (node.live ? 'blue pulse' : node.tone) }), ...ports].filter(Boolean));
+      node.type !== 'ghost' && el('i', { class: 'dot ' + (node.live ? 'flow pulse' : node.tone) }), gear(host), ...ports].filter(Boolean));
     return host;
   };
+  // Settings of the node: shown on hover or focus above the top-right corner, never moves the card.
+  // data-ui keeps the canvas engine from taking its press for a drag or a pick.
+  function gear(host) {
+    if (!FW.hasNodeStudio?.(host.info)) return null;
+    const button = FW.ib('Налаштувати', 'sliders', () => FW.openNodeStudio(host.info), 'small node-gear');
+    button.dataset.ui = '';
+    return button;
+  }
 })();

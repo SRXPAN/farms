@@ -73,7 +73,8 @@ func (e *Engine) renderTopicVariant(ctx context.Context, bootID string, v db.Var
 	if mErr != nil {
 		media = db.BrandMediaSettings{VADTrim: true, Music: true, Memes: true, Overlays: true}
 	}
-	if media.Music {
+	studio := e.studioOf(ctx, v.BrandID)
+	if media.Music && studio.MusicVolumePct > 0 {
 		edit.Audio, err = audioassets.Choose(e.Root, v.ID, len(scenes) > 1)
 		if err != nil {
 			e.warn(sum, "пропущено непідтверджене аудіо", "err", err)
@@ -87,6 +88,10 @@ func (e *Engine) renderTopicVariant(ctx context.Context, bootID string, v db.Var
 	for _, a := range edit.Audio {
 		extras[a.Kind+"_path"] = a.Path
 		extras[a.Kind+"_sha256"] = a.SHA256
+		if a.Kind == "music" {
+			extras["music_volume"], extras["ducking"] = float64(studio.MusicVolumePct)/100, studio.Ducking
+			edit.MusicPct, edit.Ducking = &studio.MusicVolumePct, &studio.Ducking
+		}
 	}
 	if media.Memes {
 		if meme, ok := audioassets.ChooseMeme(e.Root, v.ID); ok {
@@ -120,6 +125,11 @@ func (e *Engine) renderTopicVariant(ctx context.Context, bootID string, v db.Var
 		rendered = voice.seconds
 	}
 	edit.Encoder = strVal(out.Result.Data, "encoder_used")
+	edit.RenderedMS = int64(rendered*1000 + 0.5)
+	if placed, ok := out.Result.Data["overlays_ms"]; ok {
+		raw, _ := json.Marshal(placed)
+		_ = json.Unmarshal(raw, &edit.OverlaysMS)
+	}
 	if sErr := e.Store.SaveRenderManifest(ctx, v.ID, strVal(out.Result.Data, "video_path"),
 		strVal(out.Result.Data, "cover_path"), rendered, edit.encode(), e.now(), used...); sErr != nil {
 		fail(models.CoreErrTransient, "не збережено монтаж і використання шотів")

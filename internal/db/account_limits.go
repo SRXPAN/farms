@@ -25,6 +25,12 @@ func (s *Store) SetAccountLimits(ctx context.Context, id string, l AccountLimits
 	if !models.IsValidSafeID(id) {
 		return errors.New("некоректний ідентифікатор каналу")
 	}
+	return s.WithWriteTx(ctx, func(conn *sql.Conn) error {
+		return writeAccountLimits(ctx, conn, id, l, now)
+	})
+}
+
+func writeAccountLimits(ctx context.Context, conn *sql.Conn, id string, l AccountLimits, now time.Time) error {
 	l.WindowStart, l.WindowEnd = strings.TrimSpace(l.WindowStart), strings.TrimSpace(l.WindowEnd)
 	switch {
 	case l.MaxPostsPerDay < 1 || l.MaxPostsPerDay > 20:
@@ -34,18 +40,19 @@ func (s *Store) SetAccountLimits(ctx context.Context, id string, l AccountLimits
 	case !slices.Contains(validCTAModes, l.CTAMode):
 		return fmt.Errorf("некоректний режим заклику %q", l.CTAMode)
 	}
-	return s.WithWriteTx(ctx, func(conn *sql.Conn) error {
-		res, err := conn.ExecContext(ctx, `UPDATE platform_accounts SET
+	if l.WindowStart >= l.WindowEnd {
+		return errors.New("завершення вікна має бути після початку")
+	}
+	res, err := conn.ExecContext(ctx, `UPDATE platform_accounts SET
  max_posts_per_day=?, posting_window_start=?, posting_window_end=?, cta_mode=?, updated_at=? WHERE id=?`,
-			l.MaxPostsPerDay, l.WindowStart, l.WindowEnd, l.CTAMode, FormatTime(now), id)
-		if err != nil {
-			return err
-		}
-		if n, err := res.RowsAffected(); err != nil {
-			return err
-		} else if n == 0 {
-			return errors.New("канал не знайдено")
-		}
-		return nil
-	})
+		l.MaxPostsPerDay, l.WindowStart, l.WindowEnd, l.CTAMode, FormatTime(now), id)
+	if err != nil {
+		return err
+	}
+	if n, err := res.RowsAffected(); err != nil {
+		return err
+	} else if n == 0 {
+		return errors.New("канал не знайдено")
+	}
+	return nil
 }

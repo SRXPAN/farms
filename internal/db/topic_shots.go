@@ -39,6 +39,11 @@ type ShotVerdict struct {
 
 // InsertTopicShots stores newly cut shots (idempotent on topic_id+file_path), skipping cross-brand perceptual duplicates.
 func (s *Store) InsertTopicShots(ctx context.Context, topicID string, shots []TopicShot, now time.Time) ([]TopicShot, error) {
+	return s.InsertTopicShotsWithin(ctx, topicID, shots, now, MaxShotHammingDistance)
+}
+
+// InsertTopicShotsWithin is InsertTopicShots with the duplicate threshold of the brand's Node Studio.
+func (s *Store) InsertTopicShotsWithin(ctx context.Context, topicID string, shots []TopicShot, now time.Time, maxDist int) ([]TopicShot, error) {
 	ts := FormatTime(now)
 	var out []TopicShot
 	err := s.WithWriteTx(ctx, func(conn *sql.Conn) error {
@@ -61,7 +66,7 @@ func (s *Store) InsertTopicShots(ctx context.Context, topicID string, shots []To
 			sh.DHash = NormalizeHashHex(sh.DHash)
 			sh.PHash = NormalizeHashHex(sh.PHash)
 			if _, known := existingIDs[sh.ID]; !known {
-				if _, dup := IsPerceptualDuplicate(sh.DHash, sh.PHash, existingHashes, MaxShotHammingDistance); dup {
+				if _, dup := IsPerceptualDuplicate(sh.DHash, sh.PHash, existingHashes, maxDist); dup {
 					continue
 				}
 			}

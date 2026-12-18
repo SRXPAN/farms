@@ -121,6 +121,7 @@ func (s *Server) routes() error {
 	s.deviceRoutes()
 	s.feedRoutes()
 	s.f2Routes()
+	s.studioRoutes()
 	return nil
 }
 

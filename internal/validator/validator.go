@@ -48,13 +48,16 @@ type Media struct {
 	HasAudio                         bool
 	// Loudness is nil when no samples were measured, for example in a digitally silent track.
 	PeakDB, MeanDB *float64
-	BlackSec       float64
-	Problem        string
+	// LUFS is the integrated loudness (EBU R128) of the whole audio track, nil when unmeasured.
+	LUFS     *float64
+	BlackSec float64
+	Problem  string
 }
 
 var (
 	peakRe    = regexp.MustCompile(`max_volume:\s*(-?\d+(?:\.\d+)?) dB`)
 	meanRe    = regexp.MustCompile(`mean_volume:\s*(-?\d+(?:\.\d+)?) dB`)
+	lufsRe    = regexp.MustCompile(`\bI:\s*(-?\d+(?:\.\d+)?) LUFS`)
 	openingRe = regexp.MustCompile(`black_start:\s*(-?[\d.]+)\s+black_end:\s*([\d.]+)\s+black_duration:\s*([\d.]+)`)
 	blackRe   = regexp.MustCompile(`black_duration:\s*(\d+(?:\.\d+)?)`)
 )
@@ -85,7 +88,7 @@ func Probe(ctx context.Context, run RunFunc, path string) (Media, error) {
 	// Decode both streams completely: a truncated or corrupt file fails here, not in the app.
 	args := []string{"-hide_banner", "-nostats", "-xerror", "-i", path, "-map", "0:v:0", "-vf", "blackdetect=d=0.25,freezedetect=n=-50dB:d=1"}
 	if m.HasAudio {
-		args = append(args, "-map", "0:a:0", "-af", "volumedetect")
+		args = append(args, "-map", "0:a:0", "-af", "volumedetect,ebur128=framelog=quiet")
 	}
 	out, err = run(ctx, "ffmpeg", append(args, "-f", "null", "-")...)
 	if broken, err := rejected(ctx, err); err != nil {
@@ -102,7 +105,7 @@ func Probe(ctx context.Context, run RunFunc, path string) (Media, error) {
 			m.OpeningBlackSec += length
 		}
 	}
-	m.PeakDB, m.MeanDB = level(peakRe, out), level(meanRe, out)
+	m.PeakDB, m.MeanDB, m.LUFS = level(peakRe, out), level(meanRe, out), level(lufsRe, out)
 	for _, hit := range blackRe.FindAllStringSubmatch(out, -1) {
 		sec, _ := strconv.ParseFloat(hit[1], 64)
 		m.BlackSec += sec

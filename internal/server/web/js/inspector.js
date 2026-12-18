@@ -43,7 +43,8 @@
     const sub = subtitle(node);
     const parts = [box('inspector-head', el('span', { class: 'node-icon' }, icon(node.icon, 18)),
       box('grow', el('h2', { class: 'ellipsis', title: node.title }, node.title), sub && el('small', { class: 'ellipsis' }, sub)),
-      state && FW.pill(...state), FW.ib('Закрити', 'close', () => FW.closeInspector()))];
+      state && FW.pill(...state), FW.hasNodeStudio(node) && btn('Налаштувати', () => FW.openNodeStudio(node), 'sliders', 'small'),
+      FW.ib('Закрити', 'close', () => FW.closeInspector()))];
     if (node.live) {
       const { label, pct, subject } = node.live;
       parts.push(box('inspector-live', box('split', el('span', { class: 'ellipsis' }, [subject, label].filter(Boolean).join(' · ')), pct != null && el('b', {}, Math.round(pct) + '%')),

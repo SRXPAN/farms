@@ -105,6 +105,26 @@ func (s *Service) Scan(ctx context.Context) ([]db.AndroidDevice, error) {
 	return s.Store.UpsertScannedDevices(ctx, scanned, now)
 }
 
+// Probe reads one device, never synchronizing or changing the status of any phone.
+func (s *Service) Probe(ctx context.Context, dev db.AndroidDevice, expected string) (map[string]any, error) {
+	root, pools, execFn, _ := s.initDefaults()
+	adb, _ := ToolAvailability(root, s.Config)
+	if dev.Status == "BUSY" {
+		return nil, errors.New("телефон зайнятий")
+	}
+	if adb == "" && s.Execute == nil {
+		return nil, errors.New("ADB не встановлено")
+	}
+	release, err := pools.AcquireOrdered(ctx, orchestrator.ADBDeviceLock(dev.Serial))
+	if err != nil {
+		return nil, err
+	}
+	defer release()
+	return execFn(ctx, root, adb, nil, nil, "health_"+dev.ID, map[string]any{
+		"action": "health", "adb_bin": adb, "serial": dev.Serial, "host_port": expected,
+	})
+}
+
 // DumpUI captures a calibration screenshot and UIAutomator XML into logs/devices/.
 func (s *Service) DumpUI(ctx context.Context, idOrSerial string) (DumpResult, error) {
 	root, pools, execFn, now := s.initDefaults()

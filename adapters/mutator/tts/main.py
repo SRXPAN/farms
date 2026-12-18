@@ -4,7 +4,8 @@ provider (payload, from TTS_PROVIDER in .env):
   edge  — edge-tts (Microsoft service) with a per-language voice pool;
   local — English Kokoro when installed, otherwise Piper, entirely on CPU;
   auto  — edge-tts first, then the local chain when the voice pool is exhausted.
-stdin: AdapterRequest JSON {text, voice?, language?, rate?, provider?, local_models_dir?, kokoro_models_dir?, local_voice?}.
+stdin: AdapterRequest JSON {text, voice?, language?, rate?, provider?, local_models_dir?, kokoro_models_dir?, local_voice?,
+       local_engine? ("piper" skips Kokoro), vad_trim?, vad_max_pause_ms? (200..500)}.
 """
 
 from __future__ import annotations
@@ -56,6 +57,15 @@ def validate_words(words, duration_ms):
         last = item["end_ms"]
 
 
+def _pause_ms(payload: dict[str, Any]) -> int:
+    """Longest pause kept as is, set per brand in the Node Studio (200..500 ms)."""
+    try:
+        value = int(payload.get("vad_max_pause_ms") or 300)
+    except (TypeError, ValueError):
+        return 300
+    return max(200, min(500, value))
+
+
 def _finish(
     req: AdapterRequest,
     audio_part: Path,
@@ -68,17 +78,18 @@ def _finish(
 ) -> AdapterResult:
     workdir = Path(req.workdir)
     trimmed_ms = 0
+    cuts: list[list[int]] = []
     if bool(req.payload.get("vad_trim", True)):
         silero_dir = Path(
             str(req.payload.get("silero_models_dir") or Path(__file__).resolve().parents[3] / "tools/models/silero")
         )
         try:
             words, duration_ms, trimmed_ms = vad_trim.trim_long_pauses(
-                audio_part, words, duration_ms, silero_dir=silero_dir
+                audio_part, words, duration_ms, silero_dir=silero_dir, max_pause_ms=_pause_ms(req.payload), cuts_out=cuts
             )
         except (OSError, RuntimeError, ValueError, subprocess.SubprocessError) as exc:
             emit_step(req, "RUNNING", 95, f"WARN: VAD trim пропущено ({type(exc).__name__})")
-            trimmed_ms = 0
+            trimmed_ms, cuts = 0, []
     validate_words(words, duration_ms)
     counts = scene_counts(req.payload.get("scenes", []), words)
     scenes = req.payload.get("scenes") or [clean_text(str(req.payload.get("text") or ""))]
@@ -101,6 +112,7 @@ def _finish(
             "words_path": str(words_path),
             "duration_ms": duration_ms,
             "vad_trimmed_ms": trimmed_ms,
+            "vad_cuts": cuts,
             "voice": voice,
             "engine": engine,
             "word_count": len(words),
@@ -120,7 +132,8 @@ def run_local(req: AdapterRequest, text: str, failures: list[str]) -> AdapterRes
     # The two engines have separate voice namespaces. Never pass af_heart to Piper.
     kokoro_voice = lang == "en" and bool(kokoro_tts.KOKORO_VOICE_RE.fullmatch(local_override))
     kokoro_failure = ""
-    if lang == "en" and (not local_override or kokoro_voice):
+    piper_only = str(p.get("local_engine") or "").lower() == "piper"
+    if lang == "en" and not piper_only and (not local_override or kokoro_voice):
         kokoro_dir = Path(str(p.get("kokoro_models_dir") or Path(__file__).resolve().parents[3] / "tools/models/kokoro"))
         if files := kokoro_tts.model_files(kokoro_dir):
             kvoice = kokoro_tts.pick_voice(local_override)

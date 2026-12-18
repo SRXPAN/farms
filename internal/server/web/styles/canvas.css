@@ -20,24 +20,58 @@
 .wire.loop .wire-base { stroke-dasharray: 4 4; }
 .wire.near .wire-base { stroke: var(--muted); }
 .wire.error .wire-base { stroke: var(--wire-bad); stroke-width: 2; }
-.wire.flow .wire-base { stroke: var(--accent); opacity: .35; stroke-width: 2; }
+/* Active flows are teal, controls and the selection stay blue. */
+.wire.flow .wire-base { stroke: var(--flow); opacity: .35; stroke-width: 2; }
 .wire-flow { stroke: none; }
-.wire.flow .wire-flow { stroke: var(--accent); stroke-width: 2; stroke-dasharray: 8 16; animation: flow .8s linear infinite; }
+.wire.flow .wire-flow { stroke: var(--flow); stroke-width: 2; stroke-dasharray: 8 16; animation: flow .8s linear infinite; }
 @keyframes flow { to { stroke-dashoffset: -24; } }
-.canvas-controls, .chip, .guide {
+/* Swimlanes: first in the world, below the wires and the cards. Geometry comes from canvas_lanes.js. */
+.swimlanes { position: absolute; top: 0; left: 0; width: 0; height: 0; pointer-events: none; }
+.swimlane {
   position: absolute;
-  z-index: 3;
+  top: 0;
+  left: 0;
+  overflow: hidden;
+  border: 1px solid var(--line);
+  border-radius: var(--card);
+  background: color-mix(in srgb, var(--surface) 45%, transparent);
+}
+.swimlane-head {
+  position: absolute;
+  top: 16px;
+  left: 16px;
+  overflow: hidden;
+  color: var(--muted);
+  font-size: 12px;
+  font-weight: 600;
+  line-height: 16px;
+  letter-spacing: .04em;
+  text-transform: uppercase;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.swimlane-head b { color: inherit; opacity: .64; }
+.canvas-controls, .chip, .guide {
   display: flex;
   align-items: center;
   border: 1px solid var(--line);
   border-radius: var(--card);
   background: var(--surface);
 }
+.canvas-controls, .canvas-top, .guide { position: absolute; z-index: 3; }
 .canvas-controls { left: 16px; bottom: 16px; }
 .canvas-controls > button:not(.btn) { width: 48px; height: var(--control); color: var(--muted); font-size: 12px; }
 .canvas-controls > button:not(.btn):hover { color: var(--ink); }
-.chip { top: 16px; left: 16px; gap: 8px; height: var(--control); padding: 0 12px; color: var(--ink); font-weight: 500; }
+/* Top left: the attention chip, then the video in work. Both wrap rather than overflow. */
+.canvas-top { top: 16px; left: 16px; display: flex; flex-wrap: wrap; gap: 8px; max-width: calc(100% - 32px); }
+.chip { gap: 8px; min-width: 0; max-width: 100%; height: var(--control); padding: 0 12px; color: var(--ink); font-weight: 500; white-space: nowrap; }
 .chip:hover { background: var(--soft); }
+.tracker.has-thumb { padding-left: 4px; }
+.tracker strong { min-width: 0; max-width: 128px; font-weight: 600; }
+.tracker > span.ellipsis { min-width: 0; color: var(--muted); }
+.tracker-thumb { flex: none; width: 24px; height: 24px; border-radius: 4px; object-fit: cover; }
+span.tracker-thumb { display: grid; place-items: center; color: var(--muted); }
+.dot.flow { background: var(--flow); }
 .guide { left: 50%; bottom: 16px; gap: 4px; padding: 4px; transform: translateX(-50%); }
 .guide-mark { display: grid; place-items: center; width: 16px; height: 16px; border-radius: 50%; background: var(--hover); font-size: 11px; line-height: 1; }
 .inspecting .guide { display: none; }

@@ -100,7 +100,8 @@ def execute(req: Request, emit, adb: AdbClient | None = None) -> dict:
 
     if p.action == "health":
         bat, temp = client.get_battery_and_temp(p.serial)
-        return {"status": "OK", "serial": p.serial, "battery_pct": bat, "temperature_c": temp}
+        return {"status": "OK", "serial": p.serial, "battery_pct": bat, "temperature_c": temp,
+                "proxy_matches": client.proxy_matches(p.serial, p.host_port) if p.host_port else False}
 
     if p.action == "dump_ui":
         event("Зняття скріншота та UIAutomator XML", 50)

@@ -134,3 +134,35 @@ def test_tts_venv_has_no_torch_or_nvidia() -> None:
     import onnxruntime as ort
 
     assert "CPUExecutionProvider" in ort.get_available_providers()
+
+
+
+def test_vad_trim_reports_cuts_on_output_timeline(tmp_path: Path) -> None:
+    """Every splice is reported where it sits in the trimmed narration, and the threshold is honoured."""
+    wav_path = tmp_path / "cuts.wav"
+    words, dur_ms = _write_pcm_wav(
+        wav_path,
+        [("tone", 400, "One"), ("silence", 900, ""), ("tone", 400, "two"), ("silence", 260, ""), ("tone", 400, "three")],
+    )
+    cuts: list[list[int]] = []
+    _, new_dur, trimmed_ms = vad_trim.trim_long_pauses(
+        wav_path, words, dur_ms, silero_dir=tmp_path / "missing", max_pause_ms=250, cuts_out=cuts
+    )
+    assert len(cuts) == 2
+    assert abs(sum(c[1] for c in cuts) - trimmed_ms) <= 2
+    assert 400 <= cuts[0][0] <= 520 and cuts[1][0] < new_dur
+    again = tmp_path / "again.wav"
+    words, dur_ms = _write_pcm_wav(
+        again,
+        [("tone", 400, "One"), ("silence", 900, ""), ("tone", 400, "two"), ("silence", 260, ""), ("tone", 400, "three")],
+    )
+    kept: list[list[int]] = []
+    vad_trim.trim_long_pauses(again, words, dur_ms, silero_dir=tmp_path / "missing", max_pause_ms=500, cuts_out=kept)
+    assert len(kept) == 1
+
+
+def test_pause_threshold_is_clamped() -> None:
+    assert main._pause_ms({"vad_max_pause_ms": 50}) == 200
+    assert main._pause_ms({"vad_max_pause_ms": 900}) == 500
+    assert main._pause_ms({"vad_max_pause_ms": "x"}) == 300
+    assert main._pause_ms({}) == 300

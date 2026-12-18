@@ -190,8 +190,12 @@ def trim_long_pauses(
     silero_dir: Path | None = None,
     max_pause_ms: int = 300,
     keep_pause_ms: int = 120,
+    cuts_out: list[list[int]] | None = None,
 ) -> tuple[list[dict[str, Any]], int, int]:
-    """Excise excess silence inside gaps > max_pause_ms, leaving keep_pause_ms and shifting timestamps."""
+    """Excise excess silence inside gaps > max_pause_ms, leaving keep_pause_ms and shifting timestamps.
+
+    cuts_out, when given, receives [position_ms, removed_ms] of every splice on the output timeline.
+    """
     if not words or duration_ms <= 0 or max_pause_ms <= keep_pause_ms:
         return words, duration_ms, 0
     gaps = _candidate_gaps(words, duration_ms, max_pause_ms)
@@ -220,6 +224,11 @@ def trim_long_pauses(
 
     trimmed = _splice_audio(samples, sr, cuts)
     _write_atomic(audio_path, trimmed, sr)
+    if cuts_out is not None:
+        removed = 0
+        for c0, c1 in sorted(cuts):
+            cuts_out.append([round((c0 - removed) * 1000.0 / sr), round((c1 - c0) * 1000.0 / sr)])
+            removed += c1 - c0
     new_duration_ms = max(1, round(trimmed.size * 1000.0 / sr))
     trimmed_ms = round(sum(c1 - c0 for c0, c1 in cuts) * 1000.0 / sr)
     return _shift_words(words, cuts, sr, new_duration_ms), new_duration_ms, trimmed_ms

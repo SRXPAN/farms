@@ -118,12 +118,17 @@ func (e *Engine) scheduleVariant(ctx context.Context, v db.Variant, cache map[st
 			}
 		}
 		dayCounts, _ := e.Store.AccountScheduledCountsByLocalDate(ctx, acc.ID, brand.TargetTimezone)
+		hours, hoursErr := e.Store.GetPostingHours(ctx, acc.ID)
+		if hoursErr != nil {
+			e.warn(sum, "не вдалося прочитати сітку годин", "account_id", acc.ID, "err", hoursErr)
+			continue
+		}
 		sched, sErr := orchestrator.ComputeScheduleSlot(orchestrator.ScheduleInput{
 			Now: e.now(), TargetTimezone: brand.TargetTimezone,
 			WindowStart: acc.PostingWindowStart, WindowEnd: acc.PostingWindowEnd,
 			MaxPostsPerDay: wp.MaxPerDay, MinGapDays: wp.MinGapDays, BrandOrderIndex: rank, PlatformOrderIndex: platIdx,
 			MaxBrandsPerDay: maxBrandsPerSourcePerDay, JitterMin: e.Config.JitterMinMinutes, JitterMax: e.Config.JitterMaxMinutes,
-			ExistingDayCounts: dayCounts,
+			ExistingDayCounts: dayCounts, WeekHours: hours,
 		}, nil)
 		if sErr != nil {
 			e.warn(sum, "слот розкладу не знайдено, варіант лишається READY", "variant_id", v.ID, "account_id", acc.ID, "err", sErr)

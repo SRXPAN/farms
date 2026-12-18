@@ -47,6 +47,25 @@ type Report struct {
 	Reasons   []string `json:"reasons"`
 	// DurationSec is the measured file length.
 	DurationSec float64 `json:"duration_sec"`
+	// Measure keeps the raw numbers behind the checks for the QC dashboard.
+	Measure *Measure `json:"measure,omitempty"`
+}
+
+// Measure is what the validator measured, in units the operator reads directly.
+type Measure struct {
+	PeakDB       *float64 `json:"peak_db,omitempty"`
+	MeanDB       *float64 `json:"mean_db,omitempty"`
+	LUFS         *float64 `json:"lufs,omitempty"`
+	OpeningBlack float64  `json:"opening_black_sec"`
+	BlackSec     float64  `json:"black_sec"`
+	Frozen       bool     `json:"frozen"`
+	AudioSec     float64  `json:"audio_sec"`
+	VideoSec     float64  `json:"video_sec"`
+	StartGapMs   int64    `json:"start_gap_ms"`
+	EndGapMs     int64    `json:"end_gap_ms"`
+	HasAudio     bool     `json:"has_audio"`
+	Width        int      `json:"width"`
+	Height       int      `json:"height"`
 }
 
 // Status is the verdict stored in qc_status.
@@ -66,6 +85,10 @@ func Inspect(ctx context.Context, run validator.RunFunc, video, subs string, l L
 		return r, err
 	}
 	r.DurationSec = m.DurationSec
+	r.Measure = &Measure{PeakDB: m.PeakDB, MeanDB: m.MeanDB, LUFS: m.LUFS, OpeningBlack: m.OpeningBlackSec, BlackSec: m.BlackSec, Frozen: m.Frozen,
+		AudioSec: m.AudioSec, VideoSec: m.VideoSec, HasAudio: m.HasAudio, Width: m.Width, Height: m.Height,
+		StartGapMs: int64(math.Round(math.Abs(m.AudioStart-m.VideoStart) * 1000)),
+		EndGapMs:   int64(math.Round(math.Abs(m.VideoStart+m.VideoSec-m.AudioStart-m.AudioSec) * 1000))}
 	r.add("file", m.Problem == "" && m.SizeBytes > minSizeBytes, either(m.Problem, fmt.Sprintf("файл %d КБ", m.SizeBytes/1024)))
 	if m.SizeBytes == 0 || m.Problem != "" && m.Width == 0 {
 		return r, nil // nothing else can be measured

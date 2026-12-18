@@ -1,0 +1,281 @@
+package server
+
+import (
+	"context"
+	"encoding/binary"
+	"errors"
+	"io"
+	"math"
+	"net/http"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"time"
+
+	"farms/internal/db"
+	"farms/internal/models"
+	"farms/internal/pipeline"
+	"farms/internal/toolchain"
+)
+
+const peakBuckets = 480
+
+// voiceView is the last narration of a brand as the studio draws it.
+type voiceView struct {
+	VariantID  string     `json:"variant_id"`
+	Engine     string     `json:"engine"`
+	Voice      string     `json:"voice"`
+	RatePct    int        `json:"rate_pct"`
+	DurationMs int64      `json:"duration_ms"`
+	VADPauseMs int        `json:"vad_pause_ms,omitempty"`
+	TrimmedMs  int64      `json:"trimmed_ms"`
+	VADCuts    [][2]int64 `json:"vad_cuts"`
+	Peaks      []float64  `json:"peaks"`
+	Audio      string     `json:"audio"`
+}
+
+func (s *Server) studioVoice(ctx context.Context, sc studioScope, out *studioNode) error {
+	st, err := s.opts.Store.GetStudioBrand(ctx, sc.Brand.ID)
+	if err != nil {
+		return err
+	}
+	media, err := s.opts.Store.GetBrandMediaSettings(ctx, sc.Brand.ID)
+	if err != nil {
+		return err
+	}
+	cfg, _ := s.loadConfig()
+	out.Settings = map[string]any{"tts_engine": st.TTSEngine, "voice_rate_pct": st.VoiceRatePct, "vad_pause_ms": st.VADPauseMs, "vad_trim": media.VADTrim}
+	out.Caps = map[string]any{"provider": cfg.TTSProvider, "language": sc.Brand.Language, "voice": sc.Brand.VoiceID,
+		"engines": pipeline.VoiceEngines(s.opts.Root, sc.Brand.Language)}
+	list, err := s.brandVariants(ctx, sc.Brand.ID, func(v db.VariantView) bool {
+		return v.TTSDurationSec != nil && *v.TTSDurationSec > 0 && s.available(s.narrationPath(v))
+	}, 1)
+	if err != nil {
+		return err
+	}
+	out.Input = map[string]any{"sample": pipeline.SampleText(sc.Brand.Language)}
+	data := map[string]any{"last": nil}
+	if len(list) > 0 {
+		v := list[0]
+		m := manifestOf(v)
+		peaks, ms, err := s.audioPeaks(ctx, s.narrationPath(v))
+		if err == nil {
+			cuts := m.VADCuts
+			if cuts == nil {
+				cuts = [][2]int64{}
+			}
+			var trimmed int64
+			for _, c := range cuts {
+				trimmed += c[1]
+			}
+			data["last"] = voiceView{VariantID: v.ID, Engine: m.Engine, Voice: m.Voice, RatePct: m.Rate, DurationMs: ms,
+				VADPauseMs: m.VADPauseMs, TrimmedMs: trimmed, VADCuts: cuts, Peaks: peaks, Audio: "/media/studio/voice/" + v.ID}
+		}
+	}
+	out.Output = data
+	return nil
+}
+
+// narrationPath is where topic_render leaves the narration of a variant: WAV from the local
+// engines, MP3 from Edge.
+func (s *Server) narrationPath(v db.VariantView) string {
+	if !models.IsValidSafeID(v.SourceID) || !models.IsValidSafeID(v.ID) {
+		return ""
+	}
+	dir := filepath.Join(s.opts.Root, "temp", v.SourceID, v.ID)
+	if p := filepath.Join(dir, "narration.mp3"); s.available(p) {
+		return p
+	}
+	return filepath.Join(dir, "narration.wav")
+}
+
+// handleStudioAudio serves a narration by variant ID or a studio sample by its own ID, never by path.
+func (s *Server) handleStudioAudio(w http.ResponseWriter, r *http.Request) {
+	kind, id := r.PathValue("kind"), r.PathValue("id")
+	if !models.IsValidSafeID(id) {
+		http.Error(w, "bad id", http.StatusBadRequest)
+		return
+	}
+	var p string
+	switch kind {
+	case "voice":
+		v, err := s.opts.Store.GetVariantView(r.Context(), id)
+		if err != nil {
+			http.Error(w, "not found", http.StatusNotFound)
+			return
+		}
+		p = s.narrationPath(v)
+	case "sample":
+		p = pipeline.SamplePath(s.opts.Root, id)
+	default:
+		http.Error(w, "unknown media kind", http.StatusBadRequest)
+		return
+	}
+	ctype := "audio/wav"
+	if filepath.Ext(p) == ".mp3" {
+		ctype = "audio/mpeg"
+	}
+	s.serveProjectFile(w, r, p, ctype)
+}
+
+type ttsPreviewRequest struct {
+	BrandID      string `json:"brand_id"`
+	TTSEngine    string `json:"tts_engine"`
+	VoiceRatePct int    `json:"voice_rate_pct"`
+	VADPauseMs   int    `json:"vad_pause_ms"`
+	VADTrim      bool   `json:"vad_trim"`
+}
+
+type ttsPreview struct {
+	ID         string     `json:"id"`
+	Audio      string     `json:"audio"`
+	Engine     string     `json:"engine"`
+	Voice      string     `json:"voice"`
+	DurationMs int64      `json:"duration_ms"`
+	TrimmedMs  int64      `json:"trimmed_ms"`
+	VADCuts    [][2]int64 `json:"vad_cuts"`
+	Peaks      []float64  `json:"peaks"`
+	Fallbacks  []string   `json:"fallbacks,omitempty"`
+}
+
+// handleTTSPreview speaks a short sample with unsaved settings. It never touches a variant.
+func (s *Server) handleTTSPreview(w http.ResponseWriter, r *http.Request) {
+	var req ttsPreviewRequest
+	if err := decodeJSON(r, &req); err != nil {
+		writeErr(w, http.StatusBadRequest, err)
+		return
+	}
+	preview, err := s.speakSample(r.Context(), req)
+	if err != nil {
+		writeErr(w, studioStatus(err), err)
+		return
+	}
+	writeJSON(w, http.StatusOK, preview)
+}
+
+func (s *Server) speakSample(ctx context.Context, req ttsPreviewRequest) (ttsPreview, error) {
+	var out ttsPreview
+	sc, err := s.studioScope(ctx, "voice", "", req.BrandID)
+	if err != nil {
+		return out, err
+	}
+	if sc.Brand.ID == "" {
+		return out, errors.New("спершу додайте бренд")
+	}
+	opts := db.DefaultStudioBrand()
+	opts.TTSEngine, opts.VoiceRatePct, opts.VADPauseMs = req.TTSEngine, req.VoiceRatePct, req.VADPauseMs
+	if opts.VADPauseMs == 0 {
+		opts.VADPauseMs = db.DefaultStudioBrand().VADPauseMs
+	}
+	if err := opts.Validate(); err != nil {
+		return out, err
+	}
+	cfg, err := s.loadConfig()
+	if err != nil {
+		return out, err
+	}
+	sample, err := pipeline.SpeakSample(ctx, s.opts.Root, cfg, s.opts.Store, s.opts.Logger, sc.Brand, opts, req.VADTrim)
+	if err != nil {
+		return out, err
+	}
+	peaks, ms, err := s.audioPeaks(ctx, sample.AudioPath)
+	if err != nil {
+		return out, errors.New("семпл озвучки не прочитано")
+	}
+	if sample.Cuts == nil {
+		sample.Cuts = [][2]int64{}
+	}
+	return ttsPreview{ID: sample.ID, Audio: "/media/studio/sample/" + sample.ID, Engine: sample.Engine, Voice: sample.Voice, DurationMs: ms,
+		TrimmedMs: sample.TrimmedMs, VADCuts: sample.Cuts, Peaks: peaks, Fallbacks: sample.Fallbacks}, nil
+}
+
+// wavPeaks reads a PCM WAV and returns the loudest absolute sample of each bucket, 0..1.
+func wavPeaks(path string, buckets int) ([]float64, int64, error) {
+	f, err := os.Open(path)
+	if err != nil {
+		return nil, 0, err
+	}
+	defer f.Close()
+	data, err := io.ReadAll(io.LimitReader(f, 96<<20))
+	if err != nil {
+		return nil, 0, err
+	}
+	return pcmPeaks(data, buckets)
+}
+
+func pcmPeaks(data []byte, buckets int) ([]float64, int64, error) {
+	if len(data) < 12 || string(data[:4]) != "RIFF" || string(data[8:12]) != "WAVE" {
+		return nil, 0, errors.New("не WAV")
+	}
+	var format, channels, bits uint16
+	var rate uint32
+	var pcm []byte
+	for pos := 12; pos+8 <= len(data); {
+		id, size := string(data[pos:pos+4]), int(binary.LittleEndian.Uint32(data[pos+4:pos+8]))
+		body := data[pos+8 : min(len(data), pos+8+size)]
+		switch id {
+		case "fmt ":
+			if len(body) < 16 {
+				return nil, 0, errors.New("пошкоджений WAV")
+			}
+			format, channels = binary.LittleEndian.Uint16(body[0:2]), binary.LittleEndian.Uint16(body[2:4])
+			rate, bits = binary.LittleEndian.Uint32(body[4:8]), binary.LittleEndian.Uint16(body[14:16])
+			if format == 0xFFFE && len(body) >= 26 {
+				format = binary.LittleEndian.Uint16(body[24:26])
+			}
+		case "data":
+			pcm = body
+		}
+		pos += 8 + size + size%2
+	}
+	width := int(bits / 8)
+	if channels == 0 || rate == 0 || width == 0 || !(format == 1 && width == 2 || format == 3 && width == 4) {
+		return nil, 0, errors.New("непідтримуваний WAV")
+	}
+	frame := width * int(channels)
+	frames := len(pcm) / frame
+	if frames == 0 {
+		return []float64{}, 0, nil
+	}
+	peaks := make([]float64, min(buckets, frames))
+	for i := 0; i < frames; i++ {
+		var v float64
+		at := i * frame
+		if format == 1 {
+			v = math.Abs(float64(int16(binary.LittleEndian.Uint16(pcm[at:])))) / 32768
+		} else {
+			v = math.Abs(float64(math.Float32frombits(binary.LittleEndian.Uint32(pcm[at:]))))
+		}
+		b := i * len(peaks) / frames
+		peaks[b] = max(peaks[b], min(1, v))
+	}
+	for i, v := range peaks {
+		peaks[i] = math.Round(v*1000) / 1000
+	}
+	return peaks, int64(frames) * 1000 / int64(rate), nil
+}
+
+// audioPeaks reads WAV directly and decodes anything else (Edge MP3) to 8 kHz mono PCM first.
+func (s *Server) audioPeaks(ctx context.Context, path string) ([]float64, int64, error) {
+	path, pathErr := s.safeProjectPath(path)
+	if pathErr != nil {
+		return nil, 0, pathErr
+	}
+	if filepath.Ext(path) != ".mp3" {
+		return wavPeaks(path, peakBuckets)
+	}
+	layout := toolchain.Resolve(s.opts.Root)
+	ffmpeg, _, err := layout.LookPath("ffmpeg")
+	if err != nil {
+		return nil, 0, err
+	}
+	ctx, cancel := context.WithTimeout(ctx, 30*time.Second)
+	defer cancel()
+	cmd := exec.CommandContext(ctx, ffmpeg, "-v", "error", "-i", path, "-t", "240", "-ac", "1", "-ar", "8000", "-f", "wav", "-")
+	cmd.Env = layout.Env(nil)
+	raw, err := cmd.Output()
+	if err != nil {
+		return nil, 0, err
+	}
+	return pcmPeaks(raw, peakBuckets)
+}

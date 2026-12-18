@@ -23,6 +23,10 @@
     .sort((a, b) => a.scheduled_at.localeCompare(b.scheduled_at))[0];
   const shots = n => FW.count(n, 'кадр', 'кадри', 'кадрів');
   const pausedState = item => !brandActive(item.brand_id) ? 'Бренд на паузі' : '';
+  // A dashed invitation in an empty column: one click does the first step.
+  const ghost = (id, col, title, run, to) => ({ id, type: 'ghost', col, icon: 'plus', title, line: '', data: {}, run, to });
+  const scanPhones = () => FW.act('devices/scan', {}, r => 'Телефонів: ' + (r.devices?.length ?? 0))
+    .catch(error => FW.toast(FW.errorText(error), 'bad'));
 
   function sources() {
     const out = topics().filter(own).map(t => {
@@ -42,7 +46,10 @@
       return { id: 'donor:' + c.id, type: 'donor', col: 'source', icon: c.platform, title: FW.donorName(c), data: c, to: 'import',
         line: c.last_polled_at ? FW.when(c.last_polled_at) : 'Не перевірено', tone: on ? 'ok' : 'warn', state: on ? 'Активний' : 'Пауза' };
     }));
-    return out.length ? out : [{ id: 'add:topic', type: 'ghost', col: 'source', icon: 'plus', title: 'Додати тему', line: '', run: () => FW.topicForm(), to: 'scout' }];
+    if (!out.some(n => n.type === 'topic')) {
+      out.push(ghost('add:topic', 'source', 'Створити тему', () => FW.topicForm(), 'scout'));
+    }
+    return out;
   }
 
   function stages() {
@@ -86,7 +93,10 @@
       out.push({ id: 'outbox', type: 'outbox', col: 'channel', icon: 'inbox', title: 'Вручну', data: {}, accounts: manual,
         line: FW.count(ready, 'пакет', 'пакети', 'пакетів'), tone: ready ? 'warn' : 'ok', state: ready ? 'Є пакети' : 'Порожньо' });
     }
-    return out.length ? out : [{ id: 'add:channel', type: 'ghost', col: 'channel', icon: 'plus', title: 'Додати канал', line: '', run: () => FW.accountForm() }];
+    if (!mine.length) out.push(ghost('add:channel', 'channel', 'Додати канал', () => FW.accountForm()));
+    // Only a farm without any phone is invited to connect one, whatever brand is on screen.
+    if (!devices().length) out.push(ghost('add:phone', 'channel', 'Підключити телефон', scanPhones));
+    return out;
   }
 
   function analytics() {
@@ -100,11 +110,11 @@
   FW.buildGraph = () => {
     const src = sources(), out = channels();
     const nodes = [...src, ...stages(), ...out, analytics()];
-    const ghost = n => n.type === 'ghost' || n.type === 'phone' && !n.accounts.length ? 'ghost' : '';
+    const dashed = n => n.type === 'ghost' || n.type === 'phone' && !n.accounts.length ? 'ghost' : '';
     const edges = [
-      ...src.map(n => [n.id, n.to, ghost(n)]),
+      ...src.map(n => [n.id, n.to, dashed(n)]),
       ['scout', 'script'], ['import', 'script'], ['script', 'voice'], ['voice', 'render'], ['render', 'qc'],
-      ...out.map(n => ['qc', n.id, ghost(n)]), ...out.map(n => [n.id, 'analytics', ghost(n)]),
+      ...out.map(n => ['qc', n.id, dashed(n)]), ...out.map(n => [n.id, 'analytics', dashed(n)]),
       ['analytics', 'script', 'loop']
     ].map(([from, to, kind = '']) => ({ id: from + '>' + to, from, to, kind }));
 

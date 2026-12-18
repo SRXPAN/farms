@@ -18,8 +18,9 @@ import (
 
 // SingBoxRuntime describes the live state of the optional sing-box gateway for /api/maintenance.
 type SingBoxRuntime struct {
-	Running bool `json:"running"`
-	Routes  int  `json:"routes"`
+	Running   bool `json:"running"`
+	Routes    int  `json:"routes"`
+	listeners map[string]devices.GatewayRoute
 }
 
 // WatchdogRuntime describes the external 24/7 watchdog heartbeat from logs/watchdog_heartbeat.json.
@@ -111,7 +112,11 @@ func (s *Server) startSingBoxGateway(ctx context.Context) func() {
 		s.feed.add("warn", "sing-box: "+err.Error())
 		return noop
 	}
-	singboxStates.Store(s, SingBoxRuntime{Running: true, Routes: len(plan.Routes)})
+	state := SingBoxRuntime{Running: true, Routes: len(plan.Routes), listeners: map[string]devices.GatewayRoute{}}
+	for _, route := range plan.Routes {
+		state.listeners[route.DeviceID] = route
+	}
+	singboxStates.Store(s, state)
 	s.feed.add("info", fmt.Sprintf("sing-box шлюз запущено (%d маршрутів)", len(plan.Routes)))
 	return func() {
 		singboxStates.Delete(s)

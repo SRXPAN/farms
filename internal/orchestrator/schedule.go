@@ -22,6 +22,8 @@ type ScheduleInput struct {
 	JitterMax          int
 	MinGapDays         int // Ramp-Up spacing: e.g. 2 means at most 1 post every 2 local days
 	ExistingDayCounts  map[string]int
+	// WeekHours, when set, replaces the window: 168 flags of open local hours, Monday 00h first.
+	WeekHours string
 }
 
 // ComputeScheduleSlot selects a UTC publication timestamp obeying Drip-Feed brand staggering,
@@ -96,6 +98,17 @@ func ComputeScheduleSlot(in ScheduleInput, jitterFn func(minMin, maxMin int) int
 			continue
 		}
 
+		if len(in.WeekHours) == 168 {
+			hours := weekHours(in.WeekHours, day)
+			if len(hours) == 0 {
+				continue
+			}
+			shift := platformStagger + time.Duration(jitter)*time.Minute
+			if candidate, ok := hourSlot(day, hours, used, maxPosts, shift, localNow, d == 0); ok {
+				return candidate.UTC(), nil
+			}
+			continue
+		}
 		winStart := time.Date(day.Year(), day.Month(), day.Day(), startHH, startMM, 0, 0, loc)
 		winEnd := time.Date(day.Year(), day.Month(), day.Day(), endHH, endMM, 0, 0, loc)
 		if !winEnd.After(winStart) {

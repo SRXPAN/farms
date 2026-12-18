@@ -13,6 +13,8 @@
   --accent: #2563EB;
   --accent-hover: #1D4FD0;
   --accent-soft: #EAF0FD;
+  --flow: #0F7F8A;
+  --flow-soft: #E3F4F5;
   --green: #12704E;
   --amber: #8F5208;
   --red: #B42F2F;
@@ -30,28 +32,31 @@
   --ease: 140ms ease;
 }
 :root[data-theme="dark"] {
+  /* Graphite, not black: surfaces step up by lightness only, accents stay blue and teal. */
   color-scheme: dark;
-  --canvas: #101114;
-  --surface: #191B20;
-  --soft: #22252B;
-  --hover: #2A2E35;
-  --line: #2B2F36;
-  --stroke: #3B4049;
+  --canvas: #15171A;
+  --surface: #1D2024;
+  --soft: #25282D;
+  --hover: #2C3036;
+  --line: #2E3238;
+  --stroke: #3C424A;
   --ink: #ECEEF1;
-  --body: #BFC5CF;
-  --muted: #949BA8;
-  --accent: #3B73E8;
-  --accent-hover: #2F63D2;
-  --accent-soft: #1C2A47;
+  --body: #C3C9D2;
+  --muted: #9AA2AE;
+  --accent: #2A72D6;
+  --accent-hover: #2465C2;
+  --accent-soft: #1B2C44;
+  --flow: #2EC4C4;
+  --flow-soft: #17343A;
   --green: #6FCBA5;
   --amber: #E5B364;
   --red: #F09A95;
   --red-soft: #3A2123;
-  --dots: #2A2D34;
-  --wire: #4E5561;
+  --dots: #2B2F35;
+  --wire: #4F5661;
   --wire-bad: #D96B66;
   --focus: #7FA6F5;
-  --shade: rgb(0 0 0 / 56%);
+  --shade: rgb(8 9 11 / 60%);
   --popup: 0 8px 24px rgb(0 0 0 / 40%);
 }
 *, *::before, *::after { box-sizing: border-box; }

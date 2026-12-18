@@ -243,3 +243,25 @@ func TestVisionIsCloudOnlyWithImagePartsAndNoFallback(t *testing.T) {
 		t.Error("different sheets must produce different cache keys")
 	}
 }
+
+func TestWithRoutePinsStrictPromptsToTheChosenEndpoint(t *testing.T) {
+	var cloudRec, localRec recorded
+	cloud := llmServer(t, &cloudRec, 200, `{"hook_text":"cloud"}`)
+	defer cloud.Close()
+	local := llmServer(t, &localRec, 200, `{"hook_text":"local"}`)
+	defer local.Close()
+	c := NewClient(hybridConfig(cloud.URL, local.URL+"/v1"), nil, nil).
+		WithGPULock(func(context.Context) (func(), error) { return func() {}, nil })
+	p := promptsFor(t, "extract_clips")
+
+	pinned, _, err := CompleteJSON[hookOut](WithRoute(context.Background(), "local"), c, GenerateRequest{Prompt: p["extract_clips"]}, nil)
+	if err != nil || pinned.HookText != "local" {
+		t.Fatalf("a brand that chose the local model must get it for strict prompts: %+v %v", pinned, err)
+	}
+	if first, second := c.route(WithRoute(context.Background(), "cloud"), TaskRoutine); first.IsLocal() || second != nil {
+		t.Fatalf("cloud pin must never fall back to the local model: %+v %v", first, second)
+	}
+	if first, _ := c.route(WithRoute(context.Background(), "local"), TaskVision); first.IsLocal() {
+		t.Fatal("Vision must stay in the cloud whatever the pin")
+	}
+}

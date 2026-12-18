@@ -76,7 +76,7 @@ def cut_video(
             _cleanup_shot_files(mp4, thumb)
             continue
         dhash, phash = hashing.compute_hashes(thumb)
-        if hashing.is_duplicate_hash(dhash, phash, seen_hashes, max_dist=6):
+        if hashing.is_duplicate_hash(dhash, phash, seen_hashes, max_dist=int(_cfg(p, "max_hash_distance", 6))):
             _cleanup_shot_files(mp4, thumb)
             if stats is not None:
                 stats["duplicates_skipped"] = stats.get("duplicates_skipped", 0) + 1

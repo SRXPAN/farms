@@ -320,6 +320,10 @@ class AdbClient:
             os.replace(part, dest_xml)
         return xml_text
 
+    def proxy_matches(self, serial: str, host_port: str) -> bool:
+        # Never pass the actual setting to logs or to the browser.
+        return bool(host_port) and self._shell(serial, "settings", "get", "global", "http_proxy").strip() == host_port
+
     def set_wifi_proxy(self, serial: str, host_port: str) -> None:
         hp = validate_host_port(host_port)
         self._shell(serial, "settings", "put", "global", "http_proxy", hp)

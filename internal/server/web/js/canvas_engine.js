@@ -4,7 +4,8 @@
   const MIN = 0.4, MAX = 1.8, GRID = 8;
   const clamp = (v, lo, hi) => Math.min(hi, Math.max(lo, v));
 
-  FW.createEngine = ({ viewport, world, onMove, onDrop, onPick, onScale }) => {
+  // onDouble(card): a second click on the same card. The first click has already been a pick.
+  FW.createEngine = ({ viewport, world, onMove, onDrop, onPick, onDouble, onScale }) => {
     const view = { x: 0, y: 0, k: 1 };
     let touched = false; // the operator chose a viewpoint
     let gliding = 0;
@@ -43,9 +44,9 @@
       zoomAt(view.k * Math.exp(-delta * 0.0016), e.clientX - r.left, e.clientY - r.top);
     }, { passive: false });
 
-    let drag = null;
+    let drag = null, last = null;
     viewport.addEventListener('pointerdown', e => {
-      if (e.button > 1 || e.target.closest('button, a, input, select, [data-ui]')) return;
+      if (e.button > 1 || e.target.closest('button, a, input, select, [data-ui]')) { last = null; return; }
       const node = e.button === 0 ? e.target.closest('.node') : null;
       settle();
       drag = { id: e.pointerId, node, x: e.clientX, y: e.clientY, from: node ? [...node.at] : [view.x, view.y], moved: false };
@@ -73,12 +74,24 @@
       drag = null;
       viewport.classList.remove('panning');
       node?.classList.remove('dragging');
+      if (e.type === 'pointercancel' || moved) last = null;
       if (e.type === 'pointercancel') return;
       if (node && moved) onDrop(node);
-      else if (!moved) onPick(node);
+      else if (!moved) click(node, e);
+    }
+    // The pointer is captured by the viewport, so a native dblclick would not know the card.
+    // Two quick clicks in one place of the same card make a double click.
+    function click(node, e) {
+      const double = node && onDouble && last?.node === node && e.timeStamp - last.t < 500 &&
+        Math.hypot(e.clientX - last.x, e.clientY - last.y) < 8;
+      last = double ? null : { node, t: e.timeStamp, x: e.clientX, y: e.clientY };
+      if (double) onDouble(node);
+      else onPick(node);
     }
     viewport.addEventListener('pointerup', finish);
     viewport.addEventListener('pointercancel', finish);
+    // A press anywhere else (a panel, a control) ends the pair.
+    document.addEventListener('pointerdown', e => { if (!viewport.contains(e.target)) last = null; }, true);
     viewport.addEventListener('keydown', e => {
       if (e.target !== viewport) return;
       const step = { ArrowLeft: [60, 0], ArrowRight: [-60, 0], ArrowUp: [0, 60], ArrowDown: [0, -60] }[e.key];

@@ -34,9 +34,10 @@ type span struct{ StartMs, EndMs int64 }
 type storyVoice struct {
 	audioPath, wordsPath string
 	engine, model        string
-	rate                 int
+	rate, pauseMs        int
 	seconds              float64
 	spans                []span
+	cuts                 [][2]int64 // VAD splices on the narration timeline
 }
 
 // voiceStory synthesizes the narration and keeps its real length inside the preset: a script that
@@ -59,16 +60,17 @@ func (e *Engine) voiceStory(ctx context.Context, v db.Variant, sb topicStoryboar
 			vadTrim = media.VADTrim
 		}
 	}
+	studio := e.studioOf(ctx, brand)
+	out.pauseMs = studio.VADPauseMs
 	var data map[string]any
-	for rate, try := 0, 0; ; try++ {
+	// The brand's tempo is the starting point. A correction for the preset is added on top of it.
+	for rate, try := studio.VoiceRatePct, 0; ; try++ {
+		payload := e.ttsPayload(studio, vadTrim)
+		payload["text"], payload["language"], payload["voice"] = strings.Join(narration, " "), v.Language, v.VoiceID
+		payload["rate"], payload["scenes"] = fmt.Sprintf("%+d%%", rate), narration
 		tts, err := e.Runner.Execute(ctx, runner.Call{Manifest: manifest, AdapterDir: dir, Request: models.AdapterRequest{
 			JobID: db.TopicSourceID(sb.TopicID), Stage: models.StageMutator, SchemaVersion: "1.1", Workdir: workdir, BrandID: &brand,
-			Payload: map[string]any{"text": strings.Join(narration, " "), "language": v.Language, "voice": v.VoiceID, "rate": fmt.Sprintf("%+d%%", rate),
-				"provider": e.Config.TTSProvider, "scenes": narration,
-				"local_models_dir":  filepath.Join(e.Root, "tools", "models", "piper"),
-				"kokoro_models_dir": filepath.Join(e.Root, "tools", "models", "kokoro"),
-				"silero_models_dir": filepath.Join(e.Root, "tools", "models", "silero"),
-				"vad_trim":          vadTrim},
+			Payload: payload,
 		}})
 		if err != nil {
 			return out, coreOr(tts.CoreErr), "TTS: " + tts.ErrorReason
@@ -79,12 +81,15 @@ func (e *Engine) voiceStory(ctx context.Context, v db.Variant, sb topicStoryboar
 		if out.seconds >= p.MinVoiceSec && out.seconds <= p.MaxVoiceSec {
 			break
 		}
-		if rate = fitRate(out.seconds, p); try > 0 || rate == 0 {
+		fix := fitRate(out.seconds, p)
+		if try > 0 || fix == 0 {
 			return out, models.CoreErrContentRejected, fmt.Sprintf("озвучка %.1f с поза межами %.1f–%.1f с (%s)", out.seconds, p.MinVoiceSec, p.MaxVoiceSec, p.ID)
 		}
+		rate += fix
 	}
 	e.reportVoiceFallback(ctx, v.ID, data, sum)
 	out.audioPath, out.wordsPath = strVal(data, "audio_path"), strVal(data, "words_path")
+	out.cuts = vadCuts(data)
 	var words []ttsWord
 	raw, err := os.ReadFile(out.wordsPath)
 	if err != nil || json.Unmarshal(raw, &words) != nil || len(words) == 0 {

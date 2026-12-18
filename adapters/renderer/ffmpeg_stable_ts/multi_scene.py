@@ -41,14 +41,17 @@ def scene_filter(i: int, frames: int, focus_x: float = 0.5) -> str:
 
 
 def mix_audio(cmd: list[str], graph: list[str], n: int, music: str | None,
-              sfx: str | None, cuts: list[float]) -> None:
+              sfx: str | None, cuts: list[float], volume: float = 0.22, ducking: bool = True) -> None:
     layers = [f"[{n}:a]"]
     if music:
         cmd += ["-stream_loop", "-1", "-i", music]
-        graph.append(f"[{n}:a]asplit=2[voice][key]")
-        graph.append(f"[{n + 1}:a]volume=0.22[bg]")
-        graph.append("[bg][key]sidechaincompress=threshold=0.04:ratio=8:attack=20:release=300[duck]")
-        layers = ["[voice]", "[duck]"]
+        graph.append(f"[{n + 1}:a]volume={max(0.0, min(0.6, volume)):.2f}[bg]")
+        if ducking:  # the voice keys a compressor on the music
+            graph.append(f"[{n}:a]asplit=2[voice][key]")
+            graph.append("[bg][key]sidechaincompress=threshold=0.04:ratio=8:attack=20:release=300[duck]")
+            layers = ["[voice]", "[duck]"]
+        else:
+            layers = [f"[{n}:a]", "[bg]"]
     if sfx and cuts:
         cmd += ["-i", sfx]
         selected = cuts[::3][:3]
@@ -62,10 +65,19 @@ def mix_audio(cmd: list[str], graph: list[str], n: int, music: str | None,
     graph.append(f"{''.join(layers)}{mix}{LOUDNORM},aresample=48000[aout]")
 
 
+def _music_volume(p: dict[str, Any]) -> float:
+    """Music level set per brand in the Node Studio, 0..0.6 of the voice."""
+    try:
+        return max(0.0, min(0.6, float(p.get("music_volume", 0.22))))
+    except (TypeError, ValueError):
+        return 0.22
+
+
 def build_command(scenes: list[dict[str, Any]], audio: str, music: str | None, rel_ass: str,
                   enc: str, out: Path, sfx: str | None = None, meme: str | None = None,
                   focus_xs: list[float] | None = None, has_hook: bool = False,
-                  overlay: str | Path | None = None) -> list[str]:
+                  overlay: str | Path | None = None, music_volume: float = 0.22,
+                  ducking: bool = True, placed: dict[str, list[int]] | None = None) -> list[str]:
     n = len(scenes)
     cmd = ["ffmpeg", "-y", "-hide_banner", "-loglevel", "error"]
     durs = [max(0.4, int(s["duration_ms"]) / 1000.0) for s in scenes]
@@ -79,7 +91,7 @@ def build_command(scenes: list[dict[str, Any]], audio: str, music: str | None, r
     # Only blend around selected boundaries. No overlap, black fade or change in timeline length.
     enable = "+".join(f"between(t,{t:.3f},{t + .08:.3f})" for t in cuts[::3])
     blend = f"tmix=frames=3:weights='1 2 3':enable='{enable}'," if enable else ""
-    mix_audio(cmd, graph, n, music, sfx, cuts)
+    mix_audio(cmd, graph, n, music, sfx, cuts, music_volume, ducking)
     video_in = "[vcat]"
     total_sec = sum(durs)
     next_idx = n + 1 + int(bool(music)) + int(bool(sfx and cuts))
@@ -90,6 +102,8 @@ def build_command(scenes: list[dict[str, Any]], audio: str, music: str | None, r
     if has_hook and total_sec >= after_hook + 2.5:
         start_at = after_hook
     if meme and total_sec >= 3.0:
+        if placed is not None:
+            placed["meme"] = [round(start_at * 1000), round(min(start_at + 2.5, total_sec) * 1000)]
         cmd += ["-i", meme]
         graph.append(
             f"[{next_idx}:v]trim=duration=2.5,setpts=PTS-STARTPTS+{start_at:.2f}/TB,"
@@ -102,6 +116,8 @@ def build_command(scenes: list[dict[str, Any]], audio: str, music: str | None, r
         ov_start = max(start_at + 2.6, min(total_sec - 2.3, total_sec * 0.55)) if meme else max(
             after_hook if has_hook else 0.2, min(total_sec - 2.3, total_sec * 0.55)
         )
+        if placed is not None and ov_start < total_sec:
+            placed["overlay"] = [round(ov_start * 1000), round(min(ov_start + 2.2, total_sec) * 1000)]
         cmd += ["-loop", "1", "-t", "2.2", "-i", str(overlay)]
         graph.append(
             f"[{next_idx}:v]format=rgba,scale=280:280:force_original_aspect_ratio=decrease:force_divisible_by=2,"
@@ -176,10 +192,12 @@ def render(req: Any, workdir: Path, project_root: Path, encoders: list[str], h: 
         except (OSError, ValueError):
             return h.AdapterResult(ok=False, error_code="INVALID_MEDIA", error_reason="змінився дозволений медіафайл")
         overlay_png = prepare_overlay(Path(overlay_raw) if overlay_raw else None, project_root)
+        placed: dict[str, list[int]] = {}
         for enc in encoders:
             cmd = build_command(scenes, audio, music, rel_ass, enc, part, sfx, meme, focus_xs,
                                 has_hook=bool(str(p.get("hook_text") or "").strip()),
-                                overlay=overlay_png)
+                                overlay=overlay_png, music_volume=_music_volume(p),
+                                ducking=bool(p.get("ducking", True)), placed=placed)
             proc = subprocess.run(cmd, cwd=str(project_root), capture_output=True, text=True,
                                   encoding="utf-8", errors="replace", check=False)
             if proc.returncode == 0 and part.exists() and part.stat().st_size > 0:
@@ -201,5 +219,5 @@ def render(req: Any, workdir: Path, project_root: Path, encoders: list[str], h: 
     dur, err = h.probe_input(str(video))
     h.emit_step(req, "DONE", 100, f"multi_scene готово ({used}, {len(scenes)} сцен)", artifact_path=str(video))
     return h.AdapterResult(ok=True, data={"video_path": str(video), "cover_path": cover, "subs_path": str(subs),
-                                          "encoder_used": used,
+                                          "encoder_used": used, "overlays_ms": placed,
                                           "duration_sec": round(dur, 3) if not err and dur > 0 else round(total, 3)})

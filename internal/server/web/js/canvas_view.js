@@ -5,7 +5,7 @@
   const KEYS = 'brands accounts topics feeds channels devices sources clips variants publications analytics maintenance zero-touch';
   const LIVE = 'accounts topics devices sources clips variants publications';
   const cards = new Map();
-  let engine, wires, world, viewport, graph = null, ready = false, fitted = false, loading = null;
+  let engine, wires, lanes, world, viewport, graph = null, ready = false, fitted = false, loading = null;
 
   const size = node => {
     const host = cards.get(node.id);
@@ -20,10 +20,13 @@
     host.at = at;
     host.style.transform = `translate(${at[0]}px, ${at[1]}px)`;
   }
+  // Lanes of the farm around the given card rectangles, the feedback loop included.
+  const bandsOf = all => graph ? FW.canvasLanes.bands(all, graph.nodes, wires.floor(all)) : [];
+  // Everything «Вмістити все» shows: the cards, the loop and the lanes with their headers.
   function bounds() {
-    const all = rects();
+    const cardsNow = rects(), all = [...cardsNow, ...bandsOf(cardsNow)];
     const x = Math.min(...all.map(r => r.x)), y = Math.min(...all.map(r => r.y));
-    const right = Math.max(...all.map(r => r.x + r.w)), bottom = Math.max(...all.map(r => r.y + r.h), wires.floor(rects()) + 12);
+    const right = Math.max(...all.map(r => r.x + r.w)), bottom = Math.max(...all.map(r => r.y + r.h), wires.floor(cardsNow) + 12);
     return { x, y, w: right - x, h: bottom - y };
   }
 
@@ -34,7 +37,12 @@
     if (edge.kind) return 'idle';
     return (from.col === 'source' ? bad(from) : bad(to) && edge.from !== 'import' && to.id !== 'analytics') ? 'error' : 'idle';
   }
-  function redraw() { wires.draw(rects()); }
+  // Wires and lanes follow every layout and every dragged card.
+  function redraw() {
+    const all = rects();
+    wires.draw(all);
+    lanes.draw(bandsOf(all));
+  }
 
   function draw() {
     graph = FW.buildGraph();
@@ -55,6 +63,7 @@
     redraw();
     wires.paint(wireState, FW.selected);
     by('reset-layout').hidden = !FW.layout.customized;
+    FW.canvasTracker.sync(by('tracker'), cards);
     chips();
   }
 
@@ -91,7 +100,8 @@
     const reset = btn('Скинути розкладку', () => { FW.layout.reset(); draw(); engine.fit(); }, 'reset', 'ghost', { id: 'reset-layout', hidden: true });
     controls.append(reset);
     const chip = el('button', { id: 'attention', type: 'button', class: 'chip', hidden: true, onclick: attention });
-    host.replaceChildren(viewport, chip, controls, el('div', { id: 'onboarding' }), FW.inspectorHost());
+    const tracker = el('button', { id: 'tracker', type: 'button', class: 'chip tracker', hidden: true, onclick: () => FW.canvasTracker.open() });
+    host.replaceChildren(viewport, box('canvas-top', chip, tracker), controls, el('div', { id: 'onboarding' }), FW.inspectorHost());
     engine = FW.createEngine({
       viewport, world,
       onMove(card, at) { move(card, at); redraw(); },
@@ -102,14 +112,26 @@
         redraw();
       },
       onPick(card) { if (card) open(card.info.id); else if (FW.selected) FW.closeInspector(); },
+      onDouble: studio,
       onScale(k) { scale.textContent = Math.round(k * 100) + '%'; }
     });
     engine.bounds = bounds;
     wires = FW.createWires(world);
+    lanes = FW.canvasLanes.create(world);
     viewport.addEventListener('keydown', e => {
       const card = e.target.closest('.node');
-      if (card && e.target === card && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); open(card.info.id); }
+      if (!card || e.target !== card || (e.key !== 'Enter' && e.key !== ' ')) return;
+      e.preventDefault();
+      if (e.key === 'Enter' && e.shiftKey) studio(card);
+      else open(card.info.id);
     });
+  }
+  // Double click or Shift+Enter: the Node Studio of the card. A card without one keeps its inspector,
+  // which the first click has already opened. A ghost card acts on its single click only.
+  function studio(card) {
+    const node = card.info;
+    if (FW.hasNodeStudio?.(node)) FW.openNodeStudio(node);
+    else if (!node.run && FW.selected !== node.id) open(node.id);
   }
 
   function select(id) {

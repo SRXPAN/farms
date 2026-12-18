@@ -144,7 +144,7 @@ func CompleteJSON[T any](
 	if len(req.Images) > 0 {
 		task = TaskVision
 	}
-	firstEp, _ := c.route(task)
+	firstEp, _ := c.route(ctx, task)
 	cacheKey := CacheKey(req.Prompt, firstEp.Model+"\n"+baseRendered+imagesDigest(req.Images))
 	if req.SourceID != "" && c.cache != nil {
 		if raw, ok := c.cache.LoadLLM(req.SourceID, cacheKey); ok {

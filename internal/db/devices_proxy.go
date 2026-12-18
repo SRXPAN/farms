@@ -14,6 +14,11 @@ import (
 
 var wifiProxyHostPattern = regexp.MustCompile(`^[A-Za-z0-9.-]{1,253}$`)
 
+// ValidateDeviceProxy checks a draft without persisting it or requiring a connection.
+func ValidateDeviceProxy(upd DeviceMetaUpdate) error {
+	return validateDeviceProxy(&upd)
+}
+
 func validateDeviceProxy(upd *DeviceMetaUpdate) error {
 	upd.ProxyEnvKey = strings.TrimSpace(upd.ProxyEnvKey)
 	upd.WiFiProxyHost = strings.TrimSpace(upd.WiFiProxyHost)
