@@ -35,12 +35,12 @@ type renderManifest struct {
 	Audio      []audioassets.Use `json:"audio_assets,omitempty"`
 	Cuts       []renderCut       `json:"cuts"`
 	// Node Studio: the pauses VAD removed and the music mix the brand chose.
-	VADPauseMs int        `json:"vad_pause_ms,omitempty"`
-	VADCuts    [][2]int64 `json:"vad_cuts,omitempty"`
-	MusicPct   *int       `json:"music_volume_pct,omitempty"`
-	Ducking    *bool      `json:"ducking,omitempty"`
+	VADPauseMs int                 `json:"vad_pause_ms,omitempty"`
+	VADCuts    [][2]int64          `json:"vad_cuts,omitempty"`
+	MusicPct   *int                `json:"music_volume_pct,omitempty"`
+	Ducking    *bool               `json:"ducking,omitempty"`
 	OverlaysMS map[string][2]int64 `json:"overlays_ms,omitempty"`
-	RenderedMS int64 `json:"rendered_ms,omitempty"`
+	RenderedMS int64               `json:"rendered_ms,omitempty"`
 }
 
 func (m renderManifest) encode() string {

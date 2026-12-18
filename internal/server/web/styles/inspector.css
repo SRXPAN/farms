@@ -13,6 +13,7 @@
   transition: transform .18s ease-out, visibility 0s .18s;
 }
 #inspector.open { visibility: visible; transform: none; transition: transform .18s ease-out; }
+#inspector.arriving { pointer-events: none; }
 .inspector-top { display: grid; gap: 8px; padding: 12px 16px; border-bottom: 1px solid var(--line); }
 .inspector-head { display: flex; align-items: center; gap: 8px; min-height: 32px; }
 .inspector-head h2 { font-size: 14px; line-height: 16px; }

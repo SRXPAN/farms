@@ -35,12 +35,12 @@ type studioManifest struct {
 		Loop  bool   `json:"loop"`
 		Thumb string `json:"thumb,omitempty"`
 	} `json:"cuts"`
-	Music      *int  `json:"music_volume_pct,omitempty"`
-	Ducking    *bool `json:"ducking,omitempty"`
+	Music      *int                `json:"music_volume_pct,omitempty"`
+	Ducking    *bool               `json:"ducking,omitempty"`
 	OverlaysMS map[string][2]int64 `json:"overlays_ms,omitempty"`
-	TrimmedMs  int64 `json:"vad_trimmed_ms,omitempty"`
-	HookShown  bool  `json:"hook,omitempty"`
-	RenderedMs int64 `json:"rendered_ms,omitempty"`
+	TrimmedMs  int64               `json:"vad_trimmed_ms,omitempty"`
+	HookShown  bool                `json:"hook,omitempty"`
+	RenderedMs int64               `json:"rendered_ms,omitempty"`
 }
 
 func manifestOf(v db.VariantView) studioManifest {

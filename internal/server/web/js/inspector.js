@@ -3,7 +3,7 @@
 (() => {
   const { el, box, btn, icon, small } = FW;
   FW.INSPECTOR = 420;
-  let host, head, body, current = null, stamp = '', ticket = 0;
+  let host, head, body, current = null, stamp = '', ticket = 0, arriving = 0;
 
   FW.inspectorHost = () => {
     head = box('inspector-top');
@@ -94,6 +94,12 @@
     current = id;
     stamp = signature(node);
     host.inert = false;
+    // The second click of a double click on a card under the panel must reach the card.
+    if (!host.classList.contains('open')) {
+      host.classList.add('arriving');
+      clearTimeout(arriving);
+      arriving = setTimeout(() => host.classList.remove('arriving'), 400);
+    }
     host.classList.add('open');
     document.getElementById('view-canvas').classList.add('inspecting');
     drawHead(node);

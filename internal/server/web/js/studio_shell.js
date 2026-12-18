@@ -185,8 +185,8 @@
       if (ctx.dirty && !await FW.confirm('Змінити бренд без збереження?', '', 'Змінити', true)) { picker.value = node.brand_id; return; }
       ctx.reload({ brand: picker.value, topic: '', variant: '' });
     };
-    title.replaceChildren(el('span', { class: 'node-icon' }, icon(r.icon || 'sliders', 18)), el('span', { class: 'ellipsis' }, r.title),
-      !picker && ctx.brand && el('small', { class: 'ellipsis' }, ctx.brand.name), picker || '');
+    title.replaceChildren(...[el('span', { class: 'node-icon' }, icon(r.icon || 'sliders', 18)), el('span', { class: 'ellipsis' }, r.title),
+      !picker && ctx.brand && el('small', { class: 'ellipsis' }, ctx.brand.name), picker].filter(Boolean));
   }
 
   function draw(ctx) {

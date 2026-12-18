@@ -99,7 +99,7 @@
       c.loop && el('b', { class: 'sm-loop', 'aria-label': 'повтор' }, '↻')), c.start_ms, c.end_ms, total)));
     const extras = d.memes || d.overlays;
     const memes = (d.memes && a.memes > 0) || (d.overlays && a.overlays > 0)
-      ? lane('memes', place(el('span', { class: 'sm-meme', title: 'Після хука · ' + K.time(3000) }), 3000, 7000, total)) : lane('memes empty');
+      ? lane('memes', place(el('span', { class: 'sm-meme', title: 'Після хука · ' + K.time(3000) }), 3000, 7000, total)) : lane('memes sm-blank');
     const voice = lane('voice', place(el('span', { class: 'sm-voice', title: M().sec(vms) }), 0, vms, total));
     const music = lane('music', d.ducking && vms > 0
       ? [place(el('span', { class: 'sm-music duck', title: 'Дакінг' }), 0, vms, total), vms < total && place(el('span', { class: 'sm-music' }), vms, total, total)]

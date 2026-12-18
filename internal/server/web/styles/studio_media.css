@@ -44,7 +44,7 @@
 .sm-eye:disabled { opacity: .35; }
 .sm-ruler { min-width: 0; }
 .sm-lane { position: relative; height: 32px; overflow: hidden; border-radius: 4px; background: var(--soft); transition: opacity var(--ease); }
-.sm-lane.empty { border: 1px dashed var(--stroke); background: none; }
+.sm-lane.sm-blank { border: 1px dashed var(--stroke); background: none; }
 .sm-lane > span { position: absolute; top: 0; bottom: 0; }
 .sm-clip { overflow: hidden; border-right: 1px solid var(--surface); background: var(--hover); }
 .sm-clip img { display: block; width: 100%; height: 100%; object-fit: cover; }

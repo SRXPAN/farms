@@ -16,7 +16,15 @@ from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
 from playwright.sync_api import sync_playwright
-from workbench_farm import BASE, HEADERS, database, environment, ffmpeg, seed_full, stamp
+from workbench_farm import (
+    BASE,
+    HEADERS,
+    database,
+    environment,
+    ffmpeg,
+    seed_full,
+    stamp,
+)
 
 SPEECH = "aevalsrc='0.55*sin(2*PI*170*t)*(0.55+0.45*sin(2*PI*2.7*t))*lt(mod(t\\,3.1)\\,2.4)':s=22050:d=39"
 
