@@ -64,10 +64,15 @@ func (s *Server) handleInfo(w http.ResponseWriter, r *http.Request) {
 
 // handleDoctor runs the same checks as `factory doctor`.
 func (s *Server) handleDoctor(w http.ResponseWriter, r *http.Request) {
+	if name := r.URL.Query().Get("check"); name != "" {
+		s.recheck(w, r, name)
+		return
+	}
 	ctx, cancel := context.WithTimeout(r.Context(), 60*time.Second)
 	defer cancel()
 	checks := doctor.Run(ctx, doctor.DefaultDepsForRoot(s.opts.Root), s.opts.Root, s.opts.EnvPath)
-	writeJSON(w, http.StatusOK, map[string]any{"checks": checks, "has_failures": doctor.HasFailures(checks)})
+	writeJSON(w, http.StatusOK, map[string]any{"checks": checks, "has_failures": doctor.HasFailures(checks),
+		"env_hints": integrationKeys, "tts": voiceMatrix(checks)})
 }
 
 // handleLLMTest performs a live round-trip to one LLM endpoint ({"target":"primary"|"local"}; an

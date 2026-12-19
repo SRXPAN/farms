@@ -22,13 +22,35 @@
   }
   const tooltip = node => [node.title, node.live ? [node.live.subject, node.live.label].filter(Boolean).join(' · ')
     : node.trouble ? node.trouble.items.map(i => i.title).join('\n') : node.state].filter(Boolean).join('\n');
-  const signature = n => JSON.stringify([n.title, n.line, n.tone, n.icon, n.battery, tooltip(n), n.live?.pct != null && Math.round(n.live.pct), Boolean(n.live), n.trouble?.tone]);
+  function previews(n) {
+    if (n.type !== 'topic') return [];
+    const topics = FW.data.topics, id = n.data.id;
+    const urls = topics?.thumbnails?.[id] || topics?.previews?.[id]?.map(shot => '/media/shot/' + encodeURIComponent(shot) + '/thumb');
+    return (urls || []).slice(0, 3);
+  }
+
+  function glyph(n, shots, host) {
+    if (n.type === 'phone') return phone(n);
+    const key = JSON.stringify([n.icon, shots]);
+    const old = host.querySelector(':scope > .node-icon');
+    if (old?.key === key) return old;
+    const tile = el('span', { class: 'node-icon' }, icon(n.icon, n.type === 'stage' ? 22 : 20));
+    tile.key = key;
+    if (shots.length) {
+      const images = shots.map(src => el('img', { src, alt: '', decoding: 'async', draggable: 'false',
+        onerror: e => e.currentTarget.remove() }));
+      tile.prepend(el('span', { class: 'topic-collage', 'aria-hidden': 'true' }, images));
+    }
+    return tile;
+  }
+
+  const signature = (n, shots) => JSON.stringify([shots, n.title, n.line, n.tone, n.icon, n.battery, tooltip(n), n.live?.pct != null && Math.round(n.live.pct), Boolean(n.live), n.trouble?.tone]);
 
   FW.drawNode = (node, previous) => {
     const host = previous || el('div', { class: 'node', tabindex: 0, role: 'button', 'data-node': node.id });
     host.info = node;
     if (node.type !== 'ghost') host.setAttribute('aria-keyshortcuts', 'Enter Shift+Enter');
-    const key = signature(node);
+    const shots = previews(node), key = signature(node, shots);
     if (host.key === key) return host;
     host.key = key;
     const kept = ['selected', 'dragging', 'fresh'].filter(c => host.classList.contains(c));
@@ -36,8 +58,8 @@
     host.title = tooltip(node);
     host.setAttribute('aria-label', tooltip(node).replace(/\n/g, '. '));
     const ports = [node.col !== 'source' && 'in', node.id !== 'analytics' && 'out', ['analytics', 'script'].includes(node.id) && 'down']
-      .filter(Boolean).map(side => el('i', { class: 'port ' + side }));
-    host.replaceChildren(...[node.type === 'phone' ? phone(node) : el('span', { class: 'node-icon' }, icon(node.icon, node.type === 'stage' ? 24 : 20)),
+      .filter(Boolean).map(side => el('i', { class: FW.portClass(node.id, side) }));
+    host.replaceChildren(...[glyph(node, shots, host),
       box('node-text', el('strong', { class: 'ellipsis' }, node.title), second(node)),
       node.type !== 'ghost' && el('i', { class: 'dot ' + (node.live ? 'flow pulse' : node.tone) }), gear(host), ...ports].filter(Boolean));
     return host;

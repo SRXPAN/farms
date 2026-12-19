@@ -1,7 +1,13 @@
 /* One spacing scale (4 8 16 24 32), one control height, neutral surfaces and a single accent. */
 :root {
   color-scheme: light;
-  --canvas: #F4F5F7;
+  --canvas: #F1F4F8;
+  --edge: rgb(255 255 255 / 90%);
+  --teal: #087C80;
+  --indigo: #5055C9;
+  --violet: #7841BF;
+  --gold: #A45B05;
+  --emerald: #097750;
   --surface: #FFFFFF;
   --soft: #F4F5F7;
   --hover: #ECEEF1;
@@ -9,7 +15,7 @@
   --stroke: #D3D7DD;
   --ink: #16181D;
   --body: #3F4550;
-  --muted: #6B7280;
+  --muted: #596577;
   --accent: #2563EB;
   --accent-hover: #1D4FD0;
   --accent-soft: #EAF0FD;
@@ -22,7 +28,7 @@
   --dots: #D2D6DD;
   --wire: #B3BAC5;
   --wire-bad: #D64545;
-  --focus: #5685EB;
+  --focus: #2861C6;
   --shade: rgb(16 24 40 / 28%);
   --popup: 0 8px 24px rgb(16 24 40 / 14%);
   --bar: 56px;
@@ -32,18 +38,24 @@
   --ease: 140ms ease;
 }
 :root[data-theme="dark"] {
-  /* Graphite, not black: surfaces step up by lightness only, accents stay blue and teal. */
+  /* Graphite surfaces with blue and teal controls. */
   color-scheme: dark;
-  --canvas: #15171A;
-  --surface: #1D2024;
-  --soft: #25282D;
-  --hover: #2C3036;
-  --line: #2E3238;
-  --stroke: #3C424A;
+  --canvas: #191B20;
+  --surface: #24272E;
+  --soft: #2A2E36;
+  --hover: #343840;
+  --line: #333842;
+  --stroke: #464D58;
+  --edge: rgb(255 255 255 / 8%);
+  --teal: #4BCECC;
+  --indigo: #9BA8FF;
+  --violet: #C4A1FF;
+  --gold: #EFB361;
+  --emerald: #57CFA4;
   --ink: #ECEEF1;
   --body: #C3C9D2;
-  --muted: #9AA2AE;
-  --accent: #2A72D6;
+  --muted: #ADB6C5;
+  --accent: #2367CC;
   --accent-hover: #2465C2;
   --accent-soft: #1B2C44;
   --flow: #2EC4C4;
@@ -52,8 +64,8 @@
   --amber: #E5B364;
   --red: #F09A95;
   --red-soft: #3A2123;
-  --dots: #2B2F35;
-  --wire: #4F5661;
+  --dots: #30343C;
+  --wire: #596372;
   --wire-bad: #D96B66;
   --focus: #7FA6F5;
   --shade: rgb(8 9 11 / 60%);
@@ -80,7 +92,7 @@ h2 { font-size: 16px; line-height: 24px; }
 h3 { font-size: 13px; line-height: 20px; }
 small { color: var(--muted); font-size: 12px; line-height: 16px; }
 a { color: inherit; text-decoration: none; }
-button, input, select, textarea { font: inherit; color: inherit; min-width: 0; }
+button, input, select, textarea { font: inherit; font-variant-numeric: tabular-nums; color: inherit; min-width: 0; }
 button { padding: 0; border: 0; background: none; }
 button, select, summary { cursor: pointer; }
 :disabled { cursor: not-allowed; }

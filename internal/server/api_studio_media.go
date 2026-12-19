@@ -68,9 +68,7 @@ func (s *Server) studioRender(ctx context.Context, sc studioScope, out *studioNo
 		"music_volume_pct": st.MusicVolumePct, "ducking": st.Ducking,
 		"preview_video": st.PreviewVideo, "preview_voice": st.PreviewVoice, "safe_zone": st.SafeZone}
 	out.Caps = map[string]any{"encoder": cfg.FFMPEGEncoder, "assets": audioassets.Count(s.opts.Root)}
-	list, err := s.brandVariants(ctx, sc.Brand.ID, func(v db.VariantView) bool {
-		return s.available(deref(v.VideoPath)) && v.RenderManifest != "" && v.RenderManifest != "{}"
-	}, 1)
+	list, err := s.studioVideos(ctx, sc.Brand.ID, "", 1, false)
 	if err != nil {
 		return err
 	}
@@ -79,11 +77,15 @@ func (s *Server) studioRender(ctx context.Context, sc studioScope, out *studioNo
 	if len(list) > 0 {
 		v := list[0]
 		m := manifestOf(v)
-		if voice := s.narrationPath(v); s.available(voice) {
-			if peaks, _, err := s.audioPeaks(ctx, voice); err == nil {
-				out.Input["peaks"] = peaks
-				out.Input["narration"] = "/media/studio/voice/" + v.ID
-			}
+		voice := s.recording(ctx, v)
+		out.Input["audio_kind"] = voice.Kind
+		out.Input["audio_ms"] = voice.DurationMs
+		out.Input["peaks"] = voice.Peaks
+		if voice.Kind == "narration" {
+			out.Input["narration"] = voice.Audio
+		}
+		if len(m.Cuts) == 0 {
+			out.Input["first_frame"] = s.firstFrame(ctx, deref(v.VideoPath))
 		}
 		for i, cut := range m.Cuts {
 			m.Cuts[i].Thumb = s.studioThumb(ctx, cut.Shot)
@@ -182,7 +184,7 @@ func (s *Server) studioQC(ctx context.Context, sc studioScope, variantID string,
 		return err
 	}
 	out.Settings = map[string]any{"auto_approve_policy": policy.Approve}
-	list, err := s.brandVariants(ctx, sc.Brand.ID, func(v db.VariantView) bool { return v.QCReport != "" && v.QCReport != "{}" }, 12)
+	list, err := s.studioVideos(ctx, sc.Brand.ID, "", 12, true)
 	if err != nil {
 		return err
 	}
@@ -200,6 +202,9 @@ func (s *Server) studioQC(ctx context.Context, sc studioScope, variantID string,
 		v := list[pick]
 		var report map[string]any
 		_ = json.Unmarshal([]byte(v.QCReport), &report)
+		if len(report) == 0 {
+			report = map[string]any{"duration_sec": v.DurationSec}
+		}
 		data["selected"] = map[string]any{"variant_id": v.ID, "status": v.Status, "qc_status": v.QCStatus, "report": report,
 			"cover": s.coverURL(v), "first_frame": s.firstFrame(ctx, deref(v.VideoPath)), "video": s.videoURL(v), "expected_ms": manifestOf(v).ExpectedMs}
 	}

@@ -1,5 +1,5 @@
 'use strict';
-// Node Studio: one canvas node on a full screen in three columns, Input | Settings | Result.
+// Node Studio draws input, settings and results in three content-sized columns.
 // Renderers register per node type (studio_*.js). The shell owns loading, the brand, saving,
 // the node test and closing; a renderer only draws its three columns from ctx.
 (() => {

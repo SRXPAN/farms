@@ -1,72 +1,89 @@
 'use strict';
-// One video followed live: a pill over the canvas and marks on the stage cards.
-// A check marks a stage the video has passed, a pulsing ring the stage it is in now.
+// The server picks the last video and the per-brand alternatives, even outside the variants page.
 (() => {
   const { el, icon, data: D } = FW;
-  const WORK = ['MUTATING', 'MUTATED', 'RENDERING', 'RENDERED', 'VALIDATING'];
-  const BROKEN = ['FAILED', 'QUARANTINE', 'NEEDS_HUMAN'];
   const STAGES = ['script', 'voice', 'render', 'qc'];
-  const WORD = { script: 'Сценарій', voice: 'Озвучка', render: 'Монтаж', qc: 'Якість' };
-  const RECENT = 30 * 60000;
-  let current = null, shown = '';
+  const mine = item => FW.inBrand(item.brand_id);
+  const pick = () => (FW.brand ? D.topics?.active_by_brand?.[FW.brand] : D.topics?.active_video) || null;
+  let current = null;
 
-  const text = value => String(value || '');
-  const newest = list => list.sort((a, b) => text(b.updated_at).localeCompare(text(a.updated_at)) ||
-    text(b.created_at).localeCompare(text(a.created_at)) || text(a.id).localeCompare(text(b.id)))[0] || null;
-
-  // The newest video in work. A draft on hold waits for the operator, so it is not in work.
-  // Without one: the newest video touched in the last 30 minutes.
-  function pick() {
-    const mine = (D.variants || []).filter(v => FW.inBrand(v.brand_id));
-    const busy = mine.filter(v => WORK.includes(v.status) && !v.storyboard_hold);
-    if (busy.length) return newest(busy);
-    return newest(mine.filter(v => Date.now() - Date.parse(v.updated_at) < RECENT));
-  }
-
-  // done: what each stage left behind; at: the stage the video is in now (null when it left the line).
-  function progress(v) {
-    const done = {
-      script: Boolean(FW.json(v.script_json).hook_text),
-      voice: Number(v.tts_duration_sec) > 0,
-      render: Boolean(v.has_video),
-      qc: v.qc_status === 'PASSED'
+  // A branch with material is distinct from a running job. An exported package is evidence of a
+  // completed path even when an older variant has no render manifest or its local file was retired.
+  function branches() {
+    const used = new Set(), delivered = new Set();
+    const seen = new Set((D.analytics?.videos || []).filter(v => mine(v) && v.views != null).map(v => v.id));
+    const accounts = new Set((D.accounts || []).filter(mine).map(a => a.id));
+    const send = (id, account, manual = false, measured = false) => {
+      delivered.add(id);
+      if (!manual && !accounts.has(account)) return;
+      const node = manual ? 'outbox' : FW.accountNode(account);
+      used.add('qc>' + node);
+      if (measured) used.add(node + '>analytics');
     };
-    const at = {
-      MUTATING: 'script',
-      MUTATED: v.storyboard_hold ? 'script' : 'voice',
-      RENDERING: done.voice ? 'render' : 'voice',
-      RENDERED: 'qc',
-      VALIDATING: 'qc'
-    }[v.status] || null;
-    const failed = BROKEN.includes(v.status) || v.qc_status === 'FAILED';
-    return { done, at, failed, word: at ? WORD[at] : failed ? 'Збій' : 'Готово' };
+    for (const p of FW.ofBrand(D.publications)) {
+      if (['CANCELLED', 'SUPERSEDED'].includes(p.status)) continue;
+      send(p.variant_id, p.account_id, p.status === 'EXPORTED', seen.has(p.id));
+    }
+    const head = pick();
+    if (head && ['publish', 'outbox'].includes(head.stage)) send(head.id, head.account_id, head.stage === 'outbox');
+    for (const t of (D.topics?.topics || []).filter(mine)) {
+      if (t.shots_clean || D.topics.previews?.[t.id]?.length) used.add('topic:' + t.id + '>scout');
+    }
+    for (const item of D.feeds?.items || []) {
+      if (['NEW', 'PROMOTED'].includes(item.status)) used.add('feed:' + item.feed_id + '>scout');
+    }
+    for (const c of (D.channels || []).filter(mine)) {
+      if (c.last_polled_at && !c.poll_failures) used.add('donor:' + c.id + '>import');
+    }
+    const trace = v => {
+      const topic = v.topic_id || FW.topicOf(v) || FW.json(v.script_json).topic_id;
+      if (topic) {
+        used.add('topic:' + topic + '>scout');
+        used.add('scout>script');
+      } else if (v.source_id) used.add('import>script');
+      const checked = delivered.has(v.id) || ['PASSED', 'FAILED'].includes(v.qc_status) || v.stage === 'qc';
+      const rendered = checked || v.has_video || v.stage === 'render';
+      if (rendered || v.tts_duration_sec > 0 || v.stage === 'voice') used.add('script>voice');
+      if (rendered) used.add('voice>render');
+      if (checked) used.add('render>qc');
+    };
+    (D.variants || []).filter(mine).forEach(trace);
+    if (head) trace(head);
+    return used;
   }
 
-  const short = v => 'Ролик #' + text(v.id).replace(/^var_/, '').slice(-4);
   function thumb(v) {
-    const blank = () => el('span', { class: 'tracker-thumb' }, icon('film', 16));
-    if (!v.has_cover) return blank();
-    const img = el('img', { class: 'tracker-thumb', src: '/media/variant/' + encodeURIComponent(v.id) + '/cover', alt: '', decoding: 'async' });
-    img.addEventListener('error', () => img.replaceWith(blank()), { once: true });
-    return img;
+    const fallback = () => v.has_video ? FW.preview(v, '') : icon('film', 18);
+    const child = v.thumbnail ? el('img', { src: v.thumbnail, alt: '', decoding: 'async',
+      onerror: e => e.currentTarget.replaceWith(fallback()) }) : fallback();
+    return el('span', { class: 'tracker-thumb', 'aria-hidden': 'true' }, child);
   }
 
-  // The pill: cover, short name, stage. Rebuilt only when one of them changes, so the cover never blinks.
   function render(host, v = pick()) {
-    if (!host) return;
     current = v;
-    host.hidden = !v;
-    if (!v) { shown = ''; return; }
-    const p = progress(v);
-    const key = JSON.stringify([v.id, p.word, p.at, v.has_cover, v.updated_at]);
-    if (key === shown) return;
-    shown = key;
-    const name = short(v);
-    host.title = FW.videoName(v) + ' · ' + p.word;
-    host.setAttribute('aria-label', name + ' · ' + p.word);
-    host.classList.toggle('has-thumb', Boolean(v.has_cover));
-    host.replaceChildren(thumb(v), el('strong', { class: 'ellipsis' }, name),
-      el('i', { class: 'dot ' + (p.at ? 'flow pulse' : p.failed ? 'bad' : 'ok') }), el('span', { class: 'ellipsis' }, p.word));
+    if (!host) return;
+    const running = Boolean(v && FW.canvas.node(v.stage)?.live);
+    const key = JSON.stringify([v, running]);
+    if (key === host.key) return;
+    host.key = key;
+    host.hidden = false;
+    host.classList.toggle('empty-tracker', !v);
+    host.dataset.stage = v?.stage || '';
+    if (!v) {
+      host.title = 'Створити відео';
+      host.setAttribute('aria-label', host.title);
+      host.replaceChildren(icon('plus', 16), host.title);
+      return;
+    }
+    const title = FW.human(v.title) || 'Відео';
+    const stage = [v.previous, v.label].filter(Boolean).join(' → ');
+    const tone = v.stage === 'error' || v.label === 'Потрібна дія' ? 'bad' : running ? 'flow pulse' : v.has_video ? 'ok' : '';
+    host.title = title + ' · ' + stage;
+    host.setAttribute('aria-label', 'Відкрити · ' + host.title);
+    host.replaceChildren(thumb(v),
+      el('span', { class: 'tracker-text' }, el('strong', { class: 'ellipsis' }, title),
+        el('span', { class: 'tracker-stage ellipsis' }, el('i', { class: 'dot ' + tone }), stage)),
+      el('span', { class: 'tracker-open' }, 'Відкрити', icon('right', 14)));
   }
 
   function mark(card, state) {
@@ -85,7 +102,17 @@
   // cards: Map of node id -> card element. Stages after the current one never show a check:
   // a video sent back for a new voice must not look rendered.
   function badges(cards, v = current) {
-    const p = v && progress(v);
+    const row = v && D.variants?.find(item => item.id === v.id);
+    const complete = v && ['outbox', 'publish'].includes(v.stage);
+    const p = v && {
+      at: complete || v.stage === 'qc' && row?.qc_status === 'PASSED' ? null : v.stage,
+      done: {
+        script: Boolean(FW.json(row?.script_json).hook_text || v.has_video),
+        voice: row?.tts_duration_sec > 0,
+        render: v.has_video,
+        qc: row?.qc_status === 'PASSED'
+      }
+    };
     let behind = Boolean(p);
     for (const id of STAGES) {
       const card = cards.get(id);
@@ -97,12 +124,20 @@
   }
 
   FW.canvasTracker = {
-    pick, progress, render, badges,
+    pick, branches, render, badges,
     sync(host, cards) {
       const v = pick();
       render(host, v);
       badges(cards, v);
     },
-    open() { if (current) FW.studio(current.id); }
+    open() {
+      if (current) return FW.studio(current.id);
+      const topics = (D.topics?.topics || []).filter(mine);
+      if (!topics.length) return FW.topicForm();
+      if (topics.length === 1) return FW.openNode('topic:' + topics[0].id);
+      const panel = FW.drawer('Оберіть тему');
+      panel.body.append(FW.lines(topics.map(t => FW.line('bulb', t.query, FW.brandName(t.brand_id),
+        FW.btn('Обрати', () => { panel.close(); FW.openNode('topic:' + t.id); }, null, 'small')))));
+    }
   };
 })();

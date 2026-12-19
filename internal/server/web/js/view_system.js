@@ -3,11 +3,106 @@
 (() => {
   const { el, box, btn, small, num, get, data: D } = FW;
   const NAMES = { ffmpeg: 'FFmpeg', ffprobe: 'FFprobe', exiftool: 'ExifTool', git: 'Git', node: 'Node.js', fonts: 'Шрифти', camoufox: 'Camoufox', config: 'Конфігурація',
-    gpu: 'Відеокарта', ctranslate2: 'Розпізнавання мови', llm: 'Основна', 'llm:local': 'Локальна', adb: 'ADB', disk: 'Диск', telegram: 'Telegram', autopilot: 'Автопілот',
+    gpu: 'Відеокарта', ctranslate2: 'Розпізнавання мови', llm: 'Основна модель', 'llm:local': 'Локальна модель', adb: 'ADB', disk: 'Диск', telegram: 'Telegram', autopilot: 'Автопілот',
     'telegram:digest': 'Щоденний звіт', tracker: 'Трекер', 'meta:instagram': 'Instagram API', 'meta:threads': 'Threads API', 'stocks:pexels': 'Pexels', 'stocks:pixabay': 'Pixabay',
-    'backup:sync': 'Синхронізація бекапів', 'tts:kokoro': 'Kokoro', 'bgutil:pot': 'PO-token (bgutil)', singbox: 'sing-box' };
-  const GROUPS = ['Медіа', 'Моделі', 'Публікація', 'Сховище', 'Інше'];
-  const STAGE_NAMES = { collect: 'Збір', produce: 'Виробництво', publish: 'Публікація' };
+    'backup:sync': 'Синхронізація бекапів', 'tts:kokoro': 'Kokoro · EN', 'bgutil:pot': 'PO-token (bgutil)', singbox: 'sing-box' };
+  const GROUPS = ['Медіа', 'Моделі та джерела', 'Публікація', 'Сховище', 'Система'];
+  const CORE = [
+    ['collect', 'Збір', 'download'], ['produce', 'Виробництво', 'film'],
+    ['publish', 'Публікація', 'send'], ['gpu', 'GPU Lock', 'bolt']
+  ];
+  const BUCKETS = [['cache', 'Кеш'], ['footage', 'Футажі'], ['profiles', 'Профілі'], ['backups', 'Бекапи'], ['other', 'Інше']];
+  const bytes = value => {
+    if (!Number.isFinite(value) || value < 0) return '—';
+    const unit = Math.min(4, Math.floor(Math.log2(Math.max(1, value)) / 10));
+    return num(value / 1024 ** unit) + ' ' + ['Б', 'КБ', 'МБ', 'ГБ', 'ТБ'][unit];
+  };
+
+  function storageChart(usage, total) {
+    const bar = FW.svg('svg', { class: 'storage-bar', width: '100%', height: 12, 'aria-hidden': 'true' });
+    const legend = box('storage-legend');
+    let offset = 0;
+    for (const [key, title] of BUCKETS) {
+      const share = total ? usage[key] / total * 100 : 0;
+      const hint = title + ' · ' + bytes(usage[key]) + ' · ' + num(share) + '%';
+      bar.append(FW.svg('rect', { x: offset + '%', width: share + '%', height: '100%', 'data-bucket': key }, FW.svg('title', {}, hint)));
+      legend.append(el('div', { 'data-bucket': key, title: hint }, small(title), el('strong', {}, bytes(usage[key]))));
+      offset += share;
+    }
+    return [bar, legend];
+  }
+
+  function paintStorage(panel, snapshot) {
+    const usage = snapshot?.bytes;
+    const valid = usage && BUCKETS.every(([key]) => Number.isFinite(usage[key]) && usage[key] >= 0);
+    const total = valid ? BUCKETS.reduce((sum, [key]) => sum + usage[key], 0) : null;
+    panel.nextScan = Date.now() + (valid ? 30000 : 10000);
+    panel.querySelector('.storage-total').textContent = bytes(total);
+    panel.querySelector('.storage-time').textContent = valid ? 'Замір о ' + FW.clock(snapshot.measured_at) : '';
+    panel.querySelector('.storage-chart').replaceChildren(...(valid ? storageChart(usage, total) : [
+      FW.row(small('Розмір недоступний'), btn('Повторити', () => scan(panel), 'refresh', 'small'))
+    ]));
+  }
+  async function scan(panel) {
+    panel.nextScan = Infinity;
+    const request = panel.scan = get('maintenance/storage');
+    const snapshot = await request.catch(() => null);
+    if (request === panel.scan) paintStorage(panel, snapshot);
+  }
+  async function clearCache(panel) {
+    if (!await FW.confirm('Очистити кеш?', 'Видалити лише JSON-файли кешу завершених задач? Футажі, профілі й бекапи залишаться.', 'Очистити кеш', true)) return;
+    try {
+      await FW.send('maintenance/cache', {}, r => 'Видалено ' + FW.count(r.files, 'файл', 'файли', 'файлів') + ' · ' + bytes(r.bytes));
+    } finally {
+      if (panel.isConnected) await Promise.all([scan(panel), syncLive(panel)]);
+    }
+  }
+
+  function cockpit(m, snapshot) {
+    const tiles = CORE.map(([key, title, glyph]) => el('div', { class: 'sys-card core-tile', 'data-stage': key,
+      title: key === 'gpu' ? 'Блокування GPU в поточному процесі' : null },
+      box('core-icon', FW.icon(glyph, 19)), el('strong', {}, title), el('small', { role: 'status' })));
+    const panel = box('system-cockpit', box('sys-card storage-panel',
+      box('split', box('storage-heading', el('h2', {}, 'Робочі папки'), el('strong', { class: 'storage-total' })),
+        btn('Очистити кеш', () => clearCache(panel), 'trash', 'cache-clear')),
+      box('storage-chart'), box('split storage-meta', el('small', { class: 'volume-free' }), el('small', { class: 'storage-time' }))),
+      box('core-tiles', tiles));
+    paintStorage(panel, snapshot);
+    paintLive(panel, m);
+    return panel;
+  }
+
+  function paintLive(panel, m) {
+    const free = panel.querySelector('.volume-free');
+    free.textContent = m ? 'Вільно на диску · ' + num(m.free_gb) + ' ГБ' : 'Диск недоступний';
+    free.classList.toggle('bad', !!m?.blocked);
+    for (const tile of panel.querySelectorAll('.core-tile')) {
+      const gpu = tile.dataset.stage === 'gpu';
+      const stage = m?.leases_known ? m.stage_leases?.find(l => l.stage === tile.dataset.stage) : null;
+      const active = gpu ? m?.gpu_lock?.active : stage?.active;
+      const state = active == null ? 'unknown' : active ? 'active' : 'idle';
+      if (tile.dataset.state === state) continue;
+      tile.dataset.state = state;
+      tile.querySelector('small').textContent = active == null ? 'Немає даних' : gpu ? active ? 'Зайнято' : 'Вільно' : active ? 'У роботі' : 'Очікує';
+    }
+  }
+  async function maintenance() {
+    try { await FW.load('maintenance'); return D.maintenance; }
+    catch { return null; }
+  }
+  async function syncLive(panel) {
+    const m = await maintenance();
+    if (!panel.isConnected) return;
+    paintLive(panel, m);
+    FW.emit('health');
+  }
+  FW.on('tick', () => {
+    if (document.hidden || FW.mode !== 'system') return;
+    const panel = document.querySelector('#view-system:not([hidden]) .system-cockpit');
+    if (!panel) return;
+    syncLive(panel);
+    if (Date.now() >= panel.nextScan) scan(panel);
+  });
 
   function checkLabel(name) {
     if (Object.hasOwn(NAMES, name)) return NAMES[name];
@@ -52,38 +147,120 @@
     await FW.act('cleanup', {}, r => FW.human(r.message) || 'Очищено');
   };
 
-  // Healthy checks are a dot. Only problems explain themselves.
-  function doctorPage(info) {
-    const groups = new Map(GROUPS.map(name => [name, []]));
-    for (const c of D.doctor?.checks || []) groups.get(categoryOf(c.name)).push(c);
-    const rank = { FAIL: 0, WARN: 1, OK: 2, SKIP: 3 };
-    const row = c => {
-      const text = /cannot find|no such file|не вдається знайти/i.test(c.detail) ? 'Файл не знайдено' : FW.human(c.detail);
-      const trouble = ['FAIL', 'WARN'].includes(c.status) && text;
-      return box('check-row', el('i', { class: 'dot ' + FW.tone(c.status) }),
-        box('grow', el('span', { title: FW.human(c.detail) }, checkLabel(c.name)), trouble && el('small', { class: 'ellipsis', title: FW.human(c.detail) }, text)), c.status === 'SKIP' && small('Вимкнено'));
-    };
-    const build = [info.version, info.git_commit, info.vcs_modified && 'локальні зміни'].filter(Boolean).join(' · ');
-    return box('stack sections', ...[info.config_errors?.length && FW.callout(info.config_errors.map(FW.human).join('; '), 'bad'),
-      box('doctor-groups', [...groups].filter(([, items]) => items.length).map(([title, items]) => FW.section(title, items.sort((a, b) => rank[a.status] - rank[b.status]).map(row))),
-        FW.section('Збірка', FW.values({ Версія: build || 'dev', 'База даних': info.db_migration, Модель: [info.llm_provider, info.llm_model].filter(Boolean).join(' / '),
-          'Локальна модель': info.local_llm_model, Кодер: info.ffmpeg_encoder })))].filter(Boolean));
+  const STATUS = { OK: ['Готово', 'check'], WARN: ['Застереження', 'alert'], FAIL: ['Помилка', 'close'], SKIP: ['Вимкнено', 'pause'] };
+  const hints = name => (D.doctor?.env_hints?.[name] || []).filter(key => /^[A-Z][A-Z0-9_]*$/.test(key));
+  const result = c => c.status === 'SKIP' && c.required ? 'Пропущено' : STATUS[c.status][0];
+
+  async function recheck(name) {
+    const { check } = await get('doctor?check=' + encodeURIComponent(name));
+    const doctor = D.doctor;
+    if (check?.name !== name || !doctor.checks.some(c => c.name === name)) throw Error('Оновіть діагностику');
+    const checks = doctor.checks.map(c => c.name === name ? check : c);
+    const tts = doctor.tts?.map(row => name === 'tts:kokoro' && row.language === 'en-US' ? { ...row, kokoro: check } : row);
+    D.doctor = { ...doctor, checks, tts, has_failures: checks.some(c => c.status === 'FAIL') };
+    FW.emit('health');
+    return check;
   }
 
+  function details(c) {
+    const panel = FW.drawer(checkLabel(c.name), 'module-detail');
+    const summary = el('div', { class: 'stack', 'aria-live': 'polite' });
+    const describe = check => {
+      const raw = String(check.detail || '').replace(/https?:\/\/\S+/gi, 'сервер').replace(/quiet=true/g, 'режим тиші');
+      const text = /cannot find|no such file|не вдається знайти/i.test(raw) ? 'Файл не знайдено' : FW.human(raw);
+      summary.replaceChildren(FW.row(FW.badge(check.status, result(check)), small(check.required ? 'Обов’язкова перевірка' : 'Додаткова перевірка')),
+        el('p', {}, text.replace(/^… /, 'Параметр ').replace(/(\d+) bytes, (\d+) ms, (\d+) words/, '$1 Б, $2 мс, слів · $3')));
+    };
+    describe(c);
+    panel.body.append(summary);
+    const keys = hints(c.name);
+    if (!keys.length) return;
+    panel.body.append(FW.section('Параметри .env', keys.map(key =>
+      btn(key, () => FW.copy(key), 'copy', 'env-key', { title: 'Скопіювати назву' }))),
+      small('Збережіть зміни в .env і перевірте модуль ще раз.'));
+    panel.cleanup(() => document.querySelector('#view-system [data-check="' + CSS.escape(c.name) + '"]')?.focus({ preventScroll: true }));
+    panel.foot.append(btn('Перевірити модуль', async () => {
+      const check = await recheck(c.name);
+      describe(check);
+      FW.toast(checkLabel(c.name) + ' · ' + result(check), FW.tone(check.status) || 'warn');
+    }, 'refresh', 'primary module-recheck'));
+  }
+
+  function checkButton(c, voice = false) {
+    const label = checkLabel(c.name), hint = label + ' · ' + result(c);
+    const attrs = { type: 'button', class: (voice ? 'voice-check ' : 'check-row ') + FW.tone(c.status), 'data-check': c.name,
+      'data-status': c.status, title: hint, 'aria-label': hint, 'aria-haspopup': 'dialog', onclick: () => details(c) };
+    const mark = el('span', { class: 'check-mark' }, FW.icon(STATUS[c.status][1], 14));
+    return voice ? el('button', attrs, mark) : el('button', attrs, mark, el('span', {}, label),
+      c.status !== 'OK' && hints(c.name).length > 0 ? small('.env') : FW.icon('right', 14));
+  }
+
+  function voiceMatrix() {
+    const engines = ['Edge', 'Piper', 'Kokoro'];
+    const rows = (D.doctor.tts || []).map(row => el('tr', {},
+      el('th', { scope: 'row', title: FW.label(row.language) }, row.language.slice(0, 2).toUpperCase()),
+      engines.map(engine => {
+        const c = row[engine.toLowerCase()];
+        return el('td', {}, c ? checkButton(c, true) : el('span', { title: 'Без перевірки' }, '—'));
+      })));
+    return box('sys-card voice-matrix', FW.row(FW.icon('mic', 17), el('h2', {}, 'Озвучення')),
+      rows.length ? el('table', { 'aria-label': 'Перевірка озвучення' },
+        el('thead', {}, el('tr', {}, ['Мова', ...engines].map(title => el('th', { scope: 'col' }, title)))), el('tbody', {}, rows)) : small('Немає даних'),
+      small('— Без перевірки · Kokoro лише для EN'));
+  }
+
+  function modules(checks, selected) {
+    const grid = box('module-groups'), filters = box('module-filters');
+    const rank = { FAIL: 0, WARN: 1, SKIP: 2, OK: 3 };
+    const choices = [['Усі', checks], ['Проблеми', checks.filter(c => rank[c.status] < 2)], ['Вимкнено', checks.filter(c => c.status === 'SKIP')]];
+    const show = index => {
+      const items = choices[index][1];
+      [...filters.children].forEach((b, i) => b.setAttribute('aria-pressed', String(i === index)));
+      grid.replaceChildren();
+      for (const group of GROUPS) {
+        const list = items.filter(c => categoryOf(c.name) === group).sort((a, b) => rank[a.status] - rank[b.status]);
+        if (list.length) grid.append(FW.section(group, box('module-tiles', list.map(c => checkButton(c)))));
+      }
+    };
+    choices.forEach(([label, items], i) => filters.append(el('button', { type: 'button', 'data-filter': i, disabled: !items.length, onclick: () => show(i) },
+      label, el('span', {}, num(items.length)))));
+    show(choices[selected][1].length ? selected : 0);
+    return box('sys-card modules', box('split', el('h2', {}, 'Модулі'), filters), grid);
+  }
+
+  function doctorPage(info) {
+    const build = [info.version, info.git_commit, info.vcs_modified && 'локальні зміни'].filter(Boolean).join(' · ');
+    const buildInfo = box('sys-card build-info', FW.row(FW.icon('layers', 17), el('h2', {}, 'Збірка')),
+      FW.values({ Версія: build || 'dev', 'База даних': info.db_migration, Модель: [info.llm_provider, info.llm_model].filter(Boolean).join(' / '),
+        'Локальна модель': info.local_llm_model, Обладнання: info.hardware_device, Кодер: info.ffmpeg_encoder }));
+    const report = box('system-report');
+    report.draw = () => {
+      report.doctor = D.doctor;
+      const checks = D.doctor.checks.filter(c => !c.name.startsWith('tts:'));
+      const selected = Number(report.querySelector('[data-filter][aria-pressed=true]')?.dataset.filter) || 0;
+      report.replaceChildren(checks.length ? modules(checks, selected) : FW.callout('Діагностика недоступна', 'bad'), FW.stack(voiceMatrix(), buildInfo));
+    };
+    report.draw();
+    return FW.stack(!!info.config_errors?.length && FW.callout(info.config_errors.map(FW.human).join(' · '), 'bad'), report);
+  }
+  FW.on('health', () => {
+    const report = document.querySelector('#view-system .system-report');
+    if (report && report.doctor !== D.doctor) report.draw();
+  });
+
   function servicePage(m) {
-    const free = Number(m.free_gb) || 0, total = Number(m.total_gb) || 0;
+    if (!m) return FW.empty('Стан служб недоступний', btn('Оновити', FW.refresh, 'refresh'));
+    const free = m.free_gb, total = m.total_gb;
     const next = D['zero-touch']?.next_digest;
     const head = (title, end) => box('split', el('h3', {}, title), end);
-    const leases = m.stage_leases?.length ? m.stage_leases : ['collect', 'produce', 'publish'].map(stage => ({ stage }));
     const dot = on => el('i', { class: 'dot' + (on ? ' ok' : '') });
-    return box('stack sections narrow',
+    return box('system-service',
       FW.section(head('Диск', btn('Очистити', FW.clean)),
         el('progress', { class: m.blocked ? 'bad' : free < m.min_free_gb * 1.5 ? 'warn' : 'ok', max: 100, value: total ? 100 * free / total : 0, 'aria-label': 'Вільне місце' }),
         small(`Вільно ${num(free)} з ${num(total)} ГБ, поріг ${num(m.min_free_gb)} ГБ`)),
       FW.section(head('Бекапи', btn('Створити бекап', FW.backup)),
-        m.backups?.length ? FW.lines(m.backups.map(b => FW.line(null, FW.when(b.at), null, small(((Number(b.bytes) || 0) / 1048576).toFixed(2) + ' МБ')))) : FW.none()),
-      FW.section('Етапи та Watchdog', FW.lines(
-        ...leases.map(l => FW.line(dot(l.active), STAGE_NAMES[l.stage] || l.stage, null, small(l.active ? 'Активний' : 'Очікує'))),
+        m.backups?.length ? FW.lines(m.backups.map(b => FW.line(null, FW.when(b.at), null, small(bytes(b.bytes))))) : FW.none()),
+      FW.section('Служби', FW.lines(
         FW.line(dot(m.watchdog?.active), 'Watchdog', null, small(m.watchdog?.active ? 'Працює · ' + FW.when(m.watchdog.last_ok_utc) : 'Вимкнено')),
         FW.line(dot(m.singbox?.running), 'sing-box', null, small(m.singbox?.running ? m.singbox.routes + ' маршр.' : 'Вимкнено')))),
       FW.section(head('Telegram', FW.badge(m.telegram || 'вимкнено')), next && small('Звіт ' + FW.when(next))));
@@ -95,18 +272,19 @@
       const { filters, list } = FW.eventList();
       return { nav, tools: filters, body: list };
     }
-    if (sub === 'maintenance') {
-      await FW.load('maintenance zero-touch');
-      return { nav, body: servicePage(D.maintenance || {}) };
-    }
-    await FW.load('info');
-    if (!D.doctor) await FW.diagnose();
+    const service = sub === 'maintenance';
+    const [m, storage] = await Promise.all([
+      maintenance(), get('maintenance/storage').catch(() => null), FW.load(service ? 'zero-touch' : 'info'),
+      !service && !D.doctor && FW.diagnose()
+    ]);
+    const body = box('stack system-page', cockpit(m, storage), service ? servicePage(m) : doctorPage(D.info || {}));
+    if (service) return { nav, body };
     const test = target => async () => {
       const r = (await FW.send('llm/test', { target }))?.result || {};
       FW.toast(`${r.model || 'Модель'} · ${num(r.latency_ms)} мс`);
     };
     const local = D.info?.llm_routing_mode === 'hybrid' || D.info?.local_llm_base_url;
-    return { nav, body: doctorPage(D.info || {}), tools: [btn('Тест моделі', test('primary')), local && btn('Тест локальної', test('local')),
+    return { nav, body, tools: [btn('Тест моделі', test('primary')), local && btn('Тест локальної', test('local')),
       btn('Перевірити', async () => { await FW.diagnose(); await FW.refresh(); }, 'refresh')].filter(Boolean) };
   };
 })();

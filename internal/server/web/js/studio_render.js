@@ -26,13 +26,14 @@
     const last = ctx.data.last, m = last?.manifest || {}, cuts = m.cuts || [];
     const a = ctx.caps.assets || {};
     const encoder = m.encoder || ctx.caps.encoder || '—';
+    const mix = ctx.data.audio_kind === 'mix', audio = ctx.data.audio_ms || voiceMs(m);
     const problem = a.problem && K.note('Перевірте права на аудіо', 'bad');
     if (problem) problem.title = a.problem;
     return [
-      K.group('Матеріал', last ? K.stats(K.stat('Голос', voiceMs(m) ? M().sec(voiceMs(m)) : null), K.stat('Плани', cuts.length), K.stat('Повтори', cuts.filter(c => c.loop).length))
-        : K.empty('Ще немає монтажу'), ctx.data.narration && narration(ctx)),
+      K.group('Матеріал', last ? K.stats(K.stat(mix ? 'Звук відео' : 'Голос', audio ? M().sec(audio) : null), K.stat('Плани', cuts.length || null), K.stat('Повтори', cuts.length ? cuts.filter(c => c.loop).length : null))
+        : K.empty('Немає матеріалу', FW.btn('До сценарію', () => FW.openNodeStudio({ type: 'script', brand: ctx.node.brand_id }), 'script')), ctx.data.narration && narration(ctx)),
       last?.hook && K.group('Хук', el('p', { class: 'sm-hook', title: last.hook }, last.hook)),
-      K.group('Кодер', box('sm-chips', M().chip(encoderName(encoder), 'Кодер'), encoder !== 'auto' && ctx.caps.encoder === 'auto' && M().chip('Автовибір'))),
+      K.group(m.encoder ? 'Кодер' : 'Вибраний кодер', box('sm-chips', M().chip(encoderName(encoder), 'Кодер'), encoder !== 'auto' && ctx.caps.encoder === 'auto' && M().chip('Автовибір'))),
       K.group('Файли', K.stats(K.stat('Музика', a.music ?? '—'), K.stat('SFX', a.sfx ?? '—'), K.stat('Меми', a.memes ?? '—'), K.stat('Накладки', a.overlays ?? '—')), problem)
     ];
   }
@@ -97,7 +98,10 @@
     ctx.smVoice?.pause();
     ctx.smMonitor = null;
     const last = ctx.data.last;
-    if (!last) return [K.testResult(ctx), K.empty('Ще немає монтажу')];
+    if (!last) return [K.testResult(ctx), K.empty('Немає відео', FW.btn('До відео', async () => {
+      await ctx.close();
+      if (!ctx.panel.dialog.open) FW.go('videos');
+    }, 'film'))];
     ctx.smTL = box('sm-tl-host', timeline(ctx, last));
     return [K.testResult(ctx), box('sm-stage', ctx.smTL, phone(ctx, last))];
   }
@@ -117,7 +121,8 @@
 
   function timeline(ctx, last) {
     const d = ctx.draft, m = last.manifest || {}, cuts = m.cuts || [];
-    const vms = voiceMs(m), total = lengthMs(last);
+    const mix = ctx.data.audio_kind === 'mix';
+    const vms = ctx.data.audio_ms || voiceMs(m), total = lengthMs(last) || vms;
     ctx.smCursors = [];
     const seek = e => {
       const r = e.currentTarget.getBoundingClientRect();
@@ -135,6 +140,14 @@
     const video = lane('video', cuts.filter(c => c.start_ms >= 0 && c.start_ms < total && c.end_ms > c.start_ms).map(c => place(el('span', { class: 'sm-clip', title: `Сцена ${(c.scene ?? 0) + 1} · ${K.time(c.start_ms)}–${K.time(c.end_ms)}${c.loop ? ' · повтор' : ''}` },
       c.thumb && el('img', { src: c.thumb, alt: '', loading: 'lazy', decoding: 'async' }),
       c.loop && el('b', { class: 'sm-loop', 'aria-label': 'повтор' }, '↻')), c.start_ms, c.end_ms, total)));
+    // Older Outbox packages have a file and duration but no edit decision list.
+    if (!cuts.length && total > 0) {
+      const thumb = ctx.data.first_frame || last.cover;
+      video.classList.remove('sm-blank');
+      video.insertBefore(place(el('span', { class: 'sm-clip', title: 'Готовий файл · ' + M().sec(total) },
+        thumb && el('img', { src: thumb, alt: '' })), 0, total, total), video.firstChild);
+      video.addEventListener('click', seek);
+    }
     const extras = d.memes || d.overlays;
     const graphics = [['meme', 'Мем', d.memes], ['overlay', 'Накладка', d.overlays]].map(([key, name, on]) => {
       const [from, to] = m.overlays_ms?.[key] || [];
@@ -155,12 +168,12 @@
         vms < total && place(el('span', { class: 'sm-music' }), vms, total, total)]
       : place(el('span', { class: 'sm-music' }), 0, total, total)));
     music.style.setProperty('--vol', String((d.music_volume_pct || 0) / 60));
-    music.title = !hasMusic ? 'В останньому монтажі немає музики' : 'Гучність для наступного монтажу';
+    music.title = !hasMusic ? 'Немає даних про музику' : 'Гучність для наступного монтажу';
 
     const rows = [
       [icon('film', 16), 'Відео', video, ['preview_video'], d.preview_video !== false, 'на моніторі'],
       [icon('image', 16), 'Графіка', memes, ['memes', 'overlays'], extras, 'для наступного монтажу'],
-      [icon('mic', 16), 'Голос', voice, ['preview_voice'], d.preview_voice !== false, 'звук монітора'],
+      [icon('mic', 16), mix ? 'Звук' : 'Голос', voice, ['preview_voice'], d.preview_voice !== false, 'звук монітора'],
       [M().glyph(NOTE, 16), 'Музика', music, ['music'], d.music, 'для наступного монтажу']
     ];
     const ruler = el('div', { class: 'sm-ruler', onclick: seek }, total > 0 && M().ruler(total, true));
@@ -178,7 +191,7 @@
     const frame = box('sm-phone');
     const safe = box('sm-safe', ['top', 'bottom', 'right'].map(z => el('i', { class: 'sm-zone ' + z })),
       box('sm-social', SOCIAL.map(d => M().glyph(d, 22))), box('sm-caption', el('i'), el('i')));
-    const video = el('video', { playsinline: true, poster: last.cover || null, 'aria-label': 'Останній монтаж' });
+    const video = el('video', { playsinline: true, poster: last.cover || ctx.data.first_frame || null, 'aria-label': 'Останній монтаж' });
     const label = K.note('Монітор');
     const button = FW.ib('Відтворити', 'play', toggle, 'small');
     button.disabled = !last.video;

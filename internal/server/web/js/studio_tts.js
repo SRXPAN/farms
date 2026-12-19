@@ -44,22 +44,17 @@
   const PROVIDER = { auto: 'Авто', local: 'Локально', edge: 'Edge' };
   const ENGINES = [['kokoro', 'Kokoro', 'bolt'], ['edge', 'Edge', 'chain'], ['piper', 'Piper', 'mic']];
 
-  // Narration lines of a video, scene by scene, from the canvas data.
-  const narration = id => {
-    const v = (FW.data.variants || []).find(item => item.id === id);
-    return (FW.json(v?.script_json, {}).scenes || []).map(s => String(s.narration || '').trim()).filter(Boolean);
-  };
-
   function input(ctx) {
     const { data, caps } = ctx;
-    const lines = data.last ? narration(data.last.variant_id) : [];
+    const lines = data.script?.lines || [];
+    const different = data.last && data.last.variant_id !== data.script?.variant_id;
     const words = lines.join(' ').split(/\s+/).filter(Boolean).length;
     const voice = caps.voice || data.last?.voice || '';
     let language = caps.language || '—';
     try { language = new Intl.DisplayNames('uk', { type: 'language' }).of(language.replace('_', '-')) || language; }
     catch { /* Older browsers use the language tag. */ }
     return [
-      K.group('Текст', lines.length ? el('p', { class: 'sm-narr', title: lines.join('\n') }, lines.join(' ')) : K.empty('Ще немає тексту'),
+      K.group(different ? 'Новий сценарій' : 'Текст', lines.length ? el('p', { class: 'sm-narr', title: lines.join('\n') }, lines.join(' ')) : K.empty('Немає тексту', FW.btn('Відкрити сценарій', () => FW.openNodeStudio({ type: 'script', brand: ctx.node.brand_id }), 'script')),
         lines.length > 0 && K.stats(K.stat('Слів', words), K.stat('Сцен', lines.length))),
       K.group('Голос бренду', box('sm-chips', M.chip(language, 'Мова'), M.chip(voice || 'Типовий', 'Голос', 'mono'))),
       data.sample && K.group('Семпл', el('p', { class: 'sm-sample', title: data.sample }, data.sample))
@@ -125,17 +120,22 @@
 
   function view(ctx, cur, sample) {
     const ms = cur.duration_ms || 0;
-    if (!cur.audio || ms <= 0) return K.empty('Немає запису для відтворення');
+    const mix = cur.kind === 'mix';
+    const measured = sample || cur.vad_known;
+    const stats = K.stats(K.stat('Довжина', ms > 0 ? M.sec(ms) : null),
+      K.stat('Вирізано', !measured ? null : cur.trimmed_ms > 0 && cur.trimmed_ms < 1000 ? cur.trimmed_ms + ' мс' : M.sec(cur.trimmed_ms)),
+      K.stat('Пауз', measured ? cur.vad_cuts?.length : null));
+    if (!cur.audio || ms <= 0) return box('sm-voice-out', stats, K.empty('Аудіофайл недоступний',
+      FW.btn('Прослухати семпл', () => listen(ctx, ctx.draft.tts_engine), 'play')));
     const cuts = (cur.vad_cuts || []).filter(([at, cut]) => at >= 0 && at <= ms && cut > 0).sort((a, b) => a[0] - b[0]);
-    const trimmed = cur.trimmed_ms ?? cuts.reduce((sum, c) => sum + c[1], 0);
     const player = wave(ctx, cur, ms, sample, cuts);
     const engine = cur.engine === 'edge-tts' ? 'Edge' : ENGINES.find(([key]) => cur.engine === key)?.[1] || FW.human(cur.engine);
     const spare = cur.fallbacks?.length > 0 && K.note('Резервний рушій', 'warn');
     if (spare) spare.title = cur.fallbacks.map(FW.human).join('\n');
     return box('sm-voice-out',
-      box('sm-wave-head', FW.pill(sample ? 'Семпл' : 'Останнє відео', sample ? 'blue' : ''),
+      box('sm-wave-head', FW.pill(sample ? 'Семпл' : mix ? 'Звук відео' : 'Озвучка', sample ? 'blue' : ''),
         el('small', { class: 'ellipsis', title: cur.voice || null }, [engine, cur.voice].filter(Boolean).join(' · ')), player.transport),
-      K.stats(K.stat('Довжина', M.sec(ms)), K.stat('Вирізано', trimmed > 0 && trimmed < 1000 ? trimmed + ' мс' : M.sec(trimmed)), K.stat('Пауз', cuts.length)),
+      stats,
       player.node, spare);
   }
 

@@ -239,9 +239,7 @@ func (s *Server) testQC(ctx context.Context, sc studioScope, fields map[string]j
 	if raw, ok := fields["variant_id"]; ok {
 		_ = json.Unmarshal(raw, &want.Variant)
 	}
-	list, err := s.brandVariants(ctx, sc.Brand.ID, func(v db.VariantView) bool {
-		return (want.Variant == "" || v.ID == want.Variant) && s.available(deref(v.VideoPath))
-	}, 1)
+	list, err := s.studioVideos(ctx, sc.Brand.ID, want.Variant, 1, false)
 	if err != nil {
 		return err
 	}

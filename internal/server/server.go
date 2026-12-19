@@ -49,6 +49,7 @@ type Server struct {
 	feed    *feed
 	run     *runState
 	devExec devices.ExecuteFunc
+	storage storageCache
 
 	digest digest.Loop
 }

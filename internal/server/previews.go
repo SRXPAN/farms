@@ -55,7 +55,7 @@ SELECT topic_id, id, thumb_path FROM (
  SELECT topic_id, id, thumb_path,
  row_number() OVER (PARTITION BY topic_id ORDER BY created_at DESC, id) AS pos
  FROM topic_shots WHERE is_clean=1 AND coalesce(thumb_path,'')<>''
-) WHERE pos<=4 ORDER BY topic_id, pos`)
+) WHERE pos<=16 ORDER BY topic_id, pos`)
 	if err != nil {
 		return nil, err
 	}
@@ -65,7 +65,7 @@ SELECT topic_id, id, thumb_path FROM (
 		if err := rows.Scan(&topic, &id, &path); err != nil {
 			return nil, err
 		}
-		if models.IsValidSafeID(id) && s.available(path) {
+		if len(out[topic]) < 4 && models.IsValidSafeID(id) && s.available(path) {
 			out[topic] = append(out[topic], id)
 		}
 	}

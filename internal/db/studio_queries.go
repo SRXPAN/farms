@@ -29,8 +29,15 @@ func (s *Store) ShotHashIndex(ctx context.Context) ([]ShotHashRow, error) {
 
 // StudioVariants filters by brand before limiting. Large, busy brands cannot hide a smaller one.
 func (s *Store) StudioVariants(ctx context.Context, brandID string) ([]VariantView, error) {
-	rows, err := s.reader.QueryContext(ctx, variantViewQ+
-		" WHERE v.brand_id=? ORDER BY v.updated_at DESC, v.id ASC LIMIT 300", brandID)
+	return s.StudioPage(ctx, brandID, "", "", 300)
+}
+
+// StudioPage keeps studio access independent of the gallery's 300-row limit. The cursor is
+// the last row already visited. SQL selects one brand before any disk checks are made.
+func (s *Store) StudioPage(ctx context.Context, brand, before, lastID string, limit int) ([]VariantView, error) {
+	rows, err := s.reader.QueryContext(ctx, variantViewQ+`
+ WHERE v.brand_id=? AND (?='' OR (v.updated_at,v.id)<(?,?))
+ ORDER BY v.updated_at DESC, v.id DESC LIMIT ?`, brand, before, before, lastID, clampLimit(limit))
 	if err != nil {
 		return nil, err
 	}

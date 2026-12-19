@@ -5,14 +5,34 @@
   const panels = [];
   const top = () => panels.at(-1)?.dialog || document.body;
 
+  const notices = new Map();
   FW.toast = (message, tone = 'ok') => {
     const host = by('toasts');
-    top().append(host);
-    const item = box('toast ' + tone, icon(tone === 'ok' ? 'good' : 'alert', 16), el('span', {}, message));
-    item.append(FW.ib('Закрити', 'close', () => item.remove(), 'small'));
-    host.append(item);
-    if (host.children.length > 4) host.firstElementChild.remove();
-    setTimeout(() => item.remove(), tone === 'bad' ? 8500 : 4000);
+    const text = String(message ?? '').trim().replace(/\s+/g, ' ');
+    if (!text) return;
+    if (host.parentElement !== top()) top().append(host);
+    const key = tone + ':' + text;
+    let entry = notices.get(key);
+    if (!entry || !entry.item.isConnected) {
+      if (entry) entry.close();
+      if (notices.size === 4) notices.values().next().value.close();
+      const badge = el('b', { class: 'toast-count', hidden: true });
+      const item = box('toast ' + tone, icon(tone === 'ok' ? 'good' : 'alert', 16), el('span', {}, text), badge);
+      const close = () => {
+        clearTimeout(entry.timer);
+        notices.delete(key);
+        item.remove();
+      };
+      entry = { item, badge, close, count: 1 };
+      notices.set(key, entry);
+      item.append(FW.ib('Закрити', 'close', close, 'small'));
+      host.append(item);
+    } else {
+      entry.badge.hidden = false;
+      entry.badge.textContent = '×' + ++entry.count;
+      clearTimeout(entry.timer);
+    }
+    entry.timer = setTimeout(entry.close, tone === 'bad' ? 8500 : 4000);
   };
   FW.busy = async (button, fn) => {
     if (button.disabled) return;

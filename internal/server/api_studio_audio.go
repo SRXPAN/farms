@@ -32,6 +32,8 @@ type voiceView struct {
 	VADCuts    [][2]int64 `json:"vad_cuts"`
 	Peaks      []float64  `json:"peaks"`
 	Audio      string     `json:"audio"`
+	Kind       string     `json:"kind"` // narration, mix, or metadata
+	VADKnown   bool       `json:"vad_known"`
 }
 
 func (s *Server) studioVoice(ctx context.Context, sc studioScope, out *studioNode) error {
@@ -47,32 +49,12 @@ func (s *Server) studioVoice(ctx context.Context, sc studioScope, out *studioNod
 	out.Settings = map[string]any{"tts_engine": st.TTSEngine, "voice_rate_pct": st.VoiceRatePct, "vad_pause_ms": st.VADPauseMs, "vad_trim": media.VADTrim}
 	out.Caps = map[string]any{"provider": cfg.TTSProvider, "language": sc.Brand.Language, "voice": sc.Brand.VoiceID,
 		"engines": pipeline.VoiceEngines(s.opts.Root, sc.Brand.Language)}
-	list, err := s.brandVariants(ctx, sc.Brand.ID, func(v db.VariantView) bool {
-		return v.TTSDurationSec != nil && *v.TTSDurationSec > 0 && s.available(s.narrationPath(v))
-	}, 1)
+	script, voice, err := s.latestVoice(ctx, sc.Brand.ID)
 	if err != nil {
 		return err
 	}
-	out.Input = map[string]any{"sample": pipeline.SampleText(sc.Brand.Language)}
-	data := map[string]any{"last": nil}
-	if len(list) > 0 {
-		v := list[0]
-		m := manifestOf(v)
-		peaks, ms, err := s.audioPeaks(ctx, s.narrationPath(v))
-		if err == nil {
-			cuts := m.VADCuts
-			if cuts == nil {
-				cuts = [][2]int64{}
-			}
-			var trimmed int64
-			for _, c := range cuts {
-				trimmed += c[1]
-			}
-			data["last"] = voiceView{VariantID: v.ID, Engine: m.Engine, Voice: m.Voice, RatePct: m.Rate, DurationMs: ms,
-				VADPauseMs: m.VADPauseMs, TrimmedMs: trimmed, VADCuts: cuts, Peaks: peaks, Audio: "/media/studio/voice/" + v.ID}
-		}
-	}
-	out.Output = data
+	out.Input = map[string]any{"sample": pipeline.SampleText(sc.Brand.Language), "script": script}
+	out.Output = map[string]any{"last": voice}
 	return nil
 }
 
@@ -261,7 +243,7 @@ func (s *Server) audioPeaks(ctx context.Context, path string) ([]float64, int64,
 	if pathErr != nil {
 		return nil, 0, pathErr
 	}
-	if filepath.Ext(path) != ".mp3" {
+	if filepath.Ext(path) == ".wav" {
 		return wavPeaks(path, peakBuckets)
 	}
 	layout := toolchain.Resolve(s.opts.Root)
@@ -271,7 +253,7 @@ func (s *Server) audioPeaks(ctx context.Context, path string) ([]float64, int64,
 	}
 	ctx, cancel := context.WithTimeout(ctx, 30*time.Second)
 	defer cancel()
-	cmd := exec.CommandContext(ctx, ffmpeg, "-v", "error", "-i", path, "-t", "240", "-ac", "1", "-ar", "8000", "-f", "wav", "-")
+	cmd := exec.CommandContext(ctx, ffmpeg, "-nostdin", "-v", "error", "-i", path, "-map", "0:a:0", "-vn", "-t", "240", "-ac", "1", "-ar", "8000", "-f", "wav", "-")
 	cmd.Env = layout.Env(nil)
 	raw, err := cmd.Output()
 	if err != nil {

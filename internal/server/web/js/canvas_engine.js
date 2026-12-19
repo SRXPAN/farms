@@ -5,7 +5,7 @@
   const clamp = (v, lo, hi) => Math.min(hi, Math.max(lo, v));
 
   // onDouble(card): a second click on the same card. The first click has already been a pick.
-  FW.createEngine = ({ viewport, world, onMove, onDrop, onPick, onDouble, onScale }) => {
+  FW.createEngine = ({ viewport, world, onMove, onDrop, onPick, onDouble, onScale, onResize }) => {
     const view = { x: 0, y: 0, k: 1 };
     let touched = false; // the operator chose a viewpoint
     let gliding = 0;
@@ -127,10 +127,10 @@
         if (w < 80 || h < 80) return;
         touched = false;
         if (animate) glide();
-        const pad = { x: 24, top: 64, bottom: 72 };
-        view.k = clamp(Math.min((w - pad.x * 2) / b.w, (h - pad.top - pad.bottom) / b.h), MIN, 1.1);
+        const pad = { x: w < 480 ? 4 : 24, top: 64, bottom: 72 };
+        view.k = clamp(Math.min((w - pad.x * 2) / b.w, (h - pad.top - pad.bottom) / b.h), MIN, 1.2);
         // A farm wider than the minimum zoom starts at its sources, otherwise it is centred.
-        view.x = b.w * view.k > w - 24 ? pad.x - b.x * view.k : (w - b.w * view.k) / 2 - b.x * view.k;
+        view.x = b.w * view.k > w - pad.x * 2 ? pad.x - b.x * view.k : (w - b.w * view.k) / 2 - b.x * view.k;
         view.y = pad.top + Math.max(0, h - pad.top - pad.bottom - b.h * view.k) / 2 - b.y * view.k;
         apply();
       },
@@ -150,7 +150,7 @@
         view.y += dy;
         apply();
       },
-      resized() { if (!touched) api.fit(false); }
+      resized() { onResize?.(); if (!touched) api.fit(false); }
     };
     new ResizeObserver(() => { if (viewport.clientWidth) api.resized(); }).observe(viewport);
     return api;

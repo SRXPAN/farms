@@ -2,12 +2,12 @@ package server
 
 import (
 	"context"
+	"net/url"
 	"slices"
 	"strings"
 	"time"
 
 	"farms/internal/db"
-	"farms/internal/devices"
 )
 
 // rampStep is one bar of the Ramp-Up stairs, as orchestrator.EffectiveWarmup applies it.
@@ -129,7 +129,9 @@ func (s *Server) studioPhone(ctx context.Context, sc studioScope, out *studioNod
 	upstream := ""
 	if d.ProxyEnvKey != "" {
 		if raw, ok := cfg.LookupSecret(d.ProxyEnvKey); ok {
-			upstream = devices.MaskProxyURL(raw)
+			if u, err := url.Parse(strings.TrimSpace(raw)); err == nil && u.Scheme != "" && u.Hostname() != "" {
+				upstream = u.Scheme + "://" + u.Host
+			}
 		}
 	}
 	box, _ := cfg.SingBox()

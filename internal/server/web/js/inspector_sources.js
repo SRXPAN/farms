@@ -16,15 +16,19 @@
         btn('Чернетка', () => FW.generate(t, 1, true), 'script', '', { title: 'Змінити кадри й текст до монтажу' }), FW.ib('Змінити', 'edit', () => FW.topicSettings(t))];
     },
     ids: ({ data: t }) => [t.id, t.brand_id],
-    async body({ data: t }) {
+    async body(node) {
+      const t = node.data;
       const brand = (D.brands || []).find(b => b.id === t.brand_id);
       const drafts = D.topics?.drafts?.[t.id] || [];
       const videos = FW.videoDeck(FW.newest((D.variants || []).filter(v => v.source_id === 'src_' + t.id)));
-      const [shots, angles] = await Promise.all([FW.shotGrid(t), FW.angleList(t)]);
-      return [section('', lines(line(null, 'Автопілот', `${t.posts_per_day || 1}/день, запас ${t.min_clean_shots || 8}`, FW.topicSwitch(t)),
+      // Older shots without a thumbnail can still supply a decoded video frame.
+      const needFrames = t.shots_clean > 0 && !D.topics?.previews?.[t.id]?.length;
+      const [angles, frames] = await Promise.all([FW.angleList(t).catch(() => FW.none('Сюжети недоступні')),
+        needFrames && FW.shotGrid(t).catch(() => null)]);
+      return [FW.inspectorShots(node, t, frames), section('', lines(line(null, 'Автопілот', `${t.posts_per_day || 1}/день, запас ${t.min_clean_shots || 8}`, FW.topicSwitch(t)),
         line(null, 'Формат', null, FW.policyEditor('topics', t, brand, true)))),
       drafts.length > 0 && section('Чернетки', lines(drafts.map((id, i) => line('script', 'Чернетка ' + (i + 1), null, btn('Редагувати', () => FW.openStory({ id }), null, 'small'))))),
-      shots, videos && section('Відео', videos), angles];
+      videos && section('Відео', videos), angles];
     }
   };
 

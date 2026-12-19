@@ -28,6 +28,7 @@ func TestStaticAssetsHaveExplicitTypes(t *testing.T) {
 		"/styles/studio_media.css":   "text/css",
 		"/styles/studio_dist.css":    "text/css",
 		"/styles/system.css":         "text/css",
+		"/styles/views_system.css":   "text/css",
 		"/styles/tokens.css":         "text/css",
 		"/styles/views.css":          "text/css",
 		"/js/api.js":                 "text/javascript",

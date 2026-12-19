@@ -1,10 +1,26 @@
 'use strict';
-// SVG wires below the cards. Every end is the exact centre of a port, see .port in nodes.css:
-// in (x, y + h/2), out (x + w, y + h/2), down (x + w/2, y + h). World coordinates need no redraw on zoom.
+// Port classes and path coordinates share the same two turns in the production lane.
 (() => {
   const { svg } = FW;
   const LOOP = 'analytics>script', DEPTH = 40, RADIUS = 16;
 
+  const turns = { script: { out: 'north' }, voice: { in: 'south' }, render: { out: 'south' }, qc: { in: 'north' } };
+  FW.portClass = (id, side) => ['port', side, turns[id]?.[side]].filter(Boolean).join(' ');
+
+  function vertical(a, b, side) {
+    const sign = side === 'north' ? -1 : 1;
+    const x1 = a.x + a.w / 2, x2 = b.x + b.w / 2;
+    const y1 = a.y + (sign > 0 ? a.h : 0), y2 = b.y + (sign < 0 ? b.h : 0);
+    const gap = (y2 - y1) * sign;
+    // A card can be dragged past its neighbour. Route back outside the pair.
+    if (gap < 0 && Math.abs(x2 - x1) < (a.w + b.w) / 2) {
+      const x = Math.max(a.x + a.w, b.x + b.w) + 12;
+      const start = y1 + 16 * sign, end = y2 - 16 * sign;
+      return `M${x1} ${y1} C${x1} ${start} ${x} ${start} ${x} ${y1} L${x} ${y2} C${x} ${end} ${x2} ${end} ${x2} ${y2}`;
+    }
+    const bend = sign * Math.max(16, gap / 2);
+    return `M${x1} ${y1} C${x1} ${y1 + bend} ${x2} ${y2 - bend} ${x2} ${y2}`;
+  }
   const bezier = (x1, y1, x2, y2) => {
     const gap = x2 - x1;
     const bend = gap > 0 ? Math.max(16, gap * 0.5) : Math.min(220, 60 - gap * 0.6);
@@ -29,6 +45,7 @@
     return { left, right, y: open.sort((p, q) => cost(p) - cost(q))[0] };
   }
   function curve(a, b, cards) {
+    if (turns[a.id]?.out) return vertical(a, b, turns[a.id].out);
     const x1 = a.x + a.w, y1 = a.y + a.h / 2, x2 = b.x, y2 = b.y + b.h / 2;
     const way = x2 > x1 && detour(x1, y1, x2, y2, cards);
     if (!way) return `M${x1} ${y1} ${bezier(x1, y1, x2, y2)}`;
@@ -75,15 +92,18 @@
           flow.setAttribute('d', d);
         }
       },
-      // state(edge) gives 'idle' | 'flow' | 'error'
+      // state(edge) gives 'idle' | 'used' | 'flow' | 'error'
       paint(state, selected) {
-        for (const { edge, group } of wires.values()) {
+        for (const { edge, group, flow } of wires.values()) {
           const name = state(edge);
           const near = selected && (edge.from === selected || edge.to === selected);
           const cls = ['wire', name, edge.kind, near && 'near'].filter(Boolean).join(' ');
           if (group.getAttribute('class') === cls) continue;
           group.setAttribute('class', cls);
-          if (name !== 'idle') layer.append(group); // above the quiet wires
+          if (name === 'used') flow.setAttribute('pathLength', '100');
+          else flow.removeAttribute('pathLength');
+          if (name === 'used') layer.prepend(group);
+          if (name === 'error' || name === 'flow') layer.append(group);
         }
       }
     };

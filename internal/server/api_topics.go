@@ -41,7 +41,19 @@ func (s *Server) handleTopics(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, 500, err)
 		return
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"topics": nonNil(list), "drafts": drafts, "previews": previews, "default_modifiers": pipeline.DefaultTopicModifiers})
+	thumbs := make(map[string][]string, len(previews))
+	for id, shots := range previews {
+		for _, shot := range shots[:min(3, len(shots))] {
+			thumbs[id] = append(thumbs[id], "/media/shot/"+shot+"/thumb")
+		}
+	}
+	active, byBrand, err := s.canvasVideos(r.Context(), thumbs)
+	if err != nil {
+		writeErr(w, http.StatusInternalServerError, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"topics": nonNil(list), "drafts": drafts, "previews": previews,
+		"thumbnails": thumbs, "active_video": active, "active_by_brand": byBrand, "default_modifiers": pipeline.DefaultTopicModifiers})
 }
 
 func (s *Server) handleTopicCreate(w http.ResponseWriter, r *http.Request) {

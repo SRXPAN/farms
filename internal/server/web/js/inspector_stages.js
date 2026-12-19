@@ -7,35 +7,142 @@
   const recent = list => [...list].sort((a, b) => String(b.updated_at).localeCompare(String(a.updated_at)));
   const open = v => FW.ib('Відкрити відео', 'play', () => FW.studio(v.id, v.publication_id), 'small');
 
+  function meta(...items) {
+    const title = items.filter(Boolean).join(' · ');
+    return el('small', { class: 'ellipsis', title }, title);
+  }
+
+  // Keep the action and the journal usable while FFmpeg prepares the result.
+  function result(node, target, title, content) {
+    const studio = btn('Відкрити студію', () => FW.openNodeStudio(node, target), 'external', 'small inspector-studio');
+    const card = box('section inspector-result result-' + node.id.split(':')[0],
+      box('split', el('h3', { class: 'ellipsis', title }, title), studio), content);
+    card.addEventListener('focusin', () => card.classList.add('editing'));
+    card.addEventListener('focusout', () => card.classList.remove('editing'));
+    return card;
+  }
+
+  const shotIDs = topic => D.topics?.previews?.[topic?.id] || [];
+  FW.inspectorShots = (node, topic, fallback) => {
+    const local = node.type === 'topic';
+    const target = topic ? { topic: topic.id, brand: topic.brand_id } : {};
+    if (fallback) return result(node, target, 'Матеріали', fallback);
+    const thumbs = shotIDs(topic).slice(0, 4).map((id, i) => {
+      const title = 'Кадр ' + (i + 1);
+      return el('button', { type: 'button', class: 'shot-tile', title, onclick: () => FW.openGallery(topic, id) },
+        FW.preview({ id, has_thumb: true }, title, 'shot'));
+    });
+    const details = local ? FW.row(
+      topic.shots_clean > 0 && btn('Усі', () => FW.openGallery(topic), null, 'small'),
+      btn('Знайти', () => FW.scout(topic), 'search', 'small'))
+      : topic && meta(topic.query, FW.brandName(topic.brand_id));
+    return result(node, target, local ? 'Кадри · ' + topic.shots_clean : 'Останні кадри', [
+      thumbs.length ? box('shot-strip quick-shots', thumbs) : FW.none(topic ? 'Немає мініатюр' : 'Ще немає тем'), details
+    ]);
+  };
+
   FW.inspectors.scout = {
-    body() {
+    body(node) {
       const topics = (D.topics?.topics || []).filter(t => FW.inBrand(t.brand_id)).sort((a, b) => a.shots_clean - b.shots_clean);
-      return [section('', topics.length ? lines(topics.map(t => {
+      const latest = recent(topics).find(t => shotIDs(t).length) || topics[0];
+      return [FW.inspectorShots(node, latest), topics.length > 0 && section('Запас кадрів', lines(topics.map(t => {
         const need = t.min_clean_shots || 8;
         return line(null, t.query, box('meter', el('progress', { max: need, value: Math.min(need, t.shots_clean), class: t.shots_clean < need ? 'warn' : 'ok', 'aria-label': 'Запас кадрів' }),
           el('small', {}, t.shots_clean + ' / ' + need)), FW.ib('Кадри', 'grid', () => FW.openGallery(t), 'small'), btn('Знайти', () => FW.scout(t), null, 'small'));
-      })) : FW.none())];
+      })))];
     }
   };
 
   FW.inspectors.script = {
-    body() {
-      const drafts = variants().filter(v => v.storyboard_hold);
-      const rest = recent(variants().filter(v => !v.storyboard_hold && FW.json(v.script_json).hook_text)).slice(0, 8);
-      const item = v => line(null, FW.videoName(v), v.brand_name, FW.editButton(v) || open(v));
-      return [drafts.length > 0 && section('Чернетки', lines(drafts.map(item))), section('Останні', rest.length ? lines(rest.map(item)) : FW.none())];
+    body(node) {
+      const hook = v => FW.human(FW.json(v.script_json).hook_text).trim();
+      const stories = recent(variants()).filter(v => v.storyboard_hold || hook(v));
+      const latest = stories.find(hook);
+      const drafts = stories.filter(v => v !== latest && v.storyboard_hold);
+      const rest = stories.filter(v => v !== latest && !v.storyboard_hold).slice(0, 8);
+      const edit = v => FW.editButton(v) || open(v);
+      const item = v => line(null, FW.videoName(v), v.brand_name, edit(v));
+      const scenes = FW.json(latest?.script_json).scenes?.length;
+      const preview = result(node, latest ? { brand: latest.brand_id } : {}, latest?.storyboard_hold ? 'Чернетка' : 'Останній сценарій',
+        latest ? [el('p', { class: 'quick-hook clamp', title: hook(latest) }, hook(latest)),
+          box('split', meta(latest.brand_name, scenes && FW.count(scenes, 'сцена', 'сцени', 'сцен')), edit(latest))] : FW.none('Ще немає сценарію'));
+      return [preview, drafts.length > 0 && section('Чернетки', lines(drafts.map(item))), rest.length > 0 && section('Попередні', lines(rest.map(item)))];
     }
   };
 
+  // A response belongs to a single mounted panel. Switching nodes invalidates it.
+  function mediaResult(node, pick, title, render) {
+    const target = { brand: FW.brand || pick?.brand_id || '' };
+    const host = box('quick-content', el('small', { role: 'status' }, 'Завантаження…'));
+    const card = result(node, target, title, host);
+    const load = async () => {
+      host.setAttribute('aria-busy', 'true');
+      try {
+        const res = await FW.get('studio/node?' + new URLSearchParams({ type: node.id, brand: target.brand }));
+        if (!card.isConnected || card.closest('[inert], [hidden]')) return;
+        target.brand = res.brand_id || target.brand;
+        host.replaceChildren(render(res, target));
+      } catch {
+        if (card.isConnected) host.replaceChildren(box('split', FW.none('Немає даних'), btn('Повторити', load, 'refresh', 'small')));
+      } finally {
+        host.removeAttribute('aria-busy');
+      }
+    };
+    queueMicrotask(load);
+    return card;
+  }
+
+  // A panel closes before its children leave the DOM. Leaving the canvas also hides a mounted panel.
+  class InspectorAudio extends HTMLElement {
+    connectedCallback() {
+      const panel = this.closest('#inspector'), canvas = this.closest('#view-canvas');
+      this.watcher = new MutationObserver(() => {
+        if (panel.inert || canvas.hidden) this.stop();
+      });
+      this.watcher.observe(panel, { attributes: true, attributeFilter: ['inert'] });
+      this.watcher.observe(canvas, { attributes: true, attributeFilter: ['hidden'] });
+    }
+    disconnectedCallback() { this.stop(); }
+    stop() {
+      this.watcher?.disconnect();
+      const audio = this.querySelector('audio[src]');
+      if (!audio) return;
+      audio.pause();
+      audio.removeAttribute('src');
+      audio.load();
+    }
+  }
+  customElements.define('inspector-audio', InspectorAudio);
+
   const manifest = v => FW.json(v.render_manifest);
   const ENGINES = { piper: 'Piper', kokoro: 'Kokoro', edge: 'Edge', 'edge-tts': 'Edge' };
+  function voicePreview(res) {
+    const last = res.output?.last;
+    if (!last) return FW.none('Ще немає озвучки');
+    const label = last.kind === 'mix' ? 'Звук відео' : 'Озвучка';
+    const summary = meta(FW.brandName(res.brand_id), ENGINES[last.engine], last.duration_ms > 0 && FW.duration(last.duration_ms / 1000));
+    if (!last.audio || last.kind === 'metadata') return box('quick-content', FW.none('Аудіофайл недоступний'), summary);
+    const wave = last.peaks?.length && FW.svg('svg', { class: 'quick-wave', viewBox: '0 0 960 96', preserveAspectRatio: 'none', 'aria-hidden': 'true' },
+      FW.svg('path', { d: FW.studioMedia.bars(last.peaks) }));
+    const audio = el('audio', { src: last.audio, controls: true, preload: 'none', 'aria-label': label,
+      onplay: e => e.target.classList.add('editing'), onpause: e => e.target.classList.remove('editing'),
+      onerror: e => { if (e.target.hasAttribute('src')) e.target.replaceWith(FW.none('Аудіофайл недоступний')); } });
+    const v = variants().find(item => item.id === last.variant_id);
+    const script = res.input?.script;
+    const caption = v ? FW.videoName(v) : script?.variant_id === last.variant_id && script?.lines?.[0];
+    return el('inspector-audio', {}, box('split', el('strong', {}, label), summary), caption && meta(caption), wave || null, audio);
+  }
+
   FW.inspectors.voice = {
-    body() {
-      const waiting = variants().filter(v => v.status === 'MUTATED' && !v.storyboard_hold).slice(0, 8);
-      const done = recent(variants().filter(v => v.tts_duration_sec > 0)).slice(0, 8);
-      return [waiting.length > 0 && section('Черга', lines(waiting.map(v => line(null, FW.videoName(v), v.brand_name, FW.retryButton('variant', v))))),
-        section('Останні', done.length ? lines(done.map(v => line(null, FW.videoName(v),
-          [ENGINES[manifest(v).tts_engine] || manifest(v).tts_engine, FW.duration(v.tts_duration_sec)].filter(Boolean).join(' · '), open(v)))) : FW.none())];
+    body(node) {
+      const all = recent(variants());
+      const waiting = all.filter(v => v.status === 'MUTATED' && !v.storyboard_hold).slice(0, 8);
+      const done = all.filter(v => v.tts_duration_sec > 0).slice(0, 8);
+      const pick = all.find(v => v.has_video || v.tts_duration_sec > 0) || waiting[0];
+      return [mediaResult(node, pick, 'Останній запис', voicePreview),
+        waiting.length > 0 && section('Черга', lines(waiting.map(v => line(null, FW.videoName(v), v.brand_name, FW.retryButton('variant', v))))),
+        done.length > 0 && section('Останні', lines(done.map(v => line(null, FW.videoName(v),
+          [ENGINES[manifest(v).tts_engine] || manifest(v).tts_engine, FW.duration(v.tts_duration_sec)].filter(Boolean).join(' · '), open(v)))))];
     }
   };
 
@@ -47,10 +154,40 @@
     }
   };
 
+  const CHECKS = { file: 'Файл', resolution: 'Розмір', duration: 'Тривалість', audio: 'Звук', opening: 'Старт',
+    freeze: 'Зависання', picture: 'Чорний екран', sync: 'Синхронність', tail: 'Фінал', subtitles: 'Субтитри' };
+  function qcPreview(res, target) {
+    const sel = res.output?.selected;
+    if (!sel) return FW.none('Ще немає відео');
+    target.variant = sel.variant_id;
+    const checks = sel.report?.checks || [];
+    const failed = sel.qc_status === 'FAILED' || sel.report?.reasons?.length || checks.some(c => c.ok === false);
+    const passed = sel.qc_status === 'PASSED' && checks.length && checks.every(c => c.ok === true);
+    const status = failed ? FW.pill('Брак', 'bad') : passed ? FW.pill('Придатне', 'ok') : FW.pill('Не перевірено');
+    // Older videos only have a duration. Each light needs its own recorded verdict.
+    const lights = Object.entries(CHECKS).map(([name, label]) => {
+      const check = checks.find(c => c.name === name);
+      const tone = check?.ok === true ? 'ok' : check?.ok === false ? 'bad' : '';
+      const state = tone === 'ok' ? 'Гаразд' : tone === 'bad' ? 'Брак' : 'Не перевірено';
+      const title = name === 'freeze' && tone ? (check.ok ? 'Зависань немає' : 'Кадр завмер') : check?.detail || state;
+      return el('span', { class: 'quick-light ' + tone, 'data-check': name, title },
+        el('i', { class: 'dot ' + tone }), el('span', { class: 'ellipsis' }, label), el('span', { class: 'sr-only' }, ' · ' + state));
+    });
+    const still = sel.first_frame || sel.cover;
+    const image = still && el('img', { src: still, alt: sel.first_frame ? 'Перший кадр' : 'Обкладинка', decoding: 'async',
+      onerror: e => e.target.remove() });
+    const v = variants().find(item => item.id === sel.variant_id);
+    return box('quick-content', box('split', status, meta(v ? FW.videoName(v) : FW.brandName(res.brand_id))),
+      box('quick-qc', image, box('quick-lights', lights)));
+  }
+
   FW.inspectors.qc = {
-    body() {
-      const review = variants().filter(v => v.status === 'REVIEW_BUFFER').sort((a, b) => (b.qc_status === 'FAILED') - (a.qc_status === 'FAILED'));
-      return [section('', FW.videoDeck(review) || FW.none('Нічого на перевірку'))];
+    body(node) {
+      const all = recent(variants());
+      const review = all.filter(v => v.status === 'REVIEW_BUFFER').sort((a, b) => (b.qc_status === 'FAILED') - (a.qc_status === 'FAILED'));
+      const pick = all.find(v => v.has_video) || all.find(v => ['PASSED', 'FAILED'].includes(v.qc_status));
+      return [mediaResult(node, pick, 'Останнє відео', qcPreview),
+        review.length ? section('На перевірці', FW.videoDeck(review) || FW.none('Відео недоступне')) : FW.none('Нічого на перевірку')];
     }
   };
 

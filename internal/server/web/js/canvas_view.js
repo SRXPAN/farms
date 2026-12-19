@@ -35,7 +35,8 @@
     const from = graph.nodes.find(n => n.id === edge.from), to = graph.nodes.find(n => n.id === edge.to);
     const bad = node => node.trouble?.tone === 'bad';
     if (edge.kind) return 'idle';
-    return (from.col === 'source' ? bad(from) : bad(to) && edge.from !== 'import' && to.id !== 'analytics') ? 'error' : 'idle';
+    if (from.col === 'source' ? bad(from) : bad(to) && edge.from !== 'import' && to.id !== 'analytics') return 'error';
+    return graph.used.has(edge.id) ? 'used' : 'idle';
   }
   // Wires and lanes follow every layout and every dragged card.
   function redraw() {
@@ -44,8 +45,11 @@
     lanes.draw(bandsOf(all));
   }
 
+  const narrow = () => viewport.clientWidth < 480;
   function draw() {
+    world.classList.toggle('compact', narrow());
     graph = FW.buildGraph();
+    graph.used = FW.canvasTracker.branches();
     const keep = new Set(graph.nodes.map(n => n.id));
     for (const [id, host] of cards) if (!keep.has(id)) { host.remove(); cards.delete(id); }
     for (const node of graph.nodes) {
@@ -125,14 +129,18 @@
     const scale = el('button', { type: 'button', title: 'Вмістити все', onclick: () => engine.fit() }, '100%');
     const controls = box('canvas-controls', FW.ib('Зменшити', 'minus', () => engine.zoom(1 / 1.2)), scale, FW.ib('Збільшити', 'plus', () => engine.zoom(1.2)),
       FW.ib('Вмістити все', 'fit', () => engine.fit()));
-    const reset = btn('Скинути розкладку', () => { FW.layout.reset(); draw(); engine.fit(); }, 'reset', 'ghost', { id: 'reset-layout', hidden: true });
+    const resetName = 'Скинути розкладку';
+    const reset = btn(el('span', {}, resetName), () => { FW.layout.reset(); draw(); engine.fit(); }, 'reset', 'ghost',
+      { id: 'reset-layout', title: resetName, 'aria-label': resetName, hidden: true });
     controls.append(reset);
     const chip = el('button', { id: 'attention', type: 'button', class: 'chip', hidden: true, onclick: attention });
     const hiddenCards = el('button', { id: 'covered', type: 'button', class: 'chip', hidden: true, title: 'Показати всю ферму', onclick: fitBeside });
-    const tracker = el('button', { id: 'tracker', type: 'button', class: 'chip tracker', hidden: true, onclick: () => FW.canvasTracker.open() });
-    host.replaceChildren(viewport, box('canvas-top', chip, tracker), hiddenCards, controls, el('div', { id: 'onboarding' }), FW.inspectorHost());
+    const tracker = el('button', { id: 'tracker', type: 'button', class: 'tracker', hidden: true, onclick: () => FW.canvasTracker.open() });
+    const dock = box('canvas-dock', controls, tracker, el('div', { id: 'onboarding' }));
+    host.replaceChildren(viewport, box('canvas-top', chip), hiddenCards, dock, FW.inspectorHost());
     engine = FW.createEngine({
       viewport, world,
+      onResize() { if (world.classList.contains('compact') !== narrow()) draw(); },
       onMove(card, at) { move(card, at); redraw(); },
       onDrop(card) {
         const id = card.info.id;

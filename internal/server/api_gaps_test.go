@@ -138,6 +138,35 @@ func TestGalleryPlaysTheExportedCopyAfterTempIsGone(t *testing.T) {
 	if body := video(); !strings.Contains(body, `"has_video":true`) {
 		t.Fatalf("the exported copy must be offered: %s", body)
 	}
+	if _, err := store.Writer().Exec("UPDATE variants SET status='READY',duration_sec=37.6 WHERE id=?", id); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := store.Writer().Exec("UPDATE publications SET status='EXPORTED' WHERE id=?", pub.ID); err != nil {
+		t.Fatal(err)
+	}
+	// The package predates the render manifest and the structured QC report.
+	for _, kind := range []string{"render", "qc"} {
+		rec := do(t, h, "GET", "/api/studio/node?type="+kind, nil, nil)
+		var node studioNode
+		key := map[string]string{"render": "last", "qc": "selected"}[kind]
+		if rec.Code != http.StatusOK || json.Unmarshal(rec.Body.Bytes(), &node) != nil {
+			t.Fatalf("%s: %d %s", kind, rec.Code, rec.Body)
+		}
+		item, _ := node.Output[key].(map[string]any)
+		if item["video"] != "/media/variant/"+id+"/video" || item["cover"] != "/media/variant/"+id+"/cover" {
+			t.Errorf("%s did not resolve the exported copy: %v", kind, item)
+		}
+		if kind == "qc" {
+			r, _ := item["report"].(map[string]any)
+			if r["duration_sec"] != 37.6 || len(r) != 1 {
+				t.Errorf("missing QC measurements must stay unknown: %v", r)
+			}
+		}
+	}
+	head, _, err := srv.canvasVideos(ctx, nil)
+	if err != nil || head == nil || !head.HasVideo || head.Stage != "outbox" || head.Thumbnail != "/media/variant/"+id+"/cover" {
+		t.Fatalf("HUD after cleanup: %+v %v", head, err)
+	}
 	if rec := do(t, h, "GET", "/media/variant/"+id+"/video", nil, nil); rec.Code != http.StatusOK || rec.Body.String() != "exported-copy" {
 		t.Fatalf("media: %d %q", rec.Code, rec.Body)
 	}

@@ -144,7 +144,7 @@
       testBar(ctx.test?.data),
       shots.length ? K.group((topic?.query || 'Кадри') + ' · ' + shots.length, box('st-wall', thumbs.map(([fig]) => fig)))
         : topic ? K.empty('Кадрів для цієї теми ще немає', FW.btn('Знайти кадри', () => FW.scout(topic), 'search'))
-          : K.empty('Спочатку додайте тему')
+          : K.empty('Немає кадрів', FW.btn('Створити тему', () => FW.studioAdd(ctx, 'topic'), 'plus'))
     ];
   };
 

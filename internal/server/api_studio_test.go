@@ -96,8 +96,8 @@ func TestStudioNodesReadAndSaveRealSettings(t *testing.T) {
 	}
 }
 
-func TestWavPeaksAndSampleIDs(t *testing.T) {
-	dir := t.TempDir()
+func writeStudioTone(t *testing.T, path string) {
+	t.Helper()
 	const rate, frames = 8000, 8000
 	pcm := make([]byte, frames*2)
 	for i := 0; i < frames; i++ {
@@ -113,10 +113,14 @@ func TestWavPeaksAndSampleIDs(t *testing.T) {
 	head = append(head, 2, 0, 16, 0)
 	head = append(head, []byte("data")...)
 	head = binary.LittleEndian.AppendUint32(head, uint32(len(pcm)))
-	path := filepath.Join(dir, "n.wav")
 	if err := os.WriteFile(path, append(head, pcm...), 0o600); err != nil {
 		t.Fatal(err)
 	}
+}
+
+func TestWavPeaksAndSampleIDs(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "n.wav")
+	writeStudioTone(t, path)
 	peaks, ms, err := wavPeaks(path, 10)
 	if err != nil || ms != 1000 || len(peaks) != 10 || peaks[0] != 0 || peaks[9] != 0.5 {
 		t.Fatalf("peaks %v %d %v", peaks, ms, err)

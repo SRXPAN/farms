@@ -9,6 +9,7 @@ import (
 	"sort"
 	"strings"
 	"sync"
+	"sync/atomic"
 )
 
 var (
@@ -64,6 +65,12 @@ func lockRank(k LockKind) int {
 		return 100
 	}
 }
+
+// The UI and the scheduler create their own pools. This counter observes
+// successful acquisitions across pools in this process, never queued waiters.
+var heldGPU atomic.Int64
+
+func GPUInUse() bool { return heldGPU.Load() > 0 }
 
 // Pools owns the 5 concurrency semaphores of the factory core.
 type Pools struct {
@@ -128,9 +135,18 @@ func (p *Pools) AcquireOrdered(ctx context.Context, keys ...LockKey) (func(), er
 		}
 	}
 
+	gpu := normalized[0].Kind == KindGPU
+	if gpu {
+		heldGPU.Add(1)
+	}
 	var once sync.Once
 	return func() {
-		once.Do(rollback)
+		once.Do(func() {
+			rollback()
+			if gpu {
+				heldGPU.Add(-1)
+			}
+		})
 	}, nil
 }
 

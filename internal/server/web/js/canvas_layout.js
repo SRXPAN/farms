@@ -2,7 +2,7 @@
 // Placement on an 8px grid: equal gaps, no overlaps. Only nodes moved by hand are stored.
 (() => {
   const KEY = 'fastcore.canvas.v2';
-  const GRID = 8, GAP = { column: 64, stage: 32, row: 16, wrap: 40 };
+  const GRID = 8, GAP = { column: 64, stage: 24, row: 16, turn: 48, wrap: 40 };
   // Reference screen of the automatic layout. A fixed one keeps cards still while a window is resized.
   const SCREEN = { w: 1360, h: 720 };
   // The middle of the first column. Far from zero, so every wire keeps positive coordinates.
@@ -37,15 +37,20 @@
       at[id] = [x, ORIGIN.y + snap(top(size(n).h))];
       return size(n).w;
     };
-    // Two entries of the line: topic footage above, donor videos below.
-    x += Math.max(place('scout', h => -h - GAP.row / 2), place('import', () => GAP.row / 2)) + GAP.stage;
-    for (const id of ['script', 'voice', 'render', 'qc']) x += place(id, h => -h / 2) + GAP.stage;
+    // Two rows keep the graph legible. The script sits on the bottom row for the feedback loop.
+    // Scout ─┐     Voice → Render
+    //        ├───┐   ↑       ↓
+    // Import ┘   Script     QC
+    for (const [upper, lower] of [['scout', 'import'], ['voice', 'script'], ['render', 'qc']]) {
+      const w = Math.max(place(upper, h => -h - GAP.turn / 2), place(lower, () => GAP.turn / 2));
+      x += w + GAP.stage;
+    }
     const [channels, end] = column(by('channel'), size, x + GAP.column - GAP.stage, channelParts);
     Object.assign(at, channels);
     x = end + GAP.column;
     const right = x + place('analytics', h => -h / 2);
     const top = Math.min(...nodes.map(n => at[n.id][1])), bottom = Math.max(...nodes.map(n => at[n.id][1] + size(n).h));
-    return { at, scale: Math.min(SCREEN.w / (right - ORIGIN.x), SCREEN.h / (bottom - top)) };
+    return { at, scale: Math.min(SCREEN.w / (right - ORIGIN.x + 48), SCREEN.h / (bottom - top + 120)) };
   }
   // Long groups continue in a second column when this makes the whole farm larger on screen.
   function auto(nodes, size) {

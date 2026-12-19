@@ -20,7 +20,7 @@
     const items = ctx.data.items || [];
     if (!items.length) return K.empty('Ще немає перевірок');
     const current = ctx.data.selected?.variant_id;
-    return K.group('Перевірені', el('ul', { class: 'sm-qlist' }, items.map(item => {
+    return K.group('Останні відео', el('ul', { class: 'sm-qlist' }, items.map(item => {
       const [label, tone] = verdict(item.qc_status);
       const v = (FW.data.variants || []).find(x => x.id === item.variant_id);
       const name = v && FW.videoName ? FW.videoName(v) : 'Відео';
@@ -88,7 +88,7 @@
     const sel = ctx.data.selected;
     const t = ctx.test && !ctx.test.running ? ctx.test : null;
     const result = K.testResult({ test: t ? { ...t, checks: named(t.checks) } : ctx.test });
-    if (!sel) return [result, K.empty('Ще немає перевірок')];
+    if (!sel) return [result, K.empty('Немає відео', FW.btn('До монтажу', () => FW.openNodeStudio({ type: 'render', brand: ctx.node.brand_id }), 'film'))];
     const fresh = t?.data?.report && t.data.variant_id === sel.variant_id ? t.data.report : null;
     const other = t?.data?.variant_id && t.data.variant_id !== sel.variant_id
       && box('sm-other', K.note('Тест іншого відео'), FW.btn('Показати', () => pick(ctx, t.data.variant_id), null, 'small'));
@@ -134,7 +134,7 @@
         pill('Чорний екран ' + (known(blackSec) ? num(blackSec, 2) + ' с' : '—'), pictureOk, check('picture')?.detail)),
       duration(report),
       m ? (failed.length > 0 || reasons?.length > 0) && K.group('Причини', K.checks(failed.length ? named(failed) : reasons))
-        : K.group('Перевірки', K.checks(named(checks))))];
+        : checks.length > 0 && K.group('Перевірки', K.checks(named(checks))))];
   }
 
   FW.registerNodeStudio('qc', { title: 'Контроль якості', icon: 'quality', input, settings, output, update: () => {} });

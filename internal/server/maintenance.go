@@ -13,6 +13,7 @@ import (
 	"farms/internal/db"
 	"farms/internal/digest"
 	"farms/internal/diskguard"
+	"farms/internal/orchestrator"
 	"farms/internal/pipeline"
 	"farms/internal/telegram"
 )
@@ -30,6 +31,8 @@ func (s *Server) maintenanceRoutes() {
 		}
 	}
 	s.mux.HandleFunc("GET /api/maintenance", s.maintenanceInfo)
+	s.mux.HandleFunc("GET /api/maintenance/storage", s.storageUsage)
+	s.mux.HandleFunc("POST /api/maintenance/cache", s.clearCache)
 	for _, cmd := range []string{"backup", "cleanup"} {
 		s.mux.HandleFunc("POST /api/"+cmd, func(w http.ResponseWriter, r *http.Request) {
 			msg, err := s.maintain(r.Context(), cmd)
@@ -71,13 +74,15 @@ func (s *Server) maintenanceInfo(w http.ResponseWriter, r *http.Request) {
 		"telegram": s.bot.Status(), "last_backup": stamp, "backups": recentSnapshots(s.opts.Root),
 		"free_gb": gb, "total_gb": capacityGB(s.opts.Root), "min_free_gb": c.DiskMinFreeGB,
 		"blocked":      gb < float64(c.DiskMinFreeGB),
-		"stage_leases": leases,
-		"watchdog":     s.readWatchdogStatus(time.Now().UTC()),
-		"singbox":      s.singboxStatus(),
+		"stage_leases": leases, "leases_known": err == nil,
+		"gpu_lock": map[string]any{"active": orchestrator.GPUInUse(), "scope": "process"},
+		"watchdog": s.readWatchdogStatus(time.Now().UTC()),
+		"singbox":  s.singboxStatus(),
 	})
 }
 
 func (s *Server) maintain(ctx context.Context, cmd string) (string, error) {
+	defer s.invalidateStorage()
 	c, err := s.loadConfig()
 	if err != nil {
 		return "", err

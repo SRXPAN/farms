@@ -27,14 +27,22 @@ def open_mode(page, mode: str, sub: str = "") -> None:
 
 def check_theme_toggle(page) -> None:
     stored = "localStorage.getItem('fastcore.theme')"
-    for theme in ("dark", "light"):
+    assert page.evaluate(stored) is None
+    assert page.evaluate("document.documentElement.dataset.theme") == "dark"
+    for theme in ("light", "dark"):
         page.locator("#theme").click()
         assert page.evaluate("document.documentElement.dataset.theme") == theme
         assert page.evaluate(stored) == theme
         page.reload()
         page.locator(".node").first.wait_for()
         assert page.evaluate("document.documentElement.dataset.theme || 'light'") == theme
-    print("Light/Dark toggle and reload OK", flush=True)
+    page.evaluate("() => {for (let i=0; i<3; i++) FW.toast('ADB · Вимкнено', 'warn')}")
+    notice = page.locator("#toasts .toast")
+    expect(notice).to_have_count(1)
+    expect(notice.locator(".toast-count")).to_have_text("×3")
+    notice.get_by_role("button", name="Закрити").click()
+    expect(notice).to_have_count(0)
+    print("Default dark, explicit light/dark reload and grouped notices OK", flush=True)
 
 
 def check_modes(page, root: Path) -> None:
@@ -47,14 +55,19 @@ def check_modes(page, root: Path) -> None:
             if label == "system/":
                 expect(page.locator("#view-system")).to_contain_text("0017_node_studio.sql")
                 expect(page.locator("#view-system .check-row").first).to_be_visible()
+                expect(page.locator("#view-system .storage-bar")).to_be_visible()
+                expect(page.locator("#view-system .core-tile")).to_have_count(4)
+                expect(page.locator("#view-system .voice-matrix tbody tr")).to_have_count(4)
+                expect(page.locator("#view-system .check-row[data-check^='tts:']")).to_have_count(0)
             if label == "videos/":
                 expect(page.locator(".video-card video-frame.loaded img").first).to_be_visible()
             if label == "analytics/":
                 page.locator(".trend-hit").last.hover()
                 expect(page.locator(".trend-tip")).to_contain_text("230")
             assert_hygiene(page, root, label)
-            for theme in ("dark", "light"):
+            for theme in ("light", "dark"):
                 page.locator("#theme").click()
+                assert page.evaluate("document.documentElement.dataset.theme") == theme
                 for w, h in SCREENS:
                     page.set_viewport_size({"width": w, "height": h})
                     assert_layout(page, f"{label} {theme}")

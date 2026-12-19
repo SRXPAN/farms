@@ -191,7 +191,9 @@
         selected.last_error && K.note(FW.errorText(selected.last_error), 'bad'),
         own.length ? list(own) : K.note('Свіжих ідей з цієї стрічки немає')),
       rest.length > 0 && K.group((selected ? 'Інші стрічки' : 'Свіжі ідеї') + ' · ' + rest.length, list(rest)),
-      !selected && !rest.length && K.empty('Свіжих ідей ще немає')
+      !selected && !rest.length && !samples.length && K.empty('Ще немає ідей',
+        feeds.size ? FW.btn('Перевірити стрічки', () => ctx.runTest(), 'refresh', '', { disabled: Boolean(ctx.test?.running) })
+          : FW.btn('Підключити стрічку', () => FW.studioAdd(ctx, 'feed'), 'plus'))
     ];
   };
 

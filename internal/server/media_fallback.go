@@ -35,7 +35,7 @@ func (s *Server) previews(ctx context.Context, list []db.VariantView) ([]variant
 	var gone []string
 	for i, v := range list {
 		out[i] = s.preview(v)
-		if !out[i].Video && deref(v.VideoPath) != "" {
+		if (!out[i].Video || !out[i].Cover) && v.PubID != "" {
 			gone = append(gone, v.ID)
 		}
 	}
@@ -44,9 +44,9 @@ func (s *Server) previews(ctx context.Context, list []db.VariantView) ([]variant
 		return nil, err
 	}
 	for i := range out {
-		if dir := dirs[out[i].ID]; dir != "" && !out[i].Video {
+		if dir := dirs[out[i].ID]; dir != "" {
 			out[i].Video = true
-			out[i].Cover = out[i].Cover || deref(out[i].CoverPath) != "" && s.available(filepath.Join(dir, "cover.jpg"))
+			out[i].Cover = out[i].Cover || s.available(filepath.Join(dir, "cover.jpg"))
 		}
 	}
 	return out, nil
@@ -54,7 +54,7 @@ func (s *Server) previews(ctx context.Context, list []db.VariantView) ([]variant
 
 // mediaPath returns the rendered file of a variant, or its copy in the Outbox package.
 func (s *Server) mediaPath(ctx context.Context, v db.VariantView, rendered, name string) string {
-	if rendered == "" || s.available(rendered) {
+	if s.available(rendered) {
 		return rendered
 	}
 	dirs, err := s.packageDirs(ctx, []string{v.ID})
