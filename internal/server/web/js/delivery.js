@@ -8,6 +8,7 @@
 
   FW.visibilityChoices = (platform, mode = 'publish') => {
     if (mode === 'manual_outbox') return ['private'];
+    if (mode === 'official_api') return ['public'];
     if (mode === 'confirm') return platform === 'youtube' ? ['public', 'unlisted', 'private'] : ['public', 'private'];
     return { youtube: ['private', 'unlisted', 'public'], tiktok: ['private', 'draft', 'public'], instagram: ['private', 'draft', 'public'] }[platform] || ['private'];
   };
@@ -70,8 +71,9 @@
     }
     if (pub.post_url) controls.push(link(pub.post_url, 'Пост'));
     if (pub.tracking_url && pub.status === 'EXPORTED') controls.push(FW.ib('Скопіювати посилання заклику', 'copy', () => FW.copy(pub.tracking_url), 'small'));
-    const automatic = ['camoufox', 'adb_android'].includes(pub.publish_mode) && ['EXPORTED', 'SCHEDULED'].includes(pub.status);
-    if (automatic && pub.session_status === 'ACTIVE' && !FW.shielded(pub)) {
+    const api = pub.publish_mode === 'official_api'; // a key in .env, no session to sign in to
+    const automatic = (api || ['camoufox', 'adb_android'].includes(pub.publish_mode) && pub.session_status === 'ACTIVE') && ['EXPORTED', 'SCHEDULED'].includes(pub.status);
+    if (automatic && !FW.shielded(pub)) {
       controls.push(FW.ib('Опублікувати зараз', 'send', () => FW.publishDrawer(pub, done), 'small'));
     }
     return controls.length ? box('row', controls) : null;

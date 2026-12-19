@@ -30,7 +30,8 @@
     'вимкнено': 'Вимкнено', 'налаштовано': 'Налаштовано', 'активний': 'Активний',
     'помилка зв’язку': 'Помилка зв’язку', "помилка зв'язку": 'Помилка зв’язку',
     manual: 'Вручну', qc_pass: 'Після перевірки',
-    manual_outbox: 'Вручну', camoufox: 'Браузер', adb_android: 'Телефон',
+    manual_outbox: 'Вручну', camoufox: 'Браузер', adb_android: 'Телефон', official_api: 'Meta API',
+    multi_scene: 'Монтаж', h264_amf: 'AMD', h264_nvenc: 'NVIDIA',
     bio_link: 'Профіль', search_phrase: 'Пошукова фраза', dm_keyword: 'Слово в повідомленні',
     pinned_comment: 'Коментар', link_sticker: 'Наліпка', none: 'Без заклику',
     youtube: 'YouTube', tiktok: 'TikTok', facebook: 'Facebook', instagram: 'Instagram', x: 'X', threads: 'Threads',
@@ -79,14 +80,24 @@
       .filter(([, n]) => n !== '0').map(pair => pair.join(' '));
     return parts.join(', ') || 'нових задач немає';
   };
+  // Folders may contain spaces and brackets, the last part ends at the first space or bracket, so
+  // the words after a path survive. «шрифти у C:\\…» loses the preposition together with the path.
+  const DRIVE = String.raw`\b[a-z]:[\\/](?:(?:(?!\) )[^\\/:"<>|;,\n])+[\\/])*[^\s\\/:"<>|;,()\[\]]*`;
+  const pathAfterWord = new RegExp(String.raw`\s+[ув]\s+` + DRIVE, 'gi'), pathAlone = new RegExp(DRIVE, 'gi');
   FW.human = text => String(text ?? '')
     .replace(/sources=(\d+), clips=(\d+), rendered=(\d+), exported=(\d+), failed_exports=(\d+)/, passResult)
     .replace(/[\u{1F300}-\u{1FAFF}\u{2600}-\u{27BF}\uFE0F]/gu, '')
     .replace(keyPattern, '…')
-    .replace(/\b[a-z]:[\\/][^\n"<>]*/gi, 'локальний файл')
+    .replace(pathAfterWord, '')
+    .replace(pathAlone, path => /\.\w+$/.test(path) ? 'локальний файл' : 'локальна папка')
+    .replace(/(?:[\w.-]+\\)+[\w.-]+/g, 'локальний файл')
+    .replace(/\s*\[bundled\]/g, '')
+    .replace(/(\d)\.(\d+) GB\b/g, '$1,$2 ГБ').replace(/(\d) GB\b/g, '$1 ГБ')
     .replace(/\b(?:[A-Z]{2,}_[A-Z0-9_]+|[A-Z][A-Z0-9_]{2,})\b/g, code =>
       enumKeys.has(code) ? labels[code] : /^[A-Z]{2,}_[A-Z0-9_]+$/.test(code) ? '…' : code)
     .replace(/(?<![@.\w])[a-z][a-z0-9]+_[a-z0-9_]+\b/g, key => FW.label(key, '…'))
+    // What is left of removed identifiers: «(…, 8 сцен)», «(…)», «збережено: …».
+    .replace(/\(…,\s*/g, '(').replace(/,\s*…\)/g, ')').replace(/\s*\(…\)/g, '').replace(/:\s*…$/, '')
     .replace(/ {2,}/g, ' ')
     .trim();
   FW.errorText = e => {

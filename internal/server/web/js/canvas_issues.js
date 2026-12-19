@@ -58,7 +58,7 @@
       if (a.account_status === 'NEEDS_HUMAN') add(node, 'bad', 'Канал зупинено', a.handle, '', 'Відкрити', open, 'channel');
       if (!FW.activeAccount(a)) continue;
       if (FW.needsLogin(a)) add(node, 'bad', 'Потрібен вхід', a.handle, '', a.publish_mode === 'camoufox' ? 'Увійти' : 'Відкрити', a.publish_mode === 'camoufox' ? () => FW.login(a) : open, 'channel');
-      if (FW.shielded(a)) add(node, 'bad', 'Пауза Shield', a.handle, 'Низьке охоплення', 'Зняти', () => FW.resetShield(a));
+      if (FW.shielded(a)) add(node, 'bad', 'Пауза захисту', a.handle, 'Низьке охоплення', 'Зняти', () => FW.resetShield(a));
     }
     for (const d of D.devices?.devices || []) {
       const node = 'dev:' + d.id, name = d.label || d.model || 'Телефон';

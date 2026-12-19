@@ -222,7 +222,7 @@ func (s *Store) CreateAccount(ctx context.Context, a PlatformAccount, now time.T
 		}
 	}
 	if a.ProfileDir == "" && a.ExecutionMode == "browser" {
-		a.ProfileDir = "data/browser_profiles/" + a.ID
+		a.ProfileDir = "data/profiles/" + a.ID
 	}
 
 	ts := FormatTime(now)

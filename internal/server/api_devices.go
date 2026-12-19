@@ -133,18 +133,26 @@ func (s *Server) handleDeviceScreenshot(w http.ResponseWriter, r *http.Request) 
 		http.NotFound(w, r)
 		return
 	}
-	dir, err := filepath.EvalSymlinks(filepath.Join(s.opts.Root, "logs", "devices"))
-	path, e := filepath.EvalSymlinks(dev.LastScreenshot)
-	if err != nil || e != nil || !strings.EqualFold(filepath.Dir(path), dir) || !strings.EqualFold(filepath.Ext(path), ".png") {
-		http.NotFound(w, r)
-		return
-	}
-	st, err := os.Stat(path)
-	if err != nil || !st.Mode().IsRegular() {
+	path := s.screenshotPath(dev.LastScreenshot)
+	if path == "" {
 		http.NotFound(w, r)
 		return
 	}
 	w.Header().Set("Cache-Control", "no-store")
 	w.Header().Set("Content-Type", "image/png")
 	http.ServeFile(w, r, path)
+}
+
+// A stale database entry must not turn a missing device image into a failing browser request.
+func (s *Server) screenshotPath(last string) string {
+	dir, err := filepath.EvalSymlinks(filepath.Join(s.opts.Root, "logs", "devices"))
+	path, e := filepath.EvalSymlinks(last)
+	if err != nil || e != nil || !strings.EqualFold(filepath.Dir(path), dir) || !strings.EqualFold(filepath.Ext(path), ".png") {
+		return ""
+	}
+	st, err := os.Stat(path)
+	if err != nil || !st.Mode().IsRegular() || st.Size() == 0 {
+		return ""
+	}
+	return path
 }

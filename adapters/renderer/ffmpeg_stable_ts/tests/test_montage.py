@@ -5,6 +5,7 @@ import shutil
 import subprocess
 import sys
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 
@@ -41,3 +42,48 @@ def test_mixed_montage_does_not_drop_frames(tmp_path):
     streams = json.loads(run("ffprobe", "-v", "error", "-show_streams", "-of", "json", "test.mp4"))["streams"]
     assert len(streams) == 2 and int(streams[0]["nb_frames"]) == 60
     assert abs(float(streams[1]["duration"]) - 2) < 0.06
+
+
+def test_subtitles_of_another_drive_are_staged_inside_the_project(monkeypatch, tmp_path):
+    project, work = tmp_path / "project", tmp_path / "work"
+    for folder in (project, work):
+        folder.mkdir()
+    subs = work / "subs.ass"
+    subs.write_text("[Script Info]", encoding="utf-8")
+    assert ms.relative_subs(subs, "", tmp_path, "job") == ("work/subs.ass", None)
+
+    def other_drive(*_):
+        raise ValueError("path is on mount 'D:', start on mount 'C:'")
+
+    monkeypatch.setattr(ms.os.path, "relpath", other_drive)
+    rel, staged = ms.relative_subs(subs, "Субтитри", project, "src_top_1")
+    assert staged is not None and (project / rel) == staged and ":" not in rel and "\\" not in rel
+    assert staged.read_text(encoding="utf-8") == "Субтитри"
+
+
+@pytest.mark.parametrize("fails", [False, True])
+def test_staged_subtitles_are_removed_after_the_render(monkeypatch, tmp_path, fails):
+    staged = tmp_path / "temp" / "_subs_x.ass"
+    staged.parent.mkdir()
+    staged.write_text("x", encoding="utf-8")
+    for name in ("shot.mp4", "voice.wav"):
+        (tmp_path / name).write_bytes(b"x")
+    (tmp_path / "words.json").write_text("[]", encoding="utf-8")
+    monkeypatch.setattr(ms, "relative_subs", lambda *a: ("temp/_subs_x.ass", staged))
+
+    def montage(*args):
+        assert staged.exists() and args[-1] == "temp/_subs_x.ass"
+        if fails:
+            raise RuntimeError("ffmpeg")
+        return "done"
+
+    monkeypatch.setattr(ms, "_montage", montage)
+    req = SimpleNamespace(job_id="x", payload={"scenes": [{"shot_path": str(tmp_path / "shot.mp4"), "duration_ms": 1000}],
+                                               "audio_path": str(tmp_path / "voice.wav"), "words_path": str(tmp_path / "words.json")})
+    helpers = SimpleNamespace(atomic_finalize=lambda part, final: part.replace(final))
+    if fails:
+        with pytest.raises(RuntimeError):
+            ms.render(req, tmp_path, tmp_path, ["libx264"], helpers)
+    else:
+        assert ms.render(req, tmp_path, tmp_path, ["libx264"], helpers) == "done"
+    assert not staged.exists()

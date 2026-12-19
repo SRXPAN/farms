@@ -189,6 +189,39 @@ def check_inspectors(page, root: Path) -> None:
     print("Every node opens its live inspector OK", flush=True)
 
 
+def check_covered_cards(page) -> None:
+    """The open panel covers cards without moving them. The chip fits the farm beside it, closing restores the view."""
+    world, gliding = page.locator(".world"), re.compile("gliding")
+    page.get_by_role("button", name="Вмістити все").last.click()
+    expect(world).not_to_have_class(gliding)
+    home = world.get_attribute("style")
+    open_node(page, "script")
+    assert world.get_attribute("style") == home, "a click never moves the canvas"
+    chip = page.locator("#covered")
+    expect(chip).to_contain_text("під панеллю")
+    chip.click()
+    expect(chip).to_be_hidden()
+    expect(world).not_to_have_class(gliding)
+    edge = page.locator("#inspector").bounding_box()["x"]
+    for card in page.locator(".node").all():
+        box = card.bounding_box()
+        assert box["x"] + box["width"] <= edge + 1, (card.get_attribute("data-node"), box, edge)
+    close_inspector(page)
+    expect(world).to_have_attribute("style", home)
+    # A viewpoint chosen by the operator comes back as well, not the automatic one.
+    page.get_by_role("button", name="Збільшити").click()
+    expect(world).not_to_have_class(gliding)
+    zoomed = page.locator(".canvas-controls button[title='Вмістити все']").first.inner_text()
+    node(page, "script").locator("strong").click()  # open_node would fit the farm first
+    chip.click()
+    expect(chip).to_be_hidden()
+    close_inspector(page)
+    expect(page.locator(".canvas-controls button[title='Вмістити все']").first).to_have_text(zoomed)
+    page.get_by_role("button", name="Вмістити все").last.click()
+    expect(page.locator("#inspector select, #inspector button")).to_have_count(0)
+    print("Cards under the panel, fit beside it and restored view OK", flush=True)
+
+
 def check_canvas(page, root: Path) -> None:
     open_mode(page, "canvas")
     for w, h in ((1280, 800), (1440, 900)):
@@ -197,6 +230,7 @@ def check_canvas(page, root: Path) -> None:
         check_graph(page)
     check_navigation(page)
     check_dragging(page)
+    check_covered_cards(page)
     check_pilot(page)
     check_errors_visible(page)
     check_inspectors(page, root)

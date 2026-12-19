@@ -26,6 +26,8 @@ type phone struct {
 	Focused                        bool
 	Offline, Stubborn              bool // no connection, audience choice is ignored
 	NoKeyboard                     bool
+	Proxy                          string // global http_proxy
+	LosesProxy                     bool   // the vendor ROM drops the setting
 	Temperature                    int
 	Injected                       []string // commands that escaped from an argument
 	Posted                         string   // audience the post went out with
@@ -139,6 +141,12 @@ func (p *phone) shell(line string) int {
 		if !p.NoKeyboard {
 			fmt.Println(adbIME)
 		}
+	case strings.HasPrefix(cmd, "settings put global http_proxy "):
+		if !p.LosesProxy {
+			p.Proxy = w[4]
+		}
+	case cmd == "settings get global http_proxy":
+		fmt.Println(p.Proxy)
 	case cmd == "settings get secure default_input_method":
 		fmt.Println(p.IME)
 	case strings.HasPrefix(cmd, "ime set "):

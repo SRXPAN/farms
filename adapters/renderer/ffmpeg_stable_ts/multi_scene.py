@@ -14,6 +14,7 @@ import tempfile
 from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
+from uuid import uuid4
 
 from ass_builder import HOOK_DURATION_MS, build_ass
 from overlays import apply_cover_sticker, prepare_overlay
@@ -158,6 +159,20 @@ def checked_copy(p: dict[str, Any], kind: str, root: Path, folder: Path) -> str 
     return str(target)
 
 
+def relative_subs(subs: Path, ass: str, project_root: Path, job_id: str) -> tuple[str, Path | None]:
+    """Subtitles path relative to FFmpeg's cwd, plus a staged copy the caller must delete.
+
+    libass takes no drive letter, and a workdir on another Windows drive has no relative path.
+    """
+    try:
+        return Path(os.path.relpath(subs.resolve(), project_root)).as_posix(), None
+    except ValueError:
+        staged = project_root / "temp" / f"_subs_{job_id}_{uuid4().hex[:8]}.ass"
+        staged.parent.mkdir(parents=True, exist_ok=True)
+        staged.write_text(ass, encoding="utf-8")
+        return staged.relative_to(project_root).as_posix(), staged
+
+
 def render(req: Any, workdir: Path, project_root: Path, encoders: list[str], h: SimpleNamespace) -> Any:
     """h carries main.py helpers (AdapterResult, emit_step, atomic_finalize, probe_input)."""
     p = req.payload
@@ -174,8 +189,17 @@ def render(req: Any, workdir: Path, project_root: Path, encoders: list[str], h: 
     subs_part = workdir / "subs.part.ass"
     subs_part.write_text(ass, encoding="utf-8")
     subs = h.atomic_finalize(subs_part, workdir / "subs.ass")
-    rel_ass = Path(os.path.relpath(subs.resolve(), project_root)).as_posix()
+    rel_ass, staged_ass = relative_subs(subs, ass, project_root, req.job_id)
+    try:
+        return _montage(req, workdir, project_root, encoders, h, scenes, audio, total, subs, rel_ass)
+    finally:
+        if staged_ass:
+            staged_ass.unlink(missing_ok=True)
 
+
+def _montage(req: Any, workdir: Path, project_root: Path, encoders: list[str], h: SimpleNamespace,
+             scenes: list[dict[str, Any]], audio: str, total: float, subs: Path, rel_ass: str) -> Any:
+    p = req.payload
     h.emit_step(req, "RUNNING", 30, f"монтаж {len(scenes)} сцен під голос + караоке-субтитри")
     part = workdir / "video.part.mp4"
     used, last_err = "", ""

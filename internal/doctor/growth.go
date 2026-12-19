@@ -12,7 +12,7 @@ import (
 
 func growthChecks(c config.Config) []Check {
 	g, err := c.Growth()
-	auto := Check{Name: "autopilot", Required: true, Status: StatusOK, Detail: fmt.Sprintf("enabled=%t · tick %s · Shield < %d", g.Enabled, g.Tick, g.MinViews)}
+	auto := Check{Name: "autopilot", Required: true, Status: StatusOK, Detail: fmt.Sprintf("%s · цикл %s · захист до %d переглядів", map[bool]string{true: "увімкнено", false: "вимкнено"}[g.Enabled], g.Tick, g.MinViews)}
 	if err != nil {
 		auto.Status = StatusFAIL
 		auto.Detail = err.Error()

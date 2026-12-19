@@ -70,7 +70,12 @@ func (s *Server) handleVariants(w http.ResponseWriter, r *http.Request) {
 			writeErr(w, http.StatusNotFound, fmt.Errorf("відео не знайдено"))
 			return
 		}
-		writeJSON(w, http.StatusOK, []variantPreview{s.preview(v)})
+		out, err := s.previews(r.Context(), []db.VariantView{v})
+		if err != nil {
+			writeErr(w, http.StatusInternalServerError, err)
+			return
+		}
+		writeJSON(w, http.StatusOK, out)
 		return
 	}
 	list, err := s.opts.Store.ListVariantViews(r.Context(), 300)
@@ -78,9 +83,10 @@ func (s *Server) handleVariants(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusInternalServerError, err)
 		return
 	}
-	out := make([]variantPreview, len(list))
-	for i, v := range list {
-		out[i] = s.preview(v)
+	out, err := s.previews(r.Context(), list)
+	if err != nil {
+		writeErr(w, http.StatusInternalServerError, err)
+		return
 	}
 	writeJSON(w, http.StatusOK, out)
 }

@@ -27,6 +27,7 @@
   FW.drawNode = (node, previous) => {
     const host = previous || el('div', { class: 'node', tabindex: 0, role: 'button', 'data-node': node.id });
     host.info = node;
+    if (node.type !== 'ghost') host.setAttribute('aria-keyshortcuts', 'Enter Shift+Enter');
     const key = signature(node);
     if (host.key === key) return host;
     host.key = key;
@@ -36,7 +37,7 @@
     host.setAttribute('aria-label', tooltip(node).replace(/\n/g, '. '));
     const ports = [node.col !== 'source' && 'in', node.id !== 'analytics' && 'out', ['analytics', 'script'].includes(node.id) && 'down']
       .filter(Boolean).map(side => el('i', { class: 'port ' + side }));
-    host.replaceChildren(...[node.type === 'phone' ? phone(node) : el('span', { class: 'node-icon' }, icon(node.icon, 18)),
+    host.replaceChildren(...[node.type === 'phone' ? phone(node) : el('span', { class: 'node-icon' }, icon(node.icon, node.type === 'stage' ? 24 : 20)),
       box('node-text', el('strong', { class: 'ellipsis' }, node.title), second(node)),
       node.type !== 'ghost' && el('i', { class: 'dot ' + (node.live ? 'flow pulse' : node.tone) }), gear(host), ...ports].filter(Boolean));
     return host;
@@ -45,7 +46,7 @@
   // data-ui keeps the canvas engine from taking its press for a drag or a pick.
   function gear(host) {
     if (!FW.hasNodeStudio?.(host.info)) return null;
-    const button = FW.ib('Налаштувати', 'sliders', () => FW.openNodeStudio(host.info), 'small node-gear');
+    const button = FW.ib('Налаштувати', 'settings', () => FW.openNodeStudio(host.info), 'small node-gear');
     button.dataset.ui = '';
     return button;
   }

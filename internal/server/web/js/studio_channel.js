@@ -6,16 +6,19 @@
   const K = FW.studioKit;
   const WD = ['пн', 'вт', 'ср', 'чт', 'пт', 'сб', 'нд'];
   const DAY = ['Пн', 'Вт', 'Ср', 'Чт', 'Пт', 'Сб', 'Нд'];
-  const STATUS = { ACTIVE: 'Активний', WARMING_UP: 'Прогрів', COOLDOWN: 'Пауза Shield' };
-  const CTA = { bio_link: 'Посилання в біо', dm_keyword: 'Слово в DM', search_phrase: 'Пошукова фраза',
+  const STATUS = { ACTIVE: 'Активний', WARMING_UP: 'Прогрів', COOLDOWN: 'Пауза захисту', NEW: 'Новий', NEEDS_HUMAN: 'Потрібна дія' };
+  const CTA = { bio_link: 'Посилання в біо', dm_keyword: 'Ключове слово в повідомленні', search_phrase: 'Пошукова фраза',
     pinned_comment: 'Закріплений коментар', link_sticker: 'Стікер-посилання', none: 'Без заклику' };
   const PRESETS = [['Будні 9–21', 5, 9, 21], ['Вечір 18–23', 7, 18, 23], ['Щодня 9–21', 7, 9, 21]];
   const pad = n => String(n).padStart(2, '0');
   const tag = (text, title, glyph) => el('span', { class: 'sd-tag', title: title || null }, glyph && icon(glyph, 14), text);
 
-  // ---------- time in the brand timezone (browser zone when the name is unknown) ----------
+  // Match the planner's UTC fallback even when the browser is in a different timezone.
   const formats = new Map();
-  const zoneOf = tz => { try { new Intl.DateTimeFormat('en-CA', { timeZone: tz }); return tz; } catch { return undefined; } };
+  function zoneOf(tz) {
+    try { new Intl.DateTimeFormat('en-CA', { timeZone: tz || 'UTC' }); return tz || 'UTC'; }
+    catch { return 'UTC'; }
+  }
   function local(value, tz) {
     const at = new Date(value);
     if (!value || isNaN(at)) return null;
@@ -31,26 +34,42 @@
   function upcoming(id, days = 7) {
     const until = Date.now() + days * 864e5;
     return (D.publications || []).filter(p => p.account_id === id && (p.status === 'PUBLISHING' || p.status === 'SCHEDULED' && Date.parse(p.scheduled_at) <= until))
-      .sort((a, b) => String(a.scheduled_at).localeCompare(String(b.scheduled_at)));
+      .sort((a, b) => Date.parse(a.scheduled_at) - Date.parse(b.scheduled_at));
   }
   function videoTitle(p) {
     const v = (D.variants || []).find(x => x.id === p.variant_id);
-    return v && FW.json(v.script_json, {}).hook_text ? FW.videoName(v) : 'Ролик #' + String(p.variant_id || '').slice(-4);
+    return v ? FW.videoName(v) : 'Відео';
   }
 
   // ---------- Вхід ----------
+  function manualPicker(ctx) {
+    if (!ctx.target.manual) return null;
+    const accounts = (D.accounts || []).filter(a => a.publish_mode === 'manual_outbox' && a.account_status !== 'BANNED' && FW.inBrand(a.brand_id));
+    if (accounts.length < 2 || !accounts.some(a => a.id === ctx.target.id)) return null;
+    const choices = accounts.map(a => [a.id, [a.handle, FW.label(a.platform, 'Канал'), a.brand_name || FW.brandName(a.brand_id)].filter(Boolean).join(' · ')]);
+    const picker = FW.select(null, choices, ctx.target.id, { 'aria-label': 'Канал для ручної публікації' });
+    picker.onchange = () => {
+      const id = picker.value;
+      // The shell asks about unsaved changes. Keep the original choice if the user cancels.
+      picker.value = ctx.target.id;
+      if (id !== ctx.target.id) FW.openNodeStudio({ type: 'channel', id, manual: true });
+    };
+    return K.group('Ручна публікація', picker);
+  }
+
   function input(ctx) {
     const a = ctx.data.account || {}, tz = zoneOf(ctx.data.timezone), posts = upcoming(a.id);
     return [
-      box('sd-head', el('span', { class: 'sd-head-icon' }, icon(a.platform || 'channels', 20)),
-        box('sd-head-text', el('strong', { class: 'ellipsis', title: a.handle || null }, a.handle || 'Канал'), el('small', { class: 'ellipsis' }, a.brand_name || '')),
+      manualPicker(ctx),
+      box('sd-head', el('span', { class: 'sd-head-icon', title: FW.label(a.platform, 'Канал') }, icon(a.platform || 'channels', 20)),
+        box('sd-head-text', el('strong', {}, a.handle || 'Канал'), el('small', {}, a.brand_name || '')),
         FW.pill(STATUS[a.status] || FW.label(a.status, '—'), FW.tone(a.status))),
-      box('sd-tags', tag(ctx.data.timezone || 'UTC', 'Часовий пояс', 'calendar')),
-      K.group('Найближчі', posts.length ? el('ul', { class: 'sd-next' }, posts.slice(0, 12).map(p => {
+      box('sd-tags', tag(tz, 'Часовий пояс', 'calendar'), ctx.target.manual && tag('Вручну', 'Ручна публікація', 'inbox')),
+      K.group('Найближчі публікації', posts.length ? el('ul', { class: 'sd-next' }, posts.slice(0, 12).map(p => {
         const t = local(p.scheduled_at, tz), title = videoTitle(p);
         return el('li', { class: p.status === 'PUBLISHING' ? 'live' : null, title },
           el('b', {}, t ? WD[t.wd] + ' ' + clock(t) : '—'), el('span', { class: 'ellipsis' }, title));
-      })) : K.empty('Немає постів'))
+      })) : K.empty('На найближчі 7 днів публікацій немає'))
     ];
   }
 
@@ -59,27 +78,29 @@
   function weekGrid(ctx) {
     let cells = [...String(ctx.draft.week_mask || '').padEnd(168, '0').slice(0, 168)];
     let brush = null, focus = 0;
-    const note = box('sd-week-note'), buttons = [];
+    const note = el('div', { class: 'sd-week-note', role: 'status' }), buttons = [];
     const grid = el('div', { class: 'sd-week', role: 'group', 'aria-label': 'Години публікації' }, el('span'),
       [0, 6, 12, 18].map(h => el('span', { class: 'sd-hour' }, pad(h))),
       DAY.map((d, day) => [el('span', { class: 'sd-day' }, d), Array.from({ length: 24 }, (_, h) => {
         const b = el('button', { type: 'button', class: 'sd-cell', 'data-i': day * 24 + h, tabindex: day + h ? -1 : 0,
-          'aria-label': d + ' ' + pad(h) + ':00', title: d + ' ' + pad(h) + '–' + pad(h + 1) });
+          'aria-label': d + ' ' + pad(h) + ':00', title: d + ' ' + pad(h) + ':00–' + pad(h + 1) + ':00' });
         buttons.push(b);
         return b;
       })]));
     const paint = () => {
       buttons.forEach((b, i) => b.setAttribute('aria-pressed', String(cells[i] === '1')));
       const mask = cells.join('');
-      const classic = !ctx.data.custom_hours && mask === ctx.saved.week_mask;
-      note.replaceChildren(!mask.includes('1') ? K.note('Відкрийте хоча б годину', 'warn')
-        : classic ? K.note('Зараз діє вікно ' + ctx.saved.posting_window_start + '–' + ctx.saved.posting_window_end) : '');
+      const classic = !ctx.data.custom_hours && mask === ctx.saved.week_mask && ctx.saved.posting_window_start && ctx.saved.posting_window_end;
+      const count = cells.filter(v => v === '1').length;
+      grid.setAttribute('aria-invalid', String(!count));
+      note.replaceChildren(!count ? K.note('Оберіть хоча б одну годину', 'warn')
+        : K.note(classic ? 'Щодня ' + ctx.saved.posting_window_start + '–' + ctx.saved.posting_window_end : count + ' год на тиждень'));
     };
-    // An all-zero grid stays on screen only: the server needs at least one open hour.
+    // Keep an empty draft visible. Both saving and testing wait for a valid week.
     const commit = () => {
       paint();
       const mask = cells.join('');
-      if (mask.includes('1') && mask !== ctx.draft.week_mask) ctx.set('week_mask', mask);
+      if (mask !== ctx.draft.week_mask) ctx.set('week_mask', mask);
     };
     const rove = (i, move) => {
       buttons[focus].tabIndex = -1;
@@ -97,10 +118,11 @@
       brush = null;
       window.removeEventListener('pointerup', stop);
       window.removeEventListener('pointercancel', stop);
-      commit();
+      window.removeEventListener('blur', stop);
+      if (grid.isConnected) commit();
     };
     grid.addEventListener('pointerdown', e => {
-      const b = e.button === 0 && e.target.closest('.sd-cell');
+      const b = brush === null && e.button === 0 && e.isPrimary !== false && e.target.closest('.sd-cell');
       if (!b) return;
       if (b.hasPointerCapture?.(e.pointerId)) b.releasePointerCapture(e.pointerId);
       brush = cells[Number(b.dataset.i)] === '1' ? '0' : '1';
@@ -108,9 +130,10 @@
       put(b);
       window.addEventListener('pointerup', stop);
       window.addEventListener('pointercancel', stop);
+      window.addEventListener('blur', stop);
     });
     grid.addEventListener('pointerover', e => {
-      const b = brush !== null && e.target.closest('.sd-cell');
+      const b = brush !== null && e.isPrimary !== false && e.target.closest('.sd-cell');
       if (b) put(b);
     });
     // Keyboard clicks (Space, Enter) have detail 0; pointer clicks were handled on pointerdown.
@@ -131,7 +154,7 @@
       e.preventDefault();
       rove(to, true);
     });
-    ctx.cleanup(() => { window.removeEventListener('pointerup', stop); window.removeEventListener('pointercancel', stop); });
+    ctx.cleanup(stop);
     const fill = (days, from, to) => {
       cells = Array.from({ length: 168 }, (_, i) => i < days * 24 && i % 24 >= from && i % 24 < to ? '1' : '0');
       commit();
@@ -145,10 +168,10 @@
   function steps(days, max) {
     const half = Math.max(1, Math.floor(days / 2)), out = [];
     if (days > 0) {
-      out.push({ from: 1, to: half, label: '1/2 дні' });
-      if (days > half) out.push({ from: half + 1, to: days, label: '1/день' });
+      out.push({ from: 1, to: half, label: '1 за 2 дні' });
+      if (days > half) out.push({ from: half + 1, to: days, label: '1 на день' });
     }
-    out.push({ from: days + 1, to: 0, label: 'Макс ' + max });
+    out.push({ from: days + 1, to: 0, label: max + ' на день' });
     return out;
   }
   function stairs(ctx) {
@@ -164,8 +187,8 @@
         mark.style.left = (s.to ? (day - s.from + .5) / (s.to - s.from + 1) * 100 : 8) + '%';
         bar.append(mark);
       }
-      const range = 'д. ' + s.from + (!s.to ? '+' : s.to > s.from ? '–' + s.to : '');
-      return box('sd-stair', box('sd-stair-area', bar), el('small', {}, range), i === at && day > 0 && el('small', { class: 'sd-today' }, 'Зараз д. ' + day));
+      const range = (!s.to ? 'Від дня ' : s.to === s.from ? 'День ' : 'Дні ') + s.from + (s.to > s.from ? '–' + s.to : '');
+      return box('sd-stair', box('sd-stair-area', bar), el('small', {}, range), i === at && el('small', { class: 'sd-today' }, day ? 'День ' + day : 'Зараз'));
     });
   }
 
@@ -184,7 +207,7 @@
         onInput: v => { ctx.set('max_posts_per_day', v); paintRamp(); } })),
       K.group('Прогрів', K.slider({ label: 'Днів прогріву', value: ctx.draft.warmup_days, min: 0, max: caps.max_warmup_days || 30,
         format: v => v ? v + ' дн.' : 'Без прогріву', onInput: v => { ctx.set('warmup_days', v); paintRamp(); } }), ramp),
-      K.group('Заклик', FW.select('cta_mode', modes.map(m => [m, CTA[m] || FW.label(m, m)]), ctx.draft.cta_mode,
+      K.group('Заклик', FW.select('cta_mode', modes.map(m => [m, CTA[m] || FW.label(m, 'Інший заклик')]), ctx.draft.cta_mode,
         { 'aria-label': 'Заклик', onchange: e => ctx.set('cta_mode', e.target.value) }))
     ];
   }
@@ -226,7 +249,7 @@
       }
       const times = list.map(s => clock(s.t)).join(' · ');
       return box('sd-strip-row' + (n === 0 ? ' today' : ''), el('span', { class: 'sd-strip-day' }, WD[wd] + ' ' + Number(key.slice(8))),
-        track, el('small', { class: 'ellipsis', title: times || null }, times || '—'));
+        track, el('small', { title: times || null }, times || '—'));
     });
     return [box('sd-strip', box('sd-strip-row', el('span'), box('sd-scale', ['00', '06', '12', '18', '24'].map(x => el('span', {}, x))), el('span')), rows),
       !items.length && K.note(plan ? 'Немає слотів' : 'Немає запланованих'),
@@ -237,15 +260,22 @@
     const b = ctx.data.bio || {}, a = ctx.data.account || {};
     const name = b.name || a.brand_name || '';
     const offers = (ctx.data.offers || []).filter(o => o.active !== false);
+    if (!offers.length && b.offer_url) offers.push({ title: b.cta_text?.trim() || 'Перейти', url: b.offer_url });
+    const links = offers.flatMap(o => {
+      let url;
+      try { url = new URL(o.url); } catch { return []; }
+      if (url.protocol !== 'https:' || url.username || url.password) return [];
+      return [el('span', { class: 'sd-bio-link', title: [o.description, url.hostname].filter(Boolean).join(' · ') },
+        el('span', {}, o.title || url.hostname), o.badge && el('em', {}, o.badge))];
+    });
     return box('sd-bio', el('span', { class: 'sd-bio-avatar', 'aria-hidden': 'true' }, ([...name.trim()][0] || '·').toUpperCase()),
-      el('strong', { class: 'ellipsis' }, name), el('small', { class: 'ellipsis' }, a.handle || ''),
-      offers.length ? box('sd-bio-links', offers.slice(0, 6).map(o => el('span', { class: 'sd-bio-link', title: o.url || null },
-        el('span', { class: 'ellipsis' }, o.title), o.badge && el('em', {}, o.badge)))) : K.empty('Немає оферів'));
+      el('strong', { title: name }, name), el('small', { title: a.handle || null }, a.handle || ''),
+      links.length ? box('sd-bio-links', links) : K.empty('Немає активних оферів'));
   }
 
   // The test reports the account status as a code; it reads as a word here.
   const testResult = ctx => K.testResult(ctx.test?.checks ? { test: { ...ctx.test, checks: ctx.test.checks.map(c =>
-    c.label === 'Статус' ? { ...c, detail: STATUS[c.detail] || FW.label(c.detail, c.detail) } : c) } } : ctx);
+    c.label === 'Статус' ? { ...c, detail: STATUS[c.detail] || FW.label(c.detail, /[а-яіїєґ]/i.test(c.detail) ? c.detail : 'Невідомо') } : c) } } : ctx);
 
   function output(ctx) {
     const data = ctx.test?.data;
@@ -257,6 +287,7 @@
 
   FW.registerNodeStudio('channel', {
     title: 'Канал', icon: 'calendar', input, settings, output,
+    valid: ctx => /^[01]{168}$/.test(ctx.draft.week_mask) && ctx.draft.week_mask.includes('1'),
     // Limits and the call to action change nothing on the right until the next test.
     update: (ctx, key) => { if (key === 'week_mask') ctx.redraw('output'); }
   });

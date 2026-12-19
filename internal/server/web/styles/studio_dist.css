@@ -9,7 +9,8 @@
 .sd-tag { display: inline-flex; align-items: center; gap: 4px; max-width: 100%; height: 24px; padding: 0 8px; overflow: hidden; border: 1px solid var(--line); border-radius: 12px; background: var(--surface); color: var(--body); font-size: 12px; white-space: nowrap; text-overflow: ellipsis; }
 .sd-tag .icon { flex: none; color: var(--muted); }
 .sd-chips { display: grid; gap: 8px; }
-.sd-chip { display: grid; grid-template-columns: 16px minmax(0, auto) minmax(0, 1fr); align-items: center; gap: 8px; height: var(--control); padding: 0 12px; border: 1px solid var(--line); border-radius: var(--radius); background: var(--surface); color: var(--ink); text-align: left; transition: border-color var(--ease); }
+.sd-chip { display: grid; grid-template-columns: 16px minmax(0, 1fr) minmax(0, auto); align-items: center; gap: 8px; min-height: var(--control); padding: 6px 12px; border: 1px solid var(--line); border-radius: var(--radius); background: var(--surface); color: var(--ink); text-align: left; transition: border-color var(--ease); }
+.sd-chip :is(strong,small), .sd-bio-link, .sd-bio-link em, .sd-strip-row > small, .sd-head-text > * { white-space: normal; overflow-wrap: anywhere; }
 .sd-chip:hover { border-color: var(--muted); }
 .sd-chip:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
 .sd-chip small { color: var(--muted); }
@@ -39,7 +40,7 @@
 .sd-bar b { display: block; overflow: hidden; color: var(--ink); font-size: 12px; line-height: 16px; white-space: nowrap; text-overflow: ellipsis; }
 .sd-bar.now { background: var(--accent); }
 .sd-bar.now b { color: #fff; }
-.sd-mark { position: absolute; top: 0; bottom: 0; width: 2px; margin-left: -1px; background: var(--ink); }
+.sd-mark { position: absolute; top: -8px; height: 6px; width: 2px; margin-left: -1px; background: var(--ink); }
 .sd-stair small { color: var(--muted); font-size: 11px; line-height: 16px; }
 .sd-stair .sd-today { color: var(--ink); font-weight: 600; }
 
@@ -61,16 +62,17 @@
 .sd-bio > strong, .sd-bio > small { max-width: 100%; text-align: center; }
 .sd-bio > small { color: var(--muted); }
 .sd-bio-links { display: grid; gap: 8px; width: 100%; margin-top: 12px; }
-.sd-bio-link { display: flex; align-items: center; justify-content: center; gap: 4px; min-width: 0; height: var(--control); padding: 0 12px; border: 1px solid var(--stroke); border-radius: 16px; background: var(--surface); color: var(--ink); font-size: 12px; font-weight: 500; }
-.sd-bio-link em { flex: none; padding: 0 4px; border-radius: 4px; background: var(--accent-soft); color: var(--accent); font-size: 10px; font-style: normal; line-height: 16px; }
+.sd-bio-link { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 4px; min-width: 0; min-height: var(--control); padding: 6px 12px; border: 1px solid var(--stroke); border-radius: 16px; background: var(--surface); color: var(--ink); font-size: 12px; font-weight: 500; }
+.sd-bio-link em { flex: none; max-width: 100%; padding: 0 4px; border-radius: 4px; background: var(--accent-soft); color: var(--accent); font-size: 10px; font-style: normal; line-height: 16px; }
 .sd-bio .ns-empty { padding: 16px 0; }
 
 /* phone settings */
 .sd-hostport { display: grid; grid-template-columns: minmax(0, 1fr) 96px; gap: 8px; }
 .sd-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+.btn.switch.sd-unknown::after { transform: translateX(6px); }
 
 /* phone silhouette with battery and temperature bars */
-.sd-phone-row { display: flex; align-items: stretch; gap: 24px; min-width: 0; }
+.sd-phone-row { display: flex; align-items: stretch; gap: clamp(12px, 1.4vw, 24px); min-width: 0; }
 .sd-phone { position: relative; flex: none; height: 360px; max-height: 380px; aspect-ratio: 9 / 19.5; padding: 6px; border-radius: 28px; background: var(--stroke); }
 .sd-screen { width: 100%; height: 100%; overflow: hidden; border-radius: 22px; background: var(--canvas); }
 .sd-screen img { display: block; width: 100%; height: 100%; object-fit: cover; }
@@ -78,7 +80,7 @@
 .sd-notch { position: absolute; top: 12px; left: 50%; width: 40px; height: 10px; margin-left: -20px; border-radius: 5px; background: var(--stroke); }
 .sd-gauge { display: grid; grid-template-rows: auto minmax(0, 1fr) auto; justify-items: start; gap: 8px; width: 64px; }
 .sd-gauge > b { font-size: 16px; line-height: 24px; white-space: nowrap; }
-.sd-gauge > small { color: var(--muted); font-size: 12px; white-space: nowrap; }
+.sd-gauge > small { color: var(--muted); font-size: 11px; white-space: nowrap; }
 .sd-gauge-track { position: relative; width: 24px; border: 1px solid var(--line); border-radius: 4px; background: var(--soft); }
 .sd-gauge-fill { position: absolute; right: 0; bottom: 0; left: 0; border-radius: 3px; background: var(--stroke); }
 .sd-gauge-limit { position: absolute; right: -4px; left: -4px; height: 2px; margin-bottom: -1px; border-radius: 1px; background: var(--ink); }
@@ -91,7 +93,15 @@
 .sd-gauge > b.bad { color: var(--red); }
 
 /* proxy route: Телефон → ПК → upstream → geo */
-.sd-route { display: grid; justify-items: start; gap: 8px; min-width: 0; }
+.sd-route { display: grid; grid-template-columns: minmax(0, 1fr); justify-items: start; gap: 8px; min-width: 0; }
+.sd-bio { justify-self: center; max-height: 336px; overflow-y: auto; }
+.sd-week { width: 100%; max-width: none; }
+.sd-screen img { object-fit: contain; }
+@media (max-height: 850px) {
+  .sd-phone { height: 300px; }
+  .sd-stair-area { height: 64px; }
+  .sd-bio { max-height: 270px; padding-block: 14px; }
+}
 .sd-route-svg { display: block; width: 100%; max-width: 520px; height: auto; }
 .sd-hop rect { fill: var(--surface); stroke: var(--stroke); }
 .sd-hop.on rect { fill: var(--flow-soft); stroke: var(--flow); }

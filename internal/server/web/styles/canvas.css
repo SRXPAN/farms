@@ -15,8 +15,8 @@
 .world.gliding { transition: transform .24s ease-out; }
 .wires { position: absolute; top: 0; left: 0; overflow: visible; pointer-events: none; }
 .wire path { fill: none; }
-.wire-base { stroke: var(--wire); stroke-width: 1.5; }
-.wire.ghost .wire-base { stroke-dasharray: 4 4; opacity: .7; }
+.wire-base { stroke: var(--wire); stroke-width: 2; }
+.wire.ghost .wire-base { stroke-dasharray: 5 5; }
 .wire.loop .wire-base { stroke-dasharray: 4 4; }
 .wire.near .wire-base { stroke: var(--muted); }
 .wire.error .wire-base { stroke: var(--wire-bad); stroke-width: 2; }
@@ -33,24 +33,68 @@
   left: 0;
   overflow: hidden;
   border: 1px solid var(--line);
-  border-radius: var(--card);
-  background: color-mix(in srgb, var(--surface) 45%, transparent);
+  border-radius: 14px;
+  background: color-mix(in srgb, var(--surface) 38%, transparent);
 }
 .swimlane-head {
   position: absolute;
-  top: 16px;
-  left: 16px;
+  top: 14px;
+  left: 22px;
   overflow: hidden;
-  color: var(--muted);
-  font-size: 12px;
+  color: var(--body);
+  font-size: 17px;
   font-weight: 600;
-  line-height: 16px;
-  letter-spacing: .04em;
-  text-transform: uppercase;
+  line-height: 26px;
   white-space: nowrap;
   text-overflow: ellipsis;
 }
-.swimlane-head b { color: inherit; opacity: .64; }
+.swimlane-head b {
+  display: inline-block;
+  min-width: 26px;
+  margin-right: 4px;
+  border-radius: 7px;
+  background: var(--flow-soft);
+  color: var(--flow);
+  font-size: 15px;
+  text-align: center;
+  vertical-align: 1px;
+}
+/* Leave the compact cards legible at the default 70–80% fit. */
+.world .node { width: 208px; height: 80px; gap: 10px; border-radius: 11px; }
+.world .node-icon { width: 34px; height: 34px; border-radius: 8px; }
+.world .node-text { gap: 3px; }
+.world .node-text strong { font-size: 16px; line-height: 21px; }
+.world .node-line { font-size: 14px; }
+.world .node > .dot { position: absolute; right: 10px; top: 10px; margin: 0; }
+.world .node:not(.stage):not(.ghost) strong { margin-right: 10px; }
+.world .topic .node-text strong {
+  display: -webkit-box;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+}
+.world .node.stage {
+  width: 152px;
+  height: 112px;
+  flex-direction: column;
+  align-items: flex-start;
+  padding: 12px 15px;
+  gap: 8px;
+}
+.world .stage .node-text { width: 100%; }
+.world .stage .node-text strong { font-size: 17px; }
+.world .stage .node-icon, .world .topic .node-icon { background: var(--accent-soft); color: var(--focus); }
+.world .stage.working .node-icon, .world .feed .node-icon { background: var(--flow-soft); color: var(--flow); }
+.world .stage.failed .node-icon { background: var(--red-soft); color: var(--red); }
+.world .node.ghost { border-color: var(--wire); gap: 6px; }
+.world .node.ghost .node-icon { width: 22px; color: var(--flow); }
+.world .node.ghost strong { white-space: normal; color: var(--body); }
+.world .node.ghost:is(:hover, :focus-visible) { border-color: var(--flow); background: var(--flow-soft); }
+.world .node-gear.btn { top: -12px; right: 25px; color: var(--ink); }
+.world .node-gear.btn:hover { background: var(--accent-soft); color: var(--focus); }
+.world .node:has(.node-gear:hover) { border-color: var(--focus); }
+.world .track-mark { width: 20px; height: 20px; top: -11px; right: -11px; }
 .canvas-controls, .chip, .guide {
   display: flex;
   align-items: center;
@@ -66,10 +110,11 @@
 .canvas-top { top: 16px; left: 16px; display: flex; flex-wrap: wrap; gap: 8px; max-width: calc(100% - 32px); }
 .chip { gap: 8px; min-width: 0; max-width: 100%; height: var(--control); padding: 0 12px; color: var(--ink); font-weight: 500; white-space: nowrap; }
 .chip:hover { background: var(--soft); }
+.tracker { border-radius: 18px; }
 .tracker.has-thumb { padding-left: 4px; }
 .tracker strong { min-width: 0; max-width: 128px; font-weight: 600; }
 .tracker > span.ellipsis { min-width: 0; color: var(--muted); }
-.tracker-thumb { flex: none; width: 24px; height: 24px; border-radius: 4px; object-fit: cover; }
+.tracker-thumb { flex: none; width: 24px; height: 24px; border-radius: 50%; object-fit: cover; }
 span.tracker-thumb { display: grid; place-items: center; color: var(--muted); }
 .dot.flow { background: var(--flow); }
 .guide { left: 50%; bottom: 16px; gap: 4px; padding: 4px; transform: translateX(-50%); }

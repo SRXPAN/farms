@@ -106,7 +106,12 @@ func (s *Server) pollFeeds(w http.ResponseWriter, r *http.Request) {
 	var body struct {
 		AutoDraft bool `json:"auto_draft"`
 	}
-	_ = decodeJSON(r, &body)
+	if r.ContentLength != 0 {
+		if err := decodeJSON(r, &body); err != nil {
+			writeErr(w, http.StatusBadRequest, err)
+			return
+		}
+	}
 	p := &feeds.Poller{}
 	rep, err := p.PollAll(r.Context(), s.opts.Store, true, body.AutoDraft)
 	if err != nil {

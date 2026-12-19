@@ -95,7 +95,7 @@
     }
     if (!mine.length) out.push(ghost('add:channel', 'channel', 'Додати канал', () => FW.accountForm()));
     // Only a farm without any phone is invited to connect one, whatever brand is on screen.
-    if (!devices().length) out.push(ghost('add:phone', 'channel', 'Додати телефон', scanPhones));
+    if (!devices().length) out.push(ghost('add:phone', 'channel', 'Підключити телефон', scanPhones));
     return out;
   }
 

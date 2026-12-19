@@ -7,7 +7,7 @@
   const renderers = new Map();
   const BRAND_WIDE = new Set(['sources', 'scout', 'script', 'voice', 'render', 'qc']);
 
-  // renderer: { title, icon, input(ctx), settings(ctx), output(ctx), update?(ctx, key), test?: false }
+  // renderer: { title, icon, input(ctx), settings(ctx), output(ctx), update?(ctx, key), valid?(ctx), test?: false }
   FW.registerNodeStudio = (type, renderer) => renderers.set(type, renderer);
 
   // Which studio a canvas card opens, with the parameters of its request.
@@ -44,6 +44,8 @@
       }
       active.panel.close();
     }
+    // Close the overlay left by the first click, so the next card is reachable on return.
+    FW.closeInspector?.();
     const r = renderers.get(target.type);
     const panel = FW.drawer(r.title, 'node-studio');
     const ctx = makeContext(panel, r, { ...target, ...extra });
@@ -79,6 +81,9 @@
       panel, renderer: r, target, node: null, draft: {}, saved: {}, test: null, dirty: false, cleanups: [], kit: FW.studioKit,
       data: {}, version: 0, saving: false,
       get caps() { return ctx.node?.capabilities || {}; },
+      get input() { return ctx.node?.input || {}; },
+      get valid() { return r.valid?.(ctx) !== false; },
+      get output() { return ctx.node?.output || {}; },
       get brand() { return (ctx.node?.brands || []).find(b => b.id === ctx.node.brand_id) || null; },
       cleanup: fn => ctx.cleanups.push(fn),
       // Draft change: the result column redraws (or the renderer patches it in place).
@@ -89,7 +94,8 @@
         ctx.test = null;
         ctx.draft[key] = value;
         ctx.dirty = JSON.stringify(ctx.draft) !== JSON.stringify(ctx.saved);
-        if (r.update && !oldTest) r.update(ctx, key); else drawColumn(ctx, 'output');
+        if (r.update) r.update(ctx, key);
+        if (!r.update || oldTest) drawColumn(ctx, 'output');
         paintFoot(ctx);
       },
       changes() {
@@ -115,7 +121,12 @@
       },
       async save() {
         const settings = ctx.changes();
-        if (!Object.keys(settings).length || ctx.saving) return;
+        if (!Object.keys(settings).length || ctx.saving || !ctx.valid) return;
+        if (ctx.test?.running) {
+          ctx.test = null;
+          drawColumn(ctx, 'output');
+          paintFoot(ctx);
+        }
         ctx.version++;
         ctx.saving = true;
         panel.body.inert = true;
@@ -136,7 +147,7 @@
         }
       },
       async runTest(extra = {}) {
-        if (ctx.test?.running || ctx.saving) return;
+        if (ctx.test?.running || ctx.saving || !ctx.valid) return;
         const ticket = ++ctx.version;
         ctx.test = { running: true };
         drawColumn(ctx, 'output');
@@ -183,7 +194,7 @@
       { 'aria-label': 'Бренд', class: 'ns-brand' });
     if (picker) picker.onchange = async () => {
       if (ctx.dirty && !await FW.confirm('Змінити бренд без збереження?', '', 'Змінити', true)) { picker.value = node.brand_id; return; }
-      ctx.reload({ brand: picker.value, topic: '', variant: '' });
+      ctx.reload({ brand: picker.value, topic: '', variant: '', feed: '', donor: '' });
     };
     title.replaceChildren(...[el('span', { class: 'node-icon' }, icon(r.icon || 'sliders', 18)), el('span', { class: 'ellipsis' }, r.title),
       !picker && ctx.brand && el('small', { class: 'ellipsis' }, ctx.brand.name), picker].filter(Boolean));
@@ -219,13 +230,20 @@
     const set = body.querySelector('[data-column="settings"] .ns-col-foot');
     const out = body.querySelector('[data-column="output"] .ns-col-foot');
     if (!set || !out) return;
-    const reset = FW.btn('Скинути', () => { ctx.version++; ctx.test = null; ctx.draft = structuredClone(ctx.saved); ctx.dirty = false; drawColumn(ctx, 'settings'); drawColumn(ctx, 'output'); paintFoot(ctx); },
+    const reset = FW.btn('Скинути', () => {
+      ctx.version++;
+      ctx.test = null;
+      ctx.preview = null;
+      ctx.draft = structuredClone(ctx.saved);
+      ctx.dirty = false;
+      draw(ctx);
+    },
       'reset', 'ghost', { disabled: !ctx.dirty });
-    const save = FW.btn('Зберегти', () => ctx.save(), 'check', 'primary', { disabled: !ctx.dirty });
+    const save = FW.btn('Зберегти', () => ctx.save(), 'check', 'primary', { disabled: !ctx.dirty || !ctx.valid });
     set.replaceChildren(ctx.dirty ? el('small', { class: 'ns-dirty' }, el('i', { class: 'dot warn' }), 'Не збережено') : el('small', {}, 'Збережено'), reset, save);
     const running = ctx.test?.running;
     out.replaceChildren(ctx.test && !running ? FW.pill(ctx.test.ok ? 'Тест пройдено' : 'Є проблеми', ctx.test.ok ? 'ok' : 'bad') : el('span'),
-      ctx.renderer.test === false ? '' : FW.btn(running ? 'Тест…' : 'Тест цієї ноди', () => ctx.runTest(), 'play', '', { disabled: Boolean(running), 'aria-busy': running ? 'true' : null }));
+      ctx.renderer.test === false ? '' : FW.btn(running ? 'Тест…' : 'Тест цієї ноди', () => ctx.runTest(), 'play', '', { disabled: Boolean(running) || !ctx.valid, 'aria-busy': running ? 'true' : null }));
   }
 
   FW.studioActive = () => active;

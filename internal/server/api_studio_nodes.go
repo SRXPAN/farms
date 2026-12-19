@@ -204,6 +204,7 @@ type storyView struct {
 	Status     string       `json:"status"`
 	Angle      string       `json:"angle"`
 	Hook       string       `json:"hook"`
+	HookDuration int64      `json:"hook_duration_ms,omitempty"`
 	Caption    string       `json:"caption"`
 	Hashtags   []string     `json:"hashtags"`
 	Scenes     []storyScene `json:"scenes"`
@@ -246,10 +247,15 @@ func (s *Server) studioScript(ctx context.Context, sc studioScope, out *studioNo
 	out.Settings = map[string]any{"target_duration_preset": policy.Preset, "cta_rotation_mode": policy.CTA,
 		"auto_approve_policy": policy.Approve, "script_engine": st.ScriptEngine}
 	cfg, _ := s.loadConfig()
-	local, hybrid := cfg.LocalLLM()
+	local, _ := cfg.LocalLLM()
 	primary := cfg.PrimaryLLM()
-	out.Caps = map[string]any{"local": hybrid && local.BaseURL != "", "local_model": local.Model, "cloud": !primary.IsLocal() && strings.TrimSpace(primary.APIKey) != "",
-		"cloud_model": primary.Model, "provider": primary.Provider, "routing": cfg.LLMRoutingMode}
+	cloudModel := primary.Model
+	if primary.IsLocal() {
+		local, cloudModel = primary, ""
+	}
+	out.Caps = map[string]any{"local": local.BaseURL != "" && local.Model != "", "local_model": local.Model,
+		"cloud": cloudModel != "" && strings.TrimSpace(primary.APIKey) != "", "cloud_model": cloudModel,
+		"primary_model": primary.Model, "provider": primary.Provider, "routing": cfg.LLMRoutingMode}
 	presets := []presetView{}
 	for _, id := range []string{monetize.Short40, monetize.Rewards70} {
 		p := monetize.PresetFor(id)
@@ -284,6 +290,9 @@ func (s *Server) parseStory(ctx context.Context, v db.VariantView) storyView {
 	_ = json.Unmarshal([]byte(v.ScriptJSON), &raw)
 	out := storyView{VariantID: v.ID, Status: v.Status, Angle: raw.Angle, Hook: raw.Hook, Caption: raw.Caption, Hashtags: raw.Hashtags,
 		Model: raw.Model, Preset: v.DurationPreset, CTAApplied: v.CTAApplied, Offer: v.OfferURL, Scenes: []storyScene{}}
+	if raw.Hook != "" && deref(v.VideoPath) != "" {
+		out.HookDuration = s.hookDuration(deref(v.VideoPath))
+	}
 	for i, sc := range raw.Scenes {
 		row := storyScene{Text: sc.Narration, Mood: sc.Mood, Words: len(strings.Fields(sc.Narration))}
 		if i < len(raw.ShotIDs) && raw.ShotIDs[i] != "" {

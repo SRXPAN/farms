@@ -69,7 +69,8 @@
     const host = el('div', { class: 'ns-cards', role: 'radiogroup', 'aria-label': label });
     if (columns) host.style.setProperty('--cols', columns);
     host.append(...cards.map(c => {
-      const input = el('input', { type: 'radio', name, value: c.value, checked: c.value === value, disabled: Boolean(c.disabled) });
+      const input = el('input', { type: 'radio', name, value: c.value, checked: c.value === value,
+        'aria-label': c.title, disabled: Boolean(c.disabled) });
       input.addEventListener('change', () => onChange?.(c.value));
       return el('label', { class: 'ns-card' + (c.disabled ? ' off' : ''), title: c.hint || null }, input,
         c.glyph && el('span', { class: 'ns-card-icon' }, icon(c.glyph, 20)),
@@ -116,7 +117,7 @@
 
   // mm:ss.s for timelines.
   K.time = ms => {
-    const s = Math.max(0, ms) / 1000;
+    const s = Math.round(Math.max(0, ms) / 100) / 10;
     return Math.floor(s / 60) + ':' + (s % 60).toFixed(1).padStart(4, '0');
   };
   K.pct = v => (v > 0 ? '+' : '') + v + '%';

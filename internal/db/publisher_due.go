@@ -108,7 +108,7 @@ GROUP BY account_id`)
 }
 
 // RecentPublishedTimestamps returns all published_at UTC timestamps since cutoff grouped by account
-// so publisher can compute per-timezone PostedToday counts in memory with zero N+1 queries.
+// so publisher can count per-timezone posts of the day in memory with zero N+1 queries.
 func (s *Store) RecentPublishedTimestamps(ctx context.Context, since time.Time) (map[string][]time.Time, error) {
 	rows, err := s.reader.QueryContext(ctx, `
 SELECT account_id, published_at

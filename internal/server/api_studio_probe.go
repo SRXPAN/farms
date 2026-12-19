@@ -143,6 +143,8 @@ func (s *Server) testFeeds(ctx context.Context, sc studioScope, fields map[strin
 	}
 	samples := map[string][]string{}
 	poller := &feeds.Poller{}
+	ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
+	defer cancel()
 	for _, f := range all {
 		enabled := f.Status == "ACTIVE"
 		if sw := draft[f.ID]; sw.Active != nil {
@@ -290,7 +292,7 @@ func (s *Server) testChannel(ctx context.Context, sc studioScope, fields map[str
 	}
 	now := time.Now()
 	wp := orchestrator.EffectiveWarmup(a.AccountStatus, a.WarmupStartedAt, a.WarmupDays, max(1, limits.MaxPostsPerDay), now)
-	status := map[string]string{"ACTIVE": "Активний", "WARMING_UP": "Прогрів", "COOLDOWN": "Пауза Shield", "NEW": "Новий",
+	status := map[string]string{"ACTIVE": "Активний", "WARMING_UP": "Прогрів", "COOLDOWN": "Пауза захисту", "NEW": "Новий",
 		"NEEDS_HUMAN": "Потрібна дія", "BANNED": "Заблоковано"}[a.AccountStatus]
 	out.add("Статус", wp.Allowed, cmp.Or(status, a.AccountStatus))
 	if !wp.Allowed {

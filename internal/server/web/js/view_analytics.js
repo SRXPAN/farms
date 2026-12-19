@@ -71,7 +71,7 @@
   }
 
   FW.views.analytics = async sub => {
-    const nav = FW.subnav('analytics', sub, [['', 'Огляд'], ['money', 'Гроші'], ['health', 'Shield'], ['reply', 'Відповіді']]);
+    const nav = FW.subnav('analytics', sub, [['', 'Огляд'], ['money', 'Гроші'], ['health', 'Захист'], ['reply', 'Відповіді']]);
     if (sub === 'reply') return { nav, body: reply() };
     if (sub === 'money') return { nav, ...await FW.moneyPage() };
     const tools = [btn('Оновити', () => send('metrics/collect', {}, 'Збір метрик запущено'), 'refresh')];

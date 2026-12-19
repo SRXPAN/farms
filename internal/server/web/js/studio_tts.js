@@ -16,11 +16,11 @@
     return tick;
   }));
   // A time ruler with 4–6 ticks over ms milliseconds.
-  M.ruler = ms => {
+  M.ruler = (ms, compact = false) => {
     const span = Math.max(1, ms);
-    const step = [500, 1000, 2000, 2500, 3000, 5000, 10000, 15000, 20000, 30000, 60000, 120000].find(s => span / s >= 3 && span / s < 6) || span / 4;
+    const step = compact ? span / 2 : [500, 1000, 2000, 2500, 3000, 5000, 10000, 15000, 20000, 30000, 60000, 120000].find(s => span / s >= 3 && span / s < 6) || span / 4;
     const marks = [];
-    for (let t = 0; t <= span + 1; t += step) marks.push([t, K.time(t).replace(/\.0$/, '')]);
+    for (let t = 0; t <= span + 0.01; t += step) marks.push([t, K.time(t).replace(/\.0$/, '')]);
     return M.ticks(marks, 0, span);
   };
   M.sec = ms => (Math.max(0, ms || 0) / 1000).toLocaleString('uk-UA', { maximumFractionDigits: 1 }) + ' с';
@@ -28,6 +28,18 @@
   // A stroke glyph in the style of FW.icon for shapes the icon set does not have.
   M.glyph = (d, size = 16) => svg('svg', { viewBox: '0 0 24 24', width: size, height: size, 'aria-hidden': 'true', class: 'icon', fill: 'none',
     stroke: 'currentColor', 'stroke-width': 1.75, 'stroke-linecap': 'round', 'stroke-linejoin': 'round' }, svg('path', { d }));
+
+  // Use only measured peaks. The optional mapping leaves room for removed intervals.
+  M.bars = (peaks, position = f => f) => {
+    const top = Math.max(0.2, ...peaks);
+    if (!peaks.length) return '';
+    const width = Math.min(6, 0.7 * 960 / peaks.length).toFixed(2);
+    return peaks.map((p, i) => {
+      const h = Math.max(1, p / top * 88);
+      const x = position(i / peaks.length) * 960;
+      return `M${x.toFixed(2)} ${((96 - h) / 2).toFixed(1)}h${width}v${h.toFixed(1)}h-${width}Z`;
+    }).join('');
+  };
 
   const PROVIDER = { auto: 'Авто', local: 'Локально', edge: 'Edge' };
   const ENGINES = [['kokoro', 'Kokoro', 'bolt'], ['edge', 'Edge', 'chain'], ['piper', 'Piper', 'mic']];
@@ -43,21 +55,24 @@
     const lines = data.last ? narration(data.last.variant_id) : [];
     const words = lines.join(' ').split(/\s+/).filter(Boolean).length;
     const voice = caps.voice || data.last?.voice || '';
+    let language = caps.language || '—';
+    try { language = new Intl.DisplayNames('uk', { type: 'language' }).of(language.replace('_', '-')) || language; }
+    catch { /* Older browsers use the language tag. */ }
     return [
       K.group('Текст', lines.length ? el('p', { class: 'sm-narr', title: lines.join('\n') }, lines.join(' ')) : K.empty('Ще немає тексту'),
         lines.length > 0 && K.stats(K.stat('Слів', words), K.stat('Сцен', lines.length))),
-      K.group('Голос бренду', box('sm-chips', M.chip(caps.language || '—', 'Мова'), M.chip(voice || 'Типовий', 'Голос', 'mono'))),
+      K.group('Голос бренду', box('sm-chips', M.chip(language, 'Мова'), M.chip(voice || 'Типовий', 'Голос', 'mono'))),
       data.sample && K.group('Семпл', el('p', { class: 'sm-sample', title: data.sample }, data.sample))
     ];
   }
 
   function settings(ctx) {
     const d = ctx.draft, eng = ctx.caps.engines || {};
-    const cards = [{ value: '', title: 'Як у .env', note: PROVIDER[ctx.caps.provider] || ctx.caps.provider || '—', glyph: 'settings' },
+    const cards = [{ value: '', title: 'Типовий', note: PROVIDER[ctx.caps.provider] || 'Авто', glyph: 'settings' },
       ...ENGINES.map(([value, title, glyph]) => ({ value, title, glyph, note: eng[value]?.note || '—', disabled: !eng[value]?.ok, hint: eng[value]?.ok ? null : eng[value]?.note || null }))];
     for (const c of cards) {
       c.badge = el('button', { type: 'button', class: 'btn small sm-listen', disabled: Boolean(c.disabled), 'aria-label': 'Прослухати · ' + c.title,
-        onclick: e => FW.busy(e.currentTarget, () => listen(ctx, c.value)) }, icon('play', 14), 'Прослухати');
+        onclick: e => { e.preventDefault(); return FW.busy(e.currentTarget, () => listen(ctx, c.value)); } }, icon('play', 14), 'Прослухати');
     }
     const pause = K.slider({ label: 'Поріг тиші', value: d.vad_pause_ms, min: 200, max: 500, step: 10, format: v => v + ' мс', disabled: !d.vad_trim,
       onInput: v => ctx.set('vad_pause_ms', v), marks: ['200', '350', '500 мс'] });
@@ -68,68 +83,84 @@
       pause.classList.toggle('sm-off', !on);
     };
     return [
-      K.group('Голос', K.choices('Голос', cards, d.tts_engine, v => ctx.set('tts_engine', v), { columns: 2 })),
+      K.group('Рушій озвучення', K.choices('Рушій озвучення', cards, d.tts_engine, v => ctx.set('tts_engine', v), { columns: 2 })),
       K.group('Мовлення',
         K.slider({ label: 'Темп', value: d.voice_rate_pct, min: -20, max: 20, format: K.pct, onInput: v => ctx.set('voice_rate_pct', v), marks: ['−20%', '0', '+20%'] }),
-        K.toggle('Різати паузи', d.vad_trim, trim), pause)
+        K.toggle('Скорочувати паузи', d.vad_trim, trim, { hint: 'VAD' }), pause)
     ];
   }
 
   // Speaks the sample with the settings on screen and the engine of one card.
   async function listen(ctx, engine) {
     const d = ctx.draft, brand = ctx.node.brand_id;
-    ctx.smWait = true;
+    const request = ctx.smWait = { node: ctx.node, version: ctx.version };
+    const current = () => ctx.smWait === request && ctx.version === request.version && ctx.node === request.node && ctx.panel.dialog.open;
     ctx.redraw('output');
     try {
       const reply = await FW.send('studio/tts-preview', { brand_id: brand, tts_engine: engine, voice_rate_pct: d.voice_rate_pct, vad_pause_ms: d.vad_pause_ms, vad_trim: d.vad_trim });
-      if (ctx.node.brand_id === brand) Object.assign(ctx, { preview: reply, smBrand: brand, smPlay: true });
+      if (current()) Object.assign(ctx, { preview: reply, smBrand: brand, smPlay: true });
+    } catch (error) {
+      if (current()) throw error;
     } finally {
-      ctx.smWait = false;
-      if (ctx.panel.dialog.open) ctx.redraw('output');
+      if (ctx.smWait === request) {
+        const redraw = current();
+        ctx.smWait = null;
+        if (redraw) ctx.redraw('output');
+      }
     }
   }
 
   function output(ctx) {
     ctx.smStop?.();
+    if (ctx.smWait?.node !== ctx.node || ctx.smWait?.version !== ctx.version) ctx.smWait = null;
     const t = ctx.test?.data;
     if (t?.audio && t !== ctx.smSeen) Object.assign(ctx, { smSeen: t, preview: t, smBrand: ctx.node.brand_id });
     if (ctx.preview && ctx.smBrand !== ctx.node.brand_id) ctx.preview = null;
     const cur = ctx.preview || ctx.data.last;
     const wait = ctx.smWait && box('ns-test running', el('i', { class: 'dot blue pulse' }), el('span', {}, 'Синтез семпла'));
-    if (!cur) return [K.testResult(ctx), wait || K.empty('Ще немає озвучки', FW.btn('Прослухати', () => listen(ctx, ctx.draft.tts_engine), 'play'))];
-    return [K.testResult(ctx), wait, view(ctx, cur, cur === ctx.preview)];
+    if (wait) return [K.testResult(ctx), wait];
+    if (!cur) return [K.testResult(ctx), K.empty('Ще немає озвучки', FW.btn('Прослухати', () => listen(ctx, ctx.draft.tts_engine), 'play'))];
+    return [K.testResult(ctx), view(ctx, cur, cur === ctx.preview)];
   }
 
   function view(ctx, cur, sample) {
-    const ms = cur.duration_ms || 0, cuts = cur.vad_cuts || [];
+    const ms = cur.duration_ms || 0;
+    if (!cur.audio || ms <= 0) return K.empty('Немає запису для відтворення');
+    const cuts = (cur.vad_cuts || []).filter(([at, cut]) => at >= 0 && at <= ms && cut > 0).sort((a, b) => a[0] - b[0]);
     const trimmed = cur.trimmed_ms ?? cuts.reduce((sum, c) => sum + c[1], 0);
-    const player = wave(ctx, cur, ms, sample);
+    const player = wave(ctx, cur, ms, sample, cuts);
+    const engine = cur.engine === 'edge-tts' ? 'Edge' : ENGINES.find(([key]) => cur.engine === key)?.[1] || FW.human(cur.engine);
     const spare = cur.fallbacks?.length > 0 && K.note('Резервний рушій', 'warn');
-    if (spare) spare.title = cur.fallbacks.join('\n');
+    if (spare) spare.title = cur.fallbacks.map(FW.human).join('\n');
     return box('sm-voice-out',
       box('sm-wave-head', FW.pill(sample ? 'Семпл' : 'Останнє відео', sample ? 'blue' : ''),
-        el('small', { class: 'ellipsis', title: cur.voice || null }, [cur.engine, cur.voice].filter(Boolean).join(' · ')), player.transport),
-      K.stats(K.stat('Довжина', M.sec(ms)), K.stat('Вирізано', M.sec(trimmed)), K.stat('Пауз', cuts.length)),
+        el('small', { class: 'ellipsis', title: cur.voice || null }, [engine, cur.voice].filter(Boolean).join(' · ')), player.transport),
+      K.stats(K.stat('Довжина', M.sec(ms)), K.stat('Вирізано', trimmed > 0 && trimmed < 1000 ? trimmed + ' мс' : M.sec(trimmed)), K.stat('Пауз', cuts.length)),
       player.node, spare);
   }
 
   // Mirrored bars from the centre line; the played part turns teal through a clip rectangle that
   // follows the audio clock. Red zones mark where the VAD removed a pause.
-  function wave(ctx, cur, ms, sample) {
-    const peaks = cur.peaks || [];
-    const W = Math.max(2, peaks.length * 2), H = 96, mid = H / 2, span = ms || 1;
-    const top = Math.max(0.2, ...peaks);
-    let d = '';
-    peaks.forEach((p, i) => {
-      const h = Math.max(1, p / top * (H - 8));
-      d += `M${i * 2} ${(mid - h / 2).toFixed(1)}h1.4v${h.toFixed(1)}h-1.4Z`;
-    });
+  function wave(ctx, cur, ms, sample, cuts) {
+    // The adapter reports [splice on the shortened recording, removed length].
+    // Recover the source scale so the removed time never covers spoken waveform bars.
+    const W = 960, H = 96, mid = H / 2, span = ms;
+    const source = t => cuts.reduce((v, [at, cut]) => v + (t >= at ? cut : 0), t);
+    const playback = t => cuts.reduce((v, [at, cut]) => v - Math.min(cut, Math.max(0, v - at)), t);
+    const original = source(ms);
+    const d = M.bars(cur.peaks || [], f => source(f * ms) / original);
     const clipId = 'sm-clip-' + (++seq);
     const played = svg('rect', { x: 0, y: 0, width: 0, height: H });
     const head = svg('line', { class: 'sm-head', x1: 0, x2: 0, y1: 0, y2: H });
-    const zones = (cur.vad_cuts || []).map(([at, cut]) => svg('rect', { class: 'sm-cut', x: (at / span * W).toFixed(1), y: 0,
-      width: Math.max(2, cut / span * W).toFixed(1), height: H }, svg('title', {}, K.time(at) + ' · −' + cut + ' мс')));
-    const graph = svg('svg', { class: 'sm-wave', viewBox: `0 0 ${W} ${H}`, preserveAspectRatio: 'none', role: 'img', tabindex: 0,
+    let removed = 0;
+    const zones = cuts.map(([at, cut]) => {
+      const start = at + removed;
+      removed += cut;
+      return svg('rect', { class: 'sm-cut', x: start / original * W, y: 0, width: cut / original * W, height: H },
+        svg('title', {}, K.time(start) + '–' + K.time(start + cut) + ' · −' + cut + ' мс'));
+    });
+    const graph = svg('svg', { class: 'sm-wave', viewBox: `0 0 ${W} ${H}`, preserveAspectRatio: 'none', role: 'slider', tabindex: 0,
+      'aria-valuemin': 0, 'aria-valuemax': ms, 'aria-valuenow': 0,
       'aria-label': 'Хвиля озвучки' }, svg('defs', {}, svg('clipPath', { id: clipId }, played)), ...zones,
     svg('line', { class: 'sm-mid', x1: 0, x2: W, y1: mid, y2: mid }), svg('path', { class: 'sm-bars', d }),
     svg('path', { class: 'sm-bars played', d, 'clip-path': `url(#${clipId})` }), head);
@@ -140,7 +171,10 @@
     const button = el('button', { type: 'button', class: 'btn small icon-only', 'aria-label': 'Відтворити', title: 'Відтворити' }, icon('play', 16));
     let raf = 0;
     const paint = () => {
-      const x = Math.min(1, audio.currentTime / total()) * W;
+      const current = Math.min(1, audio.currentTime / total()) * ms;
+      const x = source(current) / original * W;
+      graph.setAttribute('aria-valuenow', Math.round(current));
+      graph.setAttribute('aria-valuetext', K.time(current));
       played.setAttribute('width', x);
       head.setAttribute('x1', x);
       head.setAttribute('x2', x);
@@ -148,22 +182,39 @@
     };
     const loop = () => { paint(); raf = audio.paused ? 0 : requestAnimationFrame(loop); };
     const glyph = (name, title) => { button.replaceChildren(icon(name, 16)); button.title = title; button.setAttribute('aria-label', title); };
-    const toggle = () => audio.paused ? audio.play().catch(() => FW.toast('Аудіо не відтворено', 'bad')) : audio.pause();
+    const toggle = () => audio.paused ? audio.play().catch(error => {
+      if (error.name !== 'AbortError' && graph.isConnected) FW.toast('Аудіо не відтворено', 'bad');
+    }) : audio.pause();
     const seek = f => { audio.currentTime = Math.max(0, Math.min(1, f)) * total(); paint(); };
     audio.addEventListener('play', () => { glyph('pause', 'Пауза'); cancelAnimationFrame(raf); raf = requestAnimationFrame(loop); });
     audio.addEventListener('pause', () => { glyph('play', 'Відтворити'); cancelAnimationFrame(raf); paint(); });
+    audio.addEventListener('loadedmetadata', paint);
+    audio.addEventListener('seeked', paint);
     button.addEventListener('click', toggle);
-    graph.addEventListener('click', e => { const r = graph.getBoundingClientRect(); seek((e.clientX - r.left) / r.width); });
+    graph.addEventListener('click', e => { const r = graph.getBoundingClientRect(); if (r.width) seek(playback((e.clientX - r.left) / r.width * original) / ms); });
     graph.addEventListener('keydown', e => {
-      const step = { ArrowLeft: -2, ArrowRight: 2 }[e.key];
+      if (e.key === 'Home' || e.key === 'End') { e.preventDefault(); seek(e.key === 'Home' ? 0 : 1); }
+      const step = { ArrowLeft: -2, ArrowRight: 2, ArrowDown: -2, ArrowUp: 2 }[e.key];
       if (step) { e.preventDefault(); seek((audio.currentTime + step) / total()); }
       if (e.key === ' ' || e.key === 'Enter') { e.preventDefault(); toggle(); }
     });
-    ctx.smStop = () => { cancelAnimationFrame(raf); audio.pause(); };
+    ctx.smStop = () => {
+      cancelAnimationFrame(raf);
+      audio.pause();
+      audio.removeAttribute('src');
+      audio.load();
+      ctx.smStop = null;
+    };
     ctx.cleanup(() => cancelAnimationFrame(raf));
-    if (sample && ctx.smPlay) { ctx.smPlay = false; audio.play().catch(() => {}); }
-    return { node: box('sm-wave-box', graph, M.ruler(span)), transport: box('sm-transport', clock, button) };
+    if (sample && ctx.smPlay) { ctx.smPlay = false; toggle(); }
+    const note = cuts.length > 0 && K.note('Шкала до обрізання · червоним позначено паузи, які вирізав VAD');
+    return { node: box('sm-wave-box', graph, M.ruler(original), note), transport: box('sm-transport', clock, button) };
   }
 
-  FW.registerNodeStudio('voice', { title: 'Озвучка', icon: 'mic', input, settings, output, update: () => {} });
+  FW.registerNodeStudio('voice', { title: 'Озвучка', icon: 'mic', input, settings, output, update: ctx => {
+    if (ctx.smWait || ctx.preview) {
+      ctx.smWait = ctx.preview = null;
+      ctx.redraw('output');
+    }
+  } });
 })();

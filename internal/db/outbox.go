@@ -151,6 +151,11 @@ func (s *Store) ListAndroidPublications(ctx context.Context, status string) ([]P
 	return s.listPublications(ctx, status, "adb_android")
 }
 
+// ListMetaPublications returns publications routed through the official Instagram and Threads API.
+func (s *Store) ListMetaPublications(ctx context.Context, status string) ([]PublicationDetail, error) {
+	return s.listPublications(ctx, status, "official_api")
+}
+
 func (s *Store) listPublications(ctx context.Context, statusFilter, mode string) ([]PublicationDetail, error) {
 	q := `
 SELECT p.id, p.variant_id, p.account_id, p.platform, p.caption_text, p.commit_point_reached,
@@ -166,8 +171,10 @@ JOIN variants v ON v.id = p.variant_id
 JOIN brands b ON b.id = v.brand_id
 JOIN platform_accounts pa ON pa.id = p.account_id
 LEFT JOIN account_device_bindings adb ON adb.account_id = pa.id
-WHERE (CASE WHEN adb.device_id IS NOT NULL THEN 'adb_android' ELSE pa.publish_mode END) = ?
-  AND (adb.device_id IS NOT NULL OR pa.execution_mode='manual_outbox' OR pa.publish_mode='camoufox')`
+WHERE (CASE WHEN adb.device_id IS NOT NULL THEN 'adb_android'
+            WHEN pa.execution_mode='official_api' AND pa.platform IN ('instagram','threads') THEN 'official_api'
+            ELSE pa.publish_mode END) = ?1
+  AND (?1 = 'official_api' OR adb.device_id IS NOT NULL OR pa.execution_mode='manual_outbox' OR pa.publish_mode='camoufox')`
 	args := []any{mode}
 	if strings.TrimSpace(statusFilter) != "" {
 		q += " AND p.status = ?"

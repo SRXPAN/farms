@@ -18,7 +18,7 @@
   }
 
   FW.resetShield = async a => {
-    if (await FW.confirm('Зняти паузу Shield?', a.handle + ' знову публікуватиме за розкладом.', 'Зняти')) {
+    if (await FW.confirm('Зняти паузу захисту?', a.handle + ' знову публікуватиме за розкладом.', 'Зняти')) {
       await FW.act('accounts/' + a.id + '/reset-shield', {}, 'Паузу знято');
     }
   };
@@ -37,12 +37,12 @@
       return [queue([a]),
         a.last_error_screenshot && section('Знімок помилки', el('img', { class: 'shot-preview', loading: 'lazy', alt: 'Знімок помилки',
           src: '/media/publisher/' + encodeURIComponent(a.id) + '?t=' + encodeURIComponent(a.updated_at) })),
-        section('Параметри', FW.values({ Спосіб: FW.label(a.publish_mode), Сесія: a.publish_mode !== 'manual_outbox' && FW.label(a.session_status) || null,
+        section('Параметри', FW.values({ Спосіб: FW.label(a.publish_mode), Сесія: ['camoufox', 'adb_android'].includes(a.publish_mode) && FW.label(a.session_status) || null,
           Телефон: device && btn(device.label || device.model, () => FW.openNode('dev:' + device.id), null, 'link') || null,
           Видимість: a.publish_mode !== 'manual_outbox' && FW.label(a.default_visibility) || null, Ліміт: a.max_posts_per_day + '/день',
           Години: a.posting_window_start + '–' + a.posting_window_end, Заклик: FW.label(a.cta_mode), Проксі: a.proxy_env_key && 'Увімкнено',
           Прогрів: a.account_status === 'WARMING_UP' ? `День ${day} / ${days}` : null,
-          Shield: FW.shielded(a) ? 'Пауза до ' + FW.when(health.cooldown_until) : null })),
+          Захист: FW.shielded(a) ? 'Пауза до ' + FW.when(health.cooldown_until) : null })),
         section('', FW.accountActions(a))];
     }
   };

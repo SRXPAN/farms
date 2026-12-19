@@ -68,7 +68,7 @@ func probeOptionalAndroidTool(ctx context.Context, deps Deps, layout toolchain.L
 			return Check{
 				Name:     name,
 				Status:   StatusSKIP,
-				Detail:   "не встановлено (опціонально для Блоку 6B)",
+				Detail:   "не встановлено (опціонально, для Android)",
 				Required: false,
 			}
 		}

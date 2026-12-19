@@ -226,3 +226,25 @@ def test_pot_provider_url_injection_and_fallback(monkeypatch, tmp_path: Path) ->
     # Env fallback when payload has no pot_provider_url
     monkeypatch.setenv("YTDLP_POT_PROVIDER_URL", "http://localhost:4416")
     assert scout.resolve_pot_url({}) == "http://localhost:4416"
+
+
+def test_failed_vision_sheets_report_a_valid_error_code(monkeypatch, tmp_path: Path) -> None:
+    """An unknown code would raise ValidationError and replace the real reason."""
+    video = {"id": "v1", "title": "V1", "duration": 30.0, "url": "https://youtu.be/v1"}
+    monkeypatch.setattr(scout, "search_candidates", lambda *a, **k: ([video], ""))
+
+    def fake_download(url, dest, max_height, **k):
+        dest.write_bytes(b"raw")
+        return subprocess.CompletedProcess([url], 0)
+
+    def fake_cut_video(req, v, raw, shots_dir, thumbs_dir, next_n, seen_hashes=None, stats=None):
+        return [{"n": next_n, "file_path": str(shots_dir / "a.mp4"), "thumb_path": str(thumbs_dir / "a.jpg"),
+                 "duration_ms": 3000, "source_url": v["url"], "source_title": v["title"], "dhash": "", "phash": ""}]
+
+    monkeypatch.setattr(scout, "download_video_only", fake_download)
+    monkeypatch.setattr(adapter, "cut_video", fake_cut_video)
+    monkeypatch.setattr(shots, "build_sheet", lambda *a, **k: False)
+    res = adapter.process_request(adapter.AdapterRequest(
+        job_id="top_1", stage="ingestion", schema_version="1.1", workdir=str(tmp_path / "work"),
+        payload={"query": "GTA 6", "shots_dir": str(tmp_path / "shots")}))
+    assert not res.ok and res.error_code == "TRANSIENT_ERROR" and "Vision" in (res.error_reason or "")

@@ -208,6 +208,12 @@ func (s *Service) Publish(ctx context.Context, req PublishRequest) (PublishOutco
 		}
 	}()
 
+	if err := ensureProxy(ctx, root, adbBin, execFn, dev); err != nil {
+		reason := "Проксі телефону не застосовано: " + err.Error()
+		s.notify(ctx, "device:"+dev.Serial, fmt.Sprintf("PROXY · %s (%s)\n%s", dev.Label, dev.Serial, reason))
+		return deferred(reason, hardwareRetry)
+	}
+
 	payload := map[string]any{
 		"action":           "publish",
 		"serial":           dev.Serial,

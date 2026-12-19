@@ -70,6 +70,15 @@ func (p *PublisherSettings) Validate(platform string) error {
 			return errors.New("несумісні платформа, режим або видимість")
 		}
 		return nil
+	case "official_api":
+		if (platform != "instagram" && platform != "threads") || p.ProxyKey != "" || p.DeviceID != "" || p.AppPackage != "" {
+			return errors.New("official_api підтримує лише instagram і threads без проксі та телефону")
+		}
+		// The Graph API has no private or draft posts.
+		if p.Visibility != "public" {
+			return errors.New("official_api публікує лише публічно")
+		}
+		return nil
 	case "adb_android":
 		if p.ProxyKey != "" {
 			return errors.New("проксі .env доступний лише в режимі camoufox")
@@ -95,7 +104,8 @@ func (p *PublisherSettings) Validate(platform string) error {
 const publisherQuery = `SELECT a.id,a.brand_id,a.platform,a.handle,a.execution_mode,a.proxy_id,a.adb_serial,
  a.profile_dir,a.account_status,a.warmup_started_at,a.warmup_days,a.cooldown_until,
  a.max_posts_per_day,a.posting_window_start,a.posting_window_end,a.cta_mode,a.cta_text_override,a.created_at,a.updated_at,
- CASE WHEN adb.device_id IS NOT NULL THEN 'adb_android' ELSE a.publish_mode END,
+ CASE WHEN adb.device_id IS NOT NULL THEN 'adb_android'
+  WHEN a.execution_mode='official_api' AND a.platform IN ('instagram','threads') THEN 'official_api' ELSE a.publish_mode END,
  coalesce(adb.device_id,''),coalesce(adb.app_package,''),a.proxy_env_key,a.default_visibility,a.session_status,
  a.health_status,a.last_error_screenshot,b.target_timezone,b.status
  FROM platform_accounts a JOIN brands b ON b.id=a.brand_id
@@ -165,6 +175,7 @@ ON CONFLICT(account_id) DO UPDATE SET
 			_, err = c.ExecContext(ctx, `
 UPDATE platform_accounts SET
 	session_status=CASE WHEN account_status IN ('BANNED','COOLDOWN') THEN 'PAUSED' ELSE 'ACTIVE' END,
+	execution_mode=CASE execution_mode WHEN 'official_api' THEN 'manual_outbox' ELSE execution_mode END,
 	publish_mode='manual_outbox', proxy_env_key='', default_visibility=?, adb_serial=?, updated_at=?
 WHERE id=?`, p.Visibility, devSerial, nowStr, id)
 			return err
@@ -172,7 +183,16 @@ WHERE id=?`, p.Visibility, devSerial, nowStr, id)
 		if _, err := c.ExecContext(ctx, "DELETE FROM account_device_bindings WHERE account_id=?", id); err != nil {
 			return err
 		}
+		if p.Mode == "official_api" {
+			// The route is stored in execution_mode. There is no browser session to sign in to.
+			_, err := c.ExecContext(ctx, `UPDATE platform_accounts SET
+ session_status=CASE WHEN account_status IN ('BANNED','COOLDOWN') THEN 'PAUSED' ELSE 'ACTIVE' END,
+ execution_mode='official_api',publish_mode='manual_outbox',proxy_env_key='',default_visibility=?,adb_serial=NULL,updated_at=?
+ WHERE id=?`, p.Visibility, nowStr, id)
+			return err
+		}
 		_, err := c.ExecContext(ctx, `UPDATE platform_accounts SET
+ execution_mode=CASE execution_mode WHEN 'official_api' THEN 'manual_outbox' ELSE execution_mode END,
  session_status=CASE WHEN account_status IN ('BANNED','COOLDOWN') THEN 'PAUSED'
  WHEN publish_mode!=? OR proxy_env_key!=? THEN 'NEEDS_LOGIN' ELSE session_status END,
  publish_mode=?,proxy_env_key=?,default_visibility=?,adb_serial=NULL,profile_dir='data/profiles/'||id,updated_at=?
@@ -217,15 +237,6 @@ func (s *Store) FinishBrowser(ctx context.Context, id, account, state, link, sho
 		}
 		return session(ctx, c, account, status, shot)
 	})
-}
-
-func (s *Store) PostedToday(ctx context.Context, account string, local time.Time) (int, error) {
-	start := time.Date(local.Year(), local.Month(), local.Day(), 0, 0, 0, 0, local.Location())
-	var n int
-	err := s.reader.QueryRowContext(ctx, `SELECT count(*) FROM publications WHERE account_id=? AND
- status IN ('PUBLISHED','DRAFT_UPLOADED') AND published_at>=? AND published_at<?`,
-		account, FormatTime(start), FormatTime(start.AddDate(0, 0, 1))).Scan(&n)
-	return n, err
 }
 
 // RecoverBrowser runs under factory.lock. Never replay a browser submission after a crash.

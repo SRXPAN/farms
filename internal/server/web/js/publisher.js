@@ -2,7 +2,7 @@
 (() => {
   const { row, data: D } = FW;
 
-  const MODES = ['manual_outbox', 'camoufox', 'adb_android'];
+  const MODES = ['manual_outbox', 'camoufox', 'adb_android', 'official_api'];
   const VISIBILITIES = ['private', 'unlisted', 'draft', 'public'];
   const DEFAULT_PACKAGES = {
     tiktok: 'com.zhiliaoapp.musically',
@@ -42,6 +42,7 @@
       for (const opt of modeSel.options) {
         if (opt.value === 'camoufox') opt.disabled = !['youtube', 'tiktok'].includes(platform);
         else if (opt.value === 'adb_android') opt.disabled = !['youtube', 'tiktok', 'instagram'].includes(platform);
+        else if (opt.value === 'official_api') opt.disabled = !['instagram', 'threads'].includes(platform);
       }
       if (modeSel.selectedOptions[0]?.disabled) modeSel.value = 'manual_outbox';
 
@@ -65,6 +66,8 @@
           (opt.value === 'draft' && !['tiktok', 'instagram'].includes(platform));
       }
       if (mode === 'manual_outbox' || visSel.selectedOptions[0]?.disabled) visSel.value = 'private';
+      // The Graph API publishes openly, there is nothing to choose.
+      if (mode === 'official_api') { visSel.disabled = true; visSel.value = 'public'; }
     };
 
     modeSel.addEventListener('change', sync);
@@ -81,7 +84,7 @@
       read: () => ({
         publish_mode: modeSel.value,
         proxy_env_key: keyInput.disabled ? '' : keyInput.value.trim(),
-        default_visibility: visSel.disabled ? 'private' : visSel.value,
+        default_visibility: modeSel.value === 'official_api' ? 'public' : visSel.disabled ? 'private' : visSel.value,
         device_id: devSel.disabled ? '' : devSel.value,
         app_package: pkgInput.disabled ? '' : pkgInput.value.trim()
       })

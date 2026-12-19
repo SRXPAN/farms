@@ -1,10 +1,15 @@
 package server
 
 import (
+	"bufio"
 	"context"
 	"encoding/base64"
 	"encoding/json"
+	"io"
+	"os"
 	"os/exec"
+	"path/filepath"
+	"strings"
 	"time"
 
 	"farms/internal/audioassets"
@@ -74,6 +79,12 @@ func (s *Server) studioRender(ctx context.Context, sc studioScope, out *studioNo
 	if len(list) > 0 {
 		v := list[0]
 		m := manifestOf(v)
+		if voice := s.narrationPath(v); s.available(voice) {
+			if peaks, _, err := s.audioPeaks(ctx, voice); err == nil {
+				out.Input["peaks"] = peaks
+				out.Input["narration"] = "/media/studio/voice/" + v.ID
+			}
+		}
 		for i, cut := range m.Cuts {
 			m.Cuts[i].Thumb = s.studioThumb(ctx, cut.Shot)
 		}
@@ -134,6 +145,33 @@ func (s *Server) firstFrame(ctx context.Context, video string) string {
 		return ""
 	}
 	return "data:image/jpeg;base64," + base64.StdEncoding.EncodeToString(data)
+}
+
+// The opening title is a separate ASS layer. Read its actual end, even for an older render.
+func (s *Server) hookDuration(video string) int64 {
+	path, err := s.safeProjectPath(filepath.Join(filepath.Dir(video), "subs.ass"))
+	if err != nil {
+		return 0
+	}
+	f, err := os.Open(path)
+	if err != nil {
+		return 0
+	}
+	defer f.Close()
+	lines := bufio.NewScanner(io.LimitReader(f, 256<<10))
+	for lines.Scan() {
+		if !strings.HasPrefix(lines.Text(), "Dialogue:") {
+			continue
+		}
+		fields := strings.SplitN(lines.Text(), ",", 5)
+		if len(fields) != 5 || strings.TrimSpace(fields[3]) != "Hook" || strings.TrimSpace(fields[1]) != "0:00:00.00" {
+			continue
+		}
+		if end, err := time.Parse("15:04:05.00", strings.TrimSpace(fields[2])); err == nil {
+			return end.Sub(time.Date(0, 1, 1, 0, 0, 0, 0, time.UTC)).Milliseconds()
+		}
+	}
+	return 0
 }
 
 // ---------- qc ----------

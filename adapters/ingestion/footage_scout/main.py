@@ -204,7 +204,7 @@ def process_request(req: AdapterRequest) -> AdapterResult:
                for view, path in zip(views, paths, strict=True)):
             sheets.append({"paths": [str(path) for path in paths], "first_n": first, "count": len(group)})
         else:
-            return AdapterResult(ok=False, error_code="TRANSIENT", error_reason="не створено три сітки Vision")
+            return AdapterResult(ok=False, error_code="TRANSIENT_ERROR", error_reason="не створено три сітки Vision")
 
     emit_step(req, "DONE", 100, f"готово: {len(all_shots)} планів із {len(videos)} відео")
     return AdapterResult(

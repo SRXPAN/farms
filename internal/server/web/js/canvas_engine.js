@@ -1,7 +1,7 @@
 'use strict';
 // Pan, zoom, node dragging and fit-to-view. Knows geometry only, nothing about the farm.
 (() => {
-  const MIN = 0.4, MAX = 1.8, GRID = 8;
+  const MIN = 0.4, MAX = 1.8;
   const clamp = (v, lo, hi) => Math.min(hi, Math.max(lo, v));
 
   // onDouble(card): a second click on the same card. The first click has already been a pick.
@@ -46,7 +46,7 @@
 
     let drag = null, last = null;
     viewport.addEventListener('pointerdown', e => {
-      if (e.button > 1 || e.target.closest('button, a, input, select, [data-ui]')) { last = null; return; }
+      if (drag || e.button > 1 || e.target.closest('button, a, input, select, [data-ui]')) { last = null; return; }
       const node = e.button === 0 ? e.target.closest('.node') : null;
       settle();
       drag = { id: e.pointerId, node, x: e.clientX, y: e.clientY, from: node ? [...node.at] : [view.x, view.y], moved: false };
@@ -60,7 +60,8 @@
       drag.moved = true;
       if (drag.node) {
         drag.node.classList.add('dragging');
-        onMove(drag.node, drag.from.map((v, i) => Math.round((v + [dx, dy][i] / view.k) / GRID) * GRID));
+        const next = drag.from.map((v, i) => v + [dx, dy][i] / view.k);
+        onMove(drag.node, FW.layout.limit(drag.node.dataset.node, next));
       } else {
         touched = true;
         view.x = drag.from[0] + dx;
@@ -70,12 +71,15 @@
     });
     function finish(e) {
       if (!drag || drag.id !== e.pointerId) return;
-      const { node, moved } = drag;
+      const { node, moved, from } = drag;
       drag = null;
       viewport.classList.remove('panning');
       node?.classList.remove('dragging');
-      if (e.type === 'pointercancel' || moved) last = null;
-      if (e.type === 'pointercancel') return;
+      if (e.type !== 'pointerup' || moved) last = null;
+      if (e.type !== 'pointerup') {
+        if (node && moved) onMove(node, from);
+        return;
+      }
       if (node && moved) onDrop(node);
       else if (!moved) click(node, e);
     }
@@ -90,6 +94,7 @@
     }
     viewport.addEventListener('pointerup', finish);
     viewport.addEventListener('pointercancel', finish);
+    viewport.addEventListener('lostpointercapture', finish);
     // A press anywhere else (a panel, a control) ends the pair.
     document.addEventListener('pointerdown', e => { if (!viewport.contains(e.target)) last = null; }, true);
     viewport.addEventListener('keydown', e => {
@@ -122,7 +127,7 @@
         if (w < 80 || h < 80) return;
         touched = false;
         if (animate) glide();
-        const pad = { x: 40, top: 56, bottom: 64 };
+        const pad = { x: 24, top: 64, bottom: 72 };
         view.k = clamp(Math.min((w - pad.x * 2) / b.w, (h - pad.top - pad.bottom) / b.h), MIN, 1.1);
         // A farm wider than the minimum zoom starts at its sources, otherwise it is centred.
         view.x = b.w * view.k > w - 24 ? pad.x - b.x * view.k : (w - b.w * view.k) / 2 - b.x * view.k;

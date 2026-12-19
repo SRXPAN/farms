@@ -140,7 +140,7 @@ func (s *Server) studioPhone(ctx context.Context, sc studioScope, out *studioNod
 		"wifi_proxy_host": d.WiFiProxyHost, "wifi_proxy_port": d.WiFiProxyPort}
 	out.Caps = map[string]any{"min_battery_pct": limits.MinBatteryPct, "max_temp_c": limits.MaxTempC, "adb": limits.AllowExperimental}
 	screenshot := ""
-	if d.HasScreenshot {
+	if d.HasScreenshot && s.screenshotPath(d.LastScreenshot) != "" {
 		screenshot = "/media/devices/" + d.ID
 	}
 	accounts := d.Accounts

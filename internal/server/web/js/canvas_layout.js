@@ -2,13 +2,15 @@
 // Placement on an 8px grid: equal gaps, no overlaps. Only nodes moved by hand are stored.
 (() => {
   const KEY = 'fastcore.canvas.v2';
-  const GRID = 8, GAP = { column: 72, stage: 40, row: 16, wrap: 40 };
+  const GRID = 8, GAP = { column: 64, stage: 32, row: 16, wrap: 40 };
   // Reference screen of the automatic layout. A fixed one keeps cards still while a window is resized.
   const SCREEN = { w: 1360, h: 720 };
   // The middle of the first column. Far from zero, so every wire keeps positive coordinates.
   const ORIGIN = { x: 400, y: 1200 };
   const snap = v => Math.round(v / GRID) * GRID;
   let moved = FW.store.read(KEY, {});
+  if (!moved || typeof moved !== 'object' || Array.isArray(moved)) moved = {};
+  const limits = new Map();
 
   function column(list, size, x, parts) {
     const at = {};
@@ -58,35 +60,53 @@
     return best.at;
   }
 
-  const clash = (a, b) => a.x < b.x + b.w + GRID && b.x < a.x + a.w + GRID && a.y < b.y + b.h + GRID && b.y < a.y + a.h + GRID;
-  // The closest free place around the wanted one.
-  function free(rect, taken) {
-    const fits = (x, y) => !taken.some(t => clash({ ...rect, x, y }, t));
-    if (fits(rect.x, rect.y)) return [rect.x, rect.y];
-    for (let r = GRID; r <= 1200; r += GRID) {
-      for (const [dx, dy] of [[0, 1], [0, -1], [1, 0], [-1, 0], [1, 1], [1, -1], [-1, 1], [-1, -1]]) {
-        if (fits(rect.x + dx * r, rect.y + dy * r)) return [rect.x + dx * r, rect.y + dy * r];
-      }
+  // A manual drag can rearrange a lane, but cannot cover the neighbouring lane or its title.
+  function setLimits(nodes, at, size) {
+    limits.clear();
+    const rects = nodes.map(n => ({ id: n.id, x: at[n.id][0], y: at[n.id][1], ...size(n) }));
+    const bands = FW.canvasLanes.bands(rects, nodes);
+    for (const r of rects) {
+      const band = bands.find(b => b.x <= r.x && r.x < b.x + b.w);
+      if (!band) continue;
+      const left = band === bands[0] ? GRID : band.x + 3 * GRID;
+      const right = band === bands.at(-1) ? Infinity : band.x + band.w - 3 * GRID - r.w;
+      limits.set(r.id, { left, right });
     }
-    return [rect.x, rect.y];
+  }
+
+  function limit(id, [x, y]) {
+    const { left, right } = limits.get(id) || { left: GRID, right: Infinity };
+    return [Math.max(left, Math.min(right, snap(x))), Math.max(GRID, snap(y))];
+  }
+
+  // Snap vertically to the nearest free gap, even in a column longer than the viewport.
+  function free(id, at, { w, h }, taken) {
+    const [x, y] = limit(id, at);
+    const near = taken.filter(t => x < t.x + t.w + GRID && t.x < x + w + GRID);
+    const fits = top => top >= GRID && near.every(t => top >= t.y + t.h + GRID || top + h + GRID <= t.y);
+    if (fits(y)) return [x, y];
+    const tops = near.flatMap(t => [t.y - h - GRID, t.y + t.h + GRID]);
+    tops.sort((a, b) => Math.abs(a - y) - Math.abs(b - y));
+    return [x, tops.find(fits)];
   }
 
   FW.layout = {
+    limit,
     // Cards placed by hand win, automatic ones make room for them.
     positions(nodes, size) {
       const at = auto(nodes, size), taken = [];
-      const fixed = n => Array.isArray(moved[n.id]);
+      setLimits(nodes, at, size);
+      const fixed = n => Array.isArray(moved[n.id]) && moved[n.id].length === 2 && moved[n.id].every(Number.isFinite);
       for (const n of [...nodes.filter(fixed), ...nodes.filter(n => !fixed(n))]) {
-        const [x, y] = fixed(n) ? moved[n.id].map(Number) : at[n.id];
-        const rect = { x, y, ...size(n) };
-        at[n.id] = free(rect, taken);
+        const rect = size(n);
+        at[n.id] = free(n.id, fixed(n) ? moved[n.id] : at[n.id], rect, taken);
         taken.push({ ...rect, x: at[n.id][0], y: at[n.id][1] });
       }
       return at;
     },
     // Returns where the dropped card really lands.
     drop(id, rect, others) {
-      moved[id] = free({ ...rect, x: snap(rect.x), y: snap(rect.y) }, others);
+      moved[id] = free(id, [rect.x, rect.y], rect, others);
       FW.store.write(KEY, moved);
       return moved[id];
     },

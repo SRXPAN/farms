@@ -37,6 +37,12 @@ func (s *Server) handlePublications(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	pubs = append(pubs, androidPubs...)
+	metaPubs, err := s.opts.Store.ListMetaPublications(r.Context(), r.URL.Query().Get("status"))
+	if err != nil {
+		writeErr(w, 500, err)
+		return
+	}
+	pubs = append(pubs, metaPubs...)
 	slices.SortFunc(pubs, func(a, b db.PublicationDetail) int {
 		if c := strings.Compare(a.ScheduledAt, b.ScheduledAt); c != 0 {
 			return c
@@ -227,9 +233,9 @@ func (s *Server) handleMedia(w http.ResponseWriter, r *http.Request) {
 	var p, ctype string
 	switch kind {
 	case "video":
-		p, ctype = deref(v.VideoPath), "video/mp4"
+		p, ctype = s.mediaPath(r.Context(), v, deref(v.VideoPath), "video.mp4"), "video/mp4"
 	case "cover":
-		p, ctype = deref(v.CoverPath), "image/jpeg"
+		p, ctype = s.mediaPath(r.Context(), v, deref(v.CoverPath), "cover.jpg"), "image/jpeg"
 	case "subs":
 		if vp := deref(v.VideoPath); vp != "" {
 			p, ctype = filepath.Join(filepath.Dir(vp), "subs.ass"), "text/plain; charset=utf-8"

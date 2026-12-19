@@ -17,7 +17,7 @@ import (
 )
 
 var numeric = regexp.MustCompile("^[0-9]{1,40}$")
-var ErrDisabled = errors.New("Meta credentials not configured")
+var ErrDisabled = errors.New("Meta API не налаштовано")
 
 type Client struct {
 	token, base, user string

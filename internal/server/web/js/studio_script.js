@@ -11,17 +11,46 @@
   const span = (pair, unit = '') => Array.isArray(pair) ? pair[0] + '–' + pair[1] + unit : '—';
 
   // ---------- Вхід ----------
+  // Match a measured publication to the hook actually used by its brand.
+  const feedback = ctx => {
+    const brand = ctx.node.brand_id;
+    const posts = new Map((D.publications || []).map(p => [p.id, p.variant_id]));
+    const scripts = new Map((D.variants || []).filter(v => v.brand_id === brand).map(v => [v.id, v.script_json]));
+    const videos = (D.analytics?.videos || []).filter(v => v.brand_id === brand && v.views != null)
+      .sort((a, b) => b.views - a.views);
+    const hooks = [], seen = new Set();
+    for (const v of videos) {
+      const hook = FW.json(scripts.get(posts.get(v.id)))?.hook_text;
+      if (!hook || seen.has(hook)) continue;
+      seen.add(hook);
+      hooks.push(box('st-card', box('st-row', K.note(FW.label(v.platform)),
+        el('strong', {}, FW.count(v.views, 'перегляд', 'перегляди', 'переглядів'))), el('p', {}, hook)));
+      if (hooks.length === 3) break;
+    }
+    if (hooks.length) return K.group('Хуки за переглядами', hooks);
+    const angles = (D.analytics?.angles?.[brand] || []).filter(a => a.tier === 'Top');
+    return angles.length ? K.group('Сильні сюжети', angles.map(a => box('st-card', el('strong', {}, a.title),
+      K.note('Середні перегляди · ' + FW.num(a.views)))))
+      : K.group('Хуки за переглядами', K.note('Ще немає вимірів для порівняння'));
+  };
+
   const input = ctx => {
     const topics = (D.topics?.topics || []).filter(t => t.brand_id === ctx.node.brand_id);
-    const clean = topics.length ? Math.max(...topics.map(t => t.shots_clean || 0)) : null;
-    const need = presetOf(ctx)?.scenes?.[0] ?? 0;
+    const best = topics.sort((a, b) => b.shots_clean - a.shots_clean)[0];
+    const clean = best?.shots_clean ?? 0;
+    const need = presetOf(ctx)?.min_shots;
     const cta = ctx.data.cta || {};
     return [
-      K.stats(K.stat('Чисті плани', clean, clean == null ? '' : clean >= need ? 'ok' : 'warn'),
-        K.stat('Пам’ять кутів', topics.length ? FW.sum(topics, 'angles_used') : null)),
+      ctx.target.feedback && feedback(ctx),
+      K.group('Матеріали', K.stats(K.stat('Чисті плани', need ? clean + ' / ' + need : clean, clean >= need ? 'ok' : 'warn'),
+        K.stat('Використані сюжети', FW.sum(topics, 'angles_used'))),
+        best && box('st-grow', K.note('Найбільше чистих планів'), el('strong', {}, best.query)),
+        clean < need && box('row', FW.btn('Пошук кадрів', () => FW.openNodeStudio({
+          type: 'scout', brand: ctx.node.brand_id, topic: best?.id
+        }), 'search', 'small'))),
       K.group('CTA', box('row',
-        FW.pill('Текст', cta.text ? 'ok' : '', { title: cta.text ? 'Текст CTA є' : 'Немає тексту CTA' }),
-        FW.pill('Офер', cta.offer ? 'ok' : '', { title: cta.offer ? 'Посилання є' : 'Немає посилання' })))
+        FW.pill(cta.text ? 'Є текст' : 'Без тексту', cta.text ? 'ok' : ''),
+        FW.pill(cta.offer ? 'Є посилання' : 'Без посилання', cta.offer ? 'ok' : '')))
     ];
   };
 
@@ -34,30 +63,52 @@
     const offers = OFFERS[mode] ?? 0;
     const cta = ctx.data.cta || {};
     const empty = !cta.text && !cta.offer;
-    const next = mode === 'ratio_80_20' ? (Number(cta.slot) || 0) % CYCLE : -1;
+    const next = !empty && mode === 'ratio_80_20' && Number.isInteger(cta.slot) ? cta.slot % CYCLE : -1;
     host.querySelectorAll('.st-split i').forEach((cell, i) => {
       const offer = i >= CYCLE - offers;
       cell.className = (offer ? 'offer' : 'content') + (offer && empty ? ' void' : '') + (i === next ? ' next' : '');
-      cell.title = (offer ? (empty ? 'Немає офера' : 'Офер') : 'Контент') + (i === next ? ' · наступне відео' : '');
+      cell.title = (offer ? (empty ? 'Заклик не налаштовано' : 'З CTA') : 'Без CTA') + (i === next ? ' · наступне відео' : '');
     });
     const [content, offer] = host.querySelectorAll('.st-key');
-    content.textContent = 'Контент ' + Math.round((CYCLE - offers) / CYCLE * 100) + '%';
-    offer.textContent = 'Офер ' + Math.round(offers / CYCLE * 100) + '%';
+    content.textContent = 'Без CTA ' + Math.round((CYCLE - offers) / CYCLE * 100) + '%';
+    offer.textContent = 'З CTA ' + Math.round(offers / CYCLE * 100) + '%';
+    const note = host.querySelector('output');
+    note.hidden = mode === 'off';
+    note.classList.toggle('warn', empty);
+    note.textContent = empty ? 'Додайте текст або посилання до бренду' :
+      mode === 'always' ? 'Заклик у кожному відео' : next < 0 ? 'Заклик у кожному п’ятому відео' :
+        'Наступне відео · ' + (next + 1) + ' з 5 · ' + (next === 4 ? 'з CTA' : 'без CTA');
   };
 
   const engines = c => [
-    { value: 'auto', title: 'Як у .env', note: FW.label(c.routing, c.provider || ''), glyph: 'sliders' },
-    { value: 'local', title: 'Локальна LLM', note: '$0' + (c.local_model ? ' · ' + c.local_model : ''), glyph: 'bolt',
-      disabled: !c.local, hint: c.local ? c.local_model : 'LM Studio не налаштовано' },
-    { value: 'cloud', title: 'Хмарна LLM', note: c.cloud_model || '—', glyph: 'send',
-      disabled: !c.cloud, hint: c.cloud ? c.cloud_model : 'Хмару не налаштовано' }
+    { value: 'auto', title: 'Автовибір', note: FW.label(c.routing), glyph: 'sliders' },
+    { value: 'local', title: 'Локальна', note: c.local ? '$0 за API' : 'Недоступна', glyph: 'bolt',
+      disabled: !c.local, hint: c.local ? c.local_model : 'Локальну модель не налаштовано' },
+    { value: 'cloud', title: 'Хмарна', note: c.cloud ? 'Без резерву' : 'Недоступна', glyph: 'send',
+      disabled: !c.cloud, hint: c.cloud ? c.cloud_model : 'Хмарний рушій не налаштовано' }
   ];
+
+  const route = ctx => {
+    const c = ctx.caps;
+    const mode = ctx.draft.script_engine;
+    if (mode === 'cloud' && !c.cloud || mode === 'local' && !c.local) return K.note('Вибрана модель недоступна', 'warn');
+    const localFirst = mode === 'local';
+    const model = localFirst ? c.local_model : mode === 'cloud' ? c.cloud_model : c.primary_model || c.cloud_model || c.local_model;
+    const provider = localFirst && c.routing === 'hybrid' ? 'LM Studio' :
+      ({ lmstudio: 'LM Studio', gemini: 'Gemini', openai: 'OpenAI', ollama: 'Ollama' })[c.provider];
+    const backup = c.routing === 'hybrid' && mode !== 'cloud' &&
+      (localFirst ? c.cloud && 'Хмарний резерв · ' + c.cloud_model : c.local && 'Локальний резерв · ' + c.local_model);
+    return box('st-grow', el('strong', {}, [provider, model || 'Модель не задано'].filter(Boolean).join(' · ')),
+      backup && K.note(backup), mode === 'auto' && !c.local && !c.cloud && K.note('Немає доступних моделей', 'warn'));
+  };
 
   const settings = ctx => {
     const d = ctx.draft;
     const budgetHost = box('st-budget', budget(presetOf(ctx)));
+    const model = el('div', { 'aria-live': 'polite' }, route(ctx));
     const split = box('st-split-host', box('st-split', Array.from({ length: CYCLE }, () => el('i'))),
-      box('st-split-legend', el('span', { class: 'st-key content' }), el('span', { class: 'st-key offer' })));
+      box('st-split-legend', el('span', { class: 'st-key content' }), el('span', { class: 'st-key offer' })),
+      el('output', { class: 'ns-note' }));
     paintSplit(split, ctx);
     return [
       K.group('Тривалість', K.segmented('Тривалість', [['short_40s', '40 с'], ['rewards_70s', '70 с']], d.target_duration_preset, v => {
@@ -66,7 +117,10 @@
       }), budgetHost),
       K.group('Баланс CTA', K.choices('Баланс CTA', [{ value: 'ratio_80_20', title: '80 / 20' }, { value: 'always', title: 'Завжди' }, { value: 'off', title: 'Без CTA' }],
         d.cta_rotation_mode, v => { ctx.set('cta_rotation_mode', v); paintSplit(split, ctx); }, { columns: 3 }), split),
-      K.group('Рушій', K.choices('Рушій', engines(ctx.caps), d.script_engine, v => ctx.set('script_engine', v), { columns: 3 }))
+      K.group('Модель сценарію', K.choices('Рушій', engines(ctx.caps), d.script_engine, v => {
+        ctx.set('script_engine', v);
+        model.replaceChildren(route(ctx));
+      }, { columns: 3 }), model)
     ];
   };
 
@@ -75,22 +129,30 @@
   const text = value => el('p', { class: 'st-clamp', title: value || null }, value || '—');
 
   const board = story => {
+    const hook = story.hook_duration_ms > 0 ? 'Хук 0–' + FW.num(story.hook_duration_ms / 1000) + ' с' : 'Хук';
     const cards = [
-      beat('st-hook', 'Хук 0–3 с', text(story.hook)),
+      beat('st-hook', hook, text(story.hook)),
       ...(story.scenes || []).map((s, i) => beat('st-scene', 'Сцена ' + (i + 1), K.thumb(s.thumb, 'Сцена ' + (i + 1)), text(s.text),
         el('small', {}, FW.count(s.words || 0, 'слово', 'слова', 'слів')))),
-      el('div', { class: 'st-beat st-cta ' + (story.cta_applied ? 'offer' : 'organic'), title: story.offer_url || null },
-        el('small', { class: 'st-beat-label' }, 'CTA'), el('strong', {}, story.cta_applied ? 'Офер' : 'Органіка'))
+      beat('st-cta ' + (story.cta_applied ? 'offer' : 'organic'), 'CTA',
+        el('strong', {}, story.cta_applied ? (story.offer_url ? 'З посиланням' : 'Є заклик') : 'Без CTA'))
     ];
     return box('st-board', cards.map((card, i) => box('st-step', i > 0 && el('i', { class: 'st-arrow', 'aria-hidden': 'true' }), card)));
   };
 
-  // A fixed scale for both presets, so switching moves the green zone and not the marker.
-  const meter = (label, value, norm, max) => {
-    const fits = norm && value >= norm[0] && value <= norm[1];
-    const node = K.meter({ label, value, min: 0, max, zones: norm ? [{ from: norm[0], to: norm[1], tone: 'ok' }] : [],
-      format: v => norm ? v + ' / ' + span(norm) : String(v), ticks: ['0', String(max)] });
-    if (norm) node.classList.add(fits ? 'st-fit' : 'st-miss');
+  // Target and accepted intervals differ. The red state is reserved for a failed check.
+  const meter = (label, value, norm, accepted, max) => {
+    const fits = pair => pair && value >= pair[0] && value <= pair[1];
+    const zones = [];
+    if (accepted && norm) {
+      zones.push({ from: accepted[0], to: norm[0], tone: 'warn' }, { from: norm[1], to: accepted[1], tone: 'warn' });
+    }
+    if (norm) zones.push({ from: norm[0], to: norm[1], tone: 'ok' });
+    const node = K.meter({ label, value, min: 0, max, zones,
+      format: v => norm ? v + ' / ' + span(norm) : String(v),
+      ticks: ['0', accepted && 'Допустимо ' + span(accepted), String(max)].filter(Boolean) });
+    if (fits(norm)) node.classList.add('st-fit');
+    else if (norm && !fits(accepted)) node.classList.add('st-miss');
     return node;
   };
   const meters = (ctx, story) => {
@@ -98,26 +160,37 @@
     const top = key => Math.max(0, ...all.map(x => x[key]?.[1] || 0));
     const scenes = (story.scenes || []).length;
     return [
-      meter('Слова', story.words || 0, p?.words, Math.ceil(Math.max(top('words') * 1.15, (story.words || 0) * 1.1) / 10) * 10),
-      meter('Сцени', scenes, p?.scenes, Math.max(top('scenes') + 4, scenes + 2))
+      meter('Слова', story.words, p?.words, p?.accept_words, Math.ceil(Math.max(top('accept_words'), top('words'), story.words, 1) / 10) * 10),
+      meter('Сцени', scenes, p?.scenes, p?.accept_scenes, Math.max(top('accept_scenes'), top('scenes'), scenes) + 2)
     ];
   };
 
+  const structure = (ctx, story) => {
+    const scenes = story ? FW.count(story.scenes?.length || 0, 'сцена', 'сцени', 'сцен') : span(presetOf(ctx)?.scenes, ' сцен');
+    const cta = story ? (story.cta_applied ? 'З CTA' : 'Без CTA') : FW.label(ctx.draft.cta_rotation_mode);
+    return box('row', FW.pill('Хук', 'blue'), el('i', { class: 'st-arrow', 'aria-hidden': 'true' }),
+      el('strong', {}, 'Основа · ' + scenes), el('i', { class: 'st-arrow', 'aria-hidden': 'true' }),
+      FW.pill(story ? cta : 'CTA · ' + cta, story?.cta_applied ? 'ok' : ''));
+  };
+
   const output = ctx => {
-    const story = ctx.data.story;
-    if (!story) return [K.testResult(ctx), K.empty('Ще немає сценарію')];
+    const story = ctx.test?.data?.variant_id ? ctx.test.data : ctx.data.story;
+    if (!story) return [K.testResult(ctx), K.group('План сценарію', structure(ctx)),
+      K.empty('Ще немає сценарію', FW.btn('Обрати тему', () => FW.openNodeStudio({ type: 'scout', brand: ctx.node.brand_id }), 'bulb'))];
     const host = box('st-meters', meters(ctx, story));
     meterHosts.set(ctx, host);
     return [
       K.testResult(ctx),
-      K.group('Розкадровка', box('split', el('strong', { class: 'ellipsis', title: story.angle || null }, story.angle || 'Останній сценарій'),
-        story.model && el('small', { class: 'ellipsis', title: 'Модель' }, story.model)), board(story)),
-      host
+      K.group('Останній сценарій', box('st-grow', story.angle && el('strong', {}, story.angle),
+        K.note([FW.label(story.preset, ''), story.model].filter(Boolean).join(' · '))), structure(ctx, story)),
+      host,
+      K.group('Розкадровка', board(story), FW.detail('Повний текст',
+        box('st-grow', el('strong', {}, story.hook), (story.scenes || []).map(s => el('p', {}, s.text)))))
     ];
   };
 
-  // Only the duration preset changes what the result shows: the meters and the shot need.
   const update = (ctx, key) => {
+    if (!ctx.data.story && key !== 'script_engine') ctx.redraw('output');
     if (key !== 'target_duration_preset') return;
     const host = meterHosts.get(ctx);
     if (host && ctx.data.story) host.replaceChildren(...meters(ctx, ctx.data.story));

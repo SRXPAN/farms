@@ -264,9 +264,11 @@ func (s *Service) SetDeviceWiFiProxy(ctx context.Context, deviceID string, enabl
 	if dev.Status == "BUSY" {
 		return db.AndroidDevice{}, errors.New("пристрій зараз зайнятий (BUSY)")
 	}
-	host := strings.TrimSpace(dev.WiFiProxyHost)
-	if enable && (host == "" || dev.WiFiProxyPort <= 0 || dev.WiFiProxyPort > 65535) {
-		return db.AndroidDevice{}, errors.New("для пристрою не налаштовано wifi_proxy_host/wifi_proxy_port")
+	address := ""
+	if enable {
+		if address, err = hostPort(dev); err != nil {
+			return db.AndroidDevice{}, err
+		}
 	}
 	release, err := pools.AcquireOrdered(ctx, orchestrator.ADBDeviceLock(dev.Serial))
 	if err != nil {
@@ -274,21 +276,7 @@ func (s *Service) SetDeviceWiFiProxy(ctx context.Context, deviceID string, enabl
 	}
 	defer release()
 
-	payload := map[string]any{
-		"action":  "clear_proxy",
-		"serial":  dev.Serial,
-		"adb_bin": adbBin,
-	}
-	jobID := "clear_proxy_" + strings.ToLower(dev.ID)
-	if enable {
-		payload["action"] = "set_proxy"
-		payload["host_port"] = fmt.Sprintf("%s:%d", host, dev.WiFiProxyPort)
-		jobID = "set_proxy_" + strings.ToLower(dev.ID)
-	}
-	if len(jobID) > 64 {
-		jobID = jobID[:64]
-	}
-	if _, err := execFn(ctx, root, adbBin, nil, nil, jobID, payload); err != nil {
+	if err := sendProxy(ctx, root, adbBin, execFn, dev, address); err != nil {
 		return db.AndroidDevice{}, err
 	}
 	return dev, nil

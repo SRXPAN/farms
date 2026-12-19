@@ -3,7 +3,7 @@
 (() => {
   const { el, box, btn, icon, small } = FW;
   FW.INSPECTOR = 420;
-  let host, head, body, current = null, stamp = '', ticket = 0, arriving = 0;
+  let host, head, body, current = null, stamp = '', ticket = 0, arriving = 0, headKey = '';
 
   FW.inspectorHost = () => {
     head = box('inspector-top');
@@ -41,6 +41,12 @@
   function drawHead(node) {
     const state = node.live ? ['Працює', 'blue'] : node.trouble ? [node.trouble.items[0].short, node.trouble.tone] : node.state && [node.state, node.tone];
     const sub = subtitle(node);
+    const items = (node.trouble?.items || []).filter(i => !i.shown.split(' ').includes(node.type === 'stage' ? node.id : node.type));
+    // Polling calls this every few seconds. The same content keeps its elements, focus and references.
+    const key = JSON.stringify([node.id, node.title, node.icon, state, sub, node.live && [node.live.label, node.live.subject, node.live.pct],
+      items.map(i => [i.short, i.subject, i.detail, i.action]), node.data?.updated_at]);
+    if (key === headKey) return;
+    headKey = key;
     const parts = [box('inspector-head', el('span', { class: 'node-icon' }, icon(node.icon, 18)),
       box('grow', el('h2', { class: 'ellipsis', title: node.title }, node.title), sub && el('small', { class: 'ellipsis' }, sub)),
       state && FW.pill(...state), FW.hasNodeStudio(node) && FW.ib('Налаштувати', 'sliders', () => FW.openNodeStudio(node)),
@@ -50,7 +56,6 @@
       parts.push(box('inspector-live', box('split', el('span', { class: 'ellipsis' }, [subject, label].filter(Boolean).join(' · ')), pct != null && el('b', {}, Math.round(pct) + '%')),
         el('progress', { max: 100, value: pct == null ? null : Math.round(pct), 'aria-label': 'Прогрес' })));
     }
-    const items = (node.trouble?.items || []).filter(i => !i.shown.split(' ').includes(node.type === 'stage' ? node.id : node.type));
     const single = ['topic', 'feed', 'donor', 'channel'].includes(node.type);
     for (const item of items.slice(0, 3)) {
       const text = [(items.length > 1 || !item.detail) && item.short, !single && item.subject, item.detail].filter(Boolean).join(' · ');
@@ -116,6 +121,9 @@
     current = null;
     FW.stopMiniPlayer();
     FW.canvas.select(null);
+    // A closed panel holds nothing: no hidden selects for a screen reader, no stale references.
+    headKey = '';
+    setTimeout(() => { if (!isOpen()) { head.replaceChildren(); body.replaceChildren(); } }, 200);
     card?.focus({ preventScroll: true });
   };
   // Cheap update on every event: the header and the current process.

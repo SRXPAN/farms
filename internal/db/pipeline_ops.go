@@ -9,17 +9,8 @@ import (
 	"time"
 )
 
-// HasActivePublication reports whether variantID already has a non-SUPERSEDED publication on platform,
+// HasActivePublicationForAccount reports whether variantID already has a non-SUPERSEDED publication on accountID,
 // so the scheduler never recomputes Drip-Feed slots for variants that are already queued.
-func (s *Store) HasActivePublication(ctx context.Context, variantID, platform string) (bool, error) {
-	var n int
-	err := s.reader.QueryRowContext(ctx, `
-SELECT COUNT(*) FROM publications
-WHERE variant_id = ? AND platform = ? AND status != 'SUPERSEDED'`, variantID, platform).Scan(&n)
-	return n > 0, err
-}
-
-// HasActivePublicationForAccount reports whether variantID already has a non-SUPERSEDED publication on accountID.
 func (s *Store) HasActivePublicationForAccount(ctx context.Context, variantID, accountID string) (bool, error) {
 	var n int
 	err := s.reader.QueryRowContext(ctx, `

@@ -125,7 +125,7 @@ func (s *Server) handleAccountCreate(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, 400, err)
 		return
 	}
-	if f.Mode == "camoufox" || f.Mode == "adb_android" {
+	if f.Mode != "manual_outbox" {
 		lock, err := db.AcquireDaemonLock(s.opts.LockPath)
 		if err != nil {
 			writeErr(w, 409, err)
@@ -146,7 +146,7 @@ func (s *Server) handleAccountCreate(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	s.feed.add("info", "Створено акаунт "+acc.ID+" ("+acc.Platform+" "+acc.Handle+")")
-	if f.Mode == "camoufox" || f.Mode == "adb_android" {
+	if f.Mode != "manual_outbox" {
 		if err = s.opts.Store.ConfigurePublisher(r.Context(), acc.ID, f.PublisherSettings); err != nil {
 			writeErr(w, 400, err)
 			return

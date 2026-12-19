@@ -21,6 +21,8 @@
 .sm-wave-head { display: flex; align-items: center; gap: 8px; min-width: 0; }
 .sm-wave-head > small { flex: 1; min-width: 0; color: var(--muted); }
 .sm-transport { display: flex; align-items: center; gap: 8px; flex: none; }
+.sm-phone-box .sm-transport { width: min(100%, 300px); }
+.sm-phone-box .sm-transport input { flex: 1; min-width: 0; width: 0; accent-color: var(--accent); cursor: pointer; }
 .sm-clock { color: var(--muted); font-size: 12px; }
 .sm-wave-box { display: grid; gap: 4px; }
 .sm-wave { display: block; width: 100%; height: 96px; border-radius: var(--radius); background: var(--soft); cursor: pointer; }
@@ -34,7 +36,7 @@
 /* montage: timeline beside the phone, wraps below on narrow columns */
 .sm-stage { display: flex; flex-wrap: wrap; align-items: flex-start; gap: 16px; }
 .sm-tl-host { flex: 1 1 320px; min-width: 0; }
-.sm-tl { display: grid; grid-template-columns: 120px minmax(0, 1fr); align-items: center; gap: 4px 8px; }
+.sm-tl { display: grid; grid-template-columns: 142px minmax(0, 1fr); align-items: center; gap: 4px 8px; }
 .sm-gutter { display: flex; align-items: center; gap: 4px; min-width: 0; height: 32px; color: var(--body); font-size: 12px; }
 .sm-gutter > .icon { flex: none; color: var(--muted); }
 .sm-gutter > span { flex: 1; min-width: 0; }
@@ -46,6 +48,8 @@
 .sm-lane { position: relative; height: 32px; overflow: hidden; border-radius: 4px; background: var(--soft); transition: opacity var(--ease); }
 .sm-lane.sm-blank { border: 1px dashed var(--stroke); background: none; }
 .sm-lane > span { position: absolute; top: 0; bottom: 0; }
+.sm-lane:not(.sm-blank), .sm-ruler { cursor: pointer; }
+.sm-lane .sm-cursor { width: 2px; background: var(--ink); pointer-events: none; }
 .sm-clip { overflow: hidden; border-right: 1px solid var(--surface); background: var(--hover); }
 .sm-clip img { display: block; width: 100%; height: 100%; object-fit: cover; }
 .sm-loop { position: absolute; top: 2px; right: 2px; padding: 0 4px; border-radius: 4px; background: rgb(0 0 0 / 60%); color: #fff; font-size: 11px; line-height: 14px; }
@@ -54,8 +58,12 @@
 .sm-lane > .sm-music { top: auto; bottom: 0; height: calc(4px + var(--vol, .4) * 24px); border-top: 2px solid var(--muted); background: color-mix(in srgb, var(--muted) 30%, transparent); opacity: calc(.4 + var(--vol, .4) * .6); transition: height var(--ease); }
 .sm-lane > .sm-music.duck { height: calc((4px + var(--vol, .4) * 24px) * .45); }
 
-.sm-phone-box { display: grid; flex: 0 0 auto; justify-items: center; gap: 8px; width: min(236px, 100%); margin: 0 auto; }
-.sm-phone { position: relative; width: 100%; max-height: 420px; overflow: hidden; aspect-ratio: 9 / 16; border: 1px solid var(--stroke); border-radius: 18px; background: #101114; }
+.sm-phone-box { display: grid; flex: 0 0 100%; justify-items: center; gap: 10px; min-width: 0; }
+.sm-phone { position: relative; width: min(100%, clamp(156px, calc((100dvh - 452px) * .5625), 236px)); overflow: hidden; aspect-ratio: 9 / 16; border: 1px solid var(--stroke); border-radius: 18px; background: #191c21; }
+.sm-voice svg { display: block; width: 100%; height: 100%; }
+.sm-lane .sm-meme + .sm-meme { background: var(--accent-soft); border-color: var(--accent); }
+.sm-phone-box .ns-seg { width: min(100%, 300px); }
+.sm-phone-box .ns-seg span { padding-inline: 8px; }
 .sm-phone > img, .sm-phone > video, .sm-phone > .thumb-placeholder { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
 .sm-play-over { position: absolute; top: 50%; left: 50%; display: grid; place-items: center; width: 48px; height: 48px; margin: -24px 0 0 -24px; padding: 0; border: 0; border-radius: 50%; background: rgb(0 0 0 / 55%); color: #fff; cursor: pointer; }
 .sm-play-over:hover { background: rgb(0 0 0 / 70%); }
@@ -92,7 +100,7 @@
 .sm-cover { position: relative; display: grid; place-items: center; width: 96px; overflow: hidden; aspect-ratio: 9 / 16; border-radius: var(--radius); background: var(--hover); color: var(--muted); }
 .sm-cover > img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
 .sm-cover-badge { position: absolute; right: 4px; bottom: 4px; left: 4px; display: grid; padding: 2px 4px; border-radius: 4px; background: rgb(0 0 0 / 65%); color: #fff; font-size: 11px; line-height: 14px; }
-.sm-cover-badge span { display: flex; align-items: center; gap: 4px; white-space: nowrap; }
+.sm-cover-badge span { display: flex; align-items: center; gap: 4px; white-space: normal; }
 .sm-cover-badge b { color: #fff; }
 .sm-cover-badge .dot { width: 6px; height: 6px; }
 .sm-gaps { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }

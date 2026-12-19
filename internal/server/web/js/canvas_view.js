@@ -64,6 +64,7 @@
     wires.paint(wireState, FW.selected);
     by('reset-layout').hidden = !FW.layout.customized;
     FW.canvasTracker.sync(by('tracker'), cards);
+    covered();
     chips();
   }
 
@@ -73,6 +74,33 @@
     chip.hidden = !items.length;
     chip.replaceChildren(el('i', { class: 'dot ' + (items.some(i => i.tone === 'bad') ? 'bad' : 'warn') }), FW.count(items.length, 'питання', 'питання', 'питань'));
     by('onboarding').replaceChildren(...[guide()].filter(Boolean));
+  }
+
+  // A click never moves the canvas, so cards may stay under the open panel. The chip counts them
+  // and fits the farm beside the panel. Closing it restores the view unless the operator moved it.
+  let beside = null; // { at: view after the fit, back: view before it }
+  const viewpoint = () => [engine.view.x, engine.view.y, engine.view.k].join();
+  function covered() {
+    const chip = by('covered');
+    if (!chip || !engine) return;
+    const edge = viewport.clientWidth - engine.inset;
+    const n = engine.inset ? rects().filter(r => (r.x + r.w) * engine.view.k + engine.view.x > edge).length : 0;
+    chip.hidden = !n || edge < 320;
+    if (n) chip.replaceChildren(icon('fit', 16), n + ' під панеллю');
+  }
+  function fitBeside() {
+    const back = { ...engine.view };
+    engine.fit();
+    beside = { at: viewpoint(), back };
+  }
+  function restoreView() {
+    const { at, back } = beside || {};
+    beside = null;
+    if (at !== viewpoint()) return;
+    engine.fit(); // the automatic view stays automatic, the operator's own one is put back
+    if (viewpoint() === [back.x, back.y, back.k].join()) return;
+    Object.assign(engine.view, back);
+    engine.zoom(1);
   }
   function attention() {
     const d = FW.drawer('Потребує уваги');
@@ -100,8 +128,9 @@
     const reset = btn('Скинути розкладку', () => { FW.layout.reset(); draw(); engine.fit(); }, 'reset', 'ghost', { id: 'reset-layout', hidden: true });
     controls.append(reset);
     const chip = el('button', { id: 'attention', type: 'button', class: 'chip', hidden: true, onclick: attention });
+    const hiddenCards = el('button', { id: 'covered', type: 'button', class: 'chip', hidden: true, title: 'Показати всю ферму', onclick: fitBeside });
     const tracker = el('button', { id: 'tracker', type: 'button', class: 'chip tracker', hidden: true, onclick: () => FW.canvasTracker.open() });
-    host.replaceChildren(viewport, box('canvas-top', chip, tracker), controls, el('div', { id: 'onboarding' }), FW.inspectorHost());
+    host.replaceChildren(viewport, box('canvas-top', chip, tracker), hiddenCards, controls, el('div', { id: 'onboarding' }), FW.inspectorHost());
     engine = FW.createEngine({
       viewport, world,
       onMove(card, at) { move(card, at); redraw(); },
@@ -113,7 +142,7 @@
       },
       onPick(card) { if (card) open(card.info.id); else if (FW.selected) FW.closeInspector(); },
       onDouble: studio,
-      onScale(k) { scale.textContent = Math.round(k * 100) + '%'; }
+      onScale(k) { scale.textContent = Math.round(k * 100) + '%'; covered(); }
     });
     engine.bounds = bounds;
     wires = FW.createWires(world);
@@ -139,6 +168,8 @@
     for (const [key, host] of cards) host.classList.toggle('selected', key === id);
     if (graph) wires.paint(wireState, id);
     engine.inset = id ? Math.min(FW.INSPECTOR, viewport.clientWidth) : 0;
+    if (!id && beside) restoreView();
+    covered();
     FW.renderTask();
   }
   // A click never moves the canvas. Links from lists and other modes bring their node into view.

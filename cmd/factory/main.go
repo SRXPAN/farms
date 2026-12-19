@@ -36,6 +36,8 @@ func run(args []string, stdout, stderr io.Writer, logger *slog.Logger) int {
 	switch args[0] {
 	case "daemon", "metrics", "channel", "shield", "topic", "reply", "meta":
 		return growthCLI(args, stdout, stderr)
+	case "replication":
+		return replicationCLI(args[1:], stdout, stderr)
 	case "backup", "cleanup":
 		return maintenance(args[0], args[1:], stdout, stderr)
 	case "doctor":
@@ -212,6 +214,7 @@ func printUsage(w io.Writer) {
   topic auto [--posts 1] [--shots 8] ID on|off
   metrics collect | metrics clicks PUBLICATION_ID TOTAL
   shield status [ID] | shield reset ID
+  replication list | set --from BRAND --to BRAND [--min24 N] [--min48 N] [--off] | delete RULE_ID
   reply "comment"    Локальна чернетка
   meta create|status|publish instagram|threads [CONTAINER_ID]
   account login <account_id>
