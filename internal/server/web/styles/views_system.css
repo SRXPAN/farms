@@ -86,7 +86,7 @@
 .module-filters button[aria-pressed=true] { color: var(--ink); font-weight: 600; background: var(--surface); box-shadow: 0 1px 3px rgb(16 24 40 / 12%); }
 .module-groups { display: grid; gap: 20px; }
 .module-groups h3 { color: var(--muted); font-size: 12px; }
-.module-tiles { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(158px, 100%), 1fr)); gap: 8px; }
+.module-tiles { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(176px, 100%), 1fr)); gap: 8px; }
 .module-tiles .check-row {
   display: grid;
   grid-template-columns: auto minmax(0, 1fr) auto;
@@ -100,7 +100,7 @@
   background: color-mix(in srgb, var(--soft) 42%, var(--surface));
   text-align: left;
   line-height: 16px;
-  overflow-wrap: anywhere;
+  overflow-wrap: break-word;
   transition: background var(--ease), border-color var(--ease);
 }
 .module-tiles .check-row:is(.warn, .bad) {

@@ -95,12 +95,12 @@
 .sm-qc-head { display: flex; align-items: center; gap: 12px; }
 .sm-qc-head > small { color: var(--muted); }
 .sm-qc-head > .btn { margin-left: auto; }
-.sm-qc-top { display: grid; grid-template-columns: 96px minmax(0, 1fr); align-items: start; gap: 16px; }
+.sm-qc-top { display: grid; grid-template-columns: 108px minmax(0, 1fr); align-items: start; gap: 16px; }
 .sm-qc-meters { display: grid; gap: 16px; min-width: 0; }
-.sm-cover { position: relative; display: grid; place-items: center; width: 96px; overflow: hidden; aspect-ratio: 9 / 16; border-radius: var(--radius); background: var(--hover); color: var(--muted); }
+.sm-cover { position: relative; display: grid; place-items: center; width: 108px; overflow: hidden; aspect-ratio: 9 / 16; border-radius: var(--radius); background: var(--hover); color: var(--muted); }
 .sm-cover > img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
-.sm-cover-badge { position: absolute; right: 4px; bottom: 4px; left: 4px; display: grid; padding: 2px 4px; border-radius: 4px; background: rgb(0 0 0 / 65%); color: #fff; font-size: 11px; line-height: 14px; }
-.sm-cover-badge span { display: flex; align-items: center; gap: 4px; white-space: normal; }
+.sm-cover-badge { position: absolute; right: 4px; bottom: 4px; left: 4px; display: grid; padding: 3px 5px; border-radius: 4px; background: rgb(0 0 0 / 68%); color: #fff; font-size: 10.5px; line-height: 14px; }
+.sm-cover-badge span { display: flex; align-items: center; gap: 4px; white-space: nowrap; }
 .sm-cover-badge b { color: #fff; }
 .sm-cover-badge .dot { width: 6px; height: 6px; }
 .sm-gaps { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }

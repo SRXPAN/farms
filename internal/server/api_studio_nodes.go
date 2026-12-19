@@ -200,19 +200,19 @@ func shotSource(raw string) string {
 // ---------- script ----------
 
 type storyView struct {
-	VariantID  string       `json:"variant_id"`
-	Status     string       `json:"status"`
-	Angle      string       `json:"angle"`
-	Hook       string       `json:"hook"`
-	HookDuration int64      `json:"hook_duration_ms,omitempty"`
-	Caption    string       `json:"caption"`
-	Hashtags   []string     `json:"hashtags"`
-	Scenes     []storyScene `json:"scenes"`
-	Words      int          `json:"words"`
-	Model      string       `json:"model"`
-	Preset     string       `json:"preset"`
-	CTAApplied bool         `json:"cta_applied"`
-	Offer      string       `json:"offer_url,omitempty"`
+	VariantID    string       `json:"variant_id"`
+	Status       string       `json:"status"`
+	Angle        string       `json:"angle"`
+	Hook         string       `json:"hook"`
+	HookDuration int64        `json:"hook_duration_ms,omitempty"`
+	Caption      string       `json:"caption"`
+	Hashtags     []string     `json:"hashtags"`
+	Scenes       []storyScene `json:"scenes"`
+	Words        int          `json:"words"`
+	Model        string       `json:"model"`
+	Preset       string       `json:"preset"`
+	CTAApplied   bool         `json:"cta_applied"`
+	Offer        string       `json:"offer_url,omitempty"`
 }
 
 type storyScene struct {

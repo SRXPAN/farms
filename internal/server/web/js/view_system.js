@@ -5,7 +5,7 @@
   const NAMES = { ffmpeg: 'FFmpeg', ffprobe: 'FFprobe', exiftool: 'ExifTool', git: 'Git', node: 'Node.js', fonts: 'Шрифти', camoufox: 'Camoufox', config: 'Конфігурація',
     gpu: 'Відеокарта', ctranslate2: 'Розпізнавання мови', llm: 'Основна модель', 'llm:local': 'Локальна модель', adb: 'ADB', disk: 'Диск', telegram: 'Telegram', autopilot: 'Автопілот',
     'telegram:digest': 'Щоденний звіт', tracker: 'Трекер', 'meta:instagram': 'Instagram API', 'meta:threads': 'Threads API', 'stocks:pexels': 'Pexels', 'stocks:pixabay': 'Pixabay',
-    'backup:sync': 'Синхронізація бекапів', 'tts:kokoro': 'Kokoro · EN', 'bgutil:pot': 'PO-token (bgutil)', singbox: 'sing-box' };
+    'backup:sync': 'Зовнішній бекап', 'tts:kokoro': 'Kokoro · EN', 'bgutil:pot': 'PO-token (bgutil)', singbox: 'sing-box' };
   const GROUPS = ['Медіа', 'Моделі та джерела', 'Публікація', 'Сховище', 'Система'];
   const CORE = [
     ['collect', 'Збір', 'download'], ['produce', 'Виробництво', 'film'],
