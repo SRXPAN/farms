@@ -14,8 +14,13 @@ func TestStudioBrandDefaultsValidationAndStorage(t *testing.T) {
 	if err != nil || got != DefaultStudioBrand() {
 		t.Fatalf("an untouched brand must render as before: %+v %v", got, err)
 	}
-	want := StudioBrand{ShotMinMs: 1500, ShotMaxMs: 4500, HashDistance: 9, ScriptEngine: "local", TTSEngine: "kokoro",
-		VoiceRatePct: 7, VADPauseMs: 420, MusicVolumePct: 14, Ducking: false, StockSearch: false}
+	want := DefaultStudioBrand()
+	want.ShotMinMs, want.ShotMaxMs, want.HashDistance = 1500, 4500, 9
+	want.MinSceneSec, want.FilterBlack, want.VisionFrames = 2.0, false, 2
+	want.ScriptEngine, want.TonePreset, want.CustomInstruction, want.AngleStrictness = "local", "aggressive_hook", "Short punchy tone", "balanced"
+	want.TTSEngine, want.VoiceID, want.VoiceRatePct = "kokoro", "am_michael", 7
+	want.VADPauseMs, want.VADKeepPauseMs, want.VoiceLUFS = 420, 150, -13.5
+	want.MusicVolumePct, want.Ducking, want.StockSearch = 14, false, false
 	if err := store.SetStudioBrand(ctx, b.ID, want, now); err != nil {
 		t.Fatal(err)
 	}
@@ -27,10 +32,16 @@ func TestStudioBrandDefaultsValidationAndStorage(t *testing.T) {
 	for name, mutate := range map[string]func(*StudioBrand){
 		"short max":  func(s *StudioBrand) { s.ShotMaxMs = s.ShotMinMs },
 		"hash":       func(s *StudioBrand) { s.HashDistance = 17 },
+		"min_scene":  func(s *StudioBrand) { s.MinSceneSec = 0.2 },
+		"vision":     func(s *StudioBrand) { s.VisionFrames = 4 },
+		"tone":       func(s *StudioBrand) { s.TonePreset = "poem" },
+		"strictness": func(s *StudioBrand) { s.AngleStrictness = "loose" },
 		"engine":     func(s *StudioBrand) { s.TTSEngine = "xtts" },
 		"script":     func(s *StudioBrand) { s.ScriptEngine = "gpt" },
 		"rate":       func(s *StudioBrand) { s.VoiceRatePct = 30 },
 		"pause":      func(s *StudioBrand) { s.VADPauseMs = 100 },
+		"keep_pause": func(s *StudioBrand) { s.VADKeepPauseMs = 50 },
+		"voice_lufs": func(s *StudioBrand) { s.VoiceLUFS = -24 },
 		"music loud": func(s *StudioBrand) { s.MusicVolumePct = 80 },
 	} {
 		bad := want

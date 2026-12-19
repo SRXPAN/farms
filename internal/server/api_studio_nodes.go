@@ -60,10 +60,23 @@ func (s *Server) studioSources(ctx context.Context, sc studioScope, out *studioN
 		}
 	}
 	cfg, _ := s.loadConfig()
+	allSources, _ := s.opts.Store.ListSources(ctx)
+	queue := []db.Source{}
+	for _, src := range allSources {
+		if src.OriginPlatform != db.TopicOrigin && len(queue) < 40 {
+			queue = append(queue, src)
+		}
+	}
 	out.Settings = map[string]any{"stock_search": st.StockSearch, "feeds": switches}
-	out.Caps = map[string]any{"stocks": map[string]bool{"pexels": secretSet(cfg.LookupSecret("PEXELS_API_KEY")), "pixabay": secretSet(cfg.LookupSecret("PIXABAY_API_KEY"))}}
+	out.Caps = map[string]any{
+		"stocks": map[string]bool{
+			"pexels":  secretSet(cfg.LookupSecret("PEXELS_API_KEY")),
+			"pixabay": secretSet(cfg.LookupSecret("PIXABAY_API_KEY")),
+			"bgutil":  secretSet(cfg.LookupSecret("YTDLP_POT_PROVIDER_URL")),
+		},
+	}
 	out.Input = map[string]any{"feeds": feeds, "since": midnight}
-	out.Output = map[string]any{"items": fresh}
+	out.Output = map[string]any{"items": fresh, "sources": queue}
 	return nil
 }
 
@@ -82,18 +95,20 @@ func localMidnight(tz string) string {
 // ---------- scout ----------
 
 type studioShot struct {
-	ID         string `json:"id"`
-	TopicID    string `json:"topic_id"`
-	DurationMs int64  `json:"duration_ms"`
-	IsClean    *bool  `json:"is_clean"`
-	Status     string `json:"status"`
-	Manual     bool   `json:"manual"`
-	UsageCount int    `json:"usage_count"`
-	Source     string `json:"source"`
-	Thumb      string `json:"thumb"`
-	Distance   int    `json:"hash_distance"` // to the closest earlier shot, -1 without hashes
-	Twin       string `json:"twin_id,omitempty"`
-	CreatedAt  string `json:"created_at"`
+	ID         string   `json:"id"`
+	TopicID    string   `json:"topic_id"`
+	DurationMs int64    `json:"duration_ms"`
+	IsClean    *bool    `json:"is_clean"`
+	Status     string   `json:"status"`
+	Manual     bool     `json:"manual"`
+	PinHook    bool     `json:"pin_hook"`
+	VisualTags []string `json:"visual_tags,omitempty"`
+	UsageCount int      `json:"usage_count"`
+	Source     string   `json:"source"`
+	Thumb      string   `json:"thumb"`
+	Distance   int      `json:"hash_distance"` // to the closest earlier shot, -1 without hashes
+	Twin       string   `json:"twin_id,omitempty"`
+	CreatedAt  string   `json:"created_at"`
 }
 
 type studioTopic struct {
@@ -110,7 +125,8 @@ func (s *Server) studioScout(ctx context.Context, sc studioScope, topicID string
 		return err
 	}
 	cfg, _ := s.loadConfig()
-	out.Settings = map[string]any{"shot_min_ms": st.ShotMinMs, "shot_max_ms": st.ShotMaxMs, "hash_distance": st.HashDistance, "stock_search": st.StockSearch}
+	out.Settings = map[string]any{"shot_min_ms": st.ShotMinMs, "shot_max_ms": st.ShotMaxMs, "hash_distance": st.HashDistance,
+		"stock_search": st.StockSearch, "min_scene_sec": st.MinSceneSec, "filter_black": st.FilterBlack, "vision_frames": st.VisionFrames}
 	out.Caps = map[string]any{"stocks": secretSet(cfg.LookupSecret("PEXELS_API_KEY")) || secretSet(cfg.LookupSecret("PIXABAY_API_KEY")),
 		"limits": map[string][2]int{"shot_min_ms": {1000, 4000}, "shot_max_ms": {2000, 8000}, "hash_distance": {0, 16}}}
 	topics, err := s.opts.Store.ListTopics(ctx)
@@ -157,6 +173,7 @@ func (s *Server) studioShots(ctx context.Context, topicID string) ([]studioShot,
 	if err != nil {
 		return nil, err
 	}
+	pins, _ := s.opts.Store.ShotPinMap(ctx, topicID)
 	slices.SortStableFunc(list, func(a, b db.TopicShot) int { return -cmpString(a.CreatedAt, b.CreatedAt) })
 	if len(list) > 160 {
 		list = list[:160]
@@ -164,6 +181,7 @@ func (s *Server) studioShots(ctx context.Context, topicID string) ([]studioShot,
 	out := make([]studioShot, len(list))
 	for i, sh := range list {
 		row := studioShot{ID: sh.ID, TopicID: sh.TopicID, DurationMs: sh.DurationMs, IsClean: sh.IsClean, Manual: sh.Manual,
+			PinHook: pins[sh.ID], VisualTags: sh.VisualTags,
 			UsageCount: sh.UsageCount, Source: shotSource(sh.SourceURL), Distance: -1, CreatedAt: sh.CreatedAt}
 		if s.available(sh.ThumbPath) {
 			row.Thumb = "/media/shot/" + sh.ID + "/thumb"
@@ -245,7 +263,8 @@ func (s *Server) studioScript(ctx context.Context, sc studioScope, out *studioNo
 		return err
 	}
 	out.Settings = map[string]any{"target_duration_preset": policy.Preset, "cta_rotation_mode": policy.CTA,
-		"auto_approve_policy": policy.Approve, "script_engine": st.ScriptEngine}
+		"auto_approve_policy": policy.Approve, "script_engine": st.ScriptEngine,
+		"tone_preset": st.TonePreset, "custom_instruction": st.CustomInstruction, "angle_strictness": st.AngleStrictness}
 	cfg, _ := s.loadConfig()
 	local, _ := cfg.LocalLLM()
 	primary := cfg.PrimaryLLM()
@@ -270,6 +289,9 @@ func (s *Server) studioScript(ctx context.Context, sc studioScope, out *studioNo
 	}
 	if len(stories) > 0 {
 		out.Output["story"] = s.parseStory(ctx, stories[0])
+	}
+	if usage, uErr := s.opts.Store.LatestScriptUsage(ctx, sc.Brand.ID); uErr == nil && usage != nil {
+		out.Output["usage"] = usage
 	}
 	return nil
 }

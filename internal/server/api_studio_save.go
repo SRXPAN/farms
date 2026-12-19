@@ -30,9 +30,9 @@ type studioSave struct {
 var (
 	studioKeys = map[string][]string{
 		"sources": {"stock_search"},
-		"scout":   {"shot_min_ms", "shot_max_ms", "hash_distance", "stock_search"},
-		"script":  {"script_engine"},
-		"voice":   {"tts_engine", "voice_rate_pct", "vad_pause_ms"},
+		"scout":   {"shot_min_ms", "shot_max_ms", "hash_distance", "stock_search", "min_scene_sec", "filter_black", "vision_frames"},
+		"script":  {"script_engine", "tone_preset", "custom_instruction", "angle_strictness"},
+		"voice":   {"tts_engine", "voice_id", "voice_rate_pct", "vad_pause_ms", "vad_keep_pause_ms", "voice_lufs"},
 		"render":  {"music_volume_pct", "ducking", "preview_video", "preview_voice", "safe_zone"},
 	}
 	policyKeys = map[string][]string{

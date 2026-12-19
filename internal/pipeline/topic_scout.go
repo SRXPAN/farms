@@ -100,6 +100,7 @@ func (e *Engine) scoutTopic(ctx context.Context, topicID string) (ScoutResult, e
 		"max_height": e.Config.IngestMaxHeight, "per_query": perQuery, "max_videos": 3, "min_video_sec": 20, "max_video_sec": 900,
 		"head_skip_sec": 12, "tail_skip_sec": 12, "max_shots_per_video": 24,
 		"shot_min_sec": float64(studio.ShotMinMs) / 1000, "shot_max_sec": float64(studio.ShotMaxMs) / 1000,
+		"min_scene_sec": studio.MinSceneSec, "filter_black": studio.FilterBlack, "vision_frames": studio.VisionFrames,
 		"max_hash_distance": studio.HashDistance, "existing_hashes": hashesPayload,
 	}
 	if potURL, potErr := e.Config.PotProviderURL(); potErr == nil && potURL != "" {

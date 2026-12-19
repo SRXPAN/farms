@@ -5,8 +5,16 @@
   const { el, box, data: D } = FW;
   const K = FW.studioKit;
   const meterHosts = new WeakMap(); // ctx -> the node holding the word and scene meters
+  const shotCache = new WeakMap(); // ctx -> { brand, promise } for lazy scout shot list
   const CYCLE = 5; // one 80/20 rotation: four organic videos, the fifth sells (monetize.CarriesCTA)
   const OFFERS = { ratio_80_20: 1, always: CYCLE, off: 0 };
+  const TONES = [
+    { value: 'dynamic_facts', title: 'Динамічні факти', glyph: 'chart' },
+    { value: 'aggressive_hook', title: 'Агресивний хук', glyph: 'bolt' },
+    { value: 'storytelling', title: 'Сторителінг', glyph: 'script' },
+    { value: 'top_list', title: 'Топ-список', glyph: 'layers' }
+  ];
+  const STRICTNESS = [['strict', 'Суворо'], ['balanced', 'Збалансовано'], ['free', 'Вільно']];
   const presetOf = ctx => (ctx.data.presets || []).find(p => p.id === ctx.draft.target_duration_preset) || null;
   const span = (pair, unit = '') => Array.isArray(pair) ? pair[0] + '–' + pair[1] + unit : '—';
 
@@ -102,6 +110,31 @@
       backup && K.note(backup), mode === 'auto' && !c.local && !c.cloud && K.note('Немає доступних моделей', 'warn'));
   };
 
+  const blacklistDetail = lang => {
+    const body = el('div', { class: 'st-grow' }, K.note('Відкрийте, щоб завантажити…'));
+    const det = FW.detail('Стоп-слова та відмови', body);
+    let loaded = false;
+    det.addEventListener('toggle', async () => {
+      if (!det.open || loaded) return;
+      loaded = true;
+      body.replaceChildren(K.note('Завантаження…'));
+      try {
+        const res = await FW.get('studio/blacklist?lang=' + encodeURIComponent(lang));
+        const list = res?.blacklist || [];
+        const refusals = res?.refusals || [];
+        const chips = items => box('u2-stop-list', items.map(t => el('span', { class: 'u2-stop-chip' }, t)));
+        const kids = [];
+        if (list.length) kids.push(K.note('Стоп-слова (' + list.length + ')'), chips(list));
+        if (refusals.length) kids.push(K.note('Відмови (' + refusals.length + ')'), chips(refusals));
+        body.replaceChildren(...(kids.length ? kids : [K.note('Список порожній · ' + (res?.lang || lang))]));
+      } catch (err) {
+        loaded = false;
+        body.replaceChildren(K.note(FW.errorText(err), 'warn'));
+      }
+    });
+    return det;
+  };
+
   const settings = ctx => {
     const d = ctx.draft;
     const budgetHost = box('st-budget', budget(presetOf(ctx)));
@@ -110,11 +143,20 @@
       box('st-split-legend', el('span', { class: 'st-key content' }), el('span', { class: 'st-key offer' })),
       el('output', { class: 'ns-note' }));
     paintSplit(split, ctx);
+    const note = el('textarea', { class: 'u2-note-input', maxlength: 400,
+      placeholder: 'Короткий тон або вимога до сценарію…', 'aria-label': 'Додаткова інструкція',
+      oninput: e => ctx.set('custom_instruction', e.target.value) });
+    note.value = d.custom_instruction || '';
     return [
       K.group('Тривалість', K.segmented('Тривалість', [['short_40s', '40 с'], ['rewards_70s', '70 с']], d.target_duration_preset, v => {
         ctx.set('target_duration_preset', v);
         budgetHost.replaceChildren(budget(presetOf(ctx)));
       }), budgetHost),
+      K.group('Стиль і тон',
+        K.choices('Тон сценарію', TONES, d.tone_preset || 'dynamic_facts', v => ctx.set('tone_preset', v), { columns: 2 }),
+        note,
+        K.segmented('Строгість кута', STRICTNESS, d.angle_strictness || 'strict', v => ctx.set('angle_strictness', v)),
+        blacklistDetail(ctx.brand?.language || 'en')),
       K.group('Баланс CTA', K.choices('Баланс CTA', [{ value: 'ratio_80_20', title: '80 / 20' }, { value: 'always', title: 'Завжди' }, { value: 'off', title: 'Без CTA' }],
         d.cta_rotation_mode, v => { ctx.set('cta_rotation_mode', v); paintSplit(split, ctx); }, { columns: 3 }), split),
       K.group('Модель сценарію', K.choices('Рушій', engines(ctx.caps), d.script_engine, v => {
@@ -128,16 +170,105 @@
   const beat = (cls, label, ...kids) => box('st-beat ' + cls, el('small', { class: 'st-beat-label' }, label), kids);
   const text = value => el('p', { class: 'st-clamp', title: value || null }, value || '—');
 
-  const board = story => {
+  const usagePill = u => {
+    if (!u) return null;
+    const inTok = u.input_tokens || 0, outTok = u.output_tokens || 0, total = inTok + outTok;
+    const dollars = (u.cost_micro || 0) / 1e6;
+    const cost = dollars > 0 ? (dollars < 0.0001 ? '<$0.0001' : '~$' + dollars.toFixed(4))
+      : (total > 0 ? '$0' : '0 ток. / без тарифу');
+    const parts = [cost];
+    if (total > 0) parts.push(inTok + '+' + outTok + ' ток.');
+    if (u.model) parts.push(u.model);
+    return el('span', { class: 'u2-usage', title: u.created_at || null }, parts.join(' · '));
+  };
+
+  const fetchShots = ctx => {
+    const brand = ctx.node.brand_id || '';
+    const cached = shotCache.get(ctx);
+    if (cached && cached.brand === brand) return cached.promise;
+    const promise = FW.get('studio/node?type=scout&brand=' + encodeURIComponent(brand))
+      .then(res => res?.output?.shots || [])
+      .catch(err => {
+        if (shotCache.get(ctx)?.promise === promise) shotCache.delete(ctx);
+        throw err;
+      });
+    shotCache.set(ctx, { brand, promise });
+    return promise;
+  };
+
+  const board = (ctx, story, onSceneClick) => {
+    const editable = Boolean(story.variant_id && onSceneClick);
     const hook = story.hook_duration_ms > 0 ? 'Хук 0–' + FW.num(story.hook_duration_ms / 1000) + ' с' : 'Хук';
     const cards = [
       beat('st-hook', hook, text(story.hook)),
-      ...(story.scenes || []).map((s, i) => beat('st-scene', 'Сцена ' + (i + 1), K.thumb(s.thumb, 'Сцена ' + (i + 1)), text(s.text),
-        el('small', {}, FW.count(s.words || 0, 'слово', 'слова', 'слів')))),
+      ...(story.scenes || []).map((s, i) => {
+        const card = beat('st-scene' + (editable ? ' u2-beat-edit' : ''), 'Сцена ' + (i + 1),
+          K.thumb(s.thumb, 'Сцена ' + (i + 1)), text(s.text),
+          el('small', {}, FW.count(s.words || 0, 'слово', 'слова', 'слів')));
+        if (editable) {
+          card.setAttribute('role', 'button');
+          card.setAttribute('tabindex', '0');
+          card.setAttribute('title', 'Натисніть, щоб редагувати сцену');
+          card.addEventListener('click', () => onSceneClick(i));
+          card.addEventListener('keydown', e => {
+            if (e.key !== 'Enter' && e.key !== ' ') return;
+            e.preventDefault();
+            onSceneClick(i);
+          });
+        }
+        return card;
+      }),
       beat('st-cta ' + (story.cta_applied ? 'offer' : 'organic'), 'CTA',
         el('strong', {}, story.cta_applied ? (story.offer_url ? 'З посиланням' : 'Є заклик') : 'Без CTA'))
     ];
     return box('st-board', cards.map((card, i) => box('st-step', i > 0 && el('i', { class: 'st-arrow', 'aria-hidden': 'true' }), card)));
+  };
+
+  const makeSceneEditor = (ctx, story) => {
+    const host = box('st-grow');
+    let activeIdx = -1;
+    const toggle = idx => {
+      if (activeIdx === idx) { activeIdx = -1; host.replaceChildren(); return; }
+      const s = (story.scenes || [])[idx];
+      if (!s) return;
+      activeIdx = idx;
+      const inputEl = el('textarea', { class: 'u2-note-input', maxlength: 600,
+        'aria-label': 'Текст сцени ' + (idx + 1) });
+      inputEl.value = s.text || '';
+      const shotSel = el('select', { 'aria-label': 'Кадр сцени ' + (idx + 1) },
+        el('option', { value: '' }, s.shot_id ? 'Поточний · ' + s.shot_id : 'Без зміни кадру'));
+      let alive = true;
+      fetchShots(ctx).then(shots => {
+        if (!alive || activeIdx !== idx) return;
+        for (const sh of shots.filter(x => x.is_clean !== false && x.id !== s.shot_id)) {
+          const tags = Array.isArray(sh.visual_tags) && sh.visual_tags.length ? ' · ' + sh.visual_tags.slice(0, 2).join(', ') : '';
+          const sec = sh.duration_ms ? ' (' + FW.num(sh.duration_ms / 1000) + ' с)' : '';
+          shotSel.append(el('option', { value: sh.id }, sh.id + sec + tags));
+        }
+      }).catch(() => {});
+      const saveBtn = FW.btn('Зберегти сцену', async () => {
+        const narration = inputEl.value.trim();
+        if (!narration) { FW.toast('Текст сцени порожній', 'bad'); return; }
+        saveBtn.disabled = true;
+        try {
+          await FW.send('studio/script/scene', {
+            variant_id: story.variant_id, scene_idx: idx, narration, shot_id: shotSel.value
+          }, 'Сцену збережено', 'PUT');
+          alive = false;
+          ctx.reload();
+        } catch (err) {
+          saveBtn.disabled = false;
+          FW.toast(FW.errorText(err), 'bad');
+        }
+      }, 'check', 'primary small');
+      const cancelBtn = FW.btn('Скасувати', () => {
+        alive = false; activeIdx = -1; host.replaceChildren();
+      }, 'close', 'ghost small');
+      host.replaceChildren(box('u2-inline-edit',
+        el('strong', {}, 'Сцена ' + (idx + 1)), inputEl, shotSel, box('u2-actions', saveBtn, cancelBtn)));
+      inputEl.focus();
+    };
+    return { host, toggle };
   };
 
   // Target and accepted intervals differ. The red state is reserved for a failed check.
@@ -179,18 +310,20 @@
       K.empty('Ще немає сценарію', FW.btn('Обрати тему', () => FW.openNodeStudio({ type: 'scout', brand: ctx.node.brand_id }), 'bulb'))];
     const host = box('st-meters', meters(ctx, story));
     meterHosts.set(ctx, host);
+    const editor = makeSceneEditor(ctx, story);
+    const usage = usagePill(ctx.data.usage);
     return [
       K.testResult(ctx),
       K.group('Останній сценарій', box('st-grow', story.angle && el('strong', {}, story.angle),
-        K.note([FW.label(story.preset, ''), story.model].filter(Boolean).join(' · '))), structure(ctx, story)),
+        K.note([FW.label(story.preset, ''), story.model].filter(Boolean).join(' · ')), usage), structure(ctx, story)),
       host,
-      K.group('Розкадровка', board(story), FW.detail('Повний текст',
+      K.group('Розкадровка', board(ctx, story, editor.toggle), editor.host, FW.detail('Повний текст',
         box('st-grow', el('strong', {}, story.hook), (story.scenes || []).map(s => el('p', {}, s.text)))))
     ];
   };
 
   const update = (ctx, key) => {
-    if (!ctx.data.story && key !== 'script_engine') ctx.redraw('output');
+    if (!ctx.data.story && (key === 'target_duration_preset' || key === 'cta_rotation_mode')) ctx.redraw('output');
     if (key !== 'target_duration_preset') return;
     const host = meterHosts.get(ctx);
     if (host && ctx.data.story) host.replaceChildren(...meters(ctx, ctx.data.story));

@@ -5,8 +5,10 @@
   const { el, box, icon, data: D } = FW;
   const K = FW.studioKit;
   const SHORT = { gamerpower: 'GamerPower', steam_news: 'Steam', hackernews: 'Hacker News', reddit_json: 'Reddit', google_trends_rss: 'Trends' };
-  const MONO = { gamerpower: 'GP', steam_news: 'St', hackernews: 'HN', reddit_json: 'Rd', google_trends_rss: 'Tr', pexels: 'Px', pixabay: 'Pb' };
-  const name = p => FW.label(p, ({ pexels: 'Pexels', pixabay: 'Pixabay' })[p] || SHORT[p] || 'Стрічка');
+  const MONO = { gamerpower: 'GP', steam_news: 'St', hackernews: 'HN', reddit_json: 'Rd', google_trends_rss: 'Tr', pexels: 'Px', pixabay: 'Pb', bgutil: 'PO' };
+  const name = p => FW.label(p, ({ pexels: 'Pexels', pixabay: 'Pixabay', bgutil: 'PO-token bgutil' })[p] || SHORT[p] || 'Стрічка');
+  const ACTIVE_SRC = new Set(['DOWNLOADING', 'TRANSCRIBING', 'CUTTING', 'RUNNING']);
+  const FAILED_SRC = new Set(['FAILED', 'QUARANTINE']);
   const mono = p => el('span', { class: 'st-mono', title: name(p) }, MONO[p] || icon('rss', 14));
   const feedsOf = ctx => ctx.data.feeds || [];
   // The switches of a feed as the draft holds them, the stored state as a fallback.
@@ -108,6 +110,7 @@
     const s = switches(ctx, f);
     const selected = ctx.target.feed === f.id;
     const label = [name(f.provider), meta].filter(Boolean).join(' · ');
+    const previews = (ctx.data.items || []).filter(it => it.feed_id === f.id && (it.title || it.summary)).slice(0, 5);
     const card = el('div', { class: 'st-card' + (s.active ? '' : ' st-off'), role: 'group', 'aria-label': label,
       'aria-current': selected ? 'true' : null },
       el('div', { class: 'st-card-head', title: f.last_polled_at ? 'Опитано ' + FW.when(f.last_polled_at) : null },
@@ -117,16 +120,44 @@
         f.last_error && el('i', { class: 'dot bad', title: FW.human(f.last_error) }),
         box('st-today', el('b', {}, f.today ?? 0), el('small', {}, 'сьогодні'))),
       K.toggle('Увімкнено', s.active, next => flip('active', next)),
-      K.toggle('Авто-теми', s.auto_draft, next => flip('auto_draft', next)));
+      K.toggle('Авто-теми', s.auto_draft, next => flip('auto_draft', next)),
+      previews.length > 0 && el('ul', { class: 'u2-feed-previews' }, previews.map(it => {
+        const text = it.title || it.summary;
+        return el('li', { title: text }, text);
+      })));
     for (const sw of card.querySelectorAll('[role="switch"]')) {
       sw.setAttribute('aria-label', sw.getAttribute('aria-label') + ' · ' + label);
     }
     return card;
   };
 
-  const stockCard = (id, title, has) => box('st-card' + (has ? '' : ' st-off'),
-    box('st-card-head', mono(id), box('st-grow', el('strong', {}, title), el('small', {}, has ? 'Ключ є' : 'Немає ключа')),
-      el('i', { class: 'dot' + (has ? ' ok' : ''), 'aria-hidden': 'true' })));
+  const intCard = (id, title, envKey, checkName, has) => {
+    const dot = el('i', { class: 'dot' + (has ? ' ok' : ''), 'aria-hidden': 'true' });
+    const state = el('small', {}, has ? 'Налаштовано' : 'Немає в .env');
+    const detail = el('small', { class: 'ns-note', hidden: true });
+    const card = el('div', { class: 'u2-int-card' + (has ? '' : ' off') });
+    const probe = async () => {
+      const res = await FW.get('doctor?check=' + encodeURIComponent(checkName));
+      const c = res?.check || {};
+      const ok = c.status === 'OK';
+      const tone = ok ? 'ok' : c.status === 'FAIL' ? 'bad' : (c.status === 'WARN' || c.status === 'SKIP') ? 'warn' : '';
+      const statusText = FW.label(c.status, c.status || '—');
+      const txt = c.detail ? (ok ? c.detail : FW.errorText(c.detail)) : '';
+      dot.className = 'dot' + (tone ? ' ' + tone : '');
+      state.textContent = statusText;
+      detail.textContent = txt;
+      detail.className = 'ns-note' + (tone && tone !== 'ok' ? ' ' + tone : '');
+      detail.hidden = !txt;
+      card.classList.toggle('off', !ok);
+      FW.toast([title, statusText, txt].filter(Boolean).join(' · '), ok ? 'ok' : 'bad');
+    };
+    card.append(
+      box('st-card-head', mono(id), box('st-grow', el('strong', {}, title), state), dot,
+        FW.btn('Перевірити', probe, 'refresh', 'small')),
+      el('code', { class: 'u2-int-env' }, envKey),
+      detail);
+    return card;
+  };
 
   const settings = ctx => {
     const feeds = first(feedsOf(ctx), ctx.target.feed);
@@ -134,9 +165,11 @@
     const any = Boolean(keys.pexels || keys.pixabay);
     return [
       K.group('Стрічки · ' + feeds.length, feeds.length ? feeds.map(f => feedCard(ctx, f)) : K.empty('Немає стрічок', FW.btn('Додати стрічку', () => FW.studioAdd(ctx, 'feed'), 'plus'))),
-      K.group(null, K.toggle('Пошук на стоках', ctx.draft.stock_search, v => ctx.set('stock_search', v),
+      K.group('Інтеграції', K.toggle('Пошук на стоках', ctx.draft.stock_search, v => ctx.set('stock_search', v),
         { disabled: !any, hint: any ? '' : 'Потрібен ключ' }),
-        box('st-pair', stockCard('pexels', 'Pexels', keys.pexels), stockCard('pixabay', 'Pixabay', keys.pixabay)))
+        intCard('pexels', 'Pexels', 'PEXELS_API_KEY', 'stocks:pexels', keys.pexels),
+        intCard('pixabay', 'Pixabay', 'PIXABAY_API_KEY', 'stocks:pixabay', keys.pixabay),
+        intCard('bgutil', 'PO-token bgutil', 'YTDLP_POT_PROVIDER_URL', 'bgutil:pot', keys.bgutil))
     ];
   };
 
@@ -165,11 +198,69 @@
     return K.testResult({ test: { ...ctx.test, checks } });
   };
 
-  const imported = () => {
-    const list = D.sources || [];
-    return K.group('Імпорт · уся ферма', K.stats(K.stat('Відео', list.length),
-      K.stat('У черзі', list.filter(s => s.status === 'PENDING').length)),
-      box('row', FW.btn('Відео за посиланням', () => FW.sourceForm(), 'plus', 'small')));
+  const sourceErr = s => {
+    const code = s.error_code ? FW.label(s.error_code, '') : '';
+    const text = s.error_reason ? FW.errorText(s.error_reason) : '';
+    return [code, text && text !== code ? text : ''].filter(Boolean).join(' · ');
+  };
+
+  const sourceRow = s => {
+    const origin = ['youtube', 'tiktok'].includes(s.origin_platform) ? s.origin_platform : 'film';
+    const href = safeHref(s.url);
+    const title = s.title || s.url || FW.label(s.origin_platform, 'Відео');
+    const err = sourceErr(s);
+    const statusBadge = ACTIVE_SRC.has(s.status)
+      ? el('span', { class: 'badge blue' }, el('i', { class: 'dot blue pulse' }), FW.label(s.status, s.status))
+      : FW.badge(s.status);
+    const meta = [
+      s.duration_sec > 0 && FW.duration(s.duration_sec),
+      s.next_retry_at && 'Повтор ' + FW.when(s.next_retry_at)
+    ].filter(Boolean).join(' · ');
+    return el('div', { class: 'st-card' },
+      box('st-row', icon(origin, 16),
+        box('st-grow',
+          href ? el('a', { class: 'ellipsis', href, target: '_blank', rel: 'noopener noreferrer', title }, title)
+            : el('span', { class: 'ellipsis', title }, title),
+          meta && el('small', {}, meta)),
+        statusBadge),
+      err && K.note(err, 'bad'));
+  };
+
+  const imported = ctx => {
+    const list = ctx.data.sources || [];
+    const failed = list.filter(s => FAILED_SRC.has(s.status)).length;
+    const queued = list.filter(s => s.status === 'PENDING').length;
+    const active = list.filter(s => ACTIVE_SRC.has(s.status)).length;
+    const input = el('input', { type: 'url', required: true, placeholder: 'https://www.youtube.com/watch?v=…',
+      'aria-label': 'YouTube URL' });
+    const add = async () => {
+      const url = input.value = input.value.trim();
+      if (!input.reportValidity()) return;
+      const res = await FW.send('sources', { url });
+      FW.toast(res?.existed ? 'Вже в черзі' : 'Додано в чергу');
+      input.value = '';
+      await ctx.reload();
+    };
+    const addBtn = FW.btn('Додати', add, 'plus', 'small primary');
+    const form = el('form', { class: 'u2-url-row', onsubmit: e => { e.preventDefault(); addBtn.click(); } }, input, addBtn);
+    const retryFailed = async () => {
+      const res = await FW.send('sources/retry-failed', {});
+      FW.toast('Повернуто в чергу: ' + (res?.retried ?? 0));
+      await ctx.reload();
+    };
+    const clearFailed = async () => {
+      if (!await FW.confirm('Прибрати помилки?', 'Збійні відео без фрагментів буде видалено з черги (' + failed + ').', 'Прибрати', true)) return;
+      const res = await FW.send('sources/clear-failed', {});
+      FW.toast('Прибрано: ' + (res?.deleted ?? 0));
+      await ctx.reload();
+    };
+    return K.group('Імпорт · ' + list.length,
+      K.stats(K.stat('У черзі', queued), K.stat('У роботі', active, active > 0 ? 'warn' : ''), K.stat('Збоїв', failed, failed > 0 ? 'bad' : '')),
+      form,
+      box('u2-actions',
+        FW.btn('Повторити збійні', retryFailed, 'refresh', 'small', { disabled: !failed }),
+        FW.btn('Прибрати помилки', clearFailed, 'trash', 'small', { disabled: !failed })),
+      list.length ? list.map(sourceRow) : K.note('Черга імпорту порожня'));
   };
 
   const output = ctx => {
@@ -181,19 +272,21 @@
     const own = selected && items.filter(it => it.feed_id === selected.id);
     const rest = selected ? items.filter(it => it.feed_id !== selected.id) : items;
     const list = rows => box('st-list', rows.map(it => itemRow(ctx, feeds, it)));
+    const queue = imported(ctx);
     return [
       feedTest(ctx),
       samples.length > 0 && K.group('Зразки', samples.map(([id, titles]) => sample(feeds.get(id), Array.isArray(titles) ? titles : []))),
-      ctx.target.donor === true && imported(),
+      ctx.target.donor === true && queue,
       selected && K.group(sourceTitle(selected),
         K.stats(K.stat('Сьогодні', selected.today), K.stat('Усього', selected.total)),
         selected.last_polled_at && K.note('Оновлено ' + FW.when(selected.last_polled_at)),
         selected.last_error && K.note(FW.errorText(selected.last_error), 'bad'),
         own.length ? list(own) : K.note('Свіжих ідей з цієї стрічки немає')),
       rest.length > 0 && K.group((selected ? 'Інші стрічки' : 'Свіжі ідеї') + ' · ' + rest.length, list(rest)),
-      !selected && !rest.length && !samples.length && K.empty('Ще немає ідей',
+      !selected && !rest.length && !samples.length && !sources.length && K.empty('Ще немає ідей',
         feeds.size ? FW.btn('Перевірити стрічки', () => ctx.runTest(), 'refresh', '', { disabled: Boolean(ctx.test?.running) })
-          : FW.btn('Підключити стрічку', () => FW.studioAdd(ctx, 'feed'), 'plus'))
+          : FW.btn('Підключити стрічку', () => FW.studioAdd(ctx, 'feed'), 'plus')),
+      ctx.target.donor !== true && queue
     ];
   };
 

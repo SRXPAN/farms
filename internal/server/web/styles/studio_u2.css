@@ -1,0 +1,45 @@
+/* Wave U2 studio enhancements (prefix .u2-). Shared styles for sources, scout, script and tts. */
+.u2-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.u2-url-row { display: flex; gap: 8px; align-items: center; }
+.u2-url-row input { flex: 1; min-width: 0; }
+.u2-feed-previews { display: grid; gap: 2px; padding-left: 32px; margin-top: 2px; font-size: 12px; color: var(--muted); list-style: none; }
+.u2-feed-previews li { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.u2-int-card { display: grid; gap: 6px; padding: 8px 10px; border: 1px solid var(--line); border-radius: var(--card); background: var(--surface); }
+.u2-int-card.off { opacity: .72; }
+.u2-int-env { font: 11px/15px Consolas, monospace; color: var(--indigo); }
+
+/* Scout: compact horizontal counter strip, rich wall, drag-and-drop upload */
+.u2-strip { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 12px; padding: 8px 12px; border: 1px solid var(--line); border-radius: var(--card); background: var(--soft); font-size: 12px; color: var(--body); }
+.u2-strip b { font-weight: 600; color: var(--ink); }
+.u2-strip .ok b { color: var(--green); }
+.u2-strip .warn b { color: var(--amber); }
+.u2-strip .bad b { color: var(--red); }
+.u2-wall { display: grid; grid-template-columns: repeat(auto-fill, minmax(172px, 1fr)); gap: 10px; }
+.u2-shot-wrap { display: grid; gap: 4px; padding: 4px; border: 1px solid var(--line); border-radius: var(--card); background: var(--surface); }
+.u2-shot-wrap.pinned { border-color: var(--teal); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--teal) 35%, transparent); }
+.u2-shot-meta { display: flex; align-items: center; justify-content: space-between; gap: 4px; font-size: 11px; color: var(--muted); }
+.u2-shot-tags { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.u2-shot-btns { display: flex; align-items: center; gap: 4px; }
+.u2-shot-btns .btn { height: 24px; padding: 0 6px; font-size: 11px; }
+.u2-pin-badge { position: absolute; top: 4px; left: 4px; padding: 0 5px; border-radius: 4px; background: var(--teal); color: #081214; font-size: 10px; font-weight: 700; line-height: 16px; pointer-events: none; }
+.u2-drop { display: flex; align-items: center; justify-content: center; gap: 8px; padding: 12px; border: 1.5px dashed var(--stroke); border-radius: var(--card); background: color-mix(in srgb, var(--soft) 60%, transparent); color: var(--muted); font-size: 12px; cursor: pointer; transition: border-color var(--ease), background var(--ease); }
+.u2-drop:hover, .u2-drop.over { border-color: var(--accent); background: var(--accent-soft); color: var(--ink); }
+
+/* Script: style cards, custom instruction, usage badge, inline scene editor */
+.u2-note-input { width: 100%; min-height: 54px; padding: 6px 8px; border: 1px solid var(--stroke); border-radius: var(--radius); background: var(--surface); resize: vertical; font-size: 12px; line-height: 17px; }
+.u2-usage { display: inline-flex; align-items: center; gap: 6px; padding: 2px 8px; border-radius: 12px; background: var(--soft); border: 1px solid var(--line); font-size: 11px; color: var(--muted); font-variant-numeric: tabular-nums; }
+.u2-stop-list { display: flex; flex-wrap: wrap; gap: 4px; max-height: 92px; overflow: auto; }
+.u2-stop-chip { padding: 1px 6px; border-radius: 4px; background: var(--soft); border: 1px solid var(--line); font-size: 11px; color: var(--body); }
+.u2-beat-edit { cursor: pointer; }
+.u2-beat-edit:hover { border-color: var(--accent); }
+.u2-inline-edit { display: grid; gap: 8px; padding: 10px 12px; border: 1px solid var(--accent); border-radius: var(--card); background: var(--accent-soft); }
+
+/* TTS: voice cards, custom phrase box, before->after pill */
+.u2-voices { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 6px; }
+.u2-voice-card { display: grid; gap: 3px; padding: 8px 10px; border: 1px solid var(--stroke); border-radius: var(--card); background: var(--surface); text-align: left; cursor: pointer; transition: border-color var(--ease), background var(--ease); }
+.u2-voice-card:hover { border-color: var(--muted); }
+.u2-voice-card.active { border-color: var(--accent); background: var(--accent-soft); }
+.u2-voice-head { display: flex; align-items: center; justify-content: space-between; gap: 4px; }
+.u2-voice-head strong { font-size: 12px; }
+.u2-phrase { width: 100%; min-height: 60px; padding: 6px 8px; border: 1px solid var(--stroke); border-radius: var(--radius); background: var(--surface); resize: vertical; font-size: 12px; line-height: 17px; }
+.u2-vad-diff { display: inline-flex; align-items: center; gap: 4px; padding: 2px 8px; border-radius: 12px; background: var(--red-soft); color: var(--red); font-size: 11px; font-weight: 600; font-variant-numeric: tabular-nums; }

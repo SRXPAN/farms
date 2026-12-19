@@ -66,7 +66,11 @@ func (e *Engine) voiceStory(ctx context.Context, v db.Variant, sb topicStoryboar
 	// The brand's tempo is the starting point. A correction for the preset is added on top of it.
 	for rate, try := studio.VoiceRatePct, 0; ; try++ {
 		payload := e.ttsPayload(studio, vadTrim)
-		payload["text"], payload["language"], payload["voice"] = strings.Join(narration, " "), v.Language, v.VoiceID
+		voice := v.VoiceID
+		if studio.VoiceID != "" {
+			voice = studio.VoiceID
+		}
+		payload["text"], payload["language"], payload["voice"] = strings.Join(narration, " "), v.Language, voice
 		payload["rate"], payload["scenes"] = fmt.Sprintf("%+d%%", rate), narration
 		tts, err := e.Runner.Execute(ctx, runner.Call{Manifest: manifest, AdapterDir: dir, Request: models.AdapterRequest{
 			JobID: db.TopicSourceID(sb.TopicID), Stage: models.StageMutator, SchemaVersion: "1.1", Workdir: workdir, BrandID: &brand,

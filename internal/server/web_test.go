@@ -25,6 +25,7 @@ func TestStaticAssetsHaveExplicitTypes(t *testing.T) {
 		"/styles/studio.css":         "text/css",
 		"/styles/studio_shell.css":   "text/css",
 		"/styles/studio_sources.css": "text/css",
+		"/styles/studio_u2.css":      "text/css",
 		"/styles/studio_media.css":   "text/css",
 		"/styles/studio_dist.css":    "text/css",
 		"/styles/system.css":         "text/css",

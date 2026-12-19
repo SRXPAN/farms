@@ -53,46 +53,109 @@
     let language = caps.language || '—';
     try { language = new Intl.DisplayNames('uk', { type: 'language' }).of(language.replace('_', '-')) || language; }
     catch { /* Older browsers use the language tag. */ }
+    if (ctx.smPhraseBrand !== ctx.node.brand_id) {
+      ctx.smPhraseBrand = ctx.node.brand_id;
+      ctx.customSample = undefined;
+    }
+    const phrase = el('textarea', {
+      class: 'u2-phrase',
+      maxlength: 280,
+      placeholder: 'Введіть тестову фразу для озвучення…',
+      'aria-label': 'Тестова фраза'
+    });
+    phrase.value = ctx.customSample ?? data.sample ?? '';
+    const counter = el('small', { class: 'muted' }, phrase.value.length + '/280');
+    phrase.addEventListener('input', () => {
+      ctx.customSample = phrase.value;
+      counter.textContent = phrase.value.length + '/280';
+    });
+    const listenPhrase = FW.btn('Прослухати фразу', () => listen(ctx, ctx.draft.tts_engine, ctx.draft.voice_id), 'play', 'small');
     return [
       K.group(different ? 'Новий сценарій' : 'Текст', lines.length ? el('p', { class: 'sm-narr', title: lines.join('\n') }, lines.join(' ')) : K.empty('Немає тексту', FW.btn('Відкрити сценарій', () => FW.openNodeStudio({ type: 'script', brand: ctx.node.brand_id }), 'script')),
         lines.length > 0 && K.stats(K.stat('Слів', words), K.stat('Сцен', lines.length))),
       K.group('Голос бренду', box('sm-chips', M.chip(language, 'Мова'), M.chip(voice || 'Типовий', 'Голос', 'mono'))),
-      data.sample && K.group('Семпл', el('p', { class: 'sm-sample', title: data.sample }, data.sample))
+      K.group('Тестова фраза', phrase, box('u2-actions', listenPhrase, counter))
     ];
   }
 
+  function voiceCards(ctx, voices) {
+    const d = ctx.draft;
+    const list = d.tts_engine ? voices.filter(v => v.engine === d.tts_engine) : voices;
+    if (!list.length) return K.note('Немає голосів для вибраного рушія');
+    return el('div', { class: 'u2-voices', role: 'radiogroup', 'aria-label': 'Конкретний голос' }, list.map(v => {
+      const active = d.voice_id === v.id;
+      const pick = () => {
+        if (ctx.draft.tts_engine !== v.engine) ctx.set('tts_engine', v.engine);
+        ctx.set('voice_id', v.id);
+      };
+      const play = el('button', {
+        type: 'button', class: 'btn small icon-only ghost', 'aria-label': 'Прослухати · ' + v.name, title: 'Прослухати · ' + v.name,
+        onclick: e => { e.stopPropagation(); return FW.busy(e.currentTarget, () => listen(ctx, v.engine, v.id)); }
+      }, icon('play', 14));
+      return el('div', {
+        class: 'u2-voice-card' + (active ? ' active' : ''), role: 'radio', 'aria-checked': String(active), tabindex: 0,
+        title: [v.name, v.timbre, v.note].filter(Boolean).join(' · '),
+        onclick: pick,
+        onkeydown: e => { if (e.key === ' ' || e.key === 'Enter') { e.preventDefault(); pick(); } }
+      }, box('u2-voice-head', el('strong', { class: 'ellipsis' }, v.name), play),
+        v.timbre && el('small', { class: 'ellipsis muted' }, v.timbre),
+        v.note && el('small', { class: 'ellipsis muted' }, v.note));
+    }));
+  }
+
   function settings(ctx) {
-    const d = ctx.draft, eng = ctx.caps.engines || {};
+    const d = ctx.draft, eng = ctx.caps.engines || {}, voices = ctx.caps.voices || [];
     const cards = [{ value: '', title: 'Типовий', note: PROVIDER[ctx.caps.provider] || 'Авто', glyph: 'settings' },
       ...ENGINES.map(([value, title, glyph]) => ({ value, title, glyph, note: eng[value]?.note || '—', disabled: !eng[value]?.ok, hint: eng[value]?.ok ? null : eng[value]?.note || null }))];
     for (const c of cards) {
       c.badge = el('button', { type: 'button', class: 'btn small sm-listen', disabled: Boolean(c.disabled), 'aria-label': 'Прослухати · ' + c.title,
-        onclick: e => { e.preventDefault(); return FW.busy(e.currentTarget, () => listen(ctx, c.value)); } }, icon('play', 14), 'Прослухати');
+        onclick: e => { e.preventDefault(); return FW.busy(e.currentTarget, () => listen(ctx, c.value, '')); } }, icon('play', 14), 'Прослухати');
     }
+    const onEngine = v => {
+      ctx.set('tts_engine', v);
+      if (v && d.voice_id && !voices.some(x => x.id === d.voice_id && x.engine === v)) ctx.set('voice_id', '');
+    };
     const pause = K.slider({ label: 'Поріг тиші', value: d.vad_pause_ms, min: 200, max: 500, step: 10, format: v => v + ' мс', disabled: !d.vad_trim,
       onInput: v => ctx.set('vad_pause_ms', v), marks: ['200', '350', '500 мс'] });
+    const keepPause = K.slider({ label: 'Залишати паузу', value: d.vad_keep_pause_ms || 120, min: 80, max: 200, step: 10, format: v => v + ' мс', disabled: !d.vad_trim,
+      onInput: v => ctx.set('vad_keep_pause_ms', v), marks: ['80', '140', '200 мс'] });
     pause.classList.toggle('sm-off', !d.vad_trim);
+    keepPause.classList.toggle('sm-off', !d.vad_trim);
     const trim = on => {
       ctx.set('vad_trim', on);
-      pause.querySelector('input').disabled = !on;
-      pause.classList.toggle('sm-off', !on);
+      for (const node of [pause, keepPause]) {
+        node.querySelector('input').disabled = !on;
+        node.classList.toggle('sm-off', !on);
+      }
     };
+    const lufs = K.slider({ label: 'Гучність', value: d.voice_lufs || -14, min: -18, max: -10, step: 0.5, format: v => v.toFixed(1) + ' LUFS',
+      onInput: v => ctx.set('voice_lufs', v), marks: ['−18', '−14', '−10'] });
+    const voiceTitle = d.voice_id
+      ? box('split', el('span', {}, 'Голос'), el('button', { type: 'button', class: 'btn small ghost', onclick: () => ctx.set('voice_id', '') }, 'Типовий'))
+      : 'Голос';
     return [
-      K.group('Рушій озвучення', K.choices('Рушій озвучення', cards, d.tts_engine, v => ctx.set('tts_engine', v), { columns: 2 })),
+      K.group('Рушій озвучення', K.choices('Рушій озвучення', cards, d.tts_engine, onEngine, { columns: 2 })),
+      voices.length > 0 && K.group(voiceTitle, voiceCards(ctx, voices)),
       K.group('Мовлення',
         K.slider({ label: 'Темп', value: d.voice_rate_pct, min: -20, max: 20, format: K.pct, onInput: v => ctx.set('voice_rate_pct', v), marks: ['−20%', '0', '+20%'] }),
-        K.toggle('Скорочувати паузи', d.vad_trim, trim, { hint: 'VAD' }), pause)
+        lufs,
+        K.toggle('Скорочувати паузи', d.vad_trim, trim, { hint: 'VAD' }), pause, keepPause)
     ];
   }
 
-  // Speaks the sample with the settings on screen and the engine of one card.
-  async function listen(ctx, engine) {
+  // Speaks the sample with the settings on screen and the engine/voice of one card.
+  async function listen(ctx, engine, voiceId = ctx.draft.voice_id) {
     const d = ctx.draft, brand = ctx.node.brand_id;
+    const sampleText = (ctx.customSample ?? ctx.data.sample ?? '').trim().slice(0, 280);
     const request = ctx.smWait = { node: ctx.node, version: ctx.version };
     const current = () => ctx.smWait === request && ctx.version === request.version && ctx.node === request.node && ctx.panel.dialog.open;
     ctx.redraw('output');
     try {
-      const reply = await FW.send('studio/tts-preview', { brand_id: brand, tts_engine: engine, voice_rate_pct: d.voice_rate_pct, vad_pause_ms: d.vad_pause_ms, vad_trim: d.vad_trim });
+      const reply = await FW.send('studio/tts-preview', {
+        brand_id: brand, tts_engine: engine, voice_id: voiceId || '', voice_rate_pct: d.voice_rate_pct,
+        vad_pause_ms: d.vad_pause_ms, vad_keep_pause_ms: d.vad_keep_pause_ms || 120,
+        voice_lufs: d.voice_lufs || -14, vad_trim: d.vad_trim, sample_text: sampleText
+      });
       if (current()) Object.assign(ctx, { preview: reply, smBrand: brand, smPlay: true });
     } catch (error) {
       if (current()) throw error;
@@ -125,8 +188,9 @@
     const stats = K.stats(K.stat('Довжина', ms > 0 ? M.sec(ms) : null),
       K.stat('Вирізано', !measured ? null : cur.trimmed_ms > 0 && cur.trimmed_ms < 1000 ? cur.trimmed_ms + ' мс' : M.sec(cur.trimmed_ms)),
       K.stat('Пауз', measured ? cur.vad_cuts?.length : null));
-    if (!cur.audio || ms <= 0) return box('sm-voice-out', stats, K.empty('Аудіофайл недоступний',
-      FW.btn('Прослухати семпл', () => listen(ctx, ctx.draft.tts_engine), 'play')));
+    const diff = measured && cur.trimmed_ms > 0 && ms > 0 && el('span', { class: 'u2-vad-diff', title: 'До → після обрізання пауз VAD' }, M.sec(ms + cur.trimmed_ms) + ' → ' + M.sec(ms));
+    if (!cur.audio || ms <= 0) return box('sm-voice-out', diff, stats, K.empty('Аудіофайл недоступний',
+      FW.btn('Прослухати семпл', () => listen(ctx, ctx.draft.tts_engine, ctx.draft.voice_id), 'play')));
     const cuts = (cur.vad_cuts || []).filter(([at, cut]) => at >= 0 && at <= ms && cut > 0).sort((a, b) => a[0] - b[0]);
     const player = wave(ctx, cur, ms, sample, cuts);
     const engine = cur.engine === 'edge-tts' ? 'Edge' : ENGINES.find(([key]) => cur.engine === key)?.[1] || FW.human(cur.engine);
@@ -134,7 +198,7 @@
     if (spare) spare.title = cur.fallbacks.map(FW.human).join('\n');
     return box('sm-voice-out',
       box('sm-wave-head', FW.pill(sample ? 'Семпл' : mix ? 'Звук відео' : 'Озвучка', sample ? 'blue' : ''),
-        el('small', { class: 'ellipsis', title: cur.voice || null }, [engine, cur.voice].filter(Boolean).join(' · ')), player.transport),
+        el('small', { class: 'ellipsis', title: cur.voice || null }, [engine, cur.voice].filter(Boolean).join(' · ')), diff, player.transport),
       stats,
       player.node, spare);
   }
@@ -211,10 +275,11 @@
     return { node: box('sm-wave-box', graph, M.ruler(original), note), transport: box('sm-transport', clock, button) };
   }
 
-  FW.registerNodeStudio('voice', { title: 'Озвучка', icon: 'mic', input, settings, output, update: ctx => {
+  FW.registerNodeStudio('voice', { title: 'Озвучка', icon: 'mic', input, settings, output, update: (ctx, key) => {
     if (ctx.smWait || ctx.preview) {
       ctx.smWait = ctx.preview = null;
       ctx.redraw('output');
     }
+    if (key === 'tts_engine' || key === 'voice_id') ctx.redraw('settings');
   } });
 })();

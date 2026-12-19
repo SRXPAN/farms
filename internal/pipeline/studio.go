@@ -49,6 +49,11 @@ func (e *Engine) ttsPayload(st db.StudioBrand, vadTrim bool) map[string]any {
 	extra["provider"] = provider
 	extra["vad_trim"] = vadTrim
 	extra["vad_max_pause_ms"] = st.VADPauseMs
+	extra["vad_keep_pause_ms"] = st.VADKeepPauseMs
+	extra["voice_lufs"] = st.VoiceLUFS
+	if st.VoiceID != "" && st.TTSEngine != "edge" {
+		extra["local_voice"] = st.VoiceID
+	}
 	extra["local_models_dir"] = filepath.Join(e.Root, "tools", "models", "piper")
 	extra["kokoro_models_dir"] = filepath.Join(e.Root, "tools", "models", "kokoro")
 	extra["silero_models_dir"] = filepath.Join(e.Root, "tools", "models", "silero")
@@ -131,6 +136,11 @@ type Sample struct {
 // SpeakSample runs the TTS adapter on SampleText with unsaved studio settings. The result lives in
 // temp/studio, which Disk Guard expires like any other temp folder; no variant is touched.
 func SpeakSample(ctx context.Context, root string, cfg config.Config, store *db.Store, logger *slog.Logger, brand db.Brand, st db.StudioBrand, vadTrim bool) (Sample, error) {
+	return SpeakSampleWithText(ctx, root, cfg, store, logger, brand, st, vadTrim, "")
+}
+
+// SpeakSampleWithText runs the TTS adapter on customText (or SampleText when empty) with unsaved studio settings.
+func SpeakSampleWithText(ctx context.Context, root string, cfg config.Config, store *db.Store, logger *slog.Logger, brand db.Brand, st db.StudioBrand, vadTrim bool, customText string) (Sample, error) {
 	var out Sample
 	if logger == nil {
 		logger = slog.New(slog.NewTextHandler(io.Discard, nil))
@@ -148,8 +158,15 @@ func SpeakSample(ctx context.Context, root string, cfg config.Config, store *db.
 		return out, err
 	}
 	payload := e.ttsPayload(st, vadTrim)
-	text := SampleText(brand.Language)
-	payload["text"], payload["language"], payload["voice"] = text, brand.Language, brand.VoiceID
+	text := strings.TrimSpace(customText)
+	if text == "" {
+		text = SampleText(brand.Language)
+	}
+	voice := brand.VoiceID
+	if st.VoiceID != "" {
+		voice = st.VoiceID
+	}
+	payload["text"], payload["language"], payload["voice"] = text, brand.Language, voice
 	payload["rate"] = fmt.Sprintf("%+d%%", st.VoiceRatePct)
 	brandID := brand.ID
 	res, err := e.Runner.Execute(ctx, runner.Call{Manifest: manifest, AdapterDir: dir, Request: models.AdapterRequest{

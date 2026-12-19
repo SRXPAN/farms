@@ -4,15 +4,17 @@
 (() => {
   const { el, box, data: D } = FW;
   const K = FW.studioKit;
-  const refs = new WeakMap(); // ctx -> { tiles, thumbs }
-  const LIMITS = { shot_min_ms: [1000, 4000], shot_max_ms: [2000, 8000], hash_distance: [0, 16] };
+  const refs = new WeakMap(); // ctx -> { countsUI, thumbs }
+  const LIMITS = { shot_min_ms: [1000, 4000], shot_max_ms: [2000, 8000], hash_distance: [0, 16], min_scene_sec: [0.5, 5.0] };
   const limit = (ctx, key) => ctx.caps.limits?.[key] || LIMITS[key];
   const sec = ms => ((Number(ms) || 0) / 1000).toFixed(1) + ' с';
 
   // Match testScout: duration failures count as short/long even if Vision also rejected the shot.
   const buckets = {
-    accepted: ['ok', 'Прийнято'], duplicate: ['muted', 'Дублі'], rejected: ['bad', 'Відкинуто Vision'],
-    pending: ['warn', 'Без оцінки'], short: ['bad', 'Надто короткі'], long: ['bad', 'Надто довгі'], excluded: ['muted', 'Без стоків']
+    accepted: ['ok', 'Прийнято', 'прийнято'], duplicate: ['muted', 'Дублі', 'дублів'],
+    rejected: ['bad', 'Відкинуто Vision', 'браку'], pending: ['warn', 'Без оцінки', 'без оцінки'],
+    short: ['bad', 'Надто короткі', 'коротких'], long: ['bad', 'Надто довгі', 'довгих'],
+    excluded: ['muted', 'Без стоків', 'без стоків']
   };
   const stock = s => s.source === 'pexels' || s.source === 'pixabay';
   const judge = (s, d) => {
@@ -61,16 +63,23 @@
   };
 
   // ---------- Налаштування ----------
-  const stats = keys => keys.map(k => {
-    const [tone, label] = buckets[k];
-    return [k, K.stat(label, 0, tone === 'muted' ? 'st-dup' : tone)];
-  });
+  const counterStrip = () => {
+    const countsUI = {};
+    const items = Object.entries(buckets).map(([k, [tone, full, short]], i) => {
+      const num = el('b', {}, '0');
+      countsUI[k] = num;
+      const chip = el('span', { class: tone === 'muted' ? '' : tone, title: full }, num, ' ' + short);
+      return i > 0 ? [el('span', { class: 'muted', 'aria-hidden': 'true' }, '·'), chip] : chip;
+    });
+    return [box('u2-strip', items), countsUI];
+  };
 
   const settings = ctx => {
     const d = ctx.draft;
     const [loMin, loMax] = limit(ctx, 'shot_min_ms');
     const [hiMin, hiMax] = limit(ctx, 'shot_max_ms');
     const [hMin, hMax] = limit(ctx, 'hash_distance');
+    const [scMin, scMax] = limit(ctx, 'min_scene_sec');
     // One track for both ends; each end keeps the range the store accepts.
     const length = K.range2({ label: 'Довжина плану', low: d.shot_min_ms, high: d.shot_max_ms, min: loMin, max: hiMax, step: 100, gap: 100, format: sec,
       onInput: (lo, hi) => {
@@ -80,16 +89,22 @@
         if (lo !== ctx.draft.shot_min_ms) ctx.set('shot_min_ms', lo);
         if (hi !== ctx.draft.shot_max_ms) ctx.set('shot_max_ms', hi);
       } });
-    const verdicts = stats(['accepted', 'duplicate', 'rejected', 'pending']);
-    const filtered = stats(['short', 'long', 'excluded']);
-    const tiles = Object.fromEntries([...verdicts, ...filtered]);
-    refs.set(ctx, { ...refs.get(ctx), tiles });
+    const [strip, countsUI] = counterStrip();
+    const prev = refs.get(ctx);
+    refs.set(ctx, { ...prev, countsUI });
+    if (prev?.thumbs) reclass(ctx);
     const canFilter = (ctx.data.shots || []).some(stock);
+    const vFrames = String(d.vision_frames ?? 3);
     return [
       K.group('Кадри', length,
         K.slider({ label: 'Поріг схожості', value: d.hash_distance, min: hMin, max: hMax, step: 1, marks: ['точний збіг', 'більше дублів'], onInput: v => ctx.set('hash_distance', v) }),
-        K.stats(...verdicts.map(([, tile]) => tile)),
-        K.stats(...filtered.map(([, tile]) => tile))),
+        strip),
+      K.group('PySceneDetect + Vision',
+        K.slider({ label: 'Мін. сцена', value: d.min_scene_sec ?? 1.5, min: scMin, max: scMax, step: 0.1,
+          format: v => Number(v).toFixed(1) + ' с', onInput: v => ctx.set('min_scene_sec', Number(v.toFixed(1))) }),
+        K.toggle('Фільтр чорних переходів', d.filter_black ?? true, v => ctx.set('filter_black', v)),
+        el('span', { class: 'ns-label' }, 'Кадрів на шот'),
+        K.segmented('Кадрів на шот', [['1', '1'], ['2', '2'], ['3', '3']], vFrames, v => ctx.set('vision_frames', Number(v)))),
       K.group('Стоки', K.toggle('Pexels та Pixabay', d.stock_search, v => ctx.set('stock_search', v),
         { disabled: !ctx.caps.stocks && !canFilter }),
         !ctx.caps.stocks && K.note(canFilter ? 'Лише збережені кадри' : 'Для пошуку потрібен ключ'))
@@ -98,7 +113,7 @@
 
   // ---------- Результат ----------
   const reclass = ctx => {
-    const { thumbs = [], tiles = {} } = refs.get(ctx) || {};
+    const { thumbs = [], countsUI = {} } = refs.get(ctx) || {};
     const counts = Object.fromEntries(Object.keys(buckets).map(key => [key, 0]));
     for (const [fig, s] of thumbs) {
       const [key, verdict] = judge(s, ctx.draft);
@@ -109,12 +124,107 @@
       fig.title = tip;
       fig.setAttribute('aria-label', sec(s.duration_ms) + ' · ' + tip);
     }
-    for (const [k, tile] of Object.entries(tiles)) tile.querySelector('b').textContent = counts[k];
+    for (const [k, num] of Object.entries(countsUI)) num.textContent = counts[k];
   };
 
   const open = (ctx, shot) => {
     const topic = topicOf(ctx);
     if (topic) FW.openGallery(topic, shot.id);
+  };
+
+  const uploadFiles = async (ctx, topic, fileList, zone, label) => {
+    const files = Array.from(fileList || []);
+    const mp4s = files.filter(f => /\.mp4$/i.test(f.name) || f.type === 'video/mp4');
+    if (!mp4s.length) {
+      if (files.length) FW.toast('Підтримуються лише файли .mp4', 'bad');
+      return;
+    }
+    let uploaded = 0;
+    const idle = label.textContent;
+    zone.setAttribute('aria-busy', 'true');
+    try {
+      for (const file of mp4s) {
+        label.textContent = mp4s.length > 1 ? `Завантаження ${uploaded + 1}/${mp4s.length}…` : 'Завантаження…';
+        const fd = new FormData();
+        fd.append('file', file);
+        const res = await fetch('/api/topics/' + encodeURIComponent(topic.id) + '/shots/upload', {
+          method: 'POST', headers: { 'X-Factory-UI': '1' }, body: fd
+        });
+        const body = await res.json().catch(() => null);
+        if (!res.ok) throw Error(body?.error || 'Не вдалося завантажити кадр.');
+        uploaded++;
+      }
+      FW.toast(uploaded === 1 ? 'Кадр завантажено' : `Завантажено кадрів: ${uploaded}`);
+      await ctx.reload();
+    } catch (err) {
+      FW.toast(FW.errorText ? FW.errorText(err) : String(err?.message || err), 'bad');
+      if (uploaded > 0) await ctx.reload();
+    } finally {
+      zone.removeAttribute('aria-busy');
+      label.textContent = idle;
+    }
+  };
+
+  const dropZone = (ctx, topic) => {
+    const input = el('input', { type: 'file', accept: '.mp4,video/mp4', multiple: true, hidden: true });
+    const label = el('span', {}, 'Перетягніть MP4 сюди або натисніть для завантаження');
+    const zone = el('div', { class: 'u2-drop', role: 'button', tabindex: 0, 'aria-label': 'Завантажити MP4 кадр' },
+      FW.icon('film', 16), label, input);
+    const pick = () => { if (!zone.hasAttribute('aria-busy')) input.click(); };
+    zone.addEventListener('click', e => { if (e.target !== input) pick(); });
+    zone.addEventListener('keydown', e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); pick(); } });
+    input.addEventListener('change', () => { uploadFiles(ctx, topic, input.files, zone, label); input.value = ''; });
+    zone.addEventListener('dragover', e => { e.preventDefault(); zone.classList.add('over'); });
+    zone.addEventListener('dragleave', e => { if (!zone.contains(e.relatedTarget)) zone.classList.remove('over'); });
+    zone.addEventListener('drop', e => {
+      e.preventDefault();
+      zone.classList.remove('over');
+      if (!zone.hasAttribute('aria-busy')) uploadFiles(ctx, topic, e.dataTransfer?.files, zone, label);
+    });
+    return zone;
+  };
+
+  const togglePin = async (ctx, s) => {
+    const next = !s.pin_hook;
+    await FW.send('shots/' + encodeURIComponent(s.id) + '/pin', { pinned: next },
+      next ? 'Кадр закріплено на старт' : 'Закріплення знято');
+    await ctx.reload();
+  };
+
+  const deleteShot = async (ctx, s) => {
+    if (!await FW.confirm('Видалити кадр?', 'Файл кадру буде видалено.', 'Видалити', true)) return;
+    await FW.send('shots/' + encodeURIComponent(s.id), {}, 'Кадр видалено', 'DELETE');
+    await ctx.reload();
+  };
+
+  const shotMetaText = s => {
+    const parts = [];
+    if (Array.isArray(s.visual_tags) && s.visual_tags.length) parts.push(s.visual_tags.join(', '));
+    if (Number.isInteger(s.hash_distance) && s.hash_distance >= 0) parts.push('dhash ' + s.hash_distance);
+    if (!parts.length && stock(s)) parts.push(s.source === 'pexels' ? 'Pexels' : 'Pixabay');
+    return parts.join(' · ') || '—';
+  };
+
+  const shotCard = (ctx, s) => {
+    const go = () => open(ctx, s);
+    const fig = K.thumb(s.thumb, 'Кадр', '', { role: 'button', tabindex: 0, onclick: go,
+      onkeydown: e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); go(); } } });
+    fig.append(el('span', { class: 'st-dur' }, sec(s.duration_ms)));
+    if (s.usage_count > 0) fig.append(el('span', { class: 'st-uses', title: 'Використано у відео' }, '×' + s.usage_count));
+    if (s.pin_hook) fig.append(el('span', { class: 'u2-pin-badge', title: 'Закріплено на старт' }, 'ХУК'));
+    const tags = shotMetaText(s);
+    const durUses = sec(s.duration_ms) + (s.usage_count > 0 ? ' · ×' + s.usage_count : '');
+    const pinBtn = FW.btn('На старт', () => togglePin(ctx, s), null, s.pin_hook ? 'small primary' : 'small', {
+      'aria-pressed': String(Boolean(s.pin_hook)),
+      title: s.pin_hook ? 'Зняти з початку відео' : 'Закріпити на початок відео'
+    });
+    const delBtn = FW.btn('Видалити', () => deleteShot(ctx, s), null, 'small danger', { title: 'Видалити кадр' });
+    const wrap = box('u2-shot-wrap' + (s.pin_hook ? ' pinned' : ''), fig,
+      box('u2-shot-meta',
+        el('span', { class: 'u2-shot-tags', title: tags }, tags),
+        el('span', { title: 'Тривалість' + (s.usage_count > 0 ? ' та кількість використань' : '') }, durUses)),
+      box('u2-shot-btns', pinBtn, delBtn));
+    return [fig, s, wrap];
   };
 
   // The shell passes this topic to the test. Its seven buckets are mutually exclusive.
@@ -129,20 +239,14 @@
   const output = ctx => {
     const shots = ctx.data.shots || [];
     const topic = topicOf(ctx);
-    const thumbs = shots.map(s => {
-      const go = () => open(ctx, s);
-      const fig = K.thumb(s.thumb, 'Кадр', '', { role: 'button', tabindex: 0, onclick: go,
-        onkeydown: e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); go(); } } });
-      fig.append(el('span', { class: 'st-dur' }, sec(s.duration_ms)));
-      if (s.usage_count > 0) fig.append(el('span', { class: 'st-uses', title: 'Використано у відео' }, '×' + s.usage_count));
-      return [fig, s];
-    });
-    refs.set(ctx, { ...refs.get(ctx), thumbs });
+    const cards = shots.map(s => shotCard(ctx, s));
+    refs.set(ctx, { ...refs.get(ctx), thumbs: cards.map(([fig, s]) => [fig, s]) });
     reclass(ctx);
     return [
       K.testResult(ctx),
       testBar(ctx.test?.data),
-      shots.length ? K.group((topic?.query || 'Кадри') + ' · ' + shots.length, box('st-wall', thumbs.map(([fig]) => fig)))
+      topic && dropZone(ctx, topic),
+      shots.length ? K.group((topic?.query || 'Кадри') + ' · ' + shots.length, box('u2-wall', cards.map(([, , wrap]) => wrap)))
         : topic ? K.empty('Кадрів для цієї теми ще немає', FW.btn('Знайти кадри', () => FW.scout(topic), 'search'))
           : K.empty('Немає кадрів', FW.btn('Створити тему', () => FW.studioAdd(ctx, 'topic'), 'plus'))
     ];

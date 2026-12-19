@@ -46,9 +46,11 @@ func (s *Server) studioVoice(ctx context.Context, sc studioScope, out *studioNod
 		return err
 	}
 	cfg, _ := s.loadConfig()
-	out.Settings = map[string]any{"tts_engine": st.TTSEngine, "voice_rate_pct": st.VoiceRatePct, "vad_pause_ms": st.VADPauseMs, "vad_trim": media.VADTrim}
+	engStates := pipeline.VoiceEngines(s.opts.Root, sc.Brand.Language)
+	out.Settings = map[string]any{"tts_engine": st.TTSEngine, "voice_id": st.VoiceID, "voice_rate_pct": st.VoiceRatePct,
+		"vad_pause_ms": st.VADPauseMs, "vad_keep_pause_ms": st.VADKeepPauseMs, "voice_lufs": st.VoiceLUFS, "vad_trim": media.VADTrim}
 	out.Caps = map[string]any{"provider": cfg.TTSProvider, "language": sc.Brand.Language, "voice": sc.Brand.VoiceID,
-		"engines": pipeline.VoiceEngines(s.opts.Root, sc.Brand.Language)}
+		"engines": engStates, "voices": pipeline.VoiceOptions(sc.Brand.Language, engStates)}
 	script, voice, err := s.latestVoice(ctx, sc.Brand.ID)
 	if err != nil {
 		return err
@@ -101,11 +103,15 @@ func (s *Server) handleStudioAudio(w http.ResponseWriter, r *http.Request) {
 }
 
 type ttsPreviewRequest struct {
-	BrandID      string `json:"brand_id"`
-	TTSEngine    string `json:"tts_engine"`
-	VoiceRatePct int    `json:"voice_rate_pct"`
-	VADPauseMs   int    `json:"vad_pause_ms"`
-	VADTrim      bool   `json:"vad_trim"`
+	BrandID        string  `json:"brand_id"`
+	TTSEngine      string  `json:"tts_engine"`
+	VoiceID        string  `json:"voice_id"`
+	VoiceRatePct   int     `json:"voice_rate_pct"`
+	VADPauseMs     int     `json:"vad_pause_ms"`
+	VADKeepPauseMs int     `json:"vad_keep_pause_ms"`
+	VoiceLUFS      float64 `json:"voice_lufs"`
+	VADTrim        bool    `json:"vad_trim"`
+	SampleText     string  `json:"sample_text"`
 }
 
 type ttsPreview struct {
@@ -145,9 +151,18 @@ func (s *Server) speakSample(ctx context.Context, req ttsPreviewRequest) (ttsPre
 		return out, errors.New("спершу додайте бренд")
 	}
 	opts := db.DefaultStudioBrand()
-	opts.TTSEngine, opts.VoiceRatePct, opts.VADPauseMs = req.TTSEngine, req.VoiceRatePct, req.VADPauseMs
+	opts.TTSEngine, opts.VoiceID, opts.VoiceRatePct, opts.VADPauseMs = req.TTSEngine, req.VoiceID, req.VoiceRatePct, req.VADPauseMs
 	if opts.VADPauseMs == 0 {
 		opts.VADPauseMs = db.DefaultStudioBrand().VADPauseMs
+	}
+	if req.VADKeepPauseMs != 0 {
+		opts.VADKeepPauseMs = req.VADKeepPauseMs
+	}
+	if req.VoiceLUFS != 0 {
+		opts.VoiceLUFS = req.VoiceLUFS
+	}
+	if len([]rune(req.SampleText)) > 280 {
+		return out, errors.New("тестова фраза не може перевищувати 280 символів")
 	}
 	if err := opts.Validate(); err != nil {
 		return out, err
@@ -156,7 +171,7 @@ func (s *Server) speakSample(ctx context.Context, req ttsPreviewRequest) (ttsPre
 	if err != nil {
 		return out, err
 	}
-	sample, err := pipeline.SpeakSample(ctx, s.opts.Root, cfg, s.opts.Store, s.opts.Logger, sc.Brand, opts, req.VADTrim)
+	sample, err := pipeline.SpeakSampleWithText(ctx, s.opts.Root, cfg, s.opts.Store, s.opts.Logger, sc.Brand, opts, req.VADTrim, req.SampleText)
 	if err != nil {
 		return out, err
 	}

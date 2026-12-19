@@ -53,7 +53,7 @@ def check_modes(page, root: Path) -> None:
             open_mode(page, mode, sub)
             label = f"{mode}/{sub}"
             if label == "system/":
-                expect(page.locator("#view-system")).to_contain_text("0017_node_studio.sql")
+                expect(page.locator("#view-system")).to_contain_text("0018_studio_u2.sql")
                 expect(page.locator("#view-system .check-row").first).to_be_visible()
                 expect(page.locator("#view-system .storage-bar")).to_be_visible()
                 expect(page.locator("#view-system .core-tile")).to_have_count(4)

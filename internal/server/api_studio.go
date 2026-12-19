@@ -24,6 +24,7 @@ func (s *Server) studioRoutes() {
 	s.mux.HandleFunc("POST /api/studio/tts-preview", s.handleTTSPreview)
 	s.mux.HandleFunc("POST /api/studio/test-node", s.handleStudioTest)
 	s.mux.HandleFunc("GET /media/studio/{kind}/{id}", s.handleStudioAudio)
+	s.studioU2Routes()
 }
 
 type studioBrandRef struct {
