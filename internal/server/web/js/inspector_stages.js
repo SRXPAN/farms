@@ -124,7 +124,7 @@
     if (!last.audio || last.kind === 'metadata') return box('quick-content', FW.none('Аудіофайл недоступний'), summary);
     const wave = last.peaks?.length && FW.svg('svg', { class: 'quick-wave', viewBox: '0 0 960 96', preserveAspectRatio: 'none', 'aria-hidden': 'true' },
       FW.svg('path', { d: FW.studioMedia.bars(last.peaks) }));
-    const audio = el('audio', { src: last.audio, controls: true, preload: 'none', 'aria-label': label,
+    const audio = el('audio', { src: last.audio, controls: true, preload: 'auto', 'aria-label': label,
       onplay: e => e.target.classList.add('editing'), onpause: e => e.target.classList.remove('editing'),
       onerror: e => { if (e.target.hasAttribute('src')) e.target.replaceWith(FW.none('Аудіофайл недоступний')); } });
     const v = variants().find(item => item.id === last.variant_id);

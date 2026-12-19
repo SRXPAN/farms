@@ -50,6 +50,7 @@ type Server struct {
 	run     *runState
 	devExec devices.ExecuteFunc
 	storage storageCache
+	mix     mixCache
 
 	digest digest.Loop
 }

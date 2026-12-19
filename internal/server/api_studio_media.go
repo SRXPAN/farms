@@ -91,9 +91,20 @@ func (s *Server) studioRender(ctx context.Context, sc studioScope, out *studioNo
 			m.Cuts[i].Thumb = s.studioThumb(ctx, cut.Shot)
 		}
 		var hook struct {
-			Hook string `json:"hook_text"`
+			Hook    string   `json:"hook_text"`
+			ShotIDs []string `json:"shot_ids"`
 		}
 		_ = json.Unmarshal([]byte(v.ScriptJSON), &hook)
+		if len(m.Cuts) == 0 && len(hook.ShotIDs) > 0 {
+			// A storyboard supplies real images, never inferred edit positions.
+			thumbs := []string{}
+			for _, id := range hook.ShotIDs[:min(12, len(hook.ShotIDs))] {
+				if src := s.studioThumb(ctx, id); src != "" {
+					thumbs = append(thumbs, src)
+				}
+			}
+			out.Input["story_thumbs"] = thumbs
+		}
 		data["last"] = map[string]any{"variant_id": v.ID, "status": v.Status, "duration_sec": v.DurationSec, "manifest": m, "hook": hook.Hook,
 			"video": "/media/variant/" + v.ID + "/video", "cover": s.coverURL(v), "has_subs": s.preview(v).Subs}
 	}

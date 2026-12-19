@@ -113,6 +113,56 @@ func TestCanvasAndVoiceChooseSeparateDraftAndRecording(t *testing.T) {
 	}
 }
 
+func TestCanvasInFlightPublicationBeatsNewerReadyItem(t *testing.T) {
+	s, store, _ := newTestServer(t)
+	ctx, now := context.Background(), time.Now()
+	brand := createBrand(t, s.Handler(), "films", "en-US", "US")
+	topic, err := store.CreateTopic(ctx, brand, "Night", nil, now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	first, err := store.CreateTopicVideo(ctx, topic, "", `{"hook_text":"First"}`, now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	next, err := store.CreateTopicVideo(ctx, topic, "", `{"hook_text":"Next"}`, now.Add(time.Minute))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := store.Writer().Exec("UPDATE variants SET status='READY' WHERE brand_id=?", brand); err != nil {
+		t.Fatal(err)
+	}
+	acc, err := store.CreateAccount(ctx, db.PlatformAccount{BrandID: brand, Platform: "youtube", Handle: "@films"}, now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	pub, _, err := store.CreateOrGetPublication(ctx, db.Publication{VariantID: first.ID, AccountID: acc.ID,
+		Platform: acc.Platform, ScheduledAt: db.FormatTime(now)}, now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range []struct{ status, id string }{
+		{"SCHEDULED", next.ID}, {"PUBLISHING", first.ID}, {"PUBLISHED", next.ID},
+	} {
+		if _, err := store.Writer().Exec("UPDATE publications SET status=? WHERE id=?", tc.status, pub.ID); err != nil {
+			t.Fatal(err)
+		}
+		active, byBrand, err := s.canvasVideos(ctx, nil)
+		if err != nil || active == nil || active.ID != tc.id || byBrand[brand] != active {
+			t.Fatalf("%s: wrong active video %+v, %v", tc.status, active, err)
+		}
+		if tc.status == "PUBLISHING" && (active.Stage != "publish" || active.AccountID != acc.ID) {
+			t.Fatalf("missing destination: %+v", active)
+		}
+	}
+	for status, want := range map[string]string{"ACTION_REQUIRED": "Потрібна дія", "DRAFT_UPLOADED": "У чернетках"} {
+		stage, label, _ := canvasStage(db.CanvasHead{Status: "READY", Publication: status})
+		if stage != "publish" || label != want {
+			t.Errorf("%s: unexpected %s/%s", status, stage, label)
+		}
+	}
+}
+
 func TestDiagnosticsMatrixAndSingleRecheck(t *testing.T) {
 	rows := voiceMatrix([]doctor.Check{
 		{Name: "tts:edge:en-US", Status: doctor.StatusOK},

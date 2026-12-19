@@ -16,7 +16,10 @@ func (s *Store) CanvasHeads(ctx context.Context) ([]CanvasHead, error) {
 	rows, err := s.reader.QueryContext(ctx, `
 WITH ranked AS (
  SELECT v.id, v.brand_id, v.updated_at,
- CASE WHEN v.status IN ('MUTATING','RENDERING','VALIDATING','RENDERED')
+ CASE WHEN v.status='READY' AND EXISTS (
+           SELECT 1 FROM publications p WHERE p.variant_id=v.id AND p.status='PUBLISHING'
+      ) THEN -1
+      WHEN v.status IN ('MUTATING','RENDERING','VALIDATING','RENDERED')
         OR (v.status='MUTATED' AND v.storyboard_hold=0 AND v.next_retry_at IS NULL) THEN 0
       WHEN v.status IN ('READY','REVIEW_BUFFER') THEN 1 ELSE 2 END AS priority
  FROM variants v
@@ -32,7 +35,7 @@ LEFT JOIN publications p ON p.id=(
  SELECT id FROM publications WHERE variant_id=v.id AND status NOT IN ('CANCELLED','SUPERSEDED')
  ORDER BY status='PUBLISHING' DESC, created_at DESC, id DESC LIMIT 1)
 LEFT JOIN platform_accounts a ON a.id=p.account_id
-WHERE l.position=1 ORDER BY l.priority,coalesce(p.status='PUBLISHING',0) DESC,v.updated_at DESC,v.id DESC`)
+WHERE l.position=1 ORDER BY l.priority,v.updated_at DESC,v.id DESC`)
 	if err != nil {
 		return nil, err
 	}

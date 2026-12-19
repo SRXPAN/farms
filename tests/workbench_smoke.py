@@ -290,6 +290,9 @@ def main(root: Path) -> None:
     with running(root, prepare) as url, sync_playwright() as pw:
         check_reopen(root, url)
         browser = pw.chromium.launch(channel="msedge", headless=True)
+        empty = browser.new_page()
+        canvas.check_empty_canvas(empty, url)
+        empty.close()
         page = browser.new_page()
         seed(root, page.request, url)
         exercise(page, url, root)

@@ -47,7 +47,9 @@ func canvasStage(h db.CanvasHead) (stage, label, previous string) {
 			return "outbox", "Вручну", "Монтаж"
 		case "PUBLISHED":
 			return "publish", "Опубліковано", "Монтаж"
-		case "FAILED", "NEEDS_HUMAN", "QUARANTINE":
+		case "DRAFT_UPLOADED":
+			return "publish", "У чернетках", "Монтаж"
+		case "ACTION_REQUIRED", "FAILED", "NEEDS_HUMAN", "QUARANTINE":
 			return "publish", "Потрібна дія", "Монтаж"
 		case "PUBLISHING":
 			return "publish", "Публікація", "Монтаж"

@@ -57,6 +57,8 @@ progress:indeterminate::-webkit-progress-bar { background: transparent; }
 .skeleton { display: grid; gap: 16px; }
 .skeleton i { height: 64px; border-radius: var(--card); background: var(--hover); animation: pulse 1s ease-in-out infinite alternate; }
 #toasts { position: fixed; inset: auto 16px 16px auto; z-index: 20; display: grid; gap: 8px; width: min(336px, calc(100vw - 32px)); pointer-events: none; }
+.drawer:has(> .drawer-footer:not(:empty)) > #toasts,
+.node-studio:has(.ns-col-foot:not(:empty)) > #toasts { bottom: 76px; }
 .toast { display: flex; align-items: center; gap: 8px; padding: 8px 8px 8px 16px; border: 1px solid var(--line); border-radius: var(--card); background: var(--surface); color: var(--ink); box-shadow: var(--popup); pointer-events: auto; }
 .toast > span { flex: 1; min-width: 0; overflow-wrap: anywhere; max-height: 7em; overflow-y: auto; }
 .toast-count { flex: none; padding: 0 6px; border-radius: 12px; font-size: 12px; color: var(--tone); background: color-mix(in srgb, var(--tone) 12%, transparent); }

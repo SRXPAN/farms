@@ -25,7 +25,7 @@
   const pausedState = item => !brandActive(item.brand_id) ? 'Бренд на паузі' : '';
   // A dashed invitation in an empty column: one click does the first step.
   const ghost = (id, col, title, run, to) => ({ id, type: 'ghost', col, icon: 'plus', title, line: '', data: {}, run, to });
-  const scanPhones = () => FW.act('devices/scan', {}, r => 'Телефонів: ' + (r.devices?.length ?? 0))
+  const scanPhones = () => FW.scanForm()
     .catch(error => FW.toast(FW.errorText(error), 'bad'));
 
   function sources() {
@@ -58,13 +58,19 @@
     const stage = (id, icon, main, waiting = 0, caption = 'у черзі') => ({ id, type: 'stage', col: id, icon, title: FW.STAGES[id], data: {}, tone: '',
       line: waiting ? waiting + ' ' + caption : main });
     const drafts = count(v => v.storyboard_hold), review = count(v => v.status === 'REVIEW_BUFFER');
-    const qc = stage('qc', 'quality', count(v => v.qc_status === 'PASSED') + ' готово', review, FW.plural(review, 'чекає', 'чекають', 'чекають'));
+    const passed = count(v => v.qc_status === 'PASSED');
+    const pending = vars.some(v => v.has_video && !['PASSED', 'FAILED'].includes(v.qc_status));
+    const checked = passed ? passed + ' готово' : pending ? 'Без оцінки' : vars.some(v => v.qc_status === 'FAILED') ? 'Є брак' : 'Немає даних';
+    const qc = stage('qc', 'quality', checked, review, FW.plural(review, 'чекає', 'чекають', 'чекають'));
+    const voiced = count(v => v.tts_duration_sec > 0);
+    const exported = vars.some(v => v.has_video && v.recipe_id === 'topic_autopilot');
+    const voice = voiced ? voiced + ' готово' : exported ? 'З відео' : 'Немає даних';
     if (review) qc.tone = 'warn';
     return [
       stage('scout', 'search', shots(FW.sum(topics().filter(own), 'shots_clean'))),
       stage('import', 'download', list('sources').length + ' відео', list('sources').filter(s => s.status === 'PENDING').length),
       stage('script', 'script', count(v => FW.json(v.script_json).hook_text) + ' готово', drafts, FW.plural(drafts, 'чернетка', 'чернетки', 'чернеток')),
-      stage('voice', 'mic', count(v => v.tts_duration_sec > 0) + ' готово', count(v => v.status === 'MUTATED' && !v.storyboard_hold)),
+      stage('voice', 'mic', voice, count(v => v.status === 'MUTATED' && !v.storyboard_hold)),
       stage('render', 'film', count(v => v.has_video) + ' готово'), qc
     ];
   }

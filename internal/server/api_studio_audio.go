@@ -82,10 +82,14 @@ func (s *Server) handleStudioAudio(w http.ResponseWriter, r *http.Request) {
 	}
 	var p string
 	switch kind {
-	case "voice":
+	case "voice", "mix":
 		v, err := s.opts.Store.GetVariantView(r.Context(), id)
 		if err != nil {
 			http.Error(w, "not found", http.StatusNotFound)
+			return
+		}
+		if kind == "mix" {
+			s.serveMix(w, r, s.mediaPath(r.Context(), v, deref(v.VideoPath), "video.mp4"))
 			return
 		}
 		p = s.narrationPath(v)

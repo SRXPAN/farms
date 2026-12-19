@@ -96,6 +96,8 @@
     const back = { ...engine.view };
     engine.fit();
     beside = { at: viewpoint(), back };
+    // The chip disappears after fitting. Keep keyboard navigation on the selected card.
+    cards.get(FW.selected)?.focus({ preventScroll: true });
   }
   function restoreView() {
     const { at, back } = beside || {};
@@ -156,6 +158,11 @@
     wires = FW.createWires(world);
     lanes = FW.canvasLanes.create(world);
     viewport.addEventListener('keydown', e => {
+      if (e.key === 'Escape' && FW.selected) {
+        e.preventDefault();
+        FW.closeInspector();
+        return;
+      }
       const card = e.target.closest('.node');
       if (!card || e.target !== card || (e.key !== 'Enter' && e.key !== ' ')) return;
       e.preventDefault();

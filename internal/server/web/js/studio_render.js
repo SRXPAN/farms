@@ -144,10 +144,12 @@
       c.loop && el('b', { class: 'sm-loop', 'aria-label': 'повтор' }, '↻')), c.start_ms, c.end_ms, total)));
     // Older Outbox packages have a file and duration but no edit decision list.
     if (!cuts.length && total > 0) {
-      const thumb = ctx.data.first_frame || last.cover;
+      const thumbs = ctx.data.story_thumbs || [];
+      const cover = last.cover || ctx.data.first_frame;
+      const title = thumbs.length ? 'Кадри сценарію' : 'Готовий файл';
       video.classList.remove('sm-blank');
-      video.insertBefore(place(el('span', { class: 'sm-clip', title: 'Готовий файл · ' + M().sec(total) },
-        thumb && el('img', { src: thumb, alt: '' })), 0, total, total), video.firstChild);
+      video.insertBefore(place(el('span', { class: 'sm-clip sm-strip', title: title + ' · ' + M().sec(total) },
+        (thumbs.length ? thumbs : [cover]).filter(Boolean).map(src => el('img', { src, alt: '' }))), 0, total, total), video.firstChild);
       video.addEventListener('click', seek);
     }
     const extras = d.memes || d.overlays;

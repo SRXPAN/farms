@@ -106,27 +106,44 @@ func scriptLines(v db.VariantView) *voiceScript {
 func (s *Server) latestVoice(ctx context.Context, brand string) (*voiceScript, *voiceView, error) {
 	var script *voiceScript
 	var voice, meta *voiceView
+	var export *db.VariantView
 	err := s.visitStudioMedia(ctx, brand, func(v db.VariantView) bool {
 		if script == nil {
 			script = scriptLines(v)
 		}
-		if voice == nil {
-			current := s.recording(ctx, v)
-			if current.Audio != "" {
-				voice = &current
-			} else if meta == nil && current.DurationMs > 0 {
-				meta = &current
-			}
+		if voice != nil {
+			return script != nil
 		}
-		return script != nil && voice != nil
+		// A donor's original dialogue is not a synthesized voice.
+		if v.RecipeID != db.TopicRecipeID && v.TTSDurationSec == nil && manifestOf(v).Engine == "" {
+			return false
+		}
+		current := s.narration(ctx, v)
+		if current.Audio != "" {
+			voice = &current
+			return script != nil
+		}
+		if meta == nil && current.DurationMs > 0 {
+			meta = &current
+		}
+		if export == nil && s.available(deref(v.VideoPath)) {
+			export = &v
+		}
+		return false
 	})
+	// Decode at most one export, only when no separate narration survives.
+	if err == nil && voice == nil && export != nil {
+		if mixed := s.recording(ctx, *export); mixed.Audio != "" {
+			voice = &mixed
+		}
+	}
 	if voice == nil {
 		voice = meta
 	}
 	return script, voice, err
 }
 
-func (s *Server) recording(ctx context.Context, v db.VariantView) voiceView {
+func (s *Server) narration(ctx context.Context, v db.VariantView) voiceView {
 	m := manifestOf(v)
 	view := voiceView{VariantID: v.ID, Kind: "metadata", Engine: m.Engine, Voice: m.Voice, RatePct: m.Rate,
 		VADPauseMs: m.VADPauseMs, VADCuts: m.VADCuts, VADKnown: m.VADCuts != nil || m.TrimmedMs > 0}
@@ -142,17 +159,21 @@ func (s *Server) recording(ctx context.Context, v db.VariantView) voiceView {
 	} else if v.TTSDurationSec != nil {
 		view.DurationMs = int64(math.Round(*v.TTSDurationSec * 1000))
 	}
-	for _, item := range []struct{ kind, path, url string }{
-		{"narration", s.narrationPath(v), "/media/studio/voice/" + v.ID},
-		{"mix", deref(v.VideoPath), "/media/variant/" + v.ID + "/video"},
-	} {
-		if !s.available(item.path) {
-			continue
-		}
-		if peaks, ms, err := s.audioPeaks(ctx, item.path); err == nil && ms > 0 {
-			view.Kind, view.Audio = item.kind, item.url
+	if p := s.narrationPath(v); s.available(p) {
+		if peaks, ms, err := s.audioPeaks(ctx, p); err == nil && ms > 0 {
+			view.Kind, view.Audio = "narration", "/media/studio/voice/"+v.ID
 			view.Peaks, view.DurationMs = peaks, ms
-			break
+		}
+	}
+	return view
+}
+
+func (s *Server) recording(ctx context.Context, v db.VariantView) voiceView {
+	view := s.narration(ctx, v)
+	if video := deref(v.VideoPath); video != "" && view.Audio == "" {
+		if track, err := s.soundtrack(ctx, video); err == nil {
+			view.Kind, view.Audio = "mix", "/media/studio/mix/"+v.ID
+			view.Peaks, view.DurationMs = track.peaks, track.ms
 		}
 	}
 	return view

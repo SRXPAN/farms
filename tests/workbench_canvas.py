@@ -206,7 +206,8 @@ def check_covered_cards(page) -> None:
     for card in page.locator(".node").all():
         box = card.bounding_box()
         assert box["x"] + box["width"] <= edge + 1, (card.get_attribute("data-node"), box, edge)
-    close_inspector(page)
+    page.keyboard.press("Escape")
+    expect(page.locator("#inspector")).to_be_hidden()
     expect(world).to_have_attribute("style", home)
     # A viewpoint chosen by the operator comes back as well, not the automatic one.
     page.get_by_role("button", name="Збільшити").click()
@@ -222,6 +223,48 @@ def check_covered_cards(page) -> None:
     print("Cards under the panel, fit beside it and restored view OK", flush=True)
 
 
+def check_studio_results(page) -> None:
+    """A caught renderer exception shows a callout even when the console stays clean."""
+    close_inspector(page)
+    fit(page)
+    for key in ("import", "scout", "script", "voice", "render", "qc"):
+        node(page, key).dblclick(delay=45)
+        studio = page.locator("dialog.node-studio[open]")
+        expect(studio.locator(".ns-col")).to_have_count(3)
+        expect(studio.locator(".ns-col-body > .callout.bad")).to_have_count(0)
+        if key == "import":
+            expect(studio.get_by_label("YouTube URL")).to_be_visible()
+        for col in studio.locator(".ns-col-body").all():
+            assert col.evaluate("el => el.childElementCount > 0 && el.scrollWidth <= el.clientWidth + 1"), key
+        page.keyboard.press("Escape")
+        expect(studio).to_have_count(0)
+    print("All production studio columns and import without feeds OK", flush=True)
+
+
+def check_empty_canvas(page, url: str) -> None:
+    """An invitation must not run ADB or create anything on an empty farm."""
+    writes = []
+    page.on("request", lambda r: writes.append(r.url) if r.method == "POST" else None)
+    page.goto(url)
+    for kind in ("topic", "channel", "phone"):
+        expect(node(page, "add:" + kind)).to_be_visible()
+    expect(page.locator("#tracker")).to_contain_text("Створити відео")
+    expect(page.locator(".wire.used, .topic-collage img")).to_have_count(0)
+    node(page, "add:phone").click()
+    dialog = page.get_by_role("dialog", name="Сканувати телефон")
+    expect(dialog).to_be_visible()
+    scan = dialog.get_by_role("button", name="Сканувати", exact=True)
+    if page.evaluate("FW.data.devices.adb_available"):
+        expect(scan).to_be_enabled()
+    else:
+        expect(scan).to_be_disabled()
+        expect(dialog).to_contain_text("ADB_PATH")
+    page.keyboard.press("Escape")
+    expect(dialog).to_have_count(0)
+    assert not writes, writes
+    print("Empty farm, phone preflight without automatic ADB scan OK", flush=True)
+
+
 def check_canvas(page, root: Path) -> None:
     open_mode(page, "canvas")
     for w, h in ((1280, 800), (1440, 900)):
@@ -231,6 +274,7 @@ def check_canvas(page, root: Path) -> None:
     check_navigation(page)
     check_dragging(page)
     check_covered_cards(page)
+    check_studio_results(page)
     check_pilot(page)
     check_errors_visible(page)
     check_inspectors(page, root)

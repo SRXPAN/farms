@@ -2,8 +2,8 @@
 .sm-chips, .sm-pills { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
 .sm-chip { display: inline-flex; align-items: center; height: 24px; max-width: 100%; padding: 0 8px; overflow: hidden; border: 1px solid var(--line); border-radius: 12px; background: var(--soft); color: var(--body); font-size: 12px; white-space: nowrap; text-overflow: ellipsis; }
 .sm-chip.mono { font-family: ui-monospace, "Cascadia Mono", Consolas, monospace; font-size: 11px; }
-.sm-narr, .sm-sample, .sm-hook { display: -webkit-box; overflow: hidden; -webkit-box-orient: vertical; overflow-wrap: anywhere; }
-.sm-narr { -webkit-line-clamp: 3; color: var(--ink); }
+.sm-sample, .sm-hook { display: -webkit-box; overflow: hidden; -webkit-box-orient: vertical; overflow-wrap: anywhere; }
+.sm-narr { max-height: clamp(140px, 26dvh, 300px); overflow-y: auto; overflow-wrap: anywhere; color: var(--ink); line-height: 1.65; }
 .sm-sample, .sm-hook { -webkit-line-clamp: 2; color: var(--muted); }
 .sm-hook { color: var(--ink); font-weight: 500; }
 .sm-off .ns-label, .sm-off .ns-value { color: var(--muted); }
@@ -51,6 +51,8 @@
 .sm-lane:not(.sm-blank), .sm-ruler { cursor: pointer; }
 .sm-lane .sm-cursor { width: 2px; background: var(--ink); pointer-events: none; }
 .sm-clip { overflow: hidden; border-right: 1px solid var(--surface); background: var(--hover); }
+.sm-strip { display: flex; gap: 1px; }
+.sm-strip img { flex: 1 1 0; min-width: 0; }
 .sm-clip img { display: block; width: 100%; height: 100%; object-fit: cover; }
 .sm-loop { position: absolute; top: 2px; right: 2px; padding: 0 4px; border-radius: 4px; background: rgb(0 0 0 / 60%); color: #fff; font-size: 11px; line-height: 14px; }
 .sm-lane > .sm-meme { top: 4px; bottom: 4px; border: 1px solid var(--flow); border-radius: 4px; background: var(--flow-soft); }
