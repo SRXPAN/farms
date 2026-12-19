@@ -16,7 +16,7 @@ import (
 // measurements, ramp-up steps. Everything the canvas already loads stays in the canvas data.
 
 // studioTypes are the node kinds that have a studio. The canvas maps its cards onto them.
-var studioTypes = []string{"sources", "scout", "script", "voice", "render", "qc", "channel", "phone"}
+var studioTypes = []string{"sources", "scout", "script", "voice", "render", "qc", "channel", "phone", "analytics"}
 
 func (s *Server) studioRoutes() {
 	s.mux.HandleFunc("GET /api/studio/node", s.handleStudioNode)
@@ -25,6 +25,7 @@ func (s *Server) studioRoutes() {
 	s.mux.HandleFunc("POST /api/studio/test-node", s.handleStudioTest)
 	s.mux.HandleFunc("GET /media/studio/{kind}/{id}", s.handleStudioAudio)
 	s.studioU2Routes()
+	s.studioU3Routes()
 }
 
 type studioBrandRef struct {
@@ -155,6 +156,8 @@ func (s *Server) buildStudio(ctx context.Context, sc studioScope, topic, variant
 		return s.studioChannel(ctx, sc, out)
 	case "phone":
 		return s.studioPhone(ctx, sc, out)
+	case "analytics":
+		return s.studioAnalytics(ctx, sc, out)
 	}
 	return errStudioType
 }

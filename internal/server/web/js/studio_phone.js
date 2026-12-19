@@ -42,12 +42,39 @@
       el('strong', {}, name), el('small', {}, a.brand_name || ''));
   }
 
+  async function openScreen(ctx) {
+    const id = ctx.target.id;
+    if (!id) return;
+    try {
+      const res = await FW.send('devices/' + encodeURIComponent(id) + '/screen', {});
+      FW.toast(res?.status === 'LAUNCHED' ? 'Екран scrcpy запущено' : 'Екран відкрито');
+    } catch (error) {
+      FW.toast(cleanMessage(error), 'bad');
+    }
+  }
+
+  async function dumpUI(ctx) {
+    const id = ctx.target.id;
+    if (!id) return;
+    try {
+      const res = await FW.send('devices/' + encodeURIComponent(id) + '/dump', {});
+      FW.toast('UI Dump: ' + (res?.xml_path || res?.screenshot || res?.serial || 'збережено'));
+      if (ctx.panel.dialog.open) await ctx.reload();
+    } catch (error) {
+      FW.toast(cleanMessage(error), 'bad');
+    }
+  }
+
   function input(ctx) {
     const d = ctx.data.device || {}, accounts = ctx.data.accounts || [];
+    const actions = box('u3-deliv-row',
+      FW.btn('Екран (scrcpy)', () => openScreen(ctx), 'play', 'small', { disabled: !ctx.target.id }),
+      FW.btn('UI Dump', () => dumpUI(ctx), 'download', 'small', { disabled: !ctx.target.id }));
     return [
       box('sd-head', el('span', { class: 'sd-head-icon' }, icon('phone', 20)),
         box('sd-head-text', el('strong', {}, d.label || d.model || 'Телефон'), el('small', {}, d.geo_tag || '')),
         FW.pill(FW.label(d.status, '—'), FW.tone(d.status))),
+      actions,
       box('sd-tags', d.model && tag(d.model, 'Модель'), d.android_version && tag('Android ' + d.android_version),
         d.serial && tag('#' + String(d.serial).slice(-4), 'Кінець серійного номера'), d.last_seen_at && tag(FW.when(d.last_seen_at), 'На зв’язку', 'refresh')),
       d.last_error && K.note(cleanMessage(d.last_error), 'bad'),

@@ -16,6 +16,23 @@
     detail: c.name === 'freeze' || c.label === 'Фриз' ? (c.ok ? 'Зависань немає' : 'Кадр завмер щонайменше на 1 с') : c.detail
   }));
 
+  const u3 = { brand: '', base: null, draft: null, loading: false, saving: false, err: '' };
+
+  async function actVariant(ctx, id, action, body, msg) {
+    await FW.send(`variants/${encodeURIComponent(id)}/${action}`, body, msg);
+    await ctx.reload();
+  }
+
+  function queueActions(ctx, item) {
+    if (item.status !== 'REVIEW_BUFFER' && item.status !== 'READY') return null;
+    const mk = (label, action, body, msg, cls = '') =>
+      FW.btn(label, () => actVariant(ctx, item.variant_id, action, body, msg), null, ('small ' + cls).trim());
+    return box('u3-q-actions',
+      mk('Схвалити', 'approve', {}, 'Відео схвалено', 'primary'),
+      item.qc_status === 'FAILED' && mk('Примусово', 'approve', { force: true }, 'Схвалено примусово'),
+      mk('На переробку', 'reject', {}, 'Відправлено на переробку', 'danger'));
+  }
+
   function input(ctx) {
     const items = ctx.data.items || [];
     if (!items.length) return K.empty('Ще немає перевірок');
@@ -27,7 +44,8 @@
       return el('li', {}, el('button', { type: 'button', class: 'sm-qitem', 'aria-current': item.variant_id === current ? 'true' : null, title: name,
         onclick: () => pick(ctx, item.variant_id) },
       box('sm-mini', item.cover ? el('img', { src: item.cover, alt: '', loading: 'lazy', decoding: 'async' }) : icon('film', 16)),
-      box('sm-qtext', el('span', { class: 'ellipsis' }, name), box('sm-qmeta', FW.pill(label, tone), el('small', {}, FW.when(item.updated_at))))));
+      box('sm-qtext', el('span', { class: 'ellipsis' }, name), box('sm-qmeta', FW.pill(label, tone), el('small', {}, FW.when(item.updated_at))))),
+      queueActions(ctx, item));
     })));
   }
 
@@ -42,13 +60,91 @@
     }
   }
 
+  async function loadU3(ctx, brandId) {
+    u3.brand = brandId;
+    u3.base = u3.draft = null;
+    u3.loading = true;
+    u3.err = '';
+    ctx.cleanup(() => {
+      if (u3.brand === brandId && !u3.saving) Object.assign(u3, { brand: '', base: null, draft: null, loading: false, err: '' });
+    });
+    try {
+      const res = await FW.get('studio/u3?brand=' + encodeURIComponent(brandId));
+      if (u3.brand !== brandId || !ctx.panel.dialog.open) return;
+      u3.base = { ...res };
+      u3.draft = { ...res };
+      u3.loading = false;
+      ctx.redraw('settings');
+      ctx.redraw('output');
+    } catch (err) {
+      if (u3.brand !== brandId || !ctx.panel.dialog.open) return;
+      u3.loading = false;
+      u3.err = FW.errorText(err);
+      ctx.redraw('settings');
+    }
+  }
+
+  async function saveU3(ctx, brandId) {
+    if (!u3.base || !u3.draft || u3.saving) return;
+    const d = u3.draft;
+    const merged = {
+      ...u3.base,
+      qc_black_start_sec: Number(d.qc_black_start_sec),
+      qc_freeze_sec: Number(d.qc_freeze_sec),
+      qc_lufs_min: Number(d.qc_lufs_min),
+      qc_lufs_max: Number(d.qc_lufs_max),
+      qc_av_sync_ms: Math.round(Number(d.qc_av_sync_ms)),
+      qc_dur_min_sec: Math.round(Number(d.qc_dur_min_sec)),
+      qc_dur_max_sec: Math.round(Number(d.qc_dur_max_sec))
+    };
+    if (merged.qc_lufs_max <= merged.qc_lufs_min) { FW.toast('LUFS макс має бути > мін', 'bad'); return; }
+    if (merged.qc_dur_max_sec <= merged.qc_dur_min_sec) { FW.toast('Тривалість макс має бути > мін', 'bad'); return; }
+    u3.saving = true;
+    ctx.redraw('settings');
+    try {
+      const saved = await FW.send('studio/u3', { brand_id: brandId, settings: merged }, 'Пороги QC збережено', 'PUT');
+      u3.base = { ...merged, ...(saved || {}) };
+      u3.draft = { ...u3.base };
+    } catch (err) {
+      FW.toast(FW.errorText(err), 'bad');
+    } finally {
+      u3.saving = false;
+      if (ctx.panel.dialog.open) { ctx.redraw('settings'); ctx.redraw('output'); }
+      else Object.assign(u3, { brand: '', base: null, draft: null, loading: false, err: '' });
+    }
+  }
+
+  const THRESHOLDS = [
+    ['qc_black_start_sec', 'Чорний старт', 0.1, 2.0, 0.05, v => num(v, 2) + ' с'],
+    ['qc_freeze_sec', 'Поріг фризів', 0.5, 3.0, 0.1, v => num(v, 1) + ' с'],
+    ['qc_lufs_min', 'LUFS мін', -36, -12, 0.5, v => num(v, 1)],
+    ['qc_lufs_max', 'LUFS макс', -18, -3, 0.5, v => num(v, 1)],
+    ['qc_av_sync_ms', 'A/V синхрон', 40, 400, 5, v => Math.round(v) + ' мс'],
+    ['qc_dur_min_sec', 'Тривалість мін', 5, 60, 1, v => Math.round(v) + ' с'],
+    ['qc_dur_max_sec', 'Тривалість макс', 20, 180, 1, v => Math.round(v) + ' с']
+  ];
+
+  function thresholdGroup(ctx) {
+    const brandId = ctx.node?.brand_id || '';
+    if (!brandId) return null;
+    if (u3.brand !== brandId && !u3.saving) loadU3(ctx, brandId);
+    if (u3.loading) return K.group('Пороги QC', K.note('Завантаження…'));
+    if (u3.err) return K.group('Пороги QC', K.note(u3.err, 'bad'), FW.btn('Спробувати знову', () => loadU3(ctx, brandId), 'refresh', 'small'));
+    if (!u3.draft) return null;
+    const sliders = THRESHOLDS.map(([key, label, min, max, step, format]) =>
+      K.slider({ label, value: u3.draft[key], min, max, step, format, disabled: u3.saving, onInput: v => { u3.draft[key] = v; } }));
+    const saveBtn = FW.btn(u3.saving ? 'Збереження…' : 'Зберегти пороги QC', () => saveU3(ctx, brandId), 'check', 'primary small', { disabled: u3.saving });
+    return K.group('Пороги QC', ...sliders, saveBtn);
+  }
+
   function settings(ctx) {
     const items = ctx.data.items || [];
     const good = items.filter(i => i.qc_status === 'PASSED').length, bad = items.filter(i => i.qc_status === 'FAILED').length;
-    return K.group('Схвалення',
+    return [K.group('Схвалення',
       K.segmented('Схвалення', [['manual', 'Вручну', 'edit'], ['qc_pass', 'Авто після QC', 'bolt']], ctx.draft.auto_approve_policy,
         v => ctx.set('auto_approve_policy', v)),
-      K.stats(K.stat('Придатне', good, good ? 'ok' : ''), K.stat('Брак', bad, bad ? 'bad' : '')));
+      K.stats(K.stat('Придатне', good, good ? 'ok' : ''), K.stat('Брак', bad, bad ? 'bad' : ''))),
+    thresholdGroup(ctx)];
   }
 
   // K.meter with ticks at their true positions.
@@ -84,11 +180,42 @@
     return node;
   }
 
+  async function checkLatest(ctx, sel) {
+    const variant_id = sel?.variant_id || (ctx.data.items || [])[0]?.variant_id || '';
+    const res = await FW.send('studio/qc-check', { variant_id, brand_id: ctx.node.brand_id }, 'QC перевірку оновлено');
+    await ctx.reload({ variant: res?.variant_id || variant_id });
+  }
+
+  function trafficLights(m, audio, av, check, syncLimit, blackLimit) {
+    const black = m?.opening_black_sec;
+    const resOk = check('resolution')?.ok ?? (m && m.width > 0 && m.height > 0 ? m.width === 1080 && m.height === 1920 : null);
+    const loudOk = check('audio')?.ok ?? (m?.has_audio === false ? false : known(audio?.peak_db) ? audio.peak_db >= -20 : null);
+    const syncOk = check('sync')?.ok ?? (av && known(av.start_gap_ms) && known(av.end_gap_ms)
+      ? Math.abs(av.start_gap_ms) <= syncLimit && Math.abs(av.end_gap_ms) <= 250 : null);
+    const frozenOk = typeof m?.frozen === 'boolean' ? !m.frozen : check('freeze')?.ok;
+    const blackOk = known(black) ? black < blackLimit : check('opening')?.ok;
+    const subOk = check('subtitles')?.ok ?? null;
+    const items = [
+      ['Чорний старт', blackOk, check('opening')?.detail],
+      ['Фризи', frozenOk, check('freeze')?.detail],
+      ['Гучність', loudOk, check('audio')?.detail],
+      ['Синхрон', syncOk, check('sync')?.detail],
+      ['1080×1920', resOk, check('resolution')?.detail],
+      ['Субтитри', subOk, check('subtitles')?.detail]
+    ];
+    return box('u3-lights', items.map(([name, ok, detail]) => {
+      const cls = ok === true ? 'ok' : ok === false ? 'bad' : '';
+      return el('div', { class: ('u3-light ' + cls).trim(), title: detail || null },
+        el('i', { class: ('dot ' + cls).trim() }), el('span', { class: 'ellipsis' }, name));
+    }));
+  }
+
   function output(ctx) {
     const sel = ctx.data.selected;
     const t = ctx.test && !ctx.test.running ? ctx.test : null;
     const result = K.testResult({ test: t ? { ...t, checks: named(t.checks) } : ctx.test });
-    if (!sel) return [result, K.empty('Немає відео', FW.btn('До монтажу', () => FW.openNodeStudio({ type: 'render', brand: ctx.node.brand_id }), 'film'))];
+    const recheckBtn = FW.btn('Перевірити останнє відео', () => checkLatest(ctx, sel), 'refresh', 'small');
+    if (!sel) return [result, K.empty('Немає відео', FW.btn('До монтажу', () => FW.openNodeStudio({ type: 'render', brand: ctx.node.brand_id }), 'film')), recheckBtn];
     const fresh = t?.data?.report && t.data.variant_id === sel.variant_id ? t.data.report : null;
     const other = t?.data?.variant_id && t.data.variant_id !== sel.variant_id
       && box('sm-other', K.note('Тест іншого відео'), FW.btn('Показати', () => pick(ctx, t.data.variant_id), null, 'small'));
@@ -100,12 +227,14 @@
     const checks = report.checks || [];
     const check = name => checks.find(c => c.name === name);
     const [label, tone] = fresh ? (checks.length ? (checks.every(c => c.ok) ? PASSED : FAILED) : verdict()) : verdict(sel.qc_status);
+    const blackLimit = u3.base?.qc_black_start_sec ?? 0.45;
+    const syncLimit = u3.base?.qc_av_sync_ms ?? 120;
 
     const head = box('sm-qc-head', FW.pill(label, tone), fresh ? FW.pill('Перевірено зараз', 'blue') : el('small', {}, FW.when(report.checked_at)),
       FW.btn('Перевірити', () => ctx.runTest({ variant_id: sel.variant_id }), 'refresh', 'small'));
 
     const black = m?.opening_black_sec;
-    const blackOk = known(black) ? black < 0.45 : check('opening')?.ok;
+    const blackOk = known(black) ? black < blackLimit : check('opening')?.ok;
     const frame = box('sm-cover', sel.first_frame
       ? el('img', { src: sel.first_frame, alt: 'Перший кадр', title: 'Перший кадр', decoding: 'async' })
       : el('small', { title: 'Перший кадр недоступний' }, 'Кадру немає'),
@@ -126,9 +255,11 @@
     const reasons = !failed.length && (report.reasons || []).map(r => ({ label: FW.human(r), ok: false }));
 
     return [result, other, box('sm-qc', head,
+      box('u3-q-actions', recheckBtn),
+      trafficLights(m, audio, av, check, syncLimit, blackLimit),
       box('sm-qc-top', frame, box('sm-qc-meters', loud, peak)),
       K.group('Синхронізація A/V', m?.has_audio === false ? K.note('Немає звукової доріжки', 'bad')
-        : box('sm-gaps', gap('Початок', av?.start_gap_ms, 120), gap('Кінець', av?.end_gap_ms, 250))),
+        : box('sm-gaps', gap('Початок', av?.start_gap_ms, syncLimit), gap('Кінець', av?.end_gap_ms, 250))),
       box('sm-pills',
         pill(frozenOk == null ? 'Зависання —' : frozenOk ? 'Без зависань' : 'Зависання', frozenOk, 'Нерухомий кадр від 1 с'),
         pill('Чорний екран ' + (known(blackSec) ? num(blackSec, 2) + ' с' : '—'), pictureOk, check('picture')?.detail)),

@@ -20,11 +20,11 @@ type rampStep struct {
 }
 
 func (s *Server) studioChannel(ctx context.Context, sc studioScope, out *studioNode) error {
-	accounts, err := s.opts.Store.ListAccounts(ctx, "")
+	accounts, err := s.opts.Store.PublisherAccounts(ctx, "")
 	if err != nil {
 		return err
 	}
-	i := slices.IndexFunc(accounts, func(a db.PlatformAccount) bool { return a.ID == sc.ID })
+	i := slices.IndexFunc(accounts, func(a db.PublisherAccount) bool { return a.ID == sc.ID })
 	if i < 0 {
 		return errNotFound("канал не знайдено")
 	}
@@ -51,11 +51,12 @@ func (s *Server) studioChannel(ctx context.Context, sc studioScope, out *studioN
 	}
 	out.Input = map[string]any{
 		"account": map[string]any{"id": a.ID, "handle": a.Handle, "platform": a.Platform, "status": a.AccountStatus,
-			"brand_name": sc.Brand.Name},
+			"brand_name": sc.Brand.Name, "publish_mode": a.Mode, "session_status": a.Session,
+			"default_visibility": a.Visibility, "proxy_env_key": a.ProxyKey},
 		"timezone": tz, "custom_hours": custom,
 	}
 	out.Output = map[string]any{
-		"ramp": ramp(a, time.Now()), "offers": offers,
+		"ramp": ramp(a.PlatformAccount, time.Now()), "offers": offers,
 		"bio": map[string]any{"slug": sc.Brand.Slug, "name": sc.Brand.Name, "offer_url": sc.Brand.OfferURL, "cta_text": sc.Brand.CTAText},
 	}
 	return nil
@@ -153,5 +154,49 @@ func (s *Server) studioPhone(ctx context.Context, sc studioScope, out *studioNod
 	out.Output = map[string]any{"screenshot": screenshot,
 		"proxy": map[string]any{"env_key": d.ProxyEnvKey, "upstream": upstream, "wifi_host": d.WiFiProxyHost, "wifi_port": d.WiFiProxyPort,
 			"bind_host": box.BindHost, "port_base": box.PortBase, "gateway": gateway, "geo": d.GeoTag, "route_ready": routeReady, "listen_port": listener.ListenPort}}
+	return nil
+}
+
+func (s *Server) studioAnalytics(ctx context.Context, sc studioScope, out *studioNode) error {
+	u3, err := s.opts.Store.GetStudioU3(ctx, sc.Brand.ID)
+	if err != nil {
+		return err
+	}
+	rules, _ := s.opts.Store.ListReplicationRules(ctx)
+	if rules == nil {
+		rules = []db.ReplicationRule{}
+	}
+	econ, _ := s.opts.Store.Economics(ctx, "", time.Now())
+	acctBrand := map[string]string{}
+	if accts, err := s.opts.Store.ListAccounts(ctx, ""); err == nil {
+		for _, a := range accts {
+			acctBrand[a.ID] = a.BrandID
+		}
+	}
+	var views, clicks int64
+	var revenueCents, costMicro int64
+	for _, row := range econ.Accounts {
+		if sc.Brand.ID != "" && acctBrand[row.ID] != sc.Brand.ID {
+			continue
+		}
+		views += row.Views
+		clicks += row.Clicks
+		revenueCents += row.CPA + row.Payout
+		if row.Proxy != nil {
+			costMicro += *row.Proxy * 10000
+		}
+		if row.Fixed != nil {
+			costMicro += *row.Fixed * 10000
+		}
+		costMicro += row.API
+	}
+	revenueMicro := revenueCents * 10000
+	out.Settings = map[string]any{"shield_min_views": u3.ShieldMinViews}
+	out.Caps = map[string]any{"brands": sc.Brands}
+	out.Input = map[string]any{"rules": rules}
+	out.Output = map[string]any{"funnel": map[string]any{
+		"views": views, "clicks": clicks, "revenue_usd": float64(revenueMicro) / 1e6,
+		"cost_usd": float64(costMicro) / 1e6, "net_usd": float64(revenueMicro-costMicro) / 1e6,
+	}}
 	return nil
 }

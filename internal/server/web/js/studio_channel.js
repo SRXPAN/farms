@@ -10,6 +10,8 @@
   const CTA = { bio_link: 'Посилання в біо', dm_keyword: 'Ключове слово в повідомленні', search_phrase: 'Пошукова фраза',
     pinned_comment: 'Закріплений коментар', link_sticker: 'Стікер-посилання', none: 'Без заклику' };
   const PRESETS = [['Будні 9–21', 5, 9, 21], ['Вечір 18–23', 7, 18, 23], ['Щодня 9–21', 7, 9, 21]];
+  const MODES = ['manual_outbox', 'camoufox', 'official_api', 'adb_android'];
+  const enc = encodeURIComponent;
   const pad = n => String(n).padStart(2, '0');
   const tag = (text, title, glyph) => el('span', { class: 'sd-tag', title: title || null }, glyph && icon(glyph, 14), text);
 
@@ -57,6 +59,53 @@
     return K.group('Ручна публікація', picker);
   }
 
+  function delivery(ctx, a) {
+    if (!a.id) return null;
+    const visList = ['tiktok', 'instagram'].includes(a.platform) ? ['private', 'draft', 'public'] : ['private', 'unlisted', 'public'];
+    const modeSel = FW.select('publish_mode', MODES.map(m => [m, FW.label(m, m)]), a.publish_mode || 'manual_outbox', { 'aria-label': 'Режим доставки' });
+    const visSel = FW.select('default_visibility', visList.map(v => [v, FW.label(v, v)]), visList.includes(a.default_visibility) ? a.default_visibility : 'private', { 'aria-label': 'Видимість' });
+    const keyInput = FW.input('proxy_env_key', a.proxy_env_key || '', { placeholder: 'PROXY_…', maxlength: 86, 'aria-label': 'Ключ проксі' });
+    const proxyRow = box('u3-deliv-row', keyInput);
+    const sync = () => {
+      const m = modeSel.value;
+      proxyRow.hidden = m !== 'camoufox';
+      visSel.disabled = m === 'manual_outbox' || m === 'official_api';
+      if (m === 'manual_outbox') visSel.value = 'private';
+      else if (m === 'official_api') visSel.value = 'public';
+    };
+    modeSel.onchange = sync;
+    sync();
+    const saveBtn = FW.btn('Зберегти', async () => {
+      const m = modeSel.value;
+      const body = { publish_mode: m, default_visibility: m === 'manual_outbox' ? 'private' : m === 'official_api' ? 'public' : visSel.value, proxy_env_key: m === 'camoufox' ? keyInput.value.trim() : '' };
+      if (m === 'adb_android') {
+        const full = (D.accounts || []).find(x => x.id === a.id) || {};
+        if (a.device_id || full.device_id) body.device_id = a.device_id || full.device_id;
+        if (a.app_package || full.app_package) body.app_package = a.app_package || full.app_package;
+      }
+      await FW.send('accounts/' + enc(a.id) + '/publisher', body, 'Доставку збережено');
+      await (ctx.dirty ? FW.refresh?.() : ctx.reload());
+    }, 'check', 'small');
+    const ipBadge = el('span', { class: 'u3-ip-result' });
+    const loginBtn = FW.btn('Увійти в браузері', async () => {
+      await FW.send('accounts/' + enc(a.id) + '/login', {}, 'Увійдіть у вікні браузера');
+      await ctx.reload();
+    }, 'signIn', 'small ghost');
+    const proxyBtn = FW.btn('Тест IP', async () => {
+      try {
+        const resp = await fetch('/api/channels/' + enc(a.id) + '/test-proxy', { method: 'POST', headers: { 'X-Factory-UI': '1', 'Content-Type': 'application/json' }, mode: 'same-origin', body: '{}' });
+        const res = await resp.json().catch(() => null);
+        if (!resp.ok || !res) throw Error(res?.error || 'Помилка перевірки проксі');
+        const msg = res.detail || (res.ok ? 'OK' : 'Помилка проксі');
+        ipBadge.replaceChildren(FW.pill(msg, res.ok ? 'ok' : 'bad'));
+        FW.toast(msg, res.ok ? 'ok' : 'bad');
+      } catch (err) { ipBadge.replaceChildren(FW.pill(FW.errorText(err), 'bad')); throw err; }
+    }, 'refresh', 'small ghost');
+    return K.group('Доставка і проксі', box('u3-deliv-row', modeSel, visSel), proxyRow,
+      box('u3-deliv-row', saveBtn, FW.pill(FW.label(a.session_status, 'Невідомо'), FW.tone(a.session_status))),
+      box('u3-deliv-row', loginBtn, proxyBtn, ipBadge));
+  }
+
   function input(ctx) {
     const a = ctx.data.account || {}, tz = zoneOf(ctx.data.timezone), posts = upcoming(a.id);
     return [
@@ -65,6 +114,7 @@
         box('sd-head-text', el('strong', {}, a.handle || 'Канал'), el('small', {}, a.brand_name || '')),
         FW.pill(STATUS[a.status] || FW.label(a.status, '—'), FW.tone(a.status))),
       box('sd-tags', tag(tz, 'Часовий пояс', 'calendar'), ctx.target.manual && tag('Вручну', 'Ручна публікація', 'inbox')),
+      delivery(ctx, a),
       K.group('Найближчі публікації', posts.length ? el('ul', { class: 'sd-next' }, posts.slice(0, 12).map(p => {
         const t = local(p.scheduled_at, tz), title = videoTitle(p);
         return el('li', { class: p.status === 'PUBLISHING' ? 'live' : null, title },
@@ -273,6 +323,37 @@
       links.length ? box('sd-bio-links', links) : K.empty('Немає активних оферів'));
   }
 
+  function offersEditor(ctx) {
+    const brandId = ctx.node?.brand_id || ctx.data.account?.brand_id || '';
+    if (!brandId) return null;
+    const base = 'brands/' + enc(brandId) + '/offers';
+    const sync = () => FW.get(base).then(r => {
+      const next = r?.offers || [];
+      if (ctx.panel?.dialog?.open && JSON.stringify(next) !== JSON.stringify(ctx.data.offers || [])) { ctx.data.offers = next; ctx.redraw('output'); }
+    }).catch(() => {});
+    if (ctx._offersNode !== ctx.node) { ctx._offersNode = ctx.node; sync(); }
+    const offers = ctx.data.offers || [];
+    const list = offers.length ? box('u3-offer-list', offers.map(o => box('u3-offer-row' + (o.active === false ? ' off' : ''),
+      el('span', { class: 'ellipsis', title: o.url || null }, o.title || o.url || 'Офер'),
+      o.badge && el('span', { class: 'sm-chip' }, o.badge),
+      FW.ib('Видалити', 'trash', () => FW.send(base + '/' + enc(o.id), undefined, 'Офер видалено', 'DELETE').then(sync), 'small'))))
+      : K.empty('Оферів ще немає');
+    const titleIn = FW.input('title', '', { placeholder: 'Назва оферу', required: true, 'aria-label': 'Назва оферу' });
+    const urlIn = FW.input('url', '', { type: 'url', placeholder: 'https://…', required: true, 'aria-label': 'Посилання' });
+    const badgeIn = FW.input('badge', '', { placeholder: 'Бейдж', 'aria-label': 'Бейдж' });
+    const addBtn = el('button', { type: 'submit', class: 'btn small' }, icon('plus', 14), 'Додати офер');
+    const form = el('form', { class: 'stack' }, titleIn, urlIn, box('u3-deliv-row', badgeIn, addBtn));
+    form.addEventListener('submit', e => {
+      e.preventDefault();
+      const title = titleIn.value.trim(), url = urlIn.value.trim(), badge = badgeIn.value.trim();
+      if (title && url) FW.busy(addBtn, () => FW.send(base, badge ? { title, url, badge } : { title, url }, 'Офер додано')
+        .then(() => { titleIn.value = urlIn.value = badgeIn.value = ''; return sync(); }));
+    });
+    const buildBtn = FW.btn('Оновити Bio-сторінку', () => FW.send('brands/' + enc(brandId) + '/biopage/build', {},
+      r => 'Bio-сторінку оновлено (' + (r?.offers_count ?? 0) + ')'), 'refresh', 'small');
+    return K.group('Офери', list, form, buildBtn);
+  }
+
   // The test reports the account status as a code; it reads as a word here.
   const testResult = ctx => K.testResult(ctx.test?.checks ? { test: { ...ctx.test, checks: ctx.test.checks.map(c =>
     c.label === 'Статус' ? { ...c, detail: STATUS[c.detail] || FW.label(c.detail, /[а-яіїєґ]/i.test(c.detail) ? c.detail : 'Невідомо') } : c) } } : ctx);
@@ -282,7 +363,7 @@
     const plan = Array.isArray(data?.slots) ? data : null;
     return [testResult(ctx),
       K.group(plan ? 'План' : 'Розклад', plan && K.stats(K.stat('На день', plan.per_day), K.stat('Інтервал', plan.gap_days > 1 ? plan.gap_days + ' дні' : 'щодня')), strip(ctx, plan)),
-      K.group('Bio', bio(ctx))];
+      K.group('Bio', bio(ctx)), offersEditor(ctx)];
   }
 
   FW.registerNodeStudio('channel', {

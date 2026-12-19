@@ -34,7 +34,8 @@
         : K.empty('Немає матеріалу', FW.btn('До сценарію', () => FW.openNodeStudio({ type: 'script', brand: ctx.node.brand_id }), 'script')), ctx.data.narration && narration(ctx)),
       last?.hook && K.group('Хук', el('p', { class: 'sm-hook', title: last.hook }, last.hook)),
       K.group(m.encoder ? 'Кодер' : 'Вибраний кодер', box('sm-chips', M().chip(encoderName(encoder), 'Кодер'), encoder !== 'auto' && ctx.caps.encoder === 'auto' && M().chip('Автовибір'))),
-      K.group('Файли', K.stats(K.stat('Музика', a.music ?? '—'), K.stat('SFX', a.sfx ?? '—'), K.stat('Меми', a.memes ?? '—'), K.stat('Накладки', a.overlays ?? '—')), problem)
+      K.group('Файли', K.stats(K.stat('Музика', a.music ?? '—'), K.stat('SFX', a.sfx ?? '—'), K.stat('Меми', a.memes ?? '—'), K.stat('Накладки', a.overlays ?? '—')), problem),
+      FW.renderAssetsManager && K.group('Керування файлами', FW.renderAssetsManager({ cleanup: ctx.cleanup }))
     ];
   }
 
@@ -68,7 +69,8 @@
     const out = [
       K.group('Для наступного монтажу', row('music', 'Музика', a.music), refs.volume,
         row('ducking', 'Тихіше під голосом', null, 'Автоматичне приглушення музики', !d.music)),
-      K.group('Поверх відео', row('memes', 'Меми', a.memes), row('overlays', 'Накладки', a.overlays, 'Зображення без фону'))
+      K.group('Поверх відео', row('memes', 'Меми', a.memes), row('overlays', 'Накладки', a.overlays, 'Зображення без фону')),
+      ...(FW.renderU3Controls ? FW.renderU3Controls(ctx) : [])
     ];
     sync(ctx);
     return out;

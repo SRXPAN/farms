@@ -5,7 +5,7 @@
 (() => {
   const { el, box, icon } = FW;
   const renderers = new Map();
-  const BRAND_WIDE = new Set(['sources', 'scout', 'script', 'voice', 'render', 'qc']);
+  const BRAND_WIDE = new Set(['sources', 'scout', 'script', 'voice', 'render', 'qc', 'analytics']);
 
   // renderer: { title, icon, input(ctx), settings(ctx), output(ctx), update?(ctx, key), valid?(ctx), test?: false }
   FW.registerNodeStudio = (type, renderer) => renderers.set(type, renderer);
@@ -21,7 +21,7 @@
       feed: () => ({ type: 'sources', brand: brandOf(node.data), feed: key }),
       import: () => ({ type: 'sources', brand: FW.brand || '', donor: true }),
       outbox: () => manual && ({ type: 'channel', id: manual.id, manual: true }),
-      analytics: () => ({ type: 'script', brand: FW.brand || '', feedback: true }),
+      analytics: () => ({ type: 'analytics', brand: FW.brand || '' }),
       donor: () => ({ type: 'sources', brand: brandOf(node.data), donor: key }),
       topic: () => ({ type: 'scout', brand: brandOf(node.data), topic: key }),
       acc: () => ({ type: 'channel', id: key }),
