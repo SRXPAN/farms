@@ -8,7 +8,6 @@ import (
 	"errors"
 	"fmt"
 	"path/filepath"
-	"slices"
 	"strings"
 	"time"
 
@@ -20,11 +19,12 @@ import (
 
 // Service orchestrates cross-brand viral hit replication.
 type Service struct {
-	Root   string
-	Store  *db.Store
-	LLM    *llm.Client
-	Sanity *sanity.Gate
-	Now    func() time.Time
+	AllocatorMode string
+	Root          string
+	Store         *db.Store
+	LLM           *llm.Client
+	Sanity        *sanity.Gate
+	Now           func() time.Time
 }
 
 // CloneResult summarizes a single cross-brand replication outcome.
@@ -57,22 +57,43 @@ type storyboard struct {
 
 // ClonePublication idempotently translates and clones a public viral topic publication into targetBrandID.
 func (s *Service) ClonePublication(ctx context.Context, sourcePubID, targetBrandID string) (CloneResult, error) {
+	return s.clonePublication(ctx, sourcePubID, targetBrandID, db.GeoRoute{})
+}
+
+func (s *Service) existingClone(ctx context.Context, sourcePubID, targetBrandID string) (CloneResult, error) {
+	existing, err := s.Store.GetReplicationBySourceAndTarget(ctx, sourcePubID, targetBrandID)
+	if errors.Is(err, sql.ErrNoRows) {
+		return CloneResult{}, nil
+	}
+	if err != nil || existing.Status != "CREATED" || existing.TargetVariantID == "" {
+		return CloneResult{}, err
+	}
+	res := CloneResult{
+		ReplicationID: existing.ID, SourcePubID: sourcePubID,
+		TargetBrandID: targetBrandID, TargetVariantID: existing.TargetVariantID, Reused: true,
+	}
+	if vv, vErr := s.Store.GetVariantView(ctx, existing.TargetVariantID); vErr == nil {
+		res.TargetTopicID = strings.TrimPrefix(vv.SourceID, "src_")
+	}
+	return res, nil
+}
+
+func (s *Service) clonePublication(ctx context.Context, sourcePubID, targetBrandID string, route db.GeoRoute) (CloneResult, error) {
 	if s == nil || s.Store == nil || s.LLM == nil {
 		return CloneResult{}, errors.New("сервіс реплікації не ініціалізовано")
 	}
 	if !models.IsValidSafeID(sourcePubID) || !models.IsValidSafeID(targetBrandID) {
 		return CloneResult{}, errors.New("некоректний source_publication_id або target_brand_id")
 	}
-	if existing, err := s.Store.GetReplicationBySourceAndTarget(ctx, sourcePubID, targetBrandID); err == nil &&
-		existing.Status == "CREATED" && existing.TargetVariantID != "" {
-		res := CloneResult{
-			ReplicationID: existing.ID, SourcePubID: sourcePubID,
-			TargetBrandID: targetBrandID, TargetVariantID: existing.TargetVariantID, Reused: true,
-		}
-		if vv, vErr := s.Store.GetVariantView(ctx, existing.TargetVariantID); vErr == nil {
-			res.TargetTopicID = strings.TrimPrefix(vv.SourceID, "src_")
-		}
-		return res, nil
+	if res, err := s.existingClone(ctx, sourcePubID, targetBrandID); res.Reused || err != nil {
+		return res, err
+	}
+	allowed, err := s.Store.ReplicationAllowed(ctx, sourcePubID, targetBrandID)
+	if err != nil {
+		return CloneResult{}, err
+	}
+	if !allowed {
+		return CloneResult{}, db.ErrGeoPaused
 	}
 
 	now := s.now()
@@ -92,12 +113,16 @@ func (s *Service) ClonePublication(ctx context.Context, sourcePubID, targetBrand
 	}
 
 	fail := func(cause error) (CloneResult, error) {
-		if targetBrand.Language != "" && srcVar.ID != "" {
-			_, _ = s.Store.RecordReplication(ctx, db.VariantReplication{
-				SourcePublicationID: sourcePubID, SourceVariantID: srcVar.ID,
-				TargetBrandID: targetBrandID, TargetLanguage: targetBrand.Language,
-				Status: "FAILED", ErrorReason: cause.Error(),
-			}, now)
+		rep, err := s.Store.RecordReplication(ctx, db.VariantReplication{
+			SourcePublicationID: sourcePubID, SourceVariantID: srcVar.ID,
+			TargetBrandID: targetBrandID, TargetLanguage: targetBrand.Language,
+			Status: "FAILED", ErrorReason: cause.Error(),
+		}, s.now())
+		if err != nil {
+			return CloneResult{}, errors.Join(cause, err)
+		}
+		if rep.Status == "CREATED" {
+			return s.existingClone(ctx, sourcePubID, targetBrandID)
 		}
 		return CloneResult{}, cause
 	}
@@ -110,7 +135,7 @@ func (s *Service) ClonePublication(ctx context.Context, sourcePubID, targetBrand
 		return fail(fmt.Errorf("мова %s не підтримується Content Sanity Gate", targetBrand.Language))
 	}
 
-	srcTopic, srcShots, err := s.loadCleanSourceShots(ctx, srcSB)
+	srcTopic, srcShots, err := s.loadCleanSourceShots(ctx, srcVar.ID, srcSB)
 	if err != nil {
 		return fail(err)
 	}
@@ -119,24 +144,52 @@ func (s *Service) ClonePublication(ctx context.Context, sourcePubID, targetBrand
 		return fail(err)
 	}
 
-	cta, ctaRule, ctaText, preset, err := s.planTarget(ctx, targetBrand, tgtTopic)
+	if route.SourcePublicationID == "" {
+		route, err = s.Store.GeoRouteFor(ctx, targetBrand.ID, tgtTopic.ID, srcVar.platform, now)
+		if err != nil {
+			return CloneResult{}, err
+		}
+	}
+	cta, ctaRule, ctaText, preset, err := s.planTarget(ctx, targetBrand, tgtTopic, route)
 	if err != nil {
 		return fail(err)
 	}
-	translated, model, err := s.translateStoryboard(ctx, gate, srcVar.Language, targetBrand, tgtTopic, srcSB, cta.Applied, ctaRule, ctaText)
+	for i, id := range srcSB.ShotIDs {
+		srcSB.ShotIDs[i] = shotMap[id]
+	}
+	if route.Preset != "" {
+		srcSB, err = s.fitScenes(ctx, tgtTopic.ID, srcSB, preset)
+		if err != nil {
+			return fail(err)
+		}
+	}
+	translated, model, err := s.translateStoryboard(ctx, gate, srcVar.Language, targetBrand, tgtTopic, srcSB,
+		cta.Applied, ctaRule, ctaText, preset, route.Preset != "")
 	if err != nil {
 		return fail(err)
 	}
 
+	// A competing request may have finished, or the operator may have paused
+	// the route while the model was running. Implicit slots are also checked in SQL.
+	if res, err := s.existingClone(ctx, sourcePubID, targetBrandID); res.Reused || err != nil {
+		return res, err
+	}
+	if route.SourcePublicationID == "" {
+		allowed, err = s.Store.ReplicationAllowed(ctx, sourcePubID, targetBrandID)
+		if err != nil {
+			return CloneResult{}, err
+		}
+		if !allowed {
+			return CloneResult{}, db.ErrGeoPaused
+		}
+	}
 	translated.TopicID = tgtTopic.ID
 	translated.ScriptModel = model
-	translated.ShotIDs = make([]string, len(srcSB.ShotIDs))
-	for i, srcShotID := range srcSB.ShotIDs {
-		translated.ShotIDs[i] = shotMap[srcShotID]
-	}
+	translated.ShotIDs = srcSB.ShotIDs
 	rawScript, _ := json.Marshal(translated)
+	now = s.now() // refresh the UTC budget day after the translation
 	targetVar, err := s.Store.CreateStoryboard(ctx, tgtTopic, db.Storyboard{
-		VoiceID: targetBrand.VoiceID, Script: string(rawScript), Preset: preset.ID,
+		VoiceID: targetBrand.VoiceID, Script: string(rawScript), Preset: preset.ID, Route: route,
 		CTA: cta, AngleTitle: translated.AngleTitle, HookSummary: translated.HookSummary, ShotIDs: translated.ShotIDs,
 	}, now)
 	if err != nil {
@@ -148,60 +201,15 @@ func (s *Service) ClonePublication(ctx context.Context, sourcePubID, targetBrand
 		TargetVariantID: targetVar.ID, TargetLanguage: targetBrand.Language, Status: "CREATED",
 	}, now)
 	if err != nil {
-		return fail(err)
+		return CloneResult{}, err
+	}
+	if rep.TargetVariantID != targetVar.ID {
+		return s.existingClone(ctx, sourcePubID, targetBrandID)
 	}
 	return CloneResult{
 		ReplicationID: rep.ID, SourcePubID: sourcePubID, TargetBrandID: targetBrandID,
 		TargetTopicID: tgtTopic.ID, TargetVariantID: targetVar.ID,
 	}, nil
-}
-
-// RunAuto evaluates enabled replication rules against public hits and clones up to maxPerPass items.
-func (s *Service) RunAuto(ctx context.Context, maxPerPass int) ([]CloneResult, error) {
-	if s == nil || s.Store == nil || s.LLM == nil {
-		return nil, errors.New("сервіс реплікації не ініціалізовано")
-	}
-	if maxPerPass <= 0 {
-		maxPerPass = 10
-	}
-	rules, err := s.Store.ListReplicationRules(ctx)
-	if err != nil {
-		return nil, err
-	}
-	var results []CloneResult
-	var problems []error
-	for _, rule := range rules {
-		if !rule.Enabled {
-			continue
-		}
-		hits, hErr := s.Store.ListPublicHits(ctx, rule.MinViews24h, rule.MinViews48h, 200)
-		if hErr != nil {
-			problems = append(problems, hErr)
-			continue
-		}
-		for _, hit := range hits {
-			if ctx.Err() != nil {
-				return results, errors.Join(append(problems, ctx.Err())...)
-			}
-			if hit.BrandID != rule.SourceBrandID || slices.Contains(hit.ClonedBrands, rule.TargetBrandID) {
-				continue
-			}
-			if existing, gErr := s.Store.GetReplicationBySourceAndTarget(ctx, hit.PublicationID, rule.TargetBrandID); gErr == nil &&
-				existing.Status == "CREATED" && existing.TargetVariantID != "" {
-				continue
-			}
-			res, cErr := s.ClonePublication(ctx, hit.PublicationID, rule.TargetBrandID)
-			if cErr != nil {
-				problems = append(problems, fmt.Errorf("%s->%s: %w", hit.PublicationID, rule.TargetBrandID, cErr))
-				continue
-			}
-			results = append(results, res)
-			if len(results) >= maxPerPass {
-				return results, errors.Join(problems...)
-			}
-		}
-	}
-	return results, errors.Join(problems...)
 }
 
 func (s *Service) now() time.Time {
@@ -226,33 +234,38 @@ func (s *Service) sanityGate() (*sanity.Gate, error) {
 	return gate, nil
 }
 
-func (s *Service) readSourcePub(ctx context.Context, pubID string) (db.VariantView, storyboard, error) {
-	var varID, status, vis string
+type sourcePublication struct {
+	db.VariantView
+	platform string
+}
+
+func (s *Service) readSourcePub(ctx context.Context, pubID string) (sourcePublication, storyboard, error) {
+	var varID, status, vis, platform string
 	err := s.Store.Reader().QueryRowContext(ctx,
-		"SELECT variant_id, status, COALESCE(studio_visibility, '') FROM publications WHERE id = ?", pubID).
-		Scan(&varID, &status, &vis)
+		"SELECT variant_id, status, COALESCE(studio_visibility, ''), platform FROM publications WHERE id = ?", pubID).
+		Scan(&varID, &status, &vis, &platform)
 	if errors.Is(err, sql.ErrNoRows) {
-		return db.VariantView{}, storyboard{}, fmt.Errorf("публікацію %s не знайдено", pubID)
+		return sourcePublication{}, storyboard{}, fmt.Errorf("публікацію %s не знайдено", pubID)
 	}
 	if err != nil {
-		return db.VariantView{}, storyboard{}, err
+		return sourcePublication{}, storyboard{}, err
 	}
 	if status != "PUBLISHED" || vis != "public" {
-		return db.VariantView{}, storyboard{}, fmt.Errorf("реплікація дозволена лише для PUBLISHED public (статус=%s, видимість=%s)", status, vis)
+		return sourcePublication{}, storyboard{}, fmt.Errorf("реплікація дозволена лише для PUBLISHED public (статус=%s, видимість=%s)", status, vis)
 	}
 	srcVar, err := s.Store.GetVariantView(ctx, varID)
 	if err != nil {
-		return db.VariantView{}, storyboard{}, err
+		return sourcePublication{}, storyboard{}, err
 	}
 	var sb storyboard
 	if err := json.Unmarshal([]byte(srcVar.ScriptJSON), &sb); err != nil {
-		return db.VariantView{}, storyboard{}, fmt.Errorf("некоректний script_json джерела: %w", err)
+		return sourcePublication{}, storyboard{}, fmt.Errorf("некоректний script_json джерела: %w", err)
 	}
 	if sb.TopicID == "" && strings.HasPrefix(srcVar.SourceID, "src_") {
 		sb.TopicID = strings.TrimPrefix(srcVar.SourceID, "src_")
 	}
-	if sb.TopicID == "" || len(sb.Scenes) == 0 || len(sb.ShotIDs) != len(sb.Scenes) {
-		return db.VariantView{}, storyboard{}, errors.New("сторіборд джерела не містить topic_id або відповідних scenes/shot_ids")
+	if sb.TopicID == "" || db.TopicSourceID(sb.TopicID) != srcVar.SourceID || len(sb.Scenes) == 0 || len(sb.ShotIDs) != len(sb.Scenes) {
+		return sourcePublication{}, storyboard{}, errors.New("сторіборд джерела не містить topic_id або відповідних scenes/shot_ids")
 	}
-	return srcVar, sb, nil
+	return sourcePublication{srcVar, platform}, sb, nil
 }

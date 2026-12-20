@@ -3,7 +3,7 @@
 (() => {
   const { data: D } = FW;
 
-  const LANGS = ['en-US', 'uk-UA', 'pl-PL', 'es-ES', 'de-DE', 'pt-BR'];
+  const LANGS = ['en-US', 'en-GB', 'de-DE', 'fr-FR', 'es-ES', 'pl-PL', 'uk-UA', 'pt-BR'];
   const PLATFORMS = ['youtube', 'tiktok', 'instagram', 'facebook', 'threads', 'x'];
 
   function slugFrom(name) {
@@ -18,7 +18,7 @@
       .normalize('NFKD').replace(/\p{M}/gu, '').replace(/[^a-z0-9_-]+/g, '_').replace(/^_+|_+$/g, '').slice(0, 64);
   }
 
-  const MARKETS = { 'en-US': ['US', 'America/New_York'], 'uk-UA': ['UA', 'Europe/Kyiv'], 'pl-PL': ['PL', 'Europe/Warsaw'],
+  const MARKETS = { 'en-US': ['US', 'America/New_York'], 'en-GB': ['UK', 'Europe/London'], 'fr-FR': ['FR', 'Europe/Paris'], 'uk-UA': ['UA', 'Europe/Kyiv'], 'pl-PL': ['PL', 'Europe/Warsaw'],
     'es-ES': ['ES', 'Europe/Madrid'], 'de-DE': ['DE', 'Europe/Berlin'], 'pt-BR': ['BR', 'America/Sao_Paulo'] };
 
   FW.brandForm = (onDone = b => FW.openNode('brand:' + b.id)) => {

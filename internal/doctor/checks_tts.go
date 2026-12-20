@@ -1,6 +1,7 @@
 package doctor
 
 import (
+	"archive/zip"
 	"context"
 	"encoding/json"
 	"fmt"
@@ -11,15 +12,51 @@ import (
 
 	"farms/internal/models"
 	"farms/internal/orchestrator"
+	"farms/internal/regions"
 	"farms/internal/runner"
 	"farms/internal/toolchain"
 )
 
-var samples = map[string]string{
-	"en-US": "The morning sun lights up the quiet city.",
-	"uk-UA": "Ранкове сонце освітлює тихе місто.",
-	"pl-PL": "Dzień dobry, jak się masz?",
-	"es-ES": "Buenos días, ¿cómo estás?",
+var samples = map[string]struct {
+	text          string
+	piper         string
+	optionalPiper bool
+}{
+	"en-US": {"The morning sun lights up the quiet city.", "en_US-lessac-medium", false},
+	"en-GB": {"The neighbours walk through the garden.", "en_GB-alan-medium", true},
+	"de-DE": {"Heute scheint die Sonne über der Stadt.", "de_DE-thorsten-medium", true},
+	"fr-FR": {"Écoutez les oiseaux près de la rivière.", "fr_FR-siwis-medium", true},
+	"uk-UA": {"Ранкове сонце освітлює тихе місто.", "uk_UA-ukrainian_tts-medium", false},
+	"pl-PL": {"Dzień dobry, jak się masz?", "pl_PL-darkman-medium", false},
+	"es-ES": {"Buenos días, ¿cómo estás?", "es_ES-sharvard-medium", false},
+}
+
+func piperReady(root, lang string, c *Check) bool {
+	sample := samples[lang]
+	missing := 0
+	for _, ext := range []string{".onnx", ".onnx.json"} {
+		info, err := os.Stat(filepath.Join(root, "tools", "models", "piper", sample.piper+ext))
+		if os.IsNotExist(err) {
+			missing++
+		} else if err != nil || !info.Mode().IsRegular() || info.Size() == 0 {
+			c.Status, c.Detail = StatusFAIL, "перевірте файл "+sample.piper+ext
+			if sample.optionalPiper {
+				c.Status, c.Required = StatusWARN, false
+			}
+			return false
+		}
+	}
+	if missing == 0 {
+		return true
+	}
+	c.Status, c.Detail = StatusFAIL, "немає файлів .onnx та .onnx.json для Piper "+sample.piper
+	if sample.optionalPiper {
+		c.Status, c.Required = StatusSKIP, false
+		if missing == 1 {
+			c.Status, c.Detail = StatusWARN, "неповна модель Piper "+sample.piper
+		}
+	}
+	return false
 }
 
 func checkTTS(ctx context.Context, d Deps, root, mode string) []Check {
@@ -31,10 +68,18 @@ func checkTTS(ctx context.Context, d Deps, root, mode string) []Check {
 		if mode != "auto" && mode != provider {
 			continue
 		}
-		langs := []string{"en-US", "uk-UA", "pl-PL", "es-ES"}
-		for _, lang := range langs {
+		for _, region := range regions.All() {
+			lang := region.Locale
+			if _, ok := samples[lang]; !ok {
+				continue
+			}
+			c := Check{Name: "tts:" + provider + ":" + lang, Required: mode != "auto" || provider == "local", Status: StatusOK}
+			if provider == "local" && !piperReady(root, lang, &c) {
+				checks = append(checks, c)
+				continue
+			}
 			detail, err := d.ProbeTTS(ctx, root, provider, lang)
-			c := Check{Name: "tts:" + provider + ":" + lang, Required: mode != "auto" || provider == "local", Status: StatusOK, Detail: detail}
+			c.Detail = detail
 			if err != nil {
 				c.Detail = err.Error()
 				c.Status = StatusWARN
@@ -51,7 +96,41 @@ func checkTTS(ctx context.Context, d Deps, root, mode string) []Check {
 // Check the optional model independently: a successful Piper fallback is not
 // evidence that Kokoro works, and vice versa.
 func checkKokoro(ctx context.Context, d Deps, root, mode string) Check {
+	return checkKokoroLocale(ctx, d, root, mode, "en-US")
+}
+
+func kokoroVoice(lang, id string) bool {
+	switch lang {
+	case "en-US":
+		return id == "af_heart"
+	case "en-GB":
+		return len(id) > 3 && (strings.HasPrefix(id, "bf_") || strings.HasPrefix(id, "bm_"))
+	case "fr-FR":
+		return id == "ff_siwis"
+	}
+	return false
+}
+
+func hasKokoroVoice(root, lang string) (bool, error) {
+	z, err := zip.OpenReader(filepath.Join(root, "tools", "models", "kokoro", "voices-v1.0.bin"))
+	if err != nil {
+		return false, err
+	}
+	defer z.Close()
+	for _, file := range z.File {
+		id, ok := strings.CutSuffix(file.Name, ".npy")
+		if ok && file.UncompressedSize64 > 0 && kokoroVoice(lang, id) {
+			return true, nil
+		}
+	}
+	return false, nil
+}
+
+func checkKokoroLocale(ctx context.Context, d Deps, root, mode, lang string) Check {
 	c := Check{Name: "tts:kokoro", Status: StatusSKIP, Detail: "опційні ваги не встановлено у tools/models/kokoro"}
+	if lang != "en-US" {
+		c.Name += ":" + lang
+	}
 	if mode == "edge" {
 		c.Detail = "TTS_PROVIDER=edge, локальні голоси вимкнено"
 		return c
@@ -73,11 +152,22 @@ func checkKokoro(ctx context.Context, d Deps, root, mode string) Check {
 		c.Status, c.Detail = StatusWARN, "потрібні обидва файли kokoro-v1.0.onnx та voices-v1.0.bin"
 		return c
 	}
+	if lang != "en-US" {
+		available, err := hasKokoroVoice(root, lang)
+		if err != nil {
+			c.Status, c.Detail = StatusWARN, "перевірте архів voices-v1.0.bin"
+			return c
+		}
+		if !available {
+			c.Detail = "у voices-v1.0.bin немає голосу для " + lang
+			return c
+		}
+	}
 	if d.ProbeTTS == nil {
 		c.Detail = "синтез Kokoro не перевірено"
 		return c
 	}
-	detail, err := d.ProbeTTS(ctx, root, "kokoro", "en-US")
+	detail, err := d.ProbeTTS(ctx, root, "kokoro", lang)
 	if err != nil {
 		c.Status, c.Detail = StatusWARN, "не вдалося підтвердити синтез Kokoro на CPU"
 		return c
@@ -109,16 +199,19 @@ func probeTTS(ctx context.Context, root, provider, lang string) (string, error) 
 	ctx, cancel := context.WithTimeout(ctx, 45*time.Second)
 	defer cancel()
 	r := runner.New(orchestrator.NewPools(1, 1, 1), nil, nil, nil).WithToolchain(toolchain.Resolve(root))
-	first, rest, _ := strings.Cut(samples[lang], " ")
+	first, rest, _ := strings.Cut(samples[lang].text, " ")
 	payload := map[string]any{
-		"text": samples[lang], "scenes": []string{first, rest}, "language": lang, "provider": provider,
+		"text": samples[lang].text, "scenes": []string{first, rest}, "language": lang, "provider": provider,
 		"local_models_dir":  filepath.Join(root, "tools", "models", "piper"),
 		"kokoro_models_dir": filepath.Join(root, "tools", "models", "kokoro"),
 	}
 	if provider == "kokoro" {
-		payload["provider"], payload["local_voice"] = "local", "af_heart"
-	} else if provider == "local" && lang == "en-US" {
-		payload["local_voice"] = "en_US-lessac-medium"
+		payload["provider"] = "local"
+		if lang == "en-US" {
+			payload["local_voice"] = "af_heart"
+		}
+	} else if provider == "local" {
+		payload["local_engine"], payload["local_voice"] = "piper", samples[lang].piper
 	}
 	out, err := r.Execute(ctx, runner.Call{Manifest: m, AdapterDir: dir, Request: models.AdapterRequest{
 		JobID: "tts_check", Stage: models.StageMutator, SchemaVersion: "1.1", Workdir: wd,
@@ -128,8 +221,11 @@ func probeTTS(ctx context.Context, root, provider, lang string) (string, error) 
 		return "", fmt.Errorf("%w: %.350s %.200s", err, out.ErrorReason, out.Stderr)
 	}
 	data := out.Result.Data
-	if (provider == "kokoro" && data["engine"] != "kokoro") || (provider == "local" && data["engine"] != "piper") {
-		return "", fmt.Errorf("не вдалося підтвердити вибраний локальний рушій")
+	voice, _ := data["voice"].(string)
+	if (provider == "kokoro" && (data["engine"] != "kokoro" || !kokoroVoice(lang, voice))) ||
+		(provider == "local" && (data["engine"] != "piper" || voice != samples[lang].piper)) ||
+		(provider == "edge" && (data["engine"] != "edge-tts" || !strings.HasPrefix(voice, lang+"-"))) {
+		return "", fmt.Errorf("не вдалося підтвердити вибраний рушій та голос для %s", lang)
 	}
 	audio, _ := data["audio_path"].(string)
 	words, _ := data["words_path"].(string)

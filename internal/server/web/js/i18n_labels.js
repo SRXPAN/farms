@@ -36,7 +36,7 @@
     pinned_comment: 'Коментар', link_sticker: 'Наліпка', none: 'Без заклику',
     youtube: 'YouTube', tiktok: 'TikTok', facebook: 'Facebook', instagram: 'Instagram', x: 'X', threads: 'Threads',
     private: 'Приватне', public: 'Публічне', unlisted: 'За посиланням', draft: 'Чернетка',
-    'en-US': 'Англійська', 'uk-UA': 'Українська', 'pl-PL': 'Польська', 'es-ES': 'Іспанська',
+    'en-US': 'Англійська · США', 'en-GB': 'Англійська · Британія', 'fr-FR': 'Французька', 'uk-UA': 'Українська', 'pl-PL': 'Польська', 'es-ES': 'Іспанська',
     'de-DE': 'Німецька', 'pt-BR': 'Португальська',
     gamerpower: 'GamerPower', steam_news: 'Новини Steam', hackernews: 'Hacker News',
     reddit_json: 'Reddit', google_trends_rss: 'Google Trends',

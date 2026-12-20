@@ -4,10 +4,16 @@ ConnectionClosedBeforeAudio / NoAudioReceived) is skipped and the next voice is 
 from __future__ import annotations
 
 import asyncio
+import re
 from pathlib import Path
 from typing import Any
 
+from speech_locale import lang_key
+
+EDGE_VOICE_RE = re.compile(r"[a-z]{2}-[A-Z]{2}-[A-Za-z0-9]+Neural")
 VOICE_POOLS = {
+    "en-gb": ["en-GB-RyanNeural", "en-GB-SoniaNeural"],
+    "fr": ["fr-FR-HenriNeural", "fr-FR-DeniseNeural"],
     "en": ["en-US-AndrewNeural", "en-US-ChristopherNeural", "en-US-GuyNeural", "en-US-BrianNeural", "en-US-AriaNeural"],
     "uk": ["uk-UA-OstapNeural", "uk-UA-PolinaNeural"],
     "pl": ["pl-PL-MarekNeural", "pl-PL-ZofiaNeural"],
@@ -18,15 +24,11 @@ VOICE_POOLS = {
 TICKS_PER_MS = 10_000  # edge-tts offsets/durations are in 100 ns ticks
 
 
-def lang_key(language: str) -> str:
-    return (language or "en").lower().replace("_", "-").split("-")[0]
-
-
 def voice_candidates(voice: str, language: str) -> list[str]:
     """Do not silently narrate an unsupported language with an English voice."""
     key = lang_key(language)
     pool = VOICE_POOLS.get(key)
-    if not pool or (voice and lang_key(voice) != key):
+    if not pool or (voice and (not EDGE_VOICE_RE.fullmatch(voice) or lang_key(voice) != key)):
         raise ValueError("мова бренду або голос не підтримується Edge TTS")
     ordered = ([voice] if voice else []) + pool
     return list(dict.fromkeys(ordered))

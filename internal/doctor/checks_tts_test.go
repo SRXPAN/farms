@@ -15,14 +15,14 @@ func TestLiveTTS(t *testing.T) {
 	}
 	for _, c := range checkTTS(context.Background(), DefaultDeps(), "../..", "auto") {
 		t.Log(c.Name, c.Status, c.Detail)
-		if c.Status != StatusOK {
+		if c.Status != StatusOK && !(c.Status == StatusSKIP && !c.Required) {
 			t.Fail()
 		}
 	}
 }
 
 func TestTTSModes(t *testing.T) {
-	for mode, want := range map[string]int{"edge": 4, "local": 4, "auto": 8} {
+	for mode, want := range map[string]int{"edge": 7, "local": 7, "auto": 14} {
 		d := Deps{ProbeTTS: func(ctx context.Context, root, provider, lang string) (string, error) {
 			if mode != "auto" && mode != provider {
 				t.Fatalf("unexpected %s in %s", provider, mode)

@@ -139,6 +139,10 @@ func (l *Loop) cycle(ctx context.Context) {
 	if ctx.Err() != nil {
 		return
 	}
+	l.report(ctx, "allocator", l.runAllocator(ctx))
+	if ctx.Err() != nil {
+		return
+	}
 	if err == nil || errors.Is(err, analytics.ErrIncomplete) || errors.Is(err, db.ErrDaemonAlreadyRunning) {
 		_, pErr := svc.Run(ctx, publisher.Options{})
 		l.report(ctx, "publish", pErr)

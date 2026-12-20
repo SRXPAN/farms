@@ -171,6 +171,7 @@ func TestValidateRules(t *testing.T) {
 		name   string
 		mutate func(*Config)
 	}{
+		{"bad allocator mode", func(c *Config) { c.AllocatorMode = "other" }},
 		{"bad hardware device", func(c *Config) { c.HardwareDevice = "tpu" }},
 		{"bad llm provider", func(c *Config) { c.LLMProvider = "anthropic" }},
 		{"openai without key", func(c *Config) { c.LLMProvider = "openai"; c.LLMAPIKey = "" }},

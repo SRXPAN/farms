@@ -79,8 +79,12 @@ func TestLanguageAndMemory(t *testing.T) {
 	if err := os.Remove(filepath.Join(f.Root, "tools", "models", "piper", piperNames["de"]+".onnx")); err != nil {
 		t.Fatal(err)
 	}
+	if err := f.checkLanguage("de-DE", "", true); err != nil {
+		t.Fatalf("auto may use Edge without local weights: %v", err)
+	}
+	f.Config.TTSProvider = "local"
 	if f.checkLanguage("de-DE", "", true) == nil {
-		t.Fatal("missing fallback")
+		t.Fatal("missing local model")
 	}
 	f.Config.TTSProvider = "edge"
 	if err := f.checkLanguage("de-DE", "de-DE-KatjaNeural", true); err != nil {

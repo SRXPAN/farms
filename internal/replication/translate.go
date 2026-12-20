@@ -7,7 +7,9 @@ import (
 	"fmt"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strings"
+	"unicode"
 	"unicode/utf8"
 
 	"farms/internal/db"
@@ -19,7 +21,7 @@ import (
 
 var linkRe = regexp.MustCompile(`(?i)https?://|www\.`)
 
-func (s *Service) planTarget(ctx context.Context, brand db.Brand, topic db.Topic) (db.VideoCTA, string, string, monetize.Preset, error) {
+func (s *Service) planTarget(ctx context.Context, brand db.Brand, topic db.Topic, route db.GeoRoute) (db.VideoCTA, string, string, monetize.Preset, error) {
 	policy, err := s.Store.PolicyFor(ctx, brand.ID, topic.ID)
 	if err != nil {
 		return db.VideoCTA{}, "", "", monetize.Preset{}, err
@@ -27,6 +29,14 @@ func (s *Service) planTarget(ctx context.Context, brand db.Brand, topic db.Topic
 	accounts, err := s.Store.ListAccounts(ctx, brand.ID)
 	if err != nil {
 		return db.VideoCTA{}, "", "", monetize.Preset{}, err
+	}
+	if route.Preset != "" {
+		policy.Preset = route.Preset
+	}
+	if len(route.Accounts) > 0 {
+		accounts = slices.DeleteFunc(accounts, func(a db.PlatformAccount) bool {
+			return !slices.Contains(route.Accounts, a.ID) || route.Platform != "" && a.Platform != route.Platform
+		})
 	}
 	mode, ctaText := "bio_link", strings.TrimSpace(brand.CTAText)
 	platform := "youtube"
@@ -46,6 +56,9 @@ func (s *Service) planTarget(ctx context.Context, brand db.Brand, topic db.Topic
 			platform = a.Platform
 			break
 		}
+	}
+	if route.Platform != "" {
+		platform = route.Platform
 	}
 	cta := db.VideoCTA{Slot: policy.Slot, Offer: strings.TrimSpace(brand.OfferURL), Platform: platform, Campaign: monetize.Slug(topic.Query)}
 	if cta.Offer != "" {
@@ -71,7 +84,7 @@ func (s *Service) planTarget(ctx context.Context, brand db.Brand, topic db.Topic
 
 func (s *Service) translateStoryboard(
 	ctx context.Context, gate *sanity.Gate, srcLang string, brand db.Brand, topic db.Topic,
-	srcSB storyboard, ctaApplied bool, ctaRule, ctaText string,
+	srcSB storyboard, ctaApplied bool, ctaRule, ctaText string, preset monetize.Preset, routed bool,
 ) (storyboard, string, error) {
 	prompt, err := llm.LoadPrompt(filepath.Join(s.Root, "config", "prompts"), "replicate_translate")
 	if err != nil {
@@ -90,6 +103,11 @@ func (s *Service) translateStoryboard(
 	if persona == "" {
 		persona = "—"
 	}
+	if routed {
+		ctaRule += fmt.Sprintf("\n- Target duration %d seconds. Write %d-%d words total across %d-%d scenes. "+
+			"Keep the %d provided scene slots and shot numbers. Expand or condense the narration naturally without adding facts.",
+			preset.TargetSec, preset.MinWords, preset.MaxWords, preset.MinScenes, preset.MaxScenes, len(srcSB.Scenes))
+	}
 	var model string
 	out, _, err := llm.CompleteJSON(ctx, s.LLM, llm.GenerateRequest{
 		Brands:             []string{brand.ID},
@@ -103,7 +121,22 @@ func (s *Service) translateStoryboard(
 			"target_persona": persona, "cta_rule": ctaRule, "storyboard_json": string(srcJSON),
 		},
 	}, func(cand storyboard) (storyboard, error) {
-		return validateTranslated(cand, srcSB, brand.Language, gate, usedAngles, ctaApplied, ctaText)
+		cand, err := validateTranslated(cand, srcSB, brand.Language, gate, usedAngles, ctaApplied, ctaText)
+		if err != nil || !routed {
+			return cand, err
+		}
+		words := 0
+		for _, scene := range cand.Scenes {
+			for _, word := range strings.Fields(scene.Narration) {
+				if strings.IndexFunc(word, func(r rune) bool { return unicode.IsLetter(r) || unicode.IsDigit(r) }) >= 0 {
+					words++
+				}
+			}
+		}
+		if words < preset.AcceptMinWords || words > preset.AcceptMaxWords {
+			return cand, fmt.Errorf("озвучка %d слів, потрібно %d..%d", words, preset.MinWords, preset.MaxWords)
+		}
+		return cand, nil
 	})
 	return out, model, err
 }

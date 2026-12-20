@@ -22,8 +22,14 @@ func RunAutoTopics(ctx context.Context, o PassOptions) error {
 		return err
 	}
 	sources, err := o.Store.SubscribedWork(ctx, time.Now())
-	if err != nil || len(topics) == 0 && len(sources) == 0 {
+	if err != nil {
 		return err
+	}
+	if len(topics) == 0 && len(sources) == 0 {
+		pending, err := o.Store.HasGeoClones(ctx)
+		if err != nil || !pending {
+			return err
+		}
 	}
 	return withLockedEngine(ctx, o, func(e *Engine, boot string) error {
 		// Videos interrupted by a shutdown or a network failure are finished before new ones start.
@@ -50,6 +56,16 @@ func RunAutoTopics(ctx context.Context, o PassOptions) error {
 			}
 			topic, err := e.Store.GetTopic(ctx, t.ID)
 			if err == nil {
+				route, routeErr := e.Store.GeoRouteFor(ctx, topic.BrandID, t.ID, "", e.now())
+				if errors.Is(routeErr, db.ErrGeoPaused) {
+					continue
+				}
+				if routeErr != nil {
+					return routeErr
+				}
+				if route.Preset != "" {
+					t.Preset = route.Preset
+				}
 				err = ValidateTopicLanguage(ctx, o, topic)
 			}
 			if err != nil {

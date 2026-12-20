@@ -251,6 +251,7 @@ def exercise(page, url, root):
         check_phone(page, root)
         check_channels(page, root)
         checks.check_ukrainian_brand(page, root)
+        checks.check_geo_controls(page, root)
     finally:
         print("Browser errors and failed requests:", errors, flush=True)
     assert not errors

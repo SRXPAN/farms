@@ -164,8 +164,9 @@ func (s *Store) MarkTopicRan(ctx context.Context, topicID string, now time.Time)
 func (s *Store) ReadyAutoVariants(ctx context.Context) (map[string]bool, error) {
 	return s.idSet(ctx, `SELECT a.variant_id FROM topic_angles a JOIN topics t ON t.id=a.topic_id
  JOIN brands b ON b.id=t.brand_id JOIN variants v ON v.id=a.variant_id
- WHERE t.autopilot_enabled=1 AND b.status='ACTIVE' AND v.status='READY'
+ WHERE (t.autopilot_enabled=1 OR v.geo_source_publication IS NOT NULL) AND b.status='ACTIVE' AND v.status='READY'
  AND EXISTS(SELECT 1 FROM platform_accounts pa WHERE pa.brand_id=b.id AND pa.account_status IN ('ACTIVE','WARMING_UP')
+ AND `+geoEligible+`
  AND NOT EXISTS(SELECT 1 FROM publications p WHERE p.variant_id=v.id AND p.account_id=pa.id AND p.status!='SUPERSEDED'))`)
 }
 
@@ -175,7 +176,9 @@ func (s *Store) UnfinishedAutoVariants(ctx context.Context, now time.Time) (map[
 	return s.idSet(ctx, `SELECT v.id FROM variants v JOIN source_clips c ON c.id=v.clip_id
  JOIN sources s ON s.id=c.source_id JOIN topics t ON s.origin_platform='topic' AND t.id=s.external_id
  JOIN brands b ON b.id=t.brand_id
- WHERE t.autopilot_enabled=1 AND b.status='ACTIVE' AND v.storyboard_hold=0 AND v.status IN ('MUTATED','RENDERED')
+ WHERE (t.autopilot_enabled=1 OR v.geo_source_publication IS NOT NULL) AND b.status='ACTIVE' AND v.storyboard_hold=0 AND v.status IN ('MUTATED','RENDERED')
+ AND (v.geo_targets IS NULL OR EXISTS (SELECT 1 FROM platform_accounts pa WHERE pa.brand_id=b.id
+ AND pa.account_status IN ('ACTIVE','WARMING_UP') AND `+geoEligible+`))
  AND (v.next_retry_at IS NULL OR v.next_retry_at<=?)`, FormatTime(now))
 }
 

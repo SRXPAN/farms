@@ -1,7 +1,5 @@
 package pipeline
 
-import "strings"
-
 // VoiceOption describes one selectable voice inside an engine for the brand language.
 type VoiceOption struct {
 	ID     string `json:"id"`
@@ -42,14 +40,14 @@ var voiceCatalog = map[string][]VoiceOption{
 
 // VoiceOptions returns selectable voices for the brand language filtered by engine availability.
 func VoiceOptions(language string, states map[string]EngineState) []VoiceOption {
-	lang := strings.ToLower(strings.SplitN(strings.ReplaceAll(language, "_", "-"), "-", 2)[0])
+	lang := speechKey(language)
 	list, ok := voiceCatalog[lang]
 	if !ok {
-		list = voiceCatalog["en"]
+		list = extraVoices(lang)
 	}
 	out := make([]VoiceOption, 0, len(list))
 	for _, v := range list {
-		if st, exists := states[v.Engine]; exists && !st.OK {
+		if st, exists := states[v.Engine]; exists && (!st.OK || st.available != nil && !st.available[v.ID]) {
 			continue
 		}
 		out = append(out, v)

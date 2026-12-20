@@ -104,6 +104,10 @@
   }
 
   function input(ctx) {
+    if (!ctx.node.brand_id) return K.empty('Немає бренду', FW.btn('Додати бренд', () => {
+      ctx.panel.close();
+      FW.brandForm();
+    }, 'plus'));
     const rules = ctx.data.rules || [];
     const names = brandMap(ctx);
     const opts = brandOptions(ctx);
@@ -187,6 +191,7 @@
   }
 
   function settings(ctx) {
+    if (!ctx.node.brand_id) return FW.allocatorPanel(ctx);
     const st = getShield(ctx);
     const numInput = FW.number('shield_min_views', st.value, SHIELD_MIN, SHIELD_MAX, {
       step: 1, inputmode: 'numeric', 'aria-label': 'Поріг Shadowban Shield'
@@ -223,13 +228,13 @@
       outLabel.textContent = String(v);
       paintShieldStatus(st, v === st.saved ? 'Актуальне значення збережено' : 'Є незбережені зміни', v === st.saved ? 'ok' : 'warn');
     });
-    st.status = K.note('Зберігається у StudioU3 без зміни render/QC');
+    st.status = K.note('Перевіряю поріг…');
     st.saveBtn = FW.btn('Зберегти поріг', () => saveShield(ctx, st), 'check', 'small primary', { disabled: st.value === st.saved });
     if (!st.full && !st.loading) loadShield(ctx, st, sync);
-    return K.group('Shadowban Shield',
+    return [FW.allocatorPanel(ctx), K.group('Shadowban Shield',
       sliderWrap,
       FW.field('Точне значення (5–500)', numInput, 'Канал позначається для перевірки, якщо перегляди нижче порогу'),
-      box('u3-rule-head', st.status, st.saveBtn));
+      box('u3-rule-head', st.status, st.saveBtn))];
   }
 
   // ---------- Результат: Conversion Funnel SVG ----------
@@ -264,6 +269,7 @@
   }
 
   function output(ctx) {
+    if (!ctx.node.brand_id) return K.empty('Поки немає вимірів');
     const f = ctx.data.funnel || {};
     const views = Number(f.views) || 0;
     const clicks = Number(f.clicks) || 0;

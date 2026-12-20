@@ -3,6 +3,7 @@ package doctor
 import (
 	"context"
 	"errors"
+	"strings"
 
 	"farms/internal/config"
 	"farms/internal/toolchain"
@@ -33,6 +34,8 @@ func Recheck(ctx context.Context, deps Deps, root string, cfg config.Config, nam
 		return checkTelegram(ctx, cfg), nil
 	case "tts:kokoro":
 		return checkKokoro(ctx, deps, root, cfg.TTSProvider), nil
+	case "tts:kokoro:en-GB", "tts:kokoro:fr-FR":
+		return checkKokoroLocale(ctx, deps, root, cfg.TTSProvider, strings.TrimPrefix(name, "tts:kokoro:")), nil
 	}
 	for _, check := range growthChecks(cfg) {
 		if check.Name == name {

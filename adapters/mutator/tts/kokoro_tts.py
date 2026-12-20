@@ -1,8 +1,4 @@
-"""Optional offline CPU Kokoro-ONNX TTS engine for en-US (no CUDA).
-
-Prioritized for English when local model files exist in tools/models/kokoro/
-(kokoro-v1.0.onnx + voices-v1.0.bin). Piper handles local fallback.
-"""
+"""Optional CPU Kokoro-ONNX voices for US / British English and French."""
 
 from __future__ import annotations
 
@@ -10,12 +6,16 @@ import re
 import wave
 from pathlib import Path
 from typing import Any
+from zipfile import ZipFile
 
 from local_tts import PAUSE_MS, SENTENCE_SPLIT, distribute_words
+from speech_locale import lang_key
 from text_clean import spoken_tokens
 
 DEFAULT_KOKORO_VOICE = "af_heart"
-KOKORO_VOICE_RE = re.compile(r"^[ab][fm]_[a-z0-9_]{2,32}$")
+KOKORO_VOICE_RE = re.compile(r"(?:[ab][fm]_[a-z0-9_]{2,32}|ff_siwis)")
+PHONEMES = {"en": "en-us", "en-gb": "en-gb", "fr": "fr-fr"}
+VOICE_LANGUAGES = {"a": "en", "b": "en-gb", "f": "fr"}
 
 
 def model_files(kokoro_dir: Path) -> tuple[Path, Path] | None:
@@ -30,11 +30,28 @@ def model_files(kokoro_dir: Path) -> tuple[Path, Path] | None:
     return None
 
 
-def pick_voice(override: str = "") -> str:
-    v = (override or "").strip()
-    if v and KOKORO_VOICE_RE.fullmatch(v):
-        return v
-    return DEFAULT_KOKORO_VOICE
+def matches_language(voice: str, language: str) -> bool:
+    return bool(KOKORO_VOICE_RE.fullmatch(voice)) and VOICE_LANGUAGES[voice[0]] == lang_key(language)
+
+
+def pick_voice(override: str = "", language: str = "en", voices_path: Path | None = None) -> str:
+    """Only enable an additional locale when its voice is in the installed NumPy archive."""
+    key = lang_key(language)
+    voice = override.strip()
+    if voice and not matches_language(voice, key):
+        raise ValueError("невідповідна мова голосу Kokoro")
+    if key == "en":
+        return voice or DEFAULT_KOKORO_VOICE
+    if voices_path and key in PHONEMES:
+        with ZipFile(voices_path) as archive:
+            installed = sorted(
+                item.filename[:-4]
+                for item in archive.infolist()
+                if item.file_size and item.filename.endswith(".npy") and matches_language(item.filename[:-4], key)
+            )
+        if installed and (not voice or voice in installed):
+            return voice or installed[0]
+    raise FileNotFoundError("потрібний голос Kokoro не встановлено")
 
 
 def _float_to_int16_pcm(samples) -> bytes:
@@ -63,7 +80,10 @@ def synthesize_kokoro(
     on_sentence=None,
     engine_factory=None,
 ) -> tuple[list[dict[str, Any]], int]:
-    """Synthesize English speech on CPU via kokoro-onnx; return (word timestamps, duration_ms)."""
+    """Synthesize speech on CPU using phonemes for the selected voice's locale."""
+    if not KOKORO_VOICE_RE.fullmatch(voice):
+        raise ValueError("непідтримуваний голос Kokoro")
+    language = VOICE_LANGUAGES[voice[0]]
     if engine_factory is None:
         import onnxruntime as ort
         from kokoro_onnx import Kokoro
@@ -80,7 +100,7 @@ def synthesize_kokoro(
     sample_rate = 0
 
     for i, sent in enumerate(sentences):
-        samples, sr = engine.create(sent, voice=voice, speed=speed, lang="en-us")
+        samples, sr = engine.create(sent, voice=voice, speed=speed, lang=PHONEMES[language])
         if not 8000 <= sr <= 96000 or (sample_rate and sr != sample_rate):
             raise ValueError("Kokoro: invalid or changing sample rate")
         sample_rate = int(sr)

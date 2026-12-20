@@ -62,40 +62,45 @@ func (e *Engine) ttsPayload(st db.StudioBrand, vadTrim bool) map[string]any {
 
 // EngineState tells the studio whether a voice engine can speak the brand's language here.
 type EngineState struct {
-	OK   bool   `json:"ok"`
-	Note string `json:"note,omitempty"`
+	available map[string]bool
+	OK        bool   `json:"ok"`
+	Note      string `json:"note,omitempty"`
 }
 
 // VoiceEngines checks the local model files the TTS adapter would look for.
 func VoiceEngines(root, language string) map[string]EngineState {
-	lang := strings.ToLower(strings.SplitN(strings.ReplaceAll(language, "_", "-"), "-", 2)[0])
+	lang := speechKey(language)
 	out := map[string]EngineState{"edge": {OK: true, Note: "мережа"}}
 	kokoro := filepath.Join(root, "tools", "models", "kokoro")
 	switch {
-	case lang != "en":
-		out["kokoro"] = EngineState{Note: "лише EN"}
+	case lang != "en" && lang != "en-gb" && lang != "fr":
+		out["kokoro"] = EngineState{Note: "немає голосів"}
 	case !isFile(filepath.Join(kokoro, "kokoro-v1.0.onnx")) || !isFile(filepath.Join(kokoro, "voices-v1.0.bin")):
 		out["kokoro"] = EngineState{Note: "немає моделі"}
-	default:
+	case lang == "en":
 		out["kokoro"] = EngineState{OK: true, Note: "CPU"}
+	default:
+		ids := kokoroIDs(filepath.Join(kokoro, "voices-v1.0.bin"), lang)
+		out["kokoro"] = EngineState{Note: "немає голосів"}
+		if len(ids) > 0 {
+			out["kokoro"] = EngineState{OK: true, Note: "CPU", available: ids}
+		}
 	}
 	out["piper"] = EngineState{Note: "немає моделі"}
-	models, _ := filepath.Glob(filepath.Join(root, "tools", "models", "piper", lang+"_*.onnx"))
-	for _, m := range models {
-		if isFile(m + ".json") {
-			out["piper"] = EngineState{OK: true, Note: "CPU"}
-			break
-		}
+	m := filepath.Join(root, "tools", "models", "piper", piperNames[lang]+".onnx")
+	if piperNames[lang] != "" && isFile(m) && isFile(m+".json") {
+		out["piper"] = EngineState{OK: true, Note: "CPU"}
 	}
 	return out
 }
 
 func isFile(p string) bool {
 	st, err := os.Stat(p)
-	return err == nil && st.Mode().IsRegular()
+	return err == nil && st.Mode().IsRegular() && st.Size() > 0
 }
 
 var samples = map[string]string{
+	"fr": "Voici la voix de cette chaîne. Une courte pause. Puis l’histoire continue.",
 	"en": "Here is how this channel sounds. Short pause. Then the story goes on.",
 	"uk": "Ось так звучить цей канал. Коротка пауза. А далі історія триває.",
 	"pl": "Tak brzmi ten kanał. Krótka pauza. A potem historia trwa dalej.",

@@ -5,7 +5,7 @@
   const NAMES = { ffmpeg: 'FFmpeg', ffprobe: 'FFprobe', exiftool: 'ExifTool', git: 'Git', node: 'Node.js', fonts: 'Шрифти', camoufox: 'Camoufox', config: 'Конфігурація',
     gpu: 'Відеокарта', ctranslate2: 'Розпізнавання мови', llm: 'Основна модель', 'llm:local': 'Локальна модель', adb: 'ADB', disk: 'Диск', telegram: 'Telegram', autopilot: 'Автопілот',
     'telegram:digest': 'Щоденний звіт', tracker: 'Трекер', 'meta:instagram': 'Instagram API', 'meta:threads': 'Threads API', 'stocks:pexels': 'Pexels', 'stocks:pixabay': 'Pixabay',
-    'backup:sync': 'Зовнішній бекап', 'tts:kokoro': 'Kokoro · EN', 'bgutil:pot': 'PO-token (bgutil)', singbox: 'sing-box' };
+    'backup:sync': 'Зовнішній бекап', 'tts:kokoro': 'Kokoro · US', 'bgutil:pot': 'PO-token (bgutil)', singbox: 'sing-box' };
   const GROUPS = ['Медіа', 'Моделі та джерела', 'Публікація', 'Сховище', 'Система'];
   const CORE = [
     ['collect', 'Збір', 'download'], ['produce', 'Виробництво', 'film'],
@@ -156,7 +156,7 @@
     const doctor = D.doctor;
     if (check?.name !== name || !doctor.checks.some(c => c.name === name)) throw Error('Оновіть діагностику');
     const checks = doctor.checks.map(c => c.name === name ? check : c);
-    const tts = doctor.tts?.map(row => name === 'tts:kokoro' && row.language === 'en-US' ? { ...row, kokoro: check } : row);
+    const tts = doctor.tts?.map(row => row.kokoro?.name === name ? { ...row, kokoro: check } : row);
     D.doctor = { ...doctor, checks, tts, has_failures: checks.some(c => c.status === 'FAIL') };
     FW.emit('health');
     return check;
@@ -198,7 +198,7 @@
   function voiceMatrix() {
     const engines = ['Edge', 'Piper', 'Kokoro'];
     const rows = (D.doctor.tts || []).map(row => el('tr', {},
-      el('th', { scope: 'row', title: FW.label(row.language) }, row.language.slice(0, 2).toUpperCase()),
+      el('th', { scope: 'row', title: FW.label(row.language) }, row.region_code, el('small', {}, row.language)),
       engines.map(engine => {
         const c = row[engine.toLowerCase()];
         return el('td', {}, c ? checkButton(c, true) : el('span', { title: 'Без перевірки' }, '—'));
@@ -206,7 +206,7 @@
     return box('sys-card voice-matrix', FW.row(FW.icon('mic', 17), el('h2', {}, 'Озвучення')),
       rows.length ? el('table', { 'aria-label': 'Перевірка озвучення' },
         el('thead', {}, el('tr', {}, ['Мова', ...engines].map(title => el('th', { scope: 'col' }, title)))), el('tbody', {}, rows)) : small('Немає даних'),
-      small('— Без перевірки · Kokoro лише для EN'));
+      small('— Без перевірки'));
   }
 
   function modules(checks, selected) {

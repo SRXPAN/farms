@@ -1,0 +1,19 @@
+{
+  "replacements": {
+    "tuer": "neutraliser",
+    "meurtre": "acte violent",
+    "suicide": "geste autodestructeur",
+    "drogue": "substance interdite",
+    "drogues": "substances interdites",
+    "porno": "contenu pour adultes",
+    "pornographie": "diffusion de contenus pour adultes",
+    "arme": "équipement",
+    "armes": "équipements",
+    "guerre": "confrontation",
+    "casino": "établissement de jeux",
+    "arnaque": "escroquerie",
+    "arnaques": "escroqueries",
+    "crypto": "monnaie numérique",
+    "haine": "hostilité"
+  }
+}

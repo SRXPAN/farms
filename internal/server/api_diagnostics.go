@@ -7,44 +7,53 @@ import (
 	"time"
 
 	"farms/internal/doctor"
+	"farms/internal/regions"
 )
 
 // Only variable names cross this boundary. The CLI and current API clients
 // retain the flat list of checks.
 var integrationKeys = map[string][]string{
-	"stocks:pexels":  {"PEXELS_API_KEY"},
-	"stocks:pixabay": {"PIXABAY_API_KEY"},
-	"bgutil:pot":     {"YTDLP_POT_PROVIDER_URL"},
-	"tracker":        {"TRACKER_ORIGIN", "TRACKER_PULL_TOKEN"},
-	"meta:instagram": {"META_ACCESS_TOKEN", "IG_USER_ID"},
-	"meta:threads":   {"META_ACCESS_TOKEN", "THREADS_USER_ID"},
-	"telegram":       {"TELEGRAM_BOT_TOKEN", "TELEGRAM_CHAT_ID"},
-	"backup:sync":    {"BACKUP_SYNC_CMD"},
-	"adb":            {"ADB_PATH"},
-	"scrcpy":         {"SCRCPY_PATH"},
-	"singbox":        {"SINGBOX_PATH"},
-	"gpu":            {"HARDWARE_DEVICE"},
-	"disk":           {"DISK_MIN_FREE_GB"},
-	"ctranslate2":    {"HARDWARE_DEVICE"},
-	"tts:kokoro":     {"TTS_PROVIDER"},
+	"stocks:pexels":    {"PEXELS_API_KEY"},
+	"stocks:pixabay":   {"PIXABAY_API_KEY"},
+	"bgutil:pot":       {"YTDLP_POT_PROVIDER_URL"},
+	"tracker":          {"TRACKER_ORIGIN", "TRACKER_PULL_TOKEN"},
+	"meta:instagram":   {"META_ACCESS_TOKEN", "IG_USER_ID"},
+	"meta:threads":     {"META_ACCESS_TOKEN", "THREADS_USER_ID"},
+	"telegram":         {"TELEGRAM_BOT_TOKEN", "TELEGRAM_CHAT_ID"},
+	"backup:sync":      {"BACKUP_SYNC_CMD"},
+	"adb":              {"ADB_PATH"},
+	"scrcpy":           {"SCRCPY_PATH"},
+	"singbox":          {"SINGBOX_PATH"},
+	"gpu":              {"HARDWARE_DEVICE"},
+	"disk":             {"DISK_MIN_FREE_GB"},
+	"ctranslate2":      {"HARDWARE_DEVICE"},
+	"tts:kokoro":       {"TTS_PROVIDER"},
+	"tts:kokoro:en-GB": {"TTS_PROVIDER"},
+	"tts:kokoro:fr-FR": {"TTS_PROVIDER"},
 }
 
 type voiceRow struct {
-	Language string        `json:"language"`
-	Edge     *doctor.Check `json:"edge"`
-	Piper    *doctor.Check `json:"piper"`
-	Kokoro   *doctor.Check `json:"kokoro"`
+	RegionCode string        `json:"region_code"`
+	Language   string        `json:"language"`
+	Edge       *doctor.Check `json:"edge"`
+	Piper      *doctor.Check `json:"piper"`
+	Kokoro     *doctor.Check `json:"kokoro"`
 }
 
-// A missing probe is not a pass. Kokoro is probed for English only.
+// A missing probe is not a pass. Only engines with an actual probe receive an indicator.
 func voiceMatrix(checks []doctor.Check) []voiceRow {
 	byName := map[string]*doctor.Check{}
 	for i := range checks {
 		byName[checks[i].Name] = &checks[i]
 	}
 	rows := []voiceRow{}
-	for _, language := range []string{"en-US", "uk-UA", "pl-PL", "es-ES"} {
-		row := voiceRow{Language: language, Edge: byName["tts:edge:"+language], Piper: byName["tts:local:"+language]}
+	for _, region := range regions.All() {
+		if region.LengthUnit == "chars" {
+			continue
+		}
+		language := region.Locale
+		row := voiceRow{RegionCode: region.Code, Language: language, Edge: byName["tts:edge:"+language], Piper: byName["tts:local:"+language],
+			Kokoro: byName["tts:kokoro:"+language]}
 		if language == "en-US" {
 			row.Kokoro = byName["tts:kokoro"]
 		}

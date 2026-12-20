@@ -2,7 +2,7 @@
 
 provider (payload, from TTS_PROVIDER in .env):
   edge  — edge-tts (Microsoft service) with a per-language voice pool;
-  local — English Kokoro when installed, otherwise Piper, entirely on CPU;
+  local — compatible Kokoro voice when installed, otherwise Piper, entirely on CPU;
   auto  — edge-tts first, then the local chain when the voice pool is exhausted.
 stdin: AdapterRequest JSON {text, voice?, language?, rate?, provider?, local_models_dir?, kokoro_models_dir?, local_voice?,
        local_engine? ("piper" skips Kokoro), vad_trim?, vad_max_pause_ms? (200..500)}.
@@ -23,6 +23,7 @@ import kokoro_tts
 import local_tts
 import vad_trim
 from protocol import AdapterRequest, AdapterResult, atomic_finalize, emit, emit_step, force_utf8_stdio
+from speech_locale import lang_key
 from text_clean import clean_text, mark_sentences, scene_counts, spoken_tokens
 
 PROVIDERS = {"auto", "edge", "local"}
@@ -85,7 +86,12 @@ def _finish(
         )
         try:
             words, duration_ms, trimmed_ms = vad_trim.trim_long_pauses(
-                audio_part, words, duration_ms, silero_dir=silero_dir, max_pause_ms=_pause_ms(req.payload), cuts_out=cuts
+                audio_part,
+                words,
+                duration_ms,
+                silero_dir=silero_dir,
+                max_pause_ms=_pause_ms(req.payload),
+                cuts_out=cuts,
             )
         except (OSError, RuntimeError, ValueError, subprocess.SubprocessError) as exc:
             emit_step(req, "RUNNING", 95, f"WARN: VAD trim пропущено ({type(exc).__name__})")
@@ -122,23 +128,32 @@ def _finish(
     )
 
 
+def _dry_result(req: AdapterRequest, provider: str, voice: str) -> AdapterResult:
+    emit_step(req, "DONE", 100, f"dry-run TTS ({provider}, {voice})")
+    return AdapterResult(ok=True, data={"dry_run": True, "voice": voice, "provider": provider})
+
+
 def run_local(req: AdapterRequest, text: str, failures: list[str]) -> AdapterResult:
     p = req.payload
-    lang = str(p.get("language") or "en").lower().replace("_", "-").split("-")[0]
+    lang = lang_key(str(p.get("language") or "en"))
     local_override = str(p.get("local_voice") or "").strip()
     rate_pct = local_tts.rate_percent(str(p.get("rate") or "+0%"))
     part = Path(req.workdir) / "narration.part.wav"
 
     # The two engines have separate voice namespaces. Never pass af_heart to Piper.
-    kokoro_voice = lang == "en" and bool(kokoro_tts.KOKORO_VOICE_RE.fullmatch(local_override))
+    kokoro_voice = kokoro_tts.matches_language(local_override, lang)
     kokoro_failure = ""
     piper_only = str(p.get("local_engine") or "").lower() == "piper"
-    if lang == "en" and not piper_only and (not local_override or kokoro_voice):
-        kokoro_dir = Path(str(p.get("kokoro_models_dir") or Path(__file__).resolve().parents[3] / "tools/models/kokoro"))
+    if lang in kokoro_tts.PHONEMES and not piper_only and (not local_override or kokoro_voice):
+        kokoro_dir = Path(
+            str(p.get("kokoro_models_dir") or Path(__file__).resolve().parents[3] / "tools/models/kokoro")
+        )
         if files := kokoro_tts.model_files(kokoro_dir):
-            kvoice = kokoro_tts.pick_voice(local_override)
-            emit_step(req, "RUNNING", 50, f"локальна озвучка Kokoro-ONNX на CPU ({kvoice})")
             try:
+                kvoice = kokoro_tts.pick_voice(local_override, lang, files[1])
+                if req.dry_run:
+                    return _dry_result(req, "local", kvoice)
+                emit_step(req, "RUNNING", 50, f"локальна озвучка Kokoro-ONNX на CPU ({kvoice})")
                 words, dur = kokoro_tts.synthesize_kokoro(
                     text,
                     files[0],
@@ -161,9 +176,12 @@ def run_local(req: AdapterRequest, text: str, failures: list[str]) -> AdapterRes
             failures = [*failures, f"Kokoro: {kokoro_failure}"]
             emit_step(req, "RUNNING", 50, "WARN: Kokoro недоступний, пробую Piper на CPU")
 
+    piper_voice = "" if kokoro_voice else local_override
+    if req.dry_run:
+        return _dry_result(req, "local", piper_voice or local_tts.LOCAL_VOICES.get(lang, ""))
     models_dir = Path(str(p.get("local_models_dir") or Path(__file__).resolve().parents[3] / "tools/models/piper"))
     try:
-        model = local_tts.model_path(models_dir, str(p.get("language") or "en"), "" if kokoro_voice else local_override)
+        model = local_tts.model_path(models_dir, lang, piper_voice)
     except FileNotFoundError as exc:
         return AdapterResult(
             ok=False, error_code="TRANSIENT_ERROR", error_reason="; ".join([str(exc), *failures])[:400]
@@ -190,6 +208,27 @@ def run_local(req: AdapterRequest, text: str, failures: list[str]) -> AdapterRes
     return result
 
 
+def resolve_voices(payload: dict[str, Any], provider: str) -> tuple[str, list[str]]:
+    """Studio may send a selected local ID in both voice fields. Keep Edge and CPU IDs separate."""
+    lang = lang_key(str(payload.get("language") or "en"))
+    voice = str(payload.get("voice") or "").strip()
+    local = str(payload.get("local_voice") or "").strip()
+    if kokoro_tts.KOKORO_VOICE_RE.fullmatch(voice) or local_tts.PIPER_VOICE_RE.fullmatch(voice):
+        if provider == "edge" or (local and local != voice):
+            raise ValueError("голос не відповідає вибраному рушію")
+        provider, local, voice = "local", voice, ""
+        payload["local_voice"] = local
+    elif voice == local and edge.EDGE_VOICE_RE.fullmatch(voice):
+        local = ""
+        payload.pop("local_voice", None)
+    piper = local_tts.PIPER_VOICE_RE.fullmatch(local) and lang_key(local) == lang
+    if local and not piper and not kokoro_tts.matches_language(local, lang):
+        raise ValueError("невідповідна мова локального голосу")
+    if local and not piper and str(payload.get("local_engine") or "").lower() == "piper":
+        raise ValueError("голос не відповідає вибраному рушію Piper")
+    return provider, edge.voice_candidates(voice, lang)
+
+
 def process_request(req: AdapterRequest) -> AdapterResult:
     p = req.payload
     text = clean_text(str(p.get("text") or ""))
@@ -205,14 +244,13 @@ def process_request(req: AdapterRequest) -> AdapterResult:
         return AdapterResult(ok=False, error_code="INVALID_MEDIA", error_reason=f"невідомий TTS provider {provider!r}")
     Path(req.workdir).mkdir(parents=True, exist_ok=True)
     try:
-        voices = edge.voice_candidates(str(p.get("voice") or "").strip(), str(p.get("language") or "en"))
+        provider, voices = resolve_voices(p, provider)
     except ValueError as exc:
         return AdapterResult(ok=False, error_code="INVALID_MEDIA", error_reason=str(exc))
-    if req.dry_run:
-        emit_step(req, "DONE", 100, f"dry-run TTS ({provider}, {voices[0]})")
-        return AdapterResult(ok=True, data={"dry_run": True, "voice": voices[0], "provider": provider})
     if provider == "local":
         return run_local(req, text, [])
+    if req.dry_run:
+        return _dry_result(req, provider, voices[0])
 
     emit_step(req, "RUNNING", 10, f"озвучка edge-tts ({voices[0]})")
     part = Path(req.workdir) / "narration.part.mp3"

@@ -53,11 +53,11 @@ def check_modes(page, root: Path) -> None:
             open_mode(page, mode, sub)
             label = f"{mode}/{sub}"
             if label == "system/":
-                expect(page.locator("#view-system")).to_contain_text("0019_studio_u3.sql")
+                expect(page.locator("#view-system")).to_contain_text("0020_geo_roi_allocator.sql")
                 expect(page.locator("#view-system .check-row").first).to_be_visible()
                 expect(page.locator("#view-system .storage-bar")).to_be_visible()
                 expect(page.locator("#view-system .core-tile")).to_have_count(4)
-                expect(page.locator("#view-system .voice-matrix tbody tr")).to_have_count(4)
+                expect(page.locator("#view-system .voice-matrix tbody tr")).to_have_count(7)
                 expect(page.locator("#view-system .check-row[data-check^='tts:']")).to_have_count(0)
             if label == "videos/":
                 expect(page.locator(".video-card video-frame.loaded img").first).to_be_visible()
@@ -165,3 +165,51 @@ def check_ukrainian_brand(page, root: Path) -> None:
         row = db.execute("SELECT market_country, target_timezone FROM brands WHERE slug='kyiv_u_kadri'").fetchone()
     assert row == ("UA", "Europe/Kyiv")
     print("Brand filter and Ukrainian brand creation OK", flush=True)
+
+
+def check_geo_controls(page, root: Path) -> None:
+    """Run only against the disposable farm. Reopening must read the stored settings."""
+    page.set_viewport_size({"width": 1280, "height": 800})
+    studio = page.locator("dialog.node-studio[open]")
+    analytics = page.locator('.node[data-node="analytics"]')
+    analytics.dblclick()
+    expect(studio.locator(".geo-region")).to_have_count(4)
+    expect(studio.locator(".geo-pair")).to_have_count(8)
+    studio.locator("[data-geo-mode=manual]").click()
+    expect(studio.locator("[data-geo-mode=manual]")).to_have_attribute("aria-pressed", "true")
+    region = studio.locator(".geo-region[data-region=FR]")
+    region.locator("summary").click()
+    region.locator("select[name=mode]").select_option("manual")
+    region.locator("input[name=max_daily_posts]").fill("8")
+    region.locator("[data-geo-save]").click()
+    expect(region.locator("form")).to_be_hidden()
+    with page.expect_response("**/api/allocator/preview") as res:
+        studio.locator("[data-geo-preview]").click()
+    assert res.value.status == 200 and res.value.json()["mode"] == "manual"
+    expect(studio.locator(".geo-panel[inert]")).to_have_count(0)
+    page.keyboard.press("Escape")
+    expect(studio).to_be_hidden()
+    channel = page.locator(".node.channel", has_text="@walks")
+    channel.dblclick()
+    quota = studio.locator(".geo-quota")
+    slider = quota.locator("input[type=range]")
+    slider.press("Home")
+    slider.press("ArrowRight")
+    slider.press("ArrowRight")
+    quota.locator("[data-quota-mode=manual]").click()
+    expect(quota.locator(".geo-lock[aria-pressed=true]")).to_have_count(2)
+    with page.expect_response("**/allocation") as res:
+        quota.locator('[data-format-sec="70"]').click()
+    assert res.value.status == 200 and res.value.json()["lock_format_sec"] == 70
+    page.keyboard.press("Escape")
+    expect(studio).to_be_hidden()
+    channel.dblclick()
+    expect(slider).to_have_value("3")
+    expect(quota.locator('[data-format-sec="70"]')).to_have_attribute("aria-pressed", "true")
+    with database(root) as db:
+        assert db.execute("SELECT count(*) FROM allocator_runs").fetchone() == (0,)
+        assert db.execute("SELECT mode,max_daily_posts FROM region_policies WHERE region_code='FR'").fetchone() == ("manual", 8)
+        assert db.execute(
+            "SELECT allocation_mode,lock_daily_limit,lock_format_sec FROM platform_accounts WHERE handle='@walks'"
+        ).fetchone() == ("manual", 3, 70)
+    print("Regional preview and persistent channel locks OK", flush=True)

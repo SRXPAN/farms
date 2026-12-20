@@ -175,6 +175,9 @@ func (s *Server) speakSample(ctx context.Context, req ttsPreviewRequest) (ttsPre
 	if err != nil {
 		return out, err
 	}
+	if !pipeline.VoiceChoice(s.opts.Root, sc.Brand.Language, opts.TTSEngine, opts.VoiceID) {
+		return out, errors.New("голос недоступний для цієї мови або рушія")
+	}
 	sample, err := pipeline.SpeakSampleWithText(ctx, s.opts.Root, cfg, s.opts.Store, s.opts.Logger, sc.Brand, opts, req.VADTrim, req.SampleText)
 	if err != nil {
 		return out, err

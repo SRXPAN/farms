@@ -12,6 +12,7 @@ import (
 
 	"farms/internal/db"
 	"farms/internal/models"
+	"farms/internal/pipeline"
 )
 
 // studioSave is the body of PUT /api/studio/node/settings. Settings may hold any subset of the
@@ -115,6 +116,15 @@ func (s *Server) saveStudio(ctx context.Context, sc studioScope, raw json.RawMes
 	}
 	if t == "channel" {
 		return s.saveChannel(ctx, sc.ID, fields, now)
+	}
+	if t == "voice" && (fields["voice_id"] != nil || fields["tts_engine"] != nil) {
+		st, err := s.opts.Store.GetStudioBrand(ctx, sc.Brand.ID)
+		if err != nil {
+			return err
+		}
+		if err = json.Unmarshal(raw, &st); err != nil || !pipeline.VoiceChoice(s.opts.Root, sc.Brand.Language, st.TTSEngine, st.VoiceID) {
+			return errors.New("голос недоступний для цієї мови або рушія")
+		}
 	}
 	var patch db.StudioPatch
 	if sub, ok := pick(fields, studioKeys[t]); ok {

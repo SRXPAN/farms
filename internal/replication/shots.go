@@ -10,12 +10,12 @@ import (
 	"farms/internal/db"
 )
 
-func (s *Service) loadCleanSourceShots(ctx context.Context, sb storyboard) (db.Topic, []db.TopicShot, error) {
+func (s *Service) loadCleanSourceShots(ctx context.Context, variantID string, sb storyboard) (db.Topic, []db.TopicShot, error) {
 	srcTopic, err := s.Store.GetTopic(ctx, sb.TopicID)
 	if err != nil {
 		return db.Topic{}, nil, err
 	}
-	allShots, err := s.Store.ListTopicShots(ctx, srcTopic.ID)
+	allShots, err := s.Store.EditorialShots(ctx, srcTopic.ID, variantID)
 	if err != nil {
 		return db.Topic{}, nil, err
 	}
@@ -58,6 +58,9 @@ func (s *Service) ensureTargetTopicAndShots(ctx context.Context, brand db.Brand,
 				return db.Topic{}, nil, err
 			}
 		}
+	}
+	if !strings.EqualFold(tgtTopic.Language, brand.Language) {
+		return db.Topic{}, nil, fmt.Errorf("мова цільової теми %s не збігається з мовою бренду %s", tgtTopic.Language, brand.Language)
 	}
 	if !tgtTopic.ShareFootage {
 		if err := s.Store.SetAutoTopic(ctx, tgtTopic.ID, tgtTopic.AutopilotEnabled, max(1, tgtTopic.PostsPerDay), max(1, tgtTopic.MinCleanShots), true); err != nil {

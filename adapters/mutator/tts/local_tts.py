@@ -12,9 +12,13 @@ import wave
 from pathlib import Path
 from typing import Any
 
+from speech_locale import lang_key
 from text_clean import spoken_tokens
 
+PIPER_VOICE_RE = re.compile(r"[a-z]{2}_[A-Z]{2}-[a-zA-Z0-9_-]+")
 LOCAL_VOICES = {
+    "en-gb": "en_GB-alan-medium",
+    "fr": "fr_FR-siwis-medium",
     "de": "de_DE-thorsten-medium",
     "pl": "pl_PL-darkman-medium",
     "es": "es_ES-sharvard-medium",
@@ -29,9 +33,9 @@ TEMPO_PASSES = 4
 
 
 def model_path(models_dir: Path, language: str, override: str = "") -> Path:
-    lang = (language or "en").lower().replace("_", "-").split("-")[0]
+    lang = lang_key(language)
     name = override or LOCAL_VOICES.get(lang)
-    if override and (not override.startswith(lang + "_") or not re.fullmatch(r"[a-zA-Z0-9_-]+", override)):
+    if override and (not PIPER_VOICE_RE.fullmatch(override) or lang_key(override) != lang):
         raise FileNotFoundError("невідповідна мова моделі Piper")
     if not name:
         raise FileNotFoundError(f"немає локального голосу Piper для мови {language!r} (є: {', '.join(LOCAL_VOICES)})")

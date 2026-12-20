@@ -293,9 +293,14 @@ ON CONFLICT(source_publication_id, target_brand_id) DO UPDATE SET
     status = excluded.status,
     error_reason = excluded.error_reason,
     updated_at = excluded.updated_at
+WHERE variant_replications.status!='CREATED'
 RETURNING `+variantReplicationCols,
 			rep.ID, rep.SourcePublicationID, rep.SourceVariantID, rep.TargetBrandID, rep.TargetVariantID,
 			rep.TargetLanguage, rep.Status, rep.ErrorReason, ts, ts))
+		if errors.Is(sErr, sql.ErrNoRows) {
+			// A later failure (or a competing retry) must never erase the winning record.
+			out, sErr = scanVariantReplication(c.QueryRowContext(ctx, `SELECT `+variantReplicationCols+` FROM variant_replications WHERE source_publication_id=? AND target_brand_id=?`, rep.SourcePublicationID, rep.TargetBrandID))
+		}
 		return sErr
 	})
 	return out, err

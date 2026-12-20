@@ -85,6 +85,17 @@ func (e *Engine) generateStories(ctx context.Context, topicID string, count int,
 		if pErr != nil {
 			return res, pErr
 		}
+		var route db.GeoRoute
+		if !hold {
+			route, err = e.Store.GeoRouteFor(ctx, brand.ID, t.ID, "", e.now())
+			if err != nil {
+				return res, err
+			}
+			if route.Preset != "" {
+				plan.Preset = route.Preset
+				plan.cta.Platform = route.Platform
+			}
+		}
 		preset := monetize.PresetFor(plan.Preset)
 		if len(pool) < preset.MinShots {
 			return res, fmt.Errorf("замало чистих планів (%d < %d): запустіть Scout Footage або позначте шоти як добрі в галереї", len(pool), preset.MinShots)
@@ -123,7 +134,7 @@ func (e *Engine) generateStories(ctx context.Context, topicID string, count int,
 		}
 		raw, _ := json.Marshal(sb)
 		v, cErr := e.Store.CreateStoryboard(ctx, t, db.Storyboard{VoiceID: brand.VoiceID, Script: string(raw),
-			Preset: preset.ID, Hold: hold, CTA: plan.cta, ShotIDs: sb.ShotIDs, AngleTitle: sb.AngleTitle, HookSummary: sb.HookSummary}, e.now())
+			Preset: preset.ID, Route: route, Hold: hold, CTA: plan.cta, ShotIDs: sb.ShotIDs, AngleTitle: sb.AngleTitle, HookSummary: sb.HookSummary}, e.now())
 		if cErr != nil {
 			return res, cErr
 		}

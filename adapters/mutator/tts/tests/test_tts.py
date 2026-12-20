@@ -51,10 +51,10 @@ def test_word_boundaries_become_milliseconds(monkeypatch, tmp_path: Path) -> Non
 
 
 def test_brand_voice_is_checked_against_language(tmp_path) -> None:
-    assert adapter.pick_voice({"voice": "en-GB-RyanNeural", "language": "en-US"}) == "en-GB-RyanNeural"
+    assert adapter.pick_voice({"voice": "en-GB-RyanNeural", "language": "en-GB"}) == "en-GB-RyanNeural"
     assert adapter.pick_voice({"language": "pl-PL"}) == "pl-PL-MarekNeural"
     assert adapter.pick_voice({"language": "de-DE"}) == "de-DE-ConradNeural"
-    for lang in ("xx", "uk-UA"):
+    for lang in ("xx", "uk-UA", "en-GB"):
         res = adapter.process_request(_req(tmp_path, language=lang, text="Hi", voice="en-US-AndrewNeural"))
         assert not res.ok and res.error_code == "INVALID_MEDIA"
 
@@ -118,7 +118,7 @@ def test_pool_recovers_after_partial_audio(tmp_path, monkeypatch):
 
     monkeypatch.setattr(edge, "synthesize", flaky)
     monkeypatch.setattr(adapter, "probe_ms", lambda _: 250)
-    for lang in ["en-US", "uk-UA", "pl-PL", "es-ES"]:
+    for lang in ["en-US", "en-GB", "de-DE", "fr-FR", "uk-UA", "pl-PL", "es-ES"]:
         seen.clear()
         pool = edge.voice_candidates("", lang)
         result = adapter.process_request(_req(tmp_path, provider="edge", text="Hi", language=lang))

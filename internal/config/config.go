@@ -33,6 +33,7 @@ var envKeys = []string{
 	"INGEST_MAX_HEIGHT",
 	"INGEST_MAX_SOURCE_MINUTES",
 	"TTS_PROVIDER",
+	"ALLOCATOR_MODE",
 	"FFMPEG_ENCODER",
 	"LLM_ROUTING_MODE",
 	"LOCAL_LLM_BASE_URL",
@@ -64,6 +65,7 @@ type Config struct {
 	IngestMaxHeight        int
 	IngestMaxSourceMinutes int
 	TTSProvider            string
+	AllocatorMode          string
 	FFMPEGEncoder          string
 	Extras                 map[string]string
 
@@ -113,8 +115,12 @@ func Load(envPath string) (Config, error) {
 		TelegramChatID:   strings.TrimSpace(values["TELEGRAM_CHAT_ID"]),
 		HTTPAddr:         strings.TrimSpace(values["HTTP_ADDR"]),
 		TTSProvider:      strings.TrimSpace(values["TTS_PROVIDER"]),
+		AllocatorMode:    strings.TrimSpace(values["ALLOCATOR_MODE"]),
 		FFMPEGEncoder:    strings.TrimSpace(values["FFMPEG_ENCODER"]),
 		Extras:           extras,
+	}
+	if cfg.AllocatorMode == "" {
+		cfg.AllocatorMode = "auto"
 	}
 	if cfg.TTSProvider == "" {
 		cfg.TTSProvider = "auto"
@@ -219,6 +225,9 @@ func (c Config) Validate() []error {
 	}
 	if c.IngestMaxSourceMinutes != 0 && (c.IngestMaxSourceMinutes < 1 || c.IngestMaxSourceMinutes > 240) {
 		errs = append(errs, fmt.Errorf("INGEST_MAX_SOURCE_MINUTES має бути в межах [1..240], отримано %d", c.IngestMaxSourceMinutes))
+	}
+	if c.AllocatorMode != "" && c.AllocatorMode != "auto" && c.AllocatorMode != "manual" {
+		errs = append(errs, errors.New("ALLOCATOR_MODE має бути auto або manual"))
 	}
 	if c.TTSProvider != "" && !slices.Contains([]string{"auto", "edge", "local"}, c.TTSProvider) {
 		errs = append(errs, fmt.Errorf("TTS_PROVIDER має бути auto, edge або local, отримано %q", c.TTSProvider))
@@ -330,6 +339,7 @@ func (c Config) Redacted() map[string]string {
 		"INGEST_MAX_HEIGHT":         strconv.Itoa(c.IngestMaxHeight),
 		"INGEST_MAX_SOURCE_MINUTES": strconv.Itoa(c.IngestMaxSourceMinutes),
 		"TTS_PROVIDER":              c.TTSProvider,
+		"ALLOCATOR_MODE":            c.AllocatorMode,
 		"FFMPEG_ENCODER":            c.FFMPEGEncoder,
 	}
 	c.redactedLLM(m)

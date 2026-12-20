@@ -252,9 +252,8 @@
     paintRamp();
     const modes = caps.cta_modes || Object.keys(CTA);
     return [
+      FW.quotaSettings(ctx, paintRamp),
       K.group('Години', weekGrid(ctx)),
-      K.group('Ліміт', K.slider({ label: 'Постів на день', value: ctx.draft.max_posts_per_day, min: 1, max: caps.max_posts || 20,
-        onInput: v => { ctx.set('max_posts_per_day', v); paintRamp(); } })),
       K.group('Прогрів', K.slider({ label: 'Днів прогріву', value: ctx.draft.warmup_days, min: 0, max: caps.max_warmup_days || 30,
         format: v => v ? v + ' дн.' : 'Без прогріву', onInput: v => { ctx.set('warmup_days', v); paintRamp(); } }), ramp),
       K.group('Заклик', FW.select('cta_mode', modes.map(m => [m, CTA[m] || FW.label(m, 'Інший заклик')]), ctx.draft.cta_mode,

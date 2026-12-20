@@ -113,7 +113,7 @@ func (g *Gate) checkLanguage(text, lang string) error {
 	if lang == "uk" && cyrillic <= latin {
 		return fmt.Errorf("%w: невідповідність абетки для мови %q (cyr=%d, lat=%d)", ErrContentRejected, lang, cyrillic, latin)
 	}
-	if lang != "uk" && (lang == "en" || lang == "pl" || lang == "es" || lang == "de") && cyrillic > latin {
+	if lang != "uk" && (lang == "en" || lang == "pl" || lang == "es" || lang == "de" || lang == "fr") && cyrillic > latin {
 		return fmt.Errorf("%w: невідповідність абетки для мови %q (cyr=%d, lat=%d)", ErrContentRejected, lang, cyrillic, latin)
 	}
 

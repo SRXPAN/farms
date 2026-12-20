@@ -48,6 +48,7 @@ WHERE (adb.device_id IS NOT NULL OR a.publish_mode = 'camoufox' OR (a.execution_
     OR (a.execution_mode = 'official_api' AND p.status = 'PUBLISHING')
     OR (?2 != '' AND p.id = ?2 AND p.status = 'EXPORTED')
   )
+  AND (p.status='PUBLISHING' OR ` + geoQueued + `)
   AND (?1 = '' OR p.account_id = ?1)
   AND (?2 = '' OR p.id = ?2)
 ORDER BY p.scheduled_at ASC, p.id ASC`

@@ -55,6 +55,17 @@ func (s *Server) studioChannel(ctx context.Context, sc studioScope, out *studioN
 			"default_visibility": a.Visibility, "proxy_env_key": a.ProxyKey},
 		"timezone": tz, "custom_hours": custom,
 	}
+	if a.Platform == "youtube" || a.Platform == "tiktok" {
+		cfg, err := s.loadConfig()
+		if err != nil {
+			return err
+		}
+		quota, err := s.opts.Store.ChannelQuota(ctx, a.ID, cfg.AllocatorMode)
+		if err != nil {
+			return err
+		}
+		out.Input["allocation"] = quota
+	}
 	out.Output = map[string]any{
 		"ramp": ramp(a.PlatformAccount, time.Now()), "offers": offers,
 		"bio": map[string]any{"slug": sc.Brand.Slug, "name": sc.Brand.Name, "offer_url": sc.Brand.OfferURL, "cta_text": sc.Brand.CTAText},

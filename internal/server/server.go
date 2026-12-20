@@ -125,6 +125,7 @@ func (s *Server) routes() error {
 	s.f2Routes()
 	s.replicationRoutes()
 	s.studioRoutes()
+	s.allocatorRoutes()
 	return nil
 }
 

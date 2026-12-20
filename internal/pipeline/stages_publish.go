@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"log/slog"
+	"slices"
 
 	"farms/internal/config"
 	"farms/internal/db"
@@ -88,9 +89,17 @@ func (e *Engine) scheduleVariant(ctx context.Context, v db.Variant, cache map[st
 			return
 		}
 	}
+	destinations, err := e.Store.GeoDestinations(ctx, v.ID)
+	if err != nil {
+		e.warn(sum, "не вдалося перевірити регіон каналу", "variant_id", v.ID, "err", err)
+		return
+	}
 	rank := -1
 	platIdx := 0
 	for _, acc := range accounts {
+		if !slices.Contains(destinations, acc.ID) {
+			continue
+		}
 		modeOK := acc.ExecutionMode == "manual_outbox" || acc.ExecutionMode == "official_api" || acc.Mode == "camoufox" || acc.Mode == "adb_android"
 		if !modeOK {
 			continue

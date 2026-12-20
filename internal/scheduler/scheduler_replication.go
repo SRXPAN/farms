@@ -3,6 +3,7 @@ package scheduler
 import (
 	"context"
 	"path/filepath"
+	"time"
 
 	"farms/internal/events"
 	"farms/internal/llm"
@@ -27,7 +28,10 @@ func (l *Loop) runReplication(ctx context.Context) error {
 		}
 	}
 	if !hasEnabled {
-		return nil
+		lanes, err := l.Options.Store.CloneLanesForMode(ctx, time.Now(), l.Options.Config.AllocatorMode)
+		if err != nil || len(lanes) == 0 {
+			return err
+		}
 	}
 
 	redactor := events.NewRedactor(l.Options.Config.SecretValues()...)
@@ -44,10 +48,11 @@ func (l *Loop) runReplication(ctx context.Context) error {
 		return err
 	}
 	_, err = (&replication.Service{
-		Root:   l.Options.Root,
-		Store:  l.Options.Store,
-		LLM:    client,
-		Sanity: gate,
+		Root:          l.Options.Root,
+		AllocatorMode: l.Options.Config.AllocatorMode,
+		Store:         l.Options.Store,
+		LLM:           client,
+		Sanity:        gate,
 	}).RunAuto(ctx, 2)
 	return err
 }

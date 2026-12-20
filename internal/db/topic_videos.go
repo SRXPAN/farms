@@ -28,6 +28,7 @@ func (s *Store) CreateTopicVideo(ctx context.Context, t Topic, voiceID, storyboa
 
 // Storyboard is a finished script with the length and CTA decision it was written for.
 type Storyboard struct {
+	Route                   GeoRoute
 	VoiceID, Script, Preset string
 	Hold                    bool // operator draft, skipped by automatic passes
 	CTA                     VideoCTA
@@ -66,6 +67,9 @@ VALUES(?, ?, ?, ?, ?, 'READY', ?, ?)`, clipID, srcID, seq*1000, seq*1000+999, To
 INSERT INTO variants(id, clip_id, brand_id, recipe_id, language, hook_type, voice_id, template_id, script_json, status, created_at, updated_at, storyboard_hold, duration_preset)
 VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, 'MUTATED', ?, ?, ?, ?)`,
 			v.ID, v.ClipID, v.BrandID, v.RecipeID, v.Language, v.HookType, v.VoiceID, v.TemplateID, v.ScriptJSON, ts, ts, b.Hold, b.Preset); err != nil {
+			return err
+		}
+		if err := saveGeoRoute(ctx, conn, v, b, now); err != nil {
 			return err
 		}
 		if err := reserveShots(ctx, conn, t.ID, v.ID, b.ShotIDs); err != nil {

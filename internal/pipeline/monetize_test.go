@@ -188,6 +188,9 @@ func TestCTARotation(t *testing.T) {
 		return storyReply(fmt.Sprint("Angle ", call), caption, 7)
 	})
 	ctx := context.Background()
+	if err := f.Store.SetTopicPolicy(ctx, f.topic.ID, monetize.Policy{Preset: monetize.Short40}); err != nil {
+		t.Fatal(err)
+	}
 	var ids []string
 	for range 2 {
 		gen, _, err := f.generateAndRender(ctx, "boot", f.topic.ID, 5)
@@ -279,6 +282,9 @@ func TestPlanVideo(t *testing.T) {
 func TestRecoverStartup(t *testing.T) {
 	f := newMoneyFarm(t, func(_ string, call int) string { return storyReply(fmt.Sprint("Angle ", call), plainCaption, 7) })
 	ctx := context.Background()
+	if err := f.Store.SetTopicPolicy(ctx, f.topic.ID, monetize.Policy{Preset: monetize.Short40}); err != nil {
+		t.Fatal(err)
+	}
 	gen, err := f.generateTopicVideos(ctx, f.topic.ID, 1)
 	if err != nil {
 		t.Fatal(err)

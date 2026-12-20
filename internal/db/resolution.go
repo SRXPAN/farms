@@ -56,8 +56,9 @@ func (s *Store) ClaimDelivery(ctx context.Context, p Publication, visibility, bo
 	var claimed bool
 	err := s.WithWriteTx(ctx, func(c *sql.Conn) error {
 		ts := FormatTime(now)
-		res, err := c.ExecContext(ctx, `UPDATE publications SET status='PUBLISHING',studio_visibility=?,worker_boot_id=?,locked_at=?,updated_at=?
- WHERE id=? AND account_id=? AND platform=? AND status=? AND commit_point_reached=0 AND (next_retry_at IS NULL OR next_retry_at<=?)`, visibility, boot, ts, ts, p.ID, p.AccountID, p.Platform, p.Status, ts)
+		res, err := c.ExecContext(ctx, `UPDATE publications AS p SET status='PUBLISHING',studio_visibility=?,worker_boot_id=?,locked_at=?,updated_at=?
+ WHERE id=? AND account_id=? AND platform=? AND status=? AND commit_point_reached=0 AND (next_retry_at IS NULL OR next_retry_at<=?)
+ AND `+geoQueued, visibility, boot, ts, ts, p.ID, p.AccountID, p.Platform, p.Status, ts)
 		if err != nil {
 			return err
 		}

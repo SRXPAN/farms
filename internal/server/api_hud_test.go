@@ -169,8 +169,10 @@ func TestDiagnosticsMatrixAndSingleRecheck(t *testing.T) {
 		{Name: "tts:local:uk-UA", Status: doctor.StatusFAIL},
 		{Name: "tts:kokoro", Status: doctor.StatusSKIP},
 	})
-	if len(rows) != 4 || rows[0].Edge == nil || rows[0].Kokoro == nil || rows[0].Piper != nil ||
-		rows[1].Piper == nil || rows[1].Piper.Status != doctor.StatusFAIL || rows[1].Kokoro != nil || rows[2].Language != "pl-PL" || rows[3].Language != "es-ES" {
+	if len(rows) != 7 || rows[0].Edge == nil || rows[0].Kokoro == nil || rows[0].Piper != nil ||
+		rows[6].Piper == nil || rows[6].Piper.Status != doctor.StatusFAIL || rows[6].Kokoro != nil || rows[6].RegionCode != "UA" ||
+		rows[1].Language != "en-GB" || rows[2].Language != "de-DE" || rows[3].Language != "fr-FR" ||
+		rows[4].Language != "es-ES" || rows[5].Language != "pl-PL" {
 		t.Fatalf("missing probes must stay unknown: %+v", rows)
 	}
 	s, _, _ := newTestServer(t)

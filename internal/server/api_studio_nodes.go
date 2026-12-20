@@ -3,6 +3,7 @@ package server
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"net/url"
 	"slices"
 	"strings"
@@ -282,6 +283,15 @@ func (s *Server) studioScript(ctx context.Context, sc studioScope, out *studioNo
 			[2]float64{p.MinVideoSec, p.MaxVideoSec}, [2]int{p.AcceptMinWords, p.AcceptMaxWords}, [2]int{p.AcceptMinScenes, p.AcceptMaxScenes}, p.MinShots})
 	}
 	out.Input = map[string]any{"presets": presets, "cta": map[string]any{"text": sc.Brand.CTAText != "", "offer": sc.Brand.OfferURL != "", "slot": policy.Slot}}
+	route, err := s.opts.Store.GeoRouteFor(ctx, sc.Brand.ID, "", "", time.Now())
+	if errors.Is(err, db.ErrGeoPaused) {
+		out.Input["geo_paused"] = true
+	} else if err != nil {
+		return err
+	} else if route.Preset != "" {
+		out.Input["geo_preset"] = route.Preset
+		out.Input["geo_platform"] = route.Platform
+	}
 	out.Output = map[string]any{"story": nil}
 	stories, err := s.brandVariants(ctx, sc.Brand.ID, func(v db.VariantView) bool { return strings.Contains(v.ScriptJSON, `"hook_text"`) }, 1)
 	if err != nil {

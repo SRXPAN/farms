@@ -12,6 +12,7 @@ import (
 )
 
 var piperNames = map[string]string{
+	"en-gb": "en_GB-alan-medium", "fr": "fr_FR-siwis-medium",
 	"de": "de_DE-thorsten-medium", "pl": "pl_PL-darkman-medium", "es": "es_ES-sharvard-medium",
 	"uk": "uk_UA-ukrainian_tts-medium", "en": "en_US-lessac-medium",
 }
@@ -33,10 +34,9 @@ func ValidateTopicLanguage(ctx context.Context, o PassOptions, t db.Topic) error
 	return (&Engine{Config: o.Config, Root: o.Root, Sanity: gate}).checkLanguage(t.Language, brand.VoiceID, true)
 }
 
-// An unsupported language is rejected before planning or spending tokens. A missing
-// local model requires explicit edge mode, never a silent cross-language fallback.
+// Edge may work without a local model. A local-only request must fail before spending tokens.
 func (e *Engine) checkLanguage(language, voice string, spoken bool) error {
-	key := sanity.NormalizeLang(language)
+	key := speechKey(language)
 	if !e.Sanity.Supports(language) {
 		return fmt.Errorf("мова %s не має повного набору stopwords, refusals та blacklist", language)
 	}
@@ -44,10 +44,10 @@ func (e *Engine) checkLanguage(language, voice string, spoken bool) error {
 		return nil
 	}
 	name := piperNames[key]
-	if name == "" || (voice != "" && (!edgeID.MatchString(voice) || sanity.NormalizeLang(voice) != key)) {
+	if name == "" || (voice != "" && (!edgeID.MatchString(voice) || speechKey(voice) != key)) {
 		return fmt.Errorf("перевірте мову %s і голос Edge для бренду", language)
 	}
-	if e.Config.TTSProvider == "edge" {
+	if e.Config.TTSProvider == "edge" || e.Config.TTSProvider == "auto" || VoiceEngines(e.Root, language)["kokoro"].OK {
 		return nil
 	}
 	for _, ext := range []string{".onnx", ".onnx.json"} {

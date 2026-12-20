@@ -148,7 +148,8 @@
       oninput: e => ctx.set('custom_instruction', e.target.value) });
     note.value = d.custom_instruction || '';
     return [
-      K.group('Тривалість', K.segmented('Тривалість', [['short_40s', '40 с'], ['rewards_70s', '70 с']], d.target_duration_preset, v => {
+      FW.quotaPreset(ctx.data),
+      K.group(ctx.data.geo_preset ? 'Базова тривалість' : 'Тривалість', K.segmented('Тривалість', [['short_40s', '40 с'], ['rewards_70s', '70 с']], d.target_duration_preset, v => {
         ctx.set('target_duration_preset', v);
         budgetHost.replaceChildren(budget(presetOf(ctx)));
       }), budgetHost),
@@ -287,7 +288,8 @@
     return node;
   };
   const meters = (ctx, story) => {
-    const p = presetOf(ctx), all = ctx.data.presets || [];
+    const all = ctx.data.presets || [];
+    const p = all.find(x => x.id === story.preset) || presetOf(ctx);
     const top = key => Math.max(0, ...all.map(x => x[key]?.[1] || 0));
     const scenes = (story.scenes || []).length;
     return [

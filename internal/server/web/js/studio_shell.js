@@ -203,7 +203,7 @@
   function draw(ctx) {
     if (!ctx.panel.dialog.open) return;
     head(ctx);
-    if (!ctx.node.brand_id && BRAND_WIDE.has(ctx.node.type)) {
+    if (!ctx.node.brand_id && BRAND_WIDE.has(ctx.node.type) && ctx.node.type !== 'analytics') {
       ctx.panel.body.replaceChildren(FW.studioKit.empty('Немає бренду', FW.btn('Додати бренд', () => { ctx.panel.close(); FW.brandForm(); }, 'plus')));
       return;
     }
