@@ -7,9 +7,10 @@
 
 | Шлях | Роль |
 |---|---|
-| `CLAUDE.md` | Конституція проєкту та архітектурні правила |
+| `CLAUDE.md` | Єдина інструкція агентів: правила, гейт, карта задач, спека |
+| `AGENTS.md` | Вказівник на CLAUDE.md для Codex і Antigravity |
 | `PROJECT_MAP.md` | Жива карта файлів, пакетів і контрактів (`factory map`) |
-| `TASKS.md` | Поточний стан проєкту й відкриті перевірки |
+| `TASKS.md` | Єдиний беклог: зроблено й залишилося |
 | `.env.example` | Шаблон змінних середовища |
 | `.gitignore` | Виключення секретів, кешів, бінарників і медіа |
 | `go.mod` | Модуль Go та дозволені залежності |
@@ -116,45 +117,7 @@
 
 З кореня репозиторію запусти `start_factory.bat` або `.\bin\factory.exe ui`. Типова адреса — `http://127.0.0.1:8080`. Повторний запуск відкриє наявний Workbench для тієї самої БД й конфігурації. Якщо порт зайнято іншою програмою, сервер спробує до п’яти наступних портів. Явний `--addr` фіксує адресу, а `--addr 127.0.0.1:0` доручає вибір порту системі.
 
-Поточні задачі ведемо в [TASKS.md](TASKS.md), правила роботи на `main` — у [CLAUDE.md](CLAUDE.md). Для перевірки в PowerShell потрібні встановлені середовища адаптерів. Команди зупиняються за ненульового коду виходу.
-
-```powershell
-$env:GOCACHE = Join-Path $PWD '.cache\go-build'
-$env:GOMODCACHE = Join-Path $PWD '.cache\gomod'
-$env:GOPATH = Join-Path $PWD '.cache\gopath'
-$env:GOTOOLCHAIN = 'local'
-$env:UV_OFFLINE = '1'
-$env:PYTHONDONTWRITEBYTECODE = '1'
-
-$unformatted = gofmt -l cmd internal migrations
-if ($LASTEXITCODE -or $unformatted) { throw "gofmt $unformatted" }
-go vet ./...
-if ($LASTEXITCODE) { throw 'go vet' }
-go test ./... -count=1
-if ($LASTEXITCODE) { throw 'go test' }
-.\tools\ruff\ruff.exe check adapters tests
-if ($LASTEXITCODE) { throw 'ruff' }
-foreach ($manifest in Get-ChildItem -Path 'adapters\*\*\adapter.json') {
-    $python = Join-Path $manifest.DirectoryName '.venv\Scripts\python.exe'
-    Push-Location $manifest.DirectoryName
-    try {
-        & $python -m pytest -q
-        if ($LASTEXITCODE) { throw "pytest $manifest" }
-    } finally { Pop-Location }
-}
-node --test
-if ($LASTEXITCODE) { throw 'node --test' }
-go build -o bin\factory.exe .\cmd\factory
-if ($LASTEXITCODE) { throw 'go build' }
-.\bin\factory.exe map
-if ($LASTEXITCODE) { throw 'factory map' }
-.\bin\factory.exe map --check
-if ($LASTEXITCODE) { throw 'factory map --check' }
-.\bin\factory.exe doctor --json
-if ($LASTEXITCODE) { throw 'factory doctor' }
-```
-
-Після коміту перезбери `bin\factory.exe` з чистого дерева. У виводі `go version -m .\bin\factory.exe` перевір `vcs.revision` та `vcs.modified=false`. Онови граф через `.\scripts\update_graph.ps1`.
+Правила, гейт перевірок і карта «задача → файли» — у [CLAUDE.md](CLAUDE.md) (§0–§1), що зроблено й що залишилося — у [TASKS.md](TASKS.md).
 
 ## Обслуговування
 

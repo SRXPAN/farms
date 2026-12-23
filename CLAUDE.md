@@ -1,52 +1,104 @@
-# CLAUDE.md — FAST-CORE FRANKENSTEIN CONTENT FACTORY CONSTITUTION
+# CLAUDE.md — єдина інструкція для агентів ферми
 
-Поточний стан і перевірки власника — у [TASKS.md](TASKS.md). Версію збірки показує `factory version`.
+Це **єдина інструкція** для всіх агентів (Claude Code, Codex, Antigravity). `AGENTS.md` лише посилається сюди. Інших інструкцій у репозиторії немає. Звіти в `temp/` — архівні знімки аудитів, а не джерело правди: усе відкрите з них перенесено в `TASKS.md`.
 
-Локальна ферма створює вертикальні відео для кількох брендів і керує їх розкладом, публікацією та аналітикою.
+Локальна ферма створює вертикальні відео для кількох брендів і керує їх розкладом, публікацією та аналітикою. Версію збірки показує `factory version`.
 
-**«Fast-Core Frankenstein Farm»:**
 - **Ядро на Go (`go 1.23+`)** — єдиний `factory.exe`: SQLite (`modernc.org/sqlite`), оркестратор рецептів, черги, Content Sanity Gate, валідатор, диспетчер процесів (Windows Job Objects), локальний Workbench UI.
 - **Ізольовані адаптери (`adapters/<stage>/<name>/`)** — не пишемо з нуля те, що вирішили open-source інструменти (`yt-dlp`, `faster-whisper`, FFmpeg/libass, `ExifTool`…). Кожен живе у власному середовищі (`binary` або `uv` + Python 3.11) і говорить із ядром лише через JSON/JSONL-контракт.
 - **Local-First.** Оркестрація, черги, SQLite, медіа та рендер працюють локально. Зовнішні виклики залежать від обраних джерел, провайдерів, каналів публікації й інтеграцій. Локальні Piper та Kokoro працюють на CPU, `edge-tts` потребує мережі.
-
-**Режими продукту.** `topic_autopilot` створює відео за темою з Vision, пам’яттю сюжетів, озвучкою та монтажем за сценами (§2.6). `long_talking_basic` нарізає інтерв’ю й подкасти зі збереженням мови донора. Обидва рецепти використовують спільне ядро.
-
-**Реальне залізо (Windows 10):** AMD Radeon RX 6600 XT -> `HARDWARE_DEVICE=auto` дає ML на CPU (`faster-whisper` CTranslate2 `cpu/int8`, локальні моделі в `tools/models/`), кодер `h264_amf` з fallback на `libx264`. NVIDIA — опціональна підтримка: `cuda` + `h264_nvenc` (`NVENC` не займає `GPU_LOCK`); для Blackwell (`sm_120`) `torch`-адаптери фіксують `torch>=2.7` з індексу `cu128`, драйвер `>= 570` (перевіряє `factory doctor`).
+- **Режими продукту.** `topic_autopilot` створює відео за темою з Vision, пам’яттю сюжетів, озвучкою та монтажем за сценами (§2.6). `long_talking_basic` нарізає інтерв’ю й подкасти зі збереженням мови донора. Обидва рецепти використовують спільне ядро.
+- **Залізо (Windows 10):** AMD Radeon RX 6600 XT -> `HARDWARE_DEVICE=auto` дає ML на CPU (`faster-whisper` CTranslate2 `cpu/int8`, локальні моделі в `tools/models/`), кодер `h264_amf` з fallback на `libx264`. NVIDIA — опціонально: `cuda` + `h264_nvenc` (`NVENC` не займає `GPU_LOCK`); для Blackwell (`sm_120`) `torch>=2.7` з індексу `cu128`, драйвер `>= 570` (перевіряє `factory doctor`).
 
 ---
 
-## 1. ПРОТОКОЛ АГЕНТА ТА ГІГІЄНА КОДУ
+## 0. ПОЧНИ ТУТ
 
-### 1.1. Єдині джерела правди (не дублювати їх у цьому файлі)
+### 0.1. Порядок читання
+1. §0–§1 цього файлу — правила, перевірки, пастки.
+2. [`TASKS.md`](TASKS.md) — **єдиний беклог**: що зроблено, що залишилося, за пріоритетом.
+3. [`PROJECT_MAP.md`](PROJECT_MAP.md) — пакети, адаптери, міграції, контракти (авто, `factory map`).
+4. Спеку нижче (§2–§6) читай лише для підсистеми, яку змінюєш, — таблиця 0.2.
+
+### 0.2. Задача -> де дивитися
+| Задача | Код | Спека | Тести |
+|---|---|---|---|
+| Стани, CAS, ретраї, відновлення | `internal/db/` (`claim.go`, `startup.go`, `stage_lock.go`), `internal/pipeline/bootstrap.go` | §3, §4 | `internal/db`, `internal/pipeline` |
+| Протокол адаптерів | `internal/runner/`, `contracts/*.schema.json` | §2.1 | `internal/runner`, pytest адаптера |
+| Інгест, тріаж, транскрипт | `adapters/ingestion/{yt_dlp,faster_whisper}`, `internal/triage/`, `internal/pipeline/stages_ingest.go` | §2.2 | pytest адаптера |
+| LLM, промпти, Sanity | `internal/llm/`, `config/prompts/`, `internal/sanity/`, `config/{sanity,blacklist}/` | §2.4 | `internal/llm`, `internal/sanity` |
+| Теми, Scout, Vision, сценарій | `internal/pipeline/topic_*.go`, `adapters/ingestion/footage_scout/`, `internal/feeds/` | §2.6, §5.7, §5.10 | `internal/pipeline`, pytest |
+| Озвучка | `adapters/mutator/tts/`, `internal/pipeline/languages.go`, `tools/models/{piper,kokoro}` | §5.7, §5.10 | pytest `tts` |
+| Монтаж | `adapters/renderer/ffmpeg_stable_ts/`, `internal/pipeline/topic_render.go`, `internal/audioassets/` | §2.4, §5.10 | pytest рендера, `TestM2OfflineRender` |
+| QC | `internal/qc/`, `internal/validator/`, `internal/pipeline/stage_qc.go` | §2.4, §5.6 | `internal/qc`, `internal/validator` |
+| Публікація | `internal/publisher/`, `internal/outbox/`, `internal/meta/`, `adapters/publisher/camoufox_browser/` | §2.5, §5.6 | `internal/publisher`, pytest |
+| Android | `internal/devices/`, `adapters/publisher/adb_android/`, `config/android_profiles/`, `docs/NEW_PHONE_RUNBOOK.md` | §5.5 | `internal/devices` |
+| Планувальник, автопілот, прогрів | `internal/scheduler/`, `internal/orchestrator/` | §5.2, §5.9 | `internal/scheduler`, `internal/orchestrator` |
+| Аналітика, Shield, економіка | `internal/analytics/`, `internal/shield/`, `internal/tracker/`, `internal/db/economics.go`, `scripts/tracker_worker/` | §5.8 | Go + `node --test` |
+| GeoROI, реплікація | `internal/allocator/`, `internal/regions/`, `internal/replication/`, `internal/db/geo_*.go` | §5.11, §5.13 | `internal/allocator`, `internal/replication` |
+| Обслуговування, Telegram | `internal/diskguard/`, `internal/backup/`, `internal/telegram/`, `internal/digest/` | §5.1 | ці пакети |
+| Workbench UI | `internal/server/api_*.go`, `internal/server/web/{js,styles}/` | §5, §5.3, §5.12 | `tests/workbench_*.py`, `node --test` |
+| Doctor, конфіг | `internal/doctor/`, `internal/config/`, `.env.example` | — | `internal/doctor`, `internal/config` |
+| Схема БД | `migrations/*.sql` (остання названа в `TASKS.md`) | §3 | `internal/db` |
+
+### 0.3. Джерела правди (не дублювати їх у цьому файлі)
 | Що | Де |
 |---|---|
-| Поточний стан і відкриті перевірки | `TASKS.md` |
+| Що зроблено й що залишилося | `TASKS.md` |
 | Пакети, контракти, адаптери, міграції, рецепти | `PROJECT_MAP.md` (авто-секція, `factory map`) |
-| Схема БД (таблиці, колонки, індекси) | `migrations/*.sql` |
-| Змінні середовища та їх дефолти | `.env.example` (+ `internal/config`) |
-| Ігнор і переноси рядків | `.gitignore`, `.gitattributes` |
+| Схема БД | `migrations/*.sql` |
+| Змінні середовища та дефолти | `.env.example` (+ `internal/config`) |
 | IPC-контракти | `contracts/*.schema.json` |
+| Інструкція оператора для телефону | `docs/NEW_PHONE_RUNBOOK.md` (вбудована в Workbench) |
 | Відкладені ідеї | `docs/future_phases.md` |
+| Ігнор і переноси рядків | `.gitignore`, `.gitattributes` |
 
-### 1.2. Правила
-1. **Початок сесії:** прочитай `PROJECT_MAP.md` і `TASKS.md`. Після структурних змін — `factory map` (не редагуй авто-секцію вручну); `factory map --check` повертає `1`, якщо карта застаріла.
-2. **YAGNI per Phase (жорстко):** заборонено створювати заглушки, таблиці/колонки, env-змінні, папки адаптерів, рецепти чи інтерфейси для фаз, вищих за активну. Виняток — базова схема `0001_init.sql` (8 таблиць, включно з `proxies`).
-3. **Розмір файлів:** м'який ліміт ~300 рядків, жорстка стеля 400 («один файл — одна відповідальність»). Файл на стелі (`internal/db/registry.go`) не дописувати — нові запити виносити в окремі файли.
-4. **Типізація:** JSON Schema + Go-структури для IPC; `Pydantic v2` в адаптерах.
-5. **Go-залежності:** stdlib + `modernc.org/sqlite` + `golang.org/x/sys/windows`. Будь-що інше — з обґрунтуванням у `PROJECT_MAP.md`. У `cmd/factory/main.go` — `import _ "time/tzdata"`.
-6. **Обов'язкові перевірки перед здачею коду:**
-   - Go — `gofmt -l cmd internal migrations` (порожньо), `go vet ./...`, `go test ./... -count=1`.
-   - Python і трекер — `ruff check adapters tests`, офлайн `pytest` в кожному середовищі адаптера, `node --test`.
-   - Збірка — `factory map --check` та `factory doctor --json` без `FAIL`. Для змін Workbench також потрібен headless smoke-тест без помилок консолі.
-7. **LF для Go:** `.gitattributes` фіксує `*.go text eol=lf` (інакше `gofmt -l` на Windows спрацьовує на CRLF).
-8. **Працюємо тільки на `main`.** Усі зміни й коміти роби безпосередньо на `main` в основному робочому дереві. Не залишай побічних гілок, додаткових `git worktree`, одноразових Markdown-звітів чи тимчасових файлів у корені. Результати паралельної роботи субагентів інтегруй у `main` у тій самій сесії. Перед завершенням видали тимчасові артефакти, перевір `git status`, `git branch` і `git worktree list`.
+## 1. ПРОТОКОЛ АГЕНТА
 
-### 1.3. Інструменти ШІ-агента (Dev-оточення)
-- **Архітектура та вплив змін (`GitNexus`):** перед правками між модулями або API спочатку запитуй `GitNexus` (`impact` / `query` / `detect_changes`) і звіряйся з `PROJECT_MAP.md`. Оновлення локального індексу `.gitnexus/` — `.\scripts\update_graph.ps1` (лише `--index-only`, без втручання у промпти).
-- **Точне редагування коду (`Serena` LSP):** для Go (`gopls`), Python і JS використовуй символьні інструменти `Serena` (`find_symbol`, `replace_symbol_body` тощо) замість перечитування й переписування великих файлів цілком. Конфіг поліглотного проєкту — `.serena/project.yml`.
-- **Жива перевірка UI (`Playwright MCP`):** будь-які зміни в `internal/server/web/` перевіряй наживо через `Playwright MCP` (системний Edge `--browser msedge --headless`) на `http://127.0.0.1:8080` (кліки по нодах, перевірка SVG-дротів, 0 помилок консолі).
-- **Великі аудити (`Repomix` CLI):** для експорту цілої підсистеми або репо без постійного MCP використовуй `.\scripts\pack_context.ps1 <шлях>` (конфіг `repomix.config.json`, Tree-sitter `compress: true` + `Secretlint`, вивід у `temp/repomix/`).
-- **MCP-конфіг (`.mcp.json`):** містить рівно 3 сервери (`gitnexus`, `serena`, `playwright`). Локальні кеші `.gitnexus/`, `.serena/cache/` та `temp/repomix/` ігноруються в `.gitignore`.
+### 1.1. Правила
+1. **Старт сесії:** `git status`, `git log --oneline -5`, прочитай `TASKS.md`. Незакомічені чужі зміни — робота інших агентів: не відкочуй і не переписуй їх, перевір mtime і працюй поруч.
+2. **Працюємо тільки на `main`** в основному робочому дереві. Жодних побічних гілок, `git worktree`, одноразових Markdown-звітів чи тимчасових файлів у корені. Результати субагентів інтегруй у `main` у тій самій сесії. Паралельним агентам давай непересічні зони файлів.
+3. **Закриття задачі:** гейт 1.2 зелений -> познач пункт у `TASKS.md` (перенеси в «Зроблено» з хешем коміту) -> коміт на `main` лише на прохання власника. Повідомлення — англійською, `feat:|fix:|chore:` + суть.
+4. **YAGNI per Phase (жорстко):** заборонено заглушки, таблиці/колонки, env-змінні, папки адаптерів, рецепти чи інтерфейси для фаз, вищих за активну. Виняток — базова схема `0001_init.sql`.
+5. **Розмір файлів:** м'який ліміт ~300 рядків, жорстка стеля 400 («один файл — одна відповідальність»). `internal/db/registry.go` на стелі — нові запити виносити в окремі файли. Для UI стелю перевіряє `TestWebFilesStaySmall`.
+6. **Типізація:** JSON Schema + Go-структури для IPC; `Pydantic v2` в адаптерах.
+7. **Go-залежності:** stdlib + `modernc.org/sqlite` + `golang.org/x/sys/windows`. Будь-що інше — з обґрунтуванням у `PROJECT_MAP.md`. `go.mod`/`go.sum` без потреби не чіпати. У `cmd/factory/main.go` — `import _ "time/tzdata"`.
+8. **Після структурних змін** — `factory map` (авто-секцію вручну не редагувати); `factory map --check` повертає `1`, якщо карта застаріла.
+9. **UI:** vanilla JS/HTML/CSS/SVG через `go:embed`, без Node-білда, CDN і зовнішніх іконок. Лише реальні дані з API, без вигаданих показників і сирих статусів БД у підписах.
+
+### 1.2. Гейт перед здачею (Git Bash, з кореня)
+```bash
+export GOCACHE=$PWD/.cache/go-build GOMODCACHE=$PWD/.cache/gomod GOPATH=$PWD/.cache/gopath GOTOOLCHAIN=local
+export UV_OFFLINE=1 PYTHONDONTWRITEBYTECODE=1
+gofmt -l cmd internal migrations                  # порожньо
+go vet ./... && go test ./... -count=1
+go build -o bin/factory.exe ./cmd/factory         # UI-тести запускають саме bin/factory.exe
+tools/ruff/ruff.exe check adapters tests
+for d in adapters/*/*/; do (cd "$d" && .venv/Scripts/python.exe -m pytest -q); done
+node --test
+bin/factory.exe map && bin/factory.exe map --check
+bin/factory.exe doctor --json                     # без FAIL
+# лише для змін Workbench:
+PY=adapters/publisher/camoufox_browser/.venv/Scripts/python.exe
+$PY -X utf8 tests/workbench_smoke.py && $PY -X utf8 tests/workbench_audit.py
+```
+Після коміту перезбери `bin/factory.exe` з чистого дерева (`go version -m bin/factory.exe`: потрібний `vcs.revision`, `vcs.modified=false`) і онови граф `scripts/update_graph.ps1`. Наприкінці: `git status`, `git branch`, `git worktree list` — лише `main`, без сміття.
+
+### 1.3. Відомі пастки
+- **CRLF:** `.gitattributes` фіксує `*.go text eol=lf`. Якщо `gofmt -l` показує файли після чужих правок, нормалізуй робочу копію до LF.
+- **CSP `style-src 'self'`:** атрибут `style` у розмітці блокується, стилі задавай класами або через CSSOM (`el.style.x = …`). Рядковий `wait_for_function` у Playwright теж блокується — використовуй locator `expect`.
+- **PowerShell 5.1:** перенаправлений stderr нативних програм (npx) стає помилкою. `scripts/update_graph.ps1` запускай через `powershell -File`.
+- **Порт 8080** часто зайнятий іншим екземпляром. Для ручної перевірки студій: `tests/workbench_studio_farm.py bin/factory.exe 8091` (окрема засіяна ферма).
+- **Зупиняй лише свої процеси** (за PID). Фільтр за командним рядком легко зачіпає сам PowerShell.
+- **Відомий збій:** `TestM2OfflineRender` (`FARMS_MEDIA_SMOKE=1`) падає «cropped subject in frame 74» і на HEAD — не наслідок твоїх змін, якщо не чіпав кроп.
+- **Race-детектор** потребує CGO і MinGW-w64 GCC, якого на цій машині немає.
+
+### 1.4. Інструменти агента
+- **`GitNexus`** — перед правками між модулями або API: `impact` / `query` / `detect_changes`. Оновлення індексу `.gitnexus/` — `scripts/update_graph.ps1` (`--index-only`, без втручання в цей файл).
+- **`Serena` LSP** — символьні правки Go (`gopls`), Python і JS (`find_symbol`, `replace_symbol_body`) замість переписування великих файлів. Конфіг — `.serena/project.yml`.
+- **`Playwright MCP`** — будь-які зміни в `internal/server/web/` перевіряй наживо (системний Edge `--browser msedge --headless`): кліки по нодах, SVG-дроти, 0 помилок консолі.
+- **`Repomix`** — експорт підсистеми: `scripts/pack_context.ps1 <шлях>` (вивід у `temp/repomix/`).
+- **`.mcp.json`** містить рівно 3 сервери (`gitnexus`, `serena`, `playwright`). Кеші `.gitnexus/`, `.serena/cache/`, `temp/repomix/` ігноруються.
 
 ## Hard Architectural Bans (ЗАБОРОНЕНО ДОДАВАТИ)
 - ЗАБОРОНЕНО локальну генерацію AI-відео/важких зображень (`Flux`, `SDXL`, `Wan`, `Stable Diffusion`, `ComfyUI`) на Windows + AMD RX 6600 XT 8 GB без CUDA.
@@ -77,7 +129,7 @@
 - **Re-fanout:** повторний URL — не помилка; для нових `ACTIVE` брендів добираються пари `(clip, brand)` у межах `max_brands_per_clip`, з кешу транскрипту. Помилки re-fanout логуються в `RunSummary.Warnings`, не ковтаються.
 
 ### 2.3. Рецепти (`config/recipes/<recipe_id>.json`)
-Ядро не хардкодить пайплайн — рецепт обирається за `source_type`. Активний лише `long_talking_basic` (горизонтальне, з мовленням, `> 2 хв`; `max_brands_per_clip=1`; кліпи `20..60 с`). Інші рецепти — `docs/future_phases.md`. `topic_autopilot` (`source_type=topic`) — для тем, див. §2.6.
+Ядро не хардкодить пайплайн — рецепт обирається за `source_type`. Активні два: `long_talking_basic` (горизонтальне, з мовленням, `> 2 хв`; `max_brands_per_clip=1`; кліпи `20..60 с`) і `topic_autopilot` (`source_type=topic`, §2.6). Інші рецепти — `docs/future_phases.md`.
 
 ### 2.4. LLM, Sanity Gate, рендер і валідація
 - **LLM-клієнт (`internal/llm/`)** працює через OpenAI-сумісний `/chat/completions`. У режимі `hybrid` запит `caption` спершу йде в LM Studio (температура 0.5), `extract_clips` і `topic_storyboard` — до хмарної моделі (0.3). Текстові запити підтримують взаємний fallback. Для Vision потрібна хмарна мультимодальна модель (§2.6). Лише локальні виклики беруть `GPU_LOCK`.
@@ -296,4 +348,4 @@ Go виведе каталог `ARTIFACTS` з `preview.mp4`, `subs.ass` та `wo
 
 ---
 
-**Поточний стан і відкриті перевірки ведемо в `TASKS.md`.**
+**Що зроблено й що залишилося — лише в `TASKS.md`.**
