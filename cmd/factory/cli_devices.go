@@ -17,7 +17,7 @@ import (
 
 func runDevices(args []string, stdout, stderr io.Writer, logger *slog.Logger) int {
 	if len(args) == 0 {
-		_, _ = fmt.Fprintln(stderr, "Використання: factory devices <scan|list|dump|screen> [аргументи]")
+		_, _ = fmt.Fprintln(stderr, "Використання: factory devices <scan|list|dump|screen|provision|warmup> [аргументи]")
 		return 2
 	}
 	switch args[0] {
@@ -29,10 +29,56 @@ func runDevices(args []string, stdout, stderr io.Writer, logger *slog.Logger) in
 		return runDevicesDump(args[1:], stdout, stderr, logger)
 	case "screen":
 		return runDevicesScreen(args[1:], stdout, stderr, logger)
+	case "provision", "warmup":
+		return runDeviceSetup(args[0], args[1:], stdout, stderr)
 	default:
 		_, _ = fmt.Fprintf(stderr, "Невідома підкоманда devices: %s\n", args[0])
 		return 2
 	}
+}
+
+func runDeviceSetup(command string, args []string, stdout, stderr io.Writer) int {
+	fs := flag.NewFlagSet("devices "+command, flag.ContinueOnError)
+	fs.SetOutput(stderr)
+	root := fs.String("root", ".", "коренева директорія")
+	envPath := fs.String("env", ".env", "шлях до .env")
+	id := fs.String("id", "", "ID пристрою")
+	var region, key string
+	if command == "provision" {
+		fs.StringVar(&region, "region", "", "активний регіон, наприклад US")
+		fs.StringVar(&key, "proxy-key", "", "назва ключа в .env, наприклад PROXY_US_1")
+	}
+	if err := fs.Parse(args); err != nil {
+		return 2
+	}
+	if *id == "" || fs.NArg() != 0 || (command == "provision" && (region == "" || key == "")) {
+		fs.Usage()
+		return 2
+	}
+	ctx := context.Background()
+	svc, closeFn, err := loadDevicesService(ctx, *root, *envPath, wasFlagSet(fs, "env"))
+	if err != nil {
+		_, _ = fmt.Fprintln(stderr, "Не вдалося відкрити БД.")
+		return 1
+	}
+	defer closeFn()
+	if command == "provision" {
+		err = svc.Provision(ctx, *id, region, key, nil)
+	} else {
+		err = svc.Warmup(ctx, *id)
+	}
+	if err != nil {
+		_, _ = fmt.Fprintln(stderr, err)
+		return 1
+	}
+	state, err := svc.Store.Onboarding(ctx, *id)
+	if err != nil || json.NewEncoder(stdout).Encode(state) != nil {
+		return 1
+	}
+	if command == "provision" {
+		_, _ = fmt.Fprintln(stderr, "Для ручного входу й наступних перевірок залиште шлюз Workbench запущеним.")
+	}
+	return 0
 }
 
 func loadDevicesService(ctx context.Context, root, envPath string, envSet bool) (devices.Service, func(), error) {

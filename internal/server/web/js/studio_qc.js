@@ -137,12 +137,48 @@
     return K.group('Пороги QC', ...sliders, saveBtn);
   }
 
+  // Keep the control (and any pending request) when threshold sliders redraw.
+  const retryRows = new WeakMap();
+  function retryControl(node) {
+    if (!node.brand_id) return null;
+    if (retryRows.has(node)) return retryRows.get(node);
+    const path = 'brands/' + encodeURIComponent(node.brand_id) + '/qc-retry';
+    const host = box('ns-group');
+    retryRows.set(node, host);
+    async function read() {
+      host.replaceChildren(K.note('Завантаження параметрів перезбірки…'));
+      try {
+        let { enabled } = await FW.get(path);
+        const row = K.toggle('Авто-перезбірка при браку (×1)', enabled, async next => {
+          button.disabled = true;
+          try {
+            const reply = await FW.send(path, { enabled: next }, 'Параметри перезбірки збережено', 'PUT');
+            enabled = reply.enabled;
+          } catch (error) {
+            FW.toast(FW.errorText(error), 'bad');
+          } finally {
+            button.setAttribute('aria-checked', String(enabled));
+            button.disabled = false;
+          }
+        });
+        const button = row.querySelector('button');
+        button.dataset.qcRetry = node.brand_id;
+        host.replaceChildren(row);
+      } catch (error) {
+        host.replaceChildren(K.note(FW.errorText(error), 'bad'), FW.btn('Повторити', read, 'refresh', 'small'));
+      }
+    }
+    read();
+    return host;
+  }
+
   function settings(ctx) {
     const items = ctx.data.items || [];
     const good = items.filter(i => i.qc_status === 'PASSED').length, bad = items.filter(i => i.qc_status === 'FAILED').length;
     return [K.group('Схвалення',
       K.segmented('Схвалення', [['manual', 'Вручну', 'edit'], ['qc_pass', 'Авто після QC', 'bolt']], ctx.draft.auto_approve_policy,
         v => ctx.set('auto_approve_policy', v)),
+      retryControl(ctx.node),
       K.stats(K.stat('Придатне', good, good ? 'ok' : ''), K.stat('Брак', bad, bad ? 'bad' : ''))),
     thresholdGroup(ctx)];
   }

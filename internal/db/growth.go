@@ -112,7 +112,14 @@ func (s *Store) AutoTopics(ctx context.Context) ([]AutoTopic, error) {
  (SELECT count(*) FROM editorial_pool sh WHERE sh.topic_id=t.id AND uses<3),
  (SELECT count(*) FROM editorial_pool sh WHERE sh.topic_id=t.id AND uses=0),
  coalesce(t.target_duration_preset,b.target_duration_preset)
- FROM topics t JOIN brands b ON b.id=t.brand_id WHERE t.autopilot_enabled=1 AND b.status='ACTIVE' ORDER BY t.last_run_at,t.id`)
+ FROM topics t JOIN brands b ON b.id=t.brand_id WHERE t.autopilot_enabled=1 AND b.status='ACTIVE'
+ AND (t.id NOT GLOB 'top_feed_*' OR t.last_run_at IS NULL
+ OR EXISTS(SELECT 1 FROM variants v JOIN source_clips c ON c.id=v.clip_id WHERE c.source_id='src_'||t.id
+ AND (v.status IN ('MUTATED','RENDERED') OR (v.status='READY' AND EXISTS(
+ SELECT 1 FROM platform_accounts pa WHERE pa.brand_id=b.id AND pa.account_status IN ('ACTIVE','WARMING_UP')
+ AND `+geoEligible+` AND NOT EXISTS(SELECT 1 FROM publications p
+ WHERE p.variant_id=v.id AND p.account_id=pa.id AND p.status!='SUPERSEDED'))))))
+ ORDER BY t.last_run_at,t.id`)
 	if err != nil {
 		return nil, err
 	}
@@ -150,9 +157,15 @@ func (s *Store) CanRunTopic(ctx context.Context, t AutoTopic, now time.Time) (bo
 		return false, err
 	}
 	var eligible int
-	err = s.reader.QueryRowContext(ctx, `SELECT count(*) FROM topics WHERE id=? AND autopilot_enabled=1 AND
- (last_run_at IS NULL OR (last_run_at<? AND last_run_at<=?)) AND posts_per_day=? AND min_clean_shots=?`,
-		t.ID, FormatTime(slot), FormatTime(since), t.Posts, t.Min).Scan(&eligible)
+	// Feed topics get one brand-local day to create one variant. This guard
+	// does not affect finishing, reviewing or publishing that variant later.
+	err = s.reader.QueryRowContext(ctx, `SELECT count(*) FROM topics t WHERE id=? AND autopilot_enabled=1 AND
+ (last_run_at IS NULL OR (last_run_at<? AND last_run_at<=?)) AND posts_per_day=? AND min_clean_shots=?
+ AND (t.id NOT GLOB 'top_feed_*' OR (last_run_at IS NULL AND created_at>=? AND created_at<?
+ AND EXISTS (SELECT 1 FROM feed_items i JOIN brand_feeds f ON f.id=i.feed_id
+ WHERE i.topic_id=t.id AND i.status='PROMOTED' AND f.status='ACTIVE' AND f.auto_autopilot=1)
+ AND NOT EXISTS (SELECT 1 FROM variants v JOIN source_clips c ON c.id=v.clip_id WHERE c.source_id=?)))`,
+		t.ID, FormatTime(slot), FormatTime(since), t.Posts, t.Min, FormatTime(start), FormatTime(end), TopicSourceID(t.ID)).Scan(&eligible)
 	return eligible > 0, err
 }
 

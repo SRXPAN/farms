@@ -10,6 +10,7 @@ import (
 	"farms/internal/analytics"
 	"farms/internal/config"
 	"farms/internal/db"
+	"farms/internal/devices"
 	"farms/internal/feeds"
 	"farms/internal/pipeline"
 	"farms/internal/publisher"
@@ -129,6 +130,11 @@ func (l *Loop) cycle(ctx context.Context) {
 		return
 	}
 	o.StageLock = true
+	phones := &devices.Service{Root: o.Root, Store: o.Store, Config: o.Config}
+	l.report(ctx, "warmup", runWarmup(ctx, o.Store, time.Now, phones.Warmup))
+	if ctx.Err() != nil {
+		return
+	}
 	c := analytics.Collector{Root: o.Root, Lock: o.LockPath, Store: o.Store, Config: o.Config, Bot: o.Bot}
 	svc := publisher.Service{Root: o.Root, LockPath: o.LockPath, Store: o.Store, Config: o.Config, Bot: o.Bot}
 	// Run reach checks before the next submission. Skip publishing when health cannot be read.

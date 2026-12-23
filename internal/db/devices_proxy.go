@@ -60,7 +60,7 @@ func (s *Store) UpdateDeviceWiFiProxy(ctx context.Context, id, proxyEnvKey, host
 		res, err := conn.ExecContext(ctx, `
 UPDATE android_devices
 SET proxy_env_key = ?, wifi_proxy_host = ?, wifi_proxy_port = ?, updated_at = ?
-WHERE id = ?`, upd.ProxyEnvKey, upd.WiFiProxyHost, upd.WiFiProxyPort, FormatTime(now), id)
+WHERE id = ? AND status <> 'BUSY'`, upd.ProxyEnvKey, upd.WiFiProxyHost, upd.WiFiProxyPort, FormatTime(now), id)
 		if err != nil {
 			return err
 		}

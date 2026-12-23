@@ -80,9 +80,10 @@ func (e *Engine) renderTopicVariant(ctx context.Context, bootID string, v db.Var
 			e.warn(sum, "пропущено непідтверджене аудіо", "err", err)
 		}
 	}
+	encoder := e.renderEncoder(v)
 	extras := map[string]any{
 		"mode": "multi_scene", "scenes": scenes, "audio_path": voice.audioPath, "words_path": voice.wordsPath,
-		"hook_text": sb.HookText, "project_root": e.Root, "ffmpeg_encoder": e.Config.FFMPEGEncoder,
+		"hook_text": sb.HookText, "project_root": e.Root, "ffmpeg_encoder": encoder,
 		"detected_encoder": e.Hardware.VideoEncoder,
 	}
 	for _, a := range edit.Audio {
@@ -113,7 +114,7 @@ func (e *Engine) renderTopicVariant(ctx context.Context, bootID string, v db.Var
 	}
 	bID := v.BrandID
 	out, err := e.Runner.Execute(ctx, runner.Call{Manifest: renderManifest, AdapterDir: renderDir,
-		Locks: []orchestrator.LockKey{renderLock(e.Config.FFMPEGEncoder, e.Hardware.VideoEncoder)},
+		Locks: []orchestrator.LockKey{renderLock(encoder, e.Hardware.VideoEncoder)},
 		Request: models.AdapterRequest{JobID: db.TopicSourceID(sb.TopicID), Stage: models.StageRenderer, SchemaVersion: "1.1",
 			Workdir: workdir, BrandID: &bID, Payload: extras}})
 	if err != nil {

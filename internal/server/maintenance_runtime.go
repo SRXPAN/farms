@@ -70,7 +70,7 @@ func resolveSingBoxBinary(root, override string) string {
 	return p
 }
 
-func (s *Server) startSingBoxGateway(ctx context.Context) func() {
+func (s *Server) launchSingBox(ctx context.Context) func() {
 	noop := func() {}
 	cfg, err := s.loadConfig()
 	if err != nil {

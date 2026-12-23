@@ -100,7 +100,7 @@ func (p *Poller) Fetch(ctx context.Context, f db.BrandFeed) ([]db.FeedItem, erro
 }
 
 // PollAll polls due (or all active when manual=true) brand feeds, deduplicates into SQLite,
-// and optionally turns newly discovered items into draft Topics.
+// and counts automatic promotions separately from optional draft creation.
 func (p *Poller) PollAll(ctx context.Context, store *db.Store, manual, autoDraft bool) (PollReport, error) {
 	var rep PollReport
 	list, err := store.ListBrandFeeds(ctx)
@@ -135,6 +135,14 @@ func (p *Poller) PollAll(ctx context.Context, store *db.Store, manual, autoDraft
 		}
 		_ = store.MarkFeedPolled(ctx, f.ID, "", now)
 		rep.Added += len(added)
+		if f.AutoAutopilot {
+			for _, it := range added {
+				if it.TopicID != "" {
+					rep.Promoted++
+				}
+			}
+			continue
+		}
 		// Scheduled polls (manual=false) honor each feed's AutoDraft flag;
 		// manual polls promote whenever autoDraft is explicitly requested.
 		if autoDraft && (manual || f.AutoDraft) {

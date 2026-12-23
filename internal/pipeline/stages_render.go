@@ -154,6 +154,7 @@ func (e *Engine) processMutatedVariants(ctx context.Context, bootID string, sum 
 			txPath = *clip.TranscriptPath
 		}
 		win := clipRenderWindow(clip, sourcesMap[clip.SourceID])
+		encoder := e.renderEncoder(v)
 		payload := map[string]any{
 			"input_video":      *clip.ClipPath,
 			"transcript_path":  txPath,
@@ -163,7 +164,7 @@ func (e *Engine) processMutatedVariants(ctx context.Context, bootID string, sum 
 			"input_offset_ms":  win.InputOffsetMs,
 			"clip_offset_ms":   win.StartMs,
 			"duration_sec":     win.DurationSec(),
-			"ffmpeg_encoder":   e.Config.FFMPEGEncoder,
+			"ffmpeg_encoder":   encoder,
 			"detected_encoder": e.Hardware.VideoEncoder,
 			"project_root":     e.Root,
 		}
@@ -171,7 +172,7 @@ func (e *Engine) processMutatedVariants(ctx context.Context, bootID string, sum 
 		out, execErr := e.Runner.Execute(ctx, runner.Call{
 			Manifest:   renderManifest,
 			AdapterDir: renderDir,
-			Locks:      []orchestrator.LockKey{renderLock(e.Config.FFMPEGEncoder, e.Hardware.VideoEncoder)},
+			Locks:      []orchestrator.LockKey{renderLock(encoder, e.Hardware.VideoEncoder)},
 			Request: models.AdapterRequest{
 				JobID: clip.SourceID, Stage: models.StageRenderer, SchemaVersion: "1.1",
 				Workdir: filepath.Join(e.Root, "temp", clip.SourceID, v.ID), BrandID: &bID, Payload: payload,

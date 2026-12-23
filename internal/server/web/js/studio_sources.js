@@ -1,6 +1,6 @@
 'use strict';
 // Node Studio «Джерела»: the feeds, donor channels and stock libraries that bring ideas to a brand.
-// Switches change the draft only; the headlines of a paused feed dim at once.
+// Feed activity and draft creation are staged. Autopilot saves independently.
 (() => {
   const { el, box, icon, data: D } = FW;
   const K = FW.studioKit;
@@ -100,6 +100,24 @@
   };
 
   // ---------- Налаштування ----------
+  function autopilot(f) {
+    const row = K.toggle('Автозапуск тем у роботу', f.auto_autopilot, async enabled => {
+      button.disabled = true;
+      try {
+        const reply = await FW.send('feeds/' + encodeURIComponent(f.id) + '/autopilot', { enabled }, 'Автозапуск збережено', 'PUT');
+        f.auto_autopilot = reply.enabled;
+      } catch (error) {
+        FW.toast(FW.errorText(error), 'bad');
+      } finally {
+        button.setAttribute('aria-checked', String(!!f.auto_autopilot));
+        button.disabled = false;
+      }
+    });
+    const button = row.querySelector('button');
+    button.dataset.feedAutopilot = f.id;
+    return row;
+  }
+
   const feedCard = (ctx, f) => {
     const flip = (key, next) => {
       ctx.set('feeds', { ...ctx.draft.feeds, [f.id]: { ...switches(ctx, f), [key]: next } });
@@ -121,6 +139,7 @@
         box('st-today', el('b', {}, f.today ?? 0), el('small', {}, 'сьогодні'))),
       K.toggle('Увімкнено', s.active, next => flip('active', next)),
       K.toggle('Авто-теми', s.auto_draft, next => flip('auto_draft', next)),
+      autopilot(f),
       previews.length > 0 && el('ul', { class: 'u2-feed-previews' }, previews.map(it => {
         const text = it.title || it.summary;
         return el('li', { title: text }, text);

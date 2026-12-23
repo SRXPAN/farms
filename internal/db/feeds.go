@@ -10,6 +10,7 @@ import (
 	"unicode"
 
 	"farms/internal/models"
+	"farms/internal/orchestrator"
 )
 
 // BrandFeed configures one open-source news/trend source linked to a brand.
@@ -25,6 +26,7 @@ type BrandFeed struct {
 	LastError       string `json:"last_error"`
 	BrandActive     bool   `json:"brand_active"`
 	AutoDraft       bool   `json:"auto_draft"`
+	AutoAutopilot   bool   `json:"auto_autopilot"`
 }
 
 // FeedItem represents one deduplicated news/trend event fetched from a BrandFeed.
@@ -104,25 +106,25 @@ func (s *Store) AddBrandFeed(ctx context.Context, brandID, provider, target, geo
 	}
 	id := "feed_" + shortHashHex(brandID+"|"+provider+"|"+strings.ToLower(target)+"|"+geo, 16)
 	ts := FormatTime(now)
-	var autoInt int
+	var autoDraft, autoPilot bool
 	err = s.WithWriteTx(ctx, func(c *sql.Conn) error {
 		return c.QueryRowContext(ctx, `
 INSERT INTO brand_feeds(id, brand_id, provider, target, geo, poll_interval_min, status, created_at, updated_at)
 VALUES(?, ?, ?, ?, ?, ?, 'ACTIVE', ?, ?)
 ON CONFLICT(brand_id, provider, target, geo) DO UPDATE SET
 	poll_interval_min=excluded.poll_interval_min, status='ACTIVE', updated_at=excluded.updated_at
-RETURNING id, auto_draft`, id, brandID, provider, target, geo, interval, ts, ts).Scan(&id, &autoInt)
+RETURNING id, auto_draft, auto_autopilot`, id, brandID, provider, target, geo, interval, ts, ts).Scan(&id, &autoDraft, &autoPilot)
 	})
 	if err != nil {
 		return BrandFeed{}, err
 	}
-	return BrandFeed{ID: id, BrandID: brandID, Provider: provider, Target: target, Geo: geo, PollIntervalMin: interval, Status: "ACTIVE", BrandActive: true, AutoDraft: autoInt == 1}, nil
+	return BrandFeed{ID: id, BrandID: brandID, Provider: provider, Target: target, Geo: geo, PollIntervalMin: interval, Status: "ACTIVE", BrandActive: true, AutoDraft: autoDraft, AutoAutopilot: autoPilot}, nil
 }
 
 func (s *Store) ListBrandFeeds(ctx context.Context) ([]BrandFeed, error) {
 	rows, err := s.reader.QueryContext(ctx, `
 SELECT f.id, f.brand_id, f.provider, f.target, f.geo, f.poll_interval_min, f.status,
-       coalesce(f.last_polled_at,''), f.last_error, b.status='ACTIVE', f.auto_draft
+       coalesce(f.last_polled_at,''), f.last_error, b.status='ACTIVE', f.auto_draft, f.auto_autopilot
 FROM brand_feeds f JOIN brands b ON b.id=f.brand_id
 ORDER BY f.created_at DESC, f.id ASC`)
 	if err != nil {
@@ -133,7 +135,7 @@ ORDER BY f.created_at DESC, f.id ASC`)
 	for rows.Next() {
 		var f BrandFeed
 		var autoInt int
-		if err := rows.Scan(&f.ID, &f.BrandID, &f.Provider, &f.Target, &f.Geo, &f.PollIntervalMin, &f.Status, &f.LastPolledAt, &f.LastError, &f.BrandActive, &autoInt); err != nil {
+		if err := rows.Scan(&f.ID, &f.BrandID, &f.Provider, &f.Target, &f.Geo, &f.PollIntervalMin, &f.Status, &f.LastPolledAt, &f.LastError, &f.BrandActive, &autoInt, &f.AutoAutopilot); err != nil {
 			return nil, err
 		}
 		f.AutoDraft = autoInt == 1
@@ -183,6 +185,14 @@ func (s *Store) UpsertFeedItems(ctx context.Context, feed BrandFeed, incoming []
 	ts := FormatTime(now)
 	var added []FeedItem
 	err := s.WithWriteTx(ctx, func(c *sql.Conn) error {
+		var room int
+		if feed.AutoAutopilot {
+			var err error
+			room, err = feedRoom(ctx, c, feed, now)
+			if err != nil {
+				return err
+			}
+		}
 		for _, it := range incoming {
 			title := strings.TrimSpace(it.Title)
 			ext := strings.TrimSpace(it.ExternalID)
@@ -210,12 +220,116 @@ VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, 'NEW', ?)`,
 				id, feed.ID, feed.BrandID, ext, title, fp, strings.TrimSpace(it.URL), strings.TrimSpace(it.Summary), pub, ts); err != nil {
 				return err
 			}
-			it.ID, it.FeedID, it.BrandID, it.Provider, it.Status, it.CreatedAt = id, feed.ID, feed.BrandID, feed.Provider, "NEW", ts
+			it.ID, it.FeedID, it.BrandID, it.Provider, it.Status, it.CreatedAt, it.TopicID = id, feed.ID, feed.BrandID, feed.Provider, "NEW", ts, ""
+			if room > 0 && freshHeadline(it.PublishedAt, now) {
+				if err := promoteHeadline(ctx, c, &it, ts); err != nil {
+					return err
+				}
+				if it.TopicID != "" {
+					room--
+				}
+			}
 			added = append(added, it)
 		}
 		return nil
 	})
 	return added, err
+}
+
+// News uses one slot per story, even when the channel fanout targets multiple
+// accounts. Match GeoRouteFor's busiest channel per format. Reserve recurring
+// topic quotas before allocating the rest to new headlines across all feeds.
+func feedRoom(ctx context.Context, c *sql.Conn, feed BrandFeed, now time.Time) (int, error) {
+	var zone string
+	err := c.QueryRowContext(ctx, `SELECT b.target_timezone FROM brands b JOIN brand_feeds f ON f.brand_id=b.id
+ WHERE f.id=? AND b.id=? AND f.auto_autopilot=1 AND f.status='ACTIVE' AND b.status='ACTIVE'`, feed.ID, feed.BrandID).Scan(&zone)
+	if errors.Is(err, sql.ErrNoRows) {
+		return 0, nil
+	}
+	if err != nil {
+		return 0, err
+	}
+	loc, err := time.LoadLocation(zone)
+	if err != nil {
+		return 0, err
+	}
+	local := now.In(loc)
+	start := time.Date(local.Year(), local.Month(), local.Day(), 0, 0, 0, 0, loc)
+	// Subtract scheduled work only when it is not already covered by
+	// a topic reservation, e.g. donor clips or yesterday's news.
+	rows, err := c.QueryContext(ctx, `WITH reserved AS (
+ SELECT 'src_'||id source_id,posts_per_day FROM topics WHERE brand_id=?1 AND
+ ((id GLOB 'top_feed_*' AND created_at>=?2 AND created_at<?3) OR (id NOT GLOB 'top_feed_*' AND autopilot_enabled=1))
+ )
+ SELECT coalesce(a.lock_format_sec,a.format_sec,40),a.account_status,a.warmup_started_at,a.warmup_days,a.max_posts_per_day,
+ (SELECT coalesce(sum(posts_per_day),0) FROM reserved),
+ (SELECT count(*) FROM publications x JOIN variants v ON x.variant_id=v.id JOIN source_clips cl ON cl.id=v.clip_id
+ WHERE x.account_id=a.id AND x.status NOT IN ('SUPERSEDED','FAILED','CANCELLED') AND x.scheduled_at>=?2
+ AND x.scheduled_at<?3 AND cl.source_id NOT IN (SELECT source_id FROM reserved)),
+ EXISTS(SELECT 1 FROM publications x WHERE x.account_id=a.id AND x.status NOT IN ('SUPERSEDED','FAILED','CANCELLED')
+ AND x.scheduled_at>=?4 AND x.scheduled_at<?2)
+ FROM platform_accounts a
+ LEFT JOIN region_policies p ON p.region_code=a.region_code
+ WHERE a.brand_id=?1 AND a.account_status IN ('ACTIVE','WARMING_UP') AND a.health_status='HEALTHY'
+ AND (a.region_code IS NULL OR p.enabled=1)`,
+		feed.BrandID, FormatTime(start), FormatTime(start.AddDate(0, 0, 1)), FormatTime(start.AddDate(0, 0, -1)))
+	if err != nil {
+		return 0, err
+	}
+	defer rows.Close()
+	slots := map[int]int{}
+	var reserved int
+	for rows.Next() {
+		var format, days, limit, busy int
+		var status string
+		var started *string
+		var yesterday bool
+		if err := rows.Scan(&format, &status, &started, &days, &limit, &reserved, &busy, &yesterday); err != nil {
+			return 0, err
+		}
+		wp := orchestrator.EffectiveWarmup(status, started, days, limit, now)
+		if wp.Allowed && (wp.MinGapDays == 1 || !yesterday) {
+			slots[format] = max(slots[format], wp.MaxPerDay-busy)
+		}
+	}
+	return slots[40] + slots[70] - reserved, rows.Err()
+}
+
+func freshHeadline(raw string, now time.Time) bool {
+	raw = strings.TrimSpace(raw)
+	if raw == "" {
+		return true // provider omitted the timestamp, use first discovery
+	}
+	for _, layout := range []string{time.RFC3339, time.RFC1123Z, time.RFC1123, time.DateTime, time.DateOnly} {
+		if published, err := time.Parse(layout, raw); err == nil {
+			return !published.After(now) && now.Sub(published) < 24*time.Hour
+		}
+	}
+	return false
+}
+
+func headlineQuery(title string) string {
+	r := []rune(strings.TrimSpace(title))
+	return strings.TrimSpace(string(r[:min(120, len(r))]))
+}
+
+// Insert and link inside the same BEGIN IMMEDIATE that deduplicates items.
+// Never switch an existing operator draft into autopilot.
+func promoteHeadline(ctx context.Context, c *sql.Conn, it *FeedItem, ts string) error {
+	query := headlineQuery(it.Title)
+	id := "top_feed_" + shortHashHex(it.BrandID+":"+strings.ToLower(query), 12)
+	err := c.QueryRowContext(ctx, `INSERT INTO topics(id,brand_id,query,language,autopilot_enabled,created_at,updated_at)
+ SELECT ?,id,?,language,1,?,? FROM brands WHERE id=? ON CONFLICT DO NOTHING RETURNING id`,
+		id, query, ts, ts, it.BrandID).Scan(&it.TopicID)
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	it.Status = "PROMOTED"
+	_, err = c.ExecContext(ctx, `UPDATE feed_items SET status='PROMOTED',topic_id=? WHERE id=?`, id, it.ID)
+	return err
 }
 
 func (s *Store) ListFeedItems(ctx context.Context, brandID string, limit int) ([]FeedItem, error) {
@@ -257,10 +371,7 @@ func (s *Store) PromoteFeedItemToTopic(ctx context.Context, itemID string, now t
 	if existingTopic != "" {
 		return s.GetTopic(ctx, existingTopic)
 	}
-	query := strings.TrimSpace(title)
-	if r := []rune(query); len(r) > 120 {
-		query = strings.TrimSpace(string(r[:120]))
-	}
+	query := headlineQuery(title)
 	top, err := s.CreateTopic(ctx, brandID, query, nil, now)
 	if err != nil {
 		return Topic{}, err

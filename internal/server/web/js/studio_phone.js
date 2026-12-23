@@ -67,6 +67,7 @@
 
   function input(ctx) {
     const d = ctx.data.device || {}, accounts = ctx.data.accounts || [];
+    FW.phoneWizard(ctx, KEY, cleanMessage);
     const actions = box('u3-deliv-row',
       FW.btn('Екран (scrcpy)', () => openScreen(ctx), 'play', 'small', { disabled: !ctx.target.id }),
       FW.btn('UI Dump', () => dumpUI(ctx), 'download', 'small', { disabled: !ctx.target.id }));

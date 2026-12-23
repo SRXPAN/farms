@@ -13,7 +13,21 @@ import (
 
 // processRenderedVariants checks finished files. Videos that pass and belong to a brand or topic
 // with auto_approve_policy=qc_pass become READY, everything else waits in REVIEW_BUFFER.
-func (e *Engine) processRenderedVariants(ctx context.Context, bootID string) error {
+func (e Engine) processRenderedVariants(ctx context.Context, bootID string) error {
+	rebuild := map[string]bool{}
+	if err := e.validateRenderedPass(ctx, bootID, rebuild); err != nil || len(rebuild) == 0 {
+		return err
+	}
+	// A scoped or manual pass may have no future tick. Re-render only the
+	// variants we just queued, then validate the new files exactly once.
+	e.scope = rebuild
+	if err := e.processMutatedVariants(ctx, bootID, &RunSummary{}); err != nil {
+		return err
+	}
+	return e.validateRenderedPass(ctx, bootID, nil)
+}
+
+func (e *Engine) validateRenderedPass(ctx context.Context, bootID string, rebuild map[string]bool) error {
 	vars, err := e.Store.ListVariantsByStatus(ctx, string(models.VariantRendered), e.now())
 	if err != nil {
 		return err
@@ -29,14 +43,14 @@ func (e *Engine) processRenderedVariants(ctx context.Context, bootID string) err
 		if clErr != nil || !claimed {
 			continue
 		}
-		if err := e.checkQuality(ctx, v); err != nil {
+		if err := e.checkQuality(ctx, v, bootID, rebuild); err != nil {
 			return err
 		}
 	}
 	return nil
 }
 
-func (e *Engine) checkQuality(ctx context.Context, v db.Variant) error {
+func (e *Engine) checkQuality(ctx context.Context, v db.Variant, bootID string, rebuild map[string]bool) error {
 	limits, topicID, err := e.qcLimits(ctx, v)
 	if err != nil {
 		return err
@@ -65,6 +79,18 @@ func (e *Engine) checkQuality(ctx context.Context, v db.Variant) error {
 	raw, err := json.Marshal(rep)
 	if err != nil {
 		return err
+	}
+	if rebuild != nil && rep.Status() == db.QCFailed {
+		if script, repairable := repairScript(v, rep); repairable {
+			queued, err := e.Store.QueueQCRebuild(ctx, v.ID, bootID, script, string(raw), e.now())
+			if err != nil {
+				return err
+			}
+			if queued {
+				rebuild[v.ID] = true
+				return nil
+			}
+		}
 	}
 	// The stored length is the one measured in the file, not the clip bounds.
 	_, err = e.Store.CompleteVariantQC(ctx, v.ID, rep.Status(), policy.Approve == monetize.ApproveQC, string(raw), rep.DurationSec, e.now())

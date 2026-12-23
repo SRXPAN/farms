@@ -208,6 +208,32 @@ func (s *Service) Publish(ctx context.Context, req PublishRequest) (PublishOutco
 		}
 	}()
 
+	// Re-read after the BUSY claim. A concurrent provision could have changed the route.
+	current, err := s.Store.GetDevice(ctx, dev.ID)
+	if err != nil {
+		return PublishOutcome{}, err
+	}
+	dev = current
+	onboard, err := s.Store.Onboarding(ctx, dev.ID)
+	if err != nil {
+		return PublishOutcome{}, err
+	}
+	if onboard.Managed {
+		if onboard.Stage != "ready" || !onboard.Confirmed {
+			return deferred("Телефон ще не готовий", hardwareRetry)
+		}
+		if _, err := VerifyExit(ctx, dev); err != nil {
+			return deferred("Не підтверджено вихідний IP", hardwareRetry)
+		}
+		if dev.ProfileOverride == "" && onboard.Profile != "" {
+			if onboard.Profile != ModelProfile(root, dev.Model) {
+				return deferred("Перевірте профіль моделі", hardwareRetry)
+			}
+			if matchesProfile(root, onboard.Profile, req.Platform, req.AppPackage) {
+				dev.ProfileOverride = onboard.Profile
+			}
+		}
+	}
 	if err := ensureProxy(ctx, root, adbBin, execFn, dev); err != nil {
 		reason := "Проксі телефону не застосовано: " + err.Error()
 		s.notify(ctx, "device:"+dev.Serial, fmt.Sprintf("PROXY · %s (%s)\n%s", dev.Label, dev.Serial, reason))

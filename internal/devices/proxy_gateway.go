@@ -123,8 +123,26 @@ func BuildSingBoxConfig(root string, cfg config.Config, devices []db.AndroidDevi
 	rules := make([]singBoxRule, 0, len(active))
 	routes := make([]GatewayRoute, 0, len(active))
 
+	// Ports assigned at enrolment must survive sorting, renames and rescans.
+	used := make(map[int]bool)
+	for _, dev := range active {
+		if port := dev.WiFiProxyPort; port != 0 {
+			if used[port] {
+				return GatewayPlan{}, errors.New("повторюється порт sing-box")
+			}
+			used[port] = true
+		}
+	}
+	next := sbCfg.PortBase
 	for idx, dev := range active {
-		port := sbCfg.PortBase + idx
+		port := dev.WiFiProxyPort
+		if port == 0 {
+			for used[next] {
+				next++
+			}
+			port = next
+			next++
+		}
 		if port < 1 || port > 65535 {
 			return GatewayPlan{}, fmt.Errorf("некоректний локальний порт sing-box %d", port)
 		}

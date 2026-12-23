@@ -16,7 +16,9 @@ from pydantic import BaseModel, ConfigDict, Field
 import adb_client
 from adb_client import AdbClient, AdbError, validate_serial
 from flow_runner import HardwarePauseError, dump_ui_calibration, run_publish_flow
+from provision import provision
 from screen import ActionRequiredError
+from warmup import warmup
 
 
 def force_utf8_stdio() -> None:
@@ -27,7 +29,9 @@ def force_utf8_stdio() -> None:
 
 class Payload(BaseModel):
     model_config = ConfigDict(extra="forbid")
-    action: Literal["scan", "health", "dump_ui", "publish", "set_proxy", "clear_proxy"]
+    action: Literal["scan", "health", "dump_ui", "publish", "set_proxy", "clear_proxy", "provision", "warmup"]
+    model: str = ""
+    timezone: str = ""
     serial: str = ""
     host_port: str = ""
     platform: Literal["youtube", "tiktok", "instagram", ""] = ""
@@ -102,6 +106,12 @@ def execute(req: Request, emit, adb: AdbClient | None = None) -> dict:
         bat, temp = client.get_battery_and_temp(p.serial)
         return {"status": "OK", "serial": p.serial, "battery_pct": bat, "temperature_c": temp,
                 "proxy_matches": client.proxy_matches(p.serial, p.host_port) if p.host_port else False}
+
+    if p.action in ("provision", "warmup"):
+        event("Перевірка телефона й локального шлюзу", 5)
+        if p.action == "provision":
+            return provision(client, p, repo_root / "tools" / "apks", event)
+        return warmup(client, p)
 
     if p.action == "dump_ui":
         event("Зняття скріншота та UIAutomator XML", 50)

@@ -319,7 +319,7 @@ func (s *Store) UpdateDeviceMeta(ctx context.Context, id string, upd DeviceMetaU
 		if err := conn.QueryRowContext(ctx, `SELECT status, label FROM android_devices WHERE id = ?`, id).Scan(&curStatus, &curLabel); err != nil {
 			return err
 		}
-		if curStatus == "BUSY" && upd.Status != "" && upd.Status != "BUSY" {
+		if curStatus == "BUSY" {
 			return errors.New("пристрій зараз зайнятий іншою ADB-операцією (BUSY)")
 		}
 		nextStatus := curStatus

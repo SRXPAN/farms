@@ -218,7 +218,7 @@ func printUsage(w io.Writer) {
   reply "comment"    Локальна чернетка
   meta create|status|publish instagram|threads [CONTAINER_ID]
   account login <account_id>
-  devices   scan | list | dump <serial> | screen <serial>
+  devices   scan | list | dump <serial> | screen <serial> | provision | warmup
   publish --due [--dry-run] [--account ID] [--visibility MODE]
   publish   Підтвердження публікації: publish confirm <publication_id> --url <post_url> [--visibility public|unlisted|private]
   approve   Схвалення варіанта в REVIEW_BUFFER: approve <variant_id> [--force]

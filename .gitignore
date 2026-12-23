@@ -12,6 +12,9 @@
 /backups/
 /tools/*
 !/tools/README.md
+!/tools/apks/
+/tools/apks/*
+!/tools/apks/README.md
 /bin/
 *.part
 *.log

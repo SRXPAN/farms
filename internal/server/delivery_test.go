@@ -3,6 +3,8 @@ package server
 import (
 	"context"
 	"encoding/json"
+	"farms/migrations"
+	"io/fs"
 	"strings"
 	"testing"
 	"time"
@@ -15,7 +17,11 @@ func TestReconcileDelivery(t *testing.T) {
 	store := s.opts.Store
 	ctx := context.Background()
 	now := time.Now()
-	for _, key := range []string{"version", "git_commit", "vcs_modified", "0020_geo_roi_allocator.sql"} {
+	files, err := fs.Glob(migrations.FS, "*.sql")
+	if err != nil || len(files) == 0 {
+		t.Fatalf("embedded migrations: %v", err)
+	}
+	for _, key := range []string{"version", "git_commit", "vcs_modified", files[len(files)-1]} {
 		if !strings.Contains(call("GET", "/api/info", nil, 200), key) {
 			t.Fatal(key)
 		}

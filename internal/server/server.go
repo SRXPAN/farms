@@ -49,6 +49,7 @@ type Server struct {
 	feed    *feed
 	run     *runState
 	devExec devices.ExecuteFunc
+	gateway liveGateway
 	storage storageCache
 	mix     mixCache
 
@@ -121,6 +122,7 @@ func (s *Server) routes() error {
 	s.policyRoutes()
 	s.maintenanceRoutes()
 	s.deviceRoutes()
+	s.onboardingRoutes()
 	s.feedRoutes()
 	s.f2Routes()
 	s.replicationRoutes()

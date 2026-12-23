@@ -24,6 +24,10 @@ class AdbError(RuntimeError):
     """Raised when an adb invocation fails or returns invalid output."""
 
 
+class DeviceRestriction(AdbError):
+    """The device refused an operation under its current policy."""
+
+
 @dataclass(frozen=True)
 class CommandResult:
     returncode: int
@@ -139,6 +143,10 @@ class AdbClient:
         cmd.extend(args)
         res = self._run(cmd, timeout)
         if res.returncode != 0:
+            diagnostic = (res.stdout + res.stderr).lower()
+            if any(code in diagnostic for code in (b"securityexception", b"permission denial",
+                                                    b"install_failed_user_restricted")):
+                raise DeviceRestriction("Android обмежив цю операцію")
             raise AdbError(f"adb завершився з кодом {res.returncode}")
         return res
 
@@ -324,8 +332,14 @@ class AdbClient:
         # Never pass the actual setting to logs or to the browser.
         return bool(host_port) and self._shell(serial, "settings", "get", "global", "http_proxy").strip() == host_port
 
+    def restore_tunnel(self, serial: str, host_port: str) -> None:
+        host, port = validate_host_port(host_port).rsplit(":", 1)
+        if host.lower() in ("127.0.0.1", "localhost"):
+            self.exec_text(["reverse", f"tcp:{port}", f"tcp:{port}"], serial, timeout=10)
+
     def set_wifi_proxy(self, serial: str, host_port: str) -> None:
         hp = validate_host_port(host_port)
+        self.restore_tunnel(serial, hp)
         self._shell(serial, "settings", "put", "global", "http_proxy", hp)
 
     def clear_wifi_proxy(self, serial: str) -> None:
