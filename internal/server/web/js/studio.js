@@ -80,6 +80,19 @@
     return FW.section('Канали', posts.length > 1 && picker, content);
   }
 
+  // The checks of the last QC with the numbers behind them; the studio button opens the thresholds.
+  function quality(v) {
+    const report = FW.json(v.qc_report, {}) || {};
+    const checks = report.checks || [];
+    if (!checks.length) return null;
+    const m = report.measure || {};
+    const facts = [report.duration_sec > 0 && FW.duration(report.duration_sec), m.lufs != null && FW.num(m.lufs) + ' LUFS',
+      report.checked_at && FW.when(report.checked_at)].filter(Boolean).join(' · ');
+    return FW.section(box('split', el('h3', {}, 'Якість'), btn('Студія', () => FW.openNodeStudio({ type: 'qc', brand: v.brand_id || '' }), 'quality', 'small')),
+      box('qc-chips', checks.map(c => el('span', { class: 'qc-chip', 'data-ok': String(Boolean(c.ok)), title: FW.human(c.detail) || null },
+        FW.icon(c.ok ? 'check' : 'alert', 12), FW.QC_NAMES?.[c.name] || FW.human(c.name)))), facts && small(facts));
+  }
+
   async function buildStudioContent(state) {
     const seq = ++state.seq;
     const [variants, pubs] = await Promise.all([
@@ -123,9 +136,11 @@
     return box('studio-grid', box('studio-player', playerNode), box('stack',
       row(el('h2', {}, FW.videoName(v)), !posts.length && badge(FW.videoState(v))),
       small([v.brand_name, v.duration_sec > 0 && FW.duration(v.duration_sec)].filter(Boolean).join(' · ')),
+      FW.stageStrip(v, posts),
       problem && callout(problem, 'bad'),
       actions.length > 0 && row(actions),
       posts.length > 0 && channels(state, posts),
+      quality(v),
       caption && FW.section(box('split', el('h3', {}, 'Підпис'), FW.ib('Скопіювати підпис', 'copy', () => FW.copy(caption), 'small')), box('studio-copy', caption)),
       v.resolved_offer_url && FW.section('Посилання', row(link(v.resolved_offer_url, new URL(v.resolved_offer_url).hostname), FW.ib('Скопіювати посилання', 'copy', () => FW.copy(v.resolved_offer_url), 'small'))),
       cues && FW.section('Субтитри', cues),

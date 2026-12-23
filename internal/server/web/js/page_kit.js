@@ -1,0 +1,107 @@
+'use strict';
+// Shared parts of the page modes: cards, number tiles, segmented filters and the stage strip
+// of one video, whose steps open the same Node Studios as the canvas.
+(() => {
+  const { el, box, icon } = FW;
+
+  // A card with an optional heading row: icon, title, note and actions on the right.
+  FW.panel = (head, ...content) => {
+    const card = box('pg-panel', content);
+    if (head) card.prepend(FW.panelHead(head));
+    return card;
+  };
+  FW.panelHead = ({ title, glyph, note, actions = [] }) => box('pg-head',
+    glyph && box('pg-glyph', icon(glyph, 16)), el('h2', {}, title), note && el('small', {}, note),
+    box('pg-actions', actions.filter(Boolean)));
+
+  // A number tile. Keeps the .stat contract: the label, then the value in <strong>.
+  FW.kpi = (label, value, { note, glyph, tone } = {}) => el('div', { class: 'stat kpi', 'data-tone': tone || null },
+    glyph && box('kpi-glyph', icon(glyph, 16)), el('small', {}, label), el('strong', {}, value), note && el('small', { class: 'kpi-note' }, note));
+  FW.kpis = (...tiles) => box('pg-kpis', tiles.flat().filter(Boolean));
+
+  // Segmented filter: [{ key, label, count }], disabled when empty, like the module filter of System.
+  FW.segments = (choices, selected, onPick, label = 'Фільтр') => {
+    const host = el('div', { class: 'module-filters pg-seg', role: 'group', 'aria-label': label });
+    const mark = key => [...host.children].forEach(b => b.setAttribute('aria-pressed', String(b.dataset.key === key)));
+    for (const c of choices) {
+      host.append(el('button', { type: 'button', 'data-key': c.key, disabled: !c.count && c.key !== selected,
+        onclick: () => { mark(c.key); onPick(c.key); } }, c.label, el('span', {}, FW.num(c.count))));
+    }
+    mark(selected);
+    return host;
+  };
+
+  // ---------- stages of one video ----------
+  const TOPIC = [['script', 'Сценарій', 'script'], ['voice', 'Озвучка', 'mic'], ['render', 'Монтаж', 'film'], ['qc', 'Якість', 'quality'], ['publish', 'Канали', 'send']];
+  const DONOR = [['sources', 'Кліп', 'grid'], ['render', 'Монтаж', 'film'], ['qc', 'Якість', 'quality'], ['publish', 'Канали', 'send']];
+  const BUSY = new Set(['MUTATING', 'RENDERING', 'VALIDATING']);
+  const STOPPED = new Set(['FAILED', 'QUARANTINE', 'NEEDS_HUMAN']);
+  const POST_BAD = new Set(['ACTION_REQUIRED', 'FAILED', 'NEEDS_HUMAN', 'QUARANTINE']);
+  const POST_LIVE = new Set(['PUBLISHED', 'DRAFT_UPLOADED']);
+  const POST_QUEUED = new Set(['SCHEDULED', 'EXPORTED', 'PUBLISHING']);
+  const HINT = { done: 'Готово', active: 'Триває', wait: 'Чекає', bad: 'Проблема', idle: '' };
+
+  // How many steps a video has passed, read only from its own fields.
+  function passed(v, posts, topic) {
+    const manifest = FW.json(v.render_manifest, {}) || {};
+    const scripted = !v.storyboard_hold && !['PENDING', 'MUTATING'].includes(v.status) && (topic ? Boolean(v.script_json) : true);
+    if (!scripted) return 0;
+    let n = 1;
+    if (topic) {
+      if (manifest.voice || v.has_video) n = 2; else return n;
+    }
+    if (!v.has_video) return n;
+    n += 1;
+    if (v.qc_status !== 'PASSED') return n;
+    n += 1;
+    return posts.some(p => POST_LIVE.has(p.status)) ? n + 1 : n;
+  }
+
+  FW.videoStages = (v, posts = []) => {
+    const topic = v.recipe_id !== 'long_talking_basic';
+    const steps = topic ? TOPIC : DONOR;
+    const done = Math.min(passed(v, posts, topic), steps.length);
+    const current = steps[done]?.[0];
+    let state = 'idle';
+    if (current === 'publish') {
+      state = posts.some(p => POST_BAD.has(p.status)) ? 'bad' : posts.some(p => POST_QUEUED.has(p.status)) ? 'active' : 'wait';
+    } else if (current) {
+      state = STOPPED.has(v.status) || (current === 'qc' && v.qc_status === 'FAILED') ? 'bad'
+        : BUSY.has(v.status) || v.storyboard_hold ? 'active' : 'wait';
+    }
+    return steps.map(([key, label, glyph], i) => ({ key, label, glyph, state: i < done ? 'done' : i === done ? state : 'idle' }));
+  };
+
+  // Each step opens its studio for the brand of the video; the channel step opens the first channel.
+  function openStep(v, posts, key) {
+    if (key === 'publish') {
+      const account = posts[0]?.account_id;
+      return account ? FW.openNodeStudio({ type: 'channel', id: account }) : FW.toast('Відео ще не має каналу');
+    }
+    FW.openNodeStudio({ type: key, brand: v.brand_id || '' });
+  }
+
+  FW.stageStrip = (v, posts = []) => box('stage-strip', FW.videoStages(v, posts).map(s => el('button', {
+    type: 'button', class: 'stage-step', 'data-state': s.state, 'data-step': s.key,
+    title: [s.label, HINT[s.state]].filter(Boolean).join(' · '), onclick: () => openStep(v, posts, s.key)
+  }, box('stage-dot', icon(s.state === 'done' ? 'check' : s.state === 'bad' ? 'alert' : s.glyph, 14)), el('span', {}, s.label))));
+
+  // The thin progress line under a gallery thumbnail: one segment per step.
+  FW.stageBar = (v, posts = []) => {
+    const stages = FW.videoStages(v, posts);
+    const now = stages.find(s => s.state !== 'done') || stages[stages.length - 1];
+    return el('span', { class: 'stage-bar', role: 'img', 'aria-label': now.label + (HINT[now.state] ? ' · ' + HINT[now.state] : '') },
+      stages.map(s => el('i', { 'data-state': s.state })));
+  };
+
+  // Gallery groups in the words of the operator, not the states of the database.
+  FW.videoGroup = (v, posts = []) => {
+    if (STOPPED.has(v.status) || v.qc_status === 'FAILED' || posts.some(p => POST_BAD.has(p.status))) return 'problem';
+    if (posts.some(p => POST_LIVE.has(p.status))) return 'live';
+    if (posts.some(p => POST_QUEUED.has(p.status))) return 'queued';
+    if (v.status === 'REVIEW_BUFFER') return 'review';
+    if (v.status === 'READY') return 'ready';
+    return 'work';
+  };
+  FW.VIDEO_GROUPS = [['', 'Усі'], ['review', 'Перевірка'], ['ready', 'Готові'], ['queued', 'У розкладі'], ['live', 'Опубліковані'], ['work', 'У роботі'], ['problem', 'Проблеми']];
+})();

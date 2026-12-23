@@ -4,7 +4,7 @@
 (() => {
   const { el, box, icon } = FW;
   const K = FW.studioKit;
-  const NAMES = { file: 'Файл', resolution: 'Кадр', duration: 'Тривалість', audio: 'Звук', opening: 'Старт', freeze: 'Зависання',
+  const NAMES = FW.QC_NAMES = { file: 'Файл', resolution: 'Кадр', duration: 'Тривалість', audio: 'Звук', opening: 'Старт', freeze: 'Зависання',
     picture: 'Чорний екран', sync: 'Синхронізація', tail: 'Фінал', subtitles: 'Субтитри' };
   const PASSED = ['Придатне', 'ok'], FAILED = ['Брак', 'bad'];
   const verdict = status => ({ PASSED, FAILED })[status] || ['Не перевірено', ''];

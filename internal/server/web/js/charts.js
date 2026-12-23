@@ -133,6 +133,6 @@
 
     mode.addEventListener('change', draw);
     draw();
-    return FW.section(box('split', el('h3', {}, 'Розподіл'), mode), list);
+    return FW.panel({ title: 'Розподіл', glyph: 'layers', actions: [mode] }, list);
   };
 })();

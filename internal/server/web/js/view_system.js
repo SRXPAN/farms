@@ -252,25 +252,25 @@
     if (!m) return FW.empty('Стан служб недоступний', btn('Оновити', FW.refresh, 'refresh'));
     const free = m.free_gb, total = m.total_gb;
     const next = D['zero-touch']?.next_digest;
-    const head = (title, end) => box('split', el('h3', {}, title), end);
+    const head = (title, glyph, end) => FW.panelHead({ title, glyph, actions: [end] });
     const dot = on => el('i', { class: 'dot' + (on ? ' ok' : '') });
     return box('system-service',
-      FW.section(head('Диск', btn('Очистити', FW.clean)),
+      FW.section(head('Диск', 'folder', btn('Очистити', FW.clean)),
         el('progress', { class: m.blocked ? 'bad' : free < m.min_free_gb * 1.5 ? 'warn' : 'ok', max: 100, value: total ? 100 * free / total : 0, 'aria-label': 'Вільне місце' }),
         small(`Вільно ${num(free)} з ${num(total)} ГБ, поріг ${num(m.min_free_gb)} ГБ`)),
-      FW.section(head('Бекапи', btn('Створити бекап', FW.backup)),
+      FW.section(head('Бекапи', 'download', btn('Створити бекап', FW.backup)),
         m.backups?.length ? FW.lines(m.backups.map(b => FW.line(null, FW.when(b.at), null, small(bytes(b.bytes))))) : FW.none()),
-      FW.section('Служби', FW.lines(
+      FW.section(head('Служби', 'settings'), FW.lines(
         FW.line(dot(m.watchdog?.active), 'Watchdog', null, small(m.watchdog?.active ? 'Працює · ' + FW.when(m.watchdog.last_ok_utc) : 'Вимкнено')),
         FW.line(dot(m.singbox?.running), 'sing-box', null, small(m.singbox?.running ? m.singbox.routes + ' маршр.' : 'Вимкнено')))),
-      FW.section(head('Telegram', FW.badge(m.telegram || 'вимкнено')), next && small('Звіт ' + FW.when(next))));
+      FW.section(head('Telegram', 'send', FW.badge(m.telegram || 'вимкнено')), next && small('Звіт ' + FW.when(next))));
   }
 
   FW.views.system = async sub => {
     const nav = FW.subnav('system', sub, [['', 'Діагностика'], ['maintenance', 'Обслуговування'], ['logs', 'Журнал']]);
     if (sub === 'logs') {
       const { filters, list } = FW.eventList();
-      return { nav, tools: filters, body: list };
+      return { nav, tools: filters, body: FW.panel({ title: 'Події', glyph: 'flow' }, list) };
     }
     const service = sub === 'maintenance';
     const [m, storage] = await Promise.all([

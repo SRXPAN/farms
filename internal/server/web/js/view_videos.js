@@ -1,8 +1,8 @@
 'use strict';
 // Videos mode: the gallery. The calendar lives in calendar.js.
 (() => {
-  const { el, box, btn, badge, icon, small, data: D } = FW;
-  const filter = { q: '', status: '' };
+  const { el, box, btn, badge, icon, data: D } = FW;
+  const filter = { q: '', group: '' };
   FW.newest = (variants = []) => [...variants].sort((a, b) => String(b.created_at || '').localeCompare(String(a.created_at || '')) || String(a.id).localeCompare(String(b.id)));
   FW.videoName = v => {
     const sc = FW.json(v?.script_json, {});
@@ -18,7 +18,9 @@
     const failed = v.qc_status === 'FAILED';
     return el('button', { type: 'button', class: 'video-card', 'data-video': v.id, onclick: () => FW.studio(v.id, posts[0]?.id || v.publication_id) },
       box('thumb', FW.preview(v, title), v.duration_sec > 0 && el('span', { class: 'thumb-duration' }, FW.duration(v.duration_sec))),
+      FW.stageBar(v, posts),
       el('strong', { class: 'ellipsis', title }, title),
+      !FW.brand && v.brand_name && el('small', { class: 'ellipsis video-brand' }, v.brand_name),
       box('split', failed ? FW.badge('QC_FAILED', null, { title: FW.qcReasons(v).join(' · ') }) : badge(FW.videoState(v, posts)),
         box('video-marks', v.cta_applied && el('span', { title: 'Посилання заклику', 'data-mark': 'cta' }, icon('chain', 14)), [...new Set(posts.map(p => p.platform))].map(p => icon(p, 14)))));
   }
@@ -45,22 +47,20 @@
     await FW.load('variants publications brands accounts');
     const list = FW.newest((D.variants || []).filter(v => FW.inBrand(v.brand_id)));
     const deliveries = FW.deliveries(D.publications);
-    const grid = box('video-grid'), count = small();
-    const matches = v => {
-      const posts = deliveries.get(v.id) || [];
-      if (filter.status && FW.videoState(v, posts) !== filter.status && !posts.some(p => p.status === filter.status)) return false;
-      return !filter.q || [FW.videoName(v), v.brand_name, v.script_json].join(' ').toLowerCase().includes(filter.q);
-    };
+    const grid = box('video-grid');
+    const groupOf = new Map(list.map(v => [v.id, FW.videoGroup(v, deliveries.get(v.id) || [])]));
+    const counts = FW.VIDEO_GROUPS.map(([key, label]) => ({ key, label, count: key ? list.filter(v => groupOf.get(v.id) === key).length : list.length }));
+    if (filter.group && !counts.find(c => c.key === filter.group)?.count) filter.group = '';
+    const matches = v => (!filter.group || groupOf.get(v.id) === filter.group) &&
+      (!filter.q || [FW.videoName(v), v.brand_name, v.script_json].join(' ').toLowerCase().includes(filter.q));
     const draw = () => {
       const items = list.filter(matches);
-      count.textContent = items.length === list.length ? String(list.length) : items.length + ' / ' + list.length;
       grid.replaceChildren(...items.map(v => card(v, deliveries.get(v.id))));
       if (!items.length) grid.replaceChildren(FW.empty(list.length ? 'Нічого не знайдено' : 'Відео ще немає'));
     };
     const search = FW.search('Пошук', value => { filter.q = value.trim().toLowerCase(); draw(); }, filter.q);
-    const status = FW.select(null, [['', 'Усі статуси'], 'REVIEW_BUFFER', 'READY', 'storyboard_hold', 'MUTATED', 'PENDING', 'SCHEDULED', 'EXPORTED', 'PUBLISHED', 'ACTION_REQUIRED', 'FAILED', 'CANCELLED'],
-      filter.status, { 'aria-label': 'Статус', onchange: e => { filter.status = e.target.value; draw(); } });
+    const groups = FW.segments(counts, filter.group, key => { filter.group = key; draw(); }, 'Стан відео');
     draw();
-    return { nav, tools: [count, search, status, btn('Запланувати готові', FW.exportAll, 'calendar')], body: grid };
+    return { nav, tools: [search, btn('Запланувати готові', FW.exportAll, 'calendar')], body: box('pg-stack', groups, grid) };
   };
 })();

@@ -1,6 +1,6 @@
 'use strict';
 (() => {
-  const { el, box, small, btn, num, date, send, stat } = FW;
+  const { el, box, small, btn, num, date, send } = FW;
 
   const usd = (n, divisor = 100) => n == null ? '—' :
     (Number(n) / divisor).toLocaleString('uk-UA', {
@@ -63,15 +63,19 @@
       a.rpm_usd == null ? '—' : usd(Math.round(a.rpm_usd * 100)),
       a.proxy_cents == null || a.fixed_cents == null ? '—' : usd(a.proxy_cents + a.fixed_cents), usd(a.api_micro, 1e6), usd(a.profit_micro, 1e6), a.roi == null ? '—' : num(a.roi) + '%',
       box('table-actions', btn('Витрати', () => costsForm(a, report.month, reload), null, 'small'), btn('Виплата', () => payoutForm(a, report.month, reload), null, 'small'))]);
-    const body = box('stack sections', ...[
-      box('stats', stat('Дохід', FW.money(income)), stat('Витрати', FW.money(cost)), stat('Прибуток', FW.money(profit)), stat('ШІ', usd(report.api_micro, 1e6))),
-      pending > 0 && FW.detail('Очікують підтвердження · ' + usd(pending),
-        FW.lines(accounts.filter(a => a.pending_cents > 0).map(a => FW.line(null, a.handle, usd(a.pending_cents))))),
-      report.stale > 0 && small('Дані трекера неповні'),
-      rows.length ? FW.table(['Канал', 'Відео', 'Кліки', 'Конверсії', 'Дохід', 'RPM', 'Витрати', 'ШІ', 'Прибуток', 'ROI', ''], rows) : FW.empty('Каналів ще немає'),
-      report.unknown > 0 && FW.detail('Виклики без ціни · ' + num(report.unknown), FW.lines((report.unpriced || []).map(u =>
-        FW.line(null, u.model, date(u.at), btn('Вказати', () => settleForm(u, report.month, reload), null, 'small'))))),
-      report.last_sync && small('Трекер: ' + FW.when(report.last_sync))].filter(Boolean));
+    const tone = v => v == null ? null : v < 0 ? 'bad' : 'emerald';
+    const body = box('pg-stack', ...[
+      FW.kpis(FW.kpi('Дохід', FW.money(income), { glyph: 'chart', tone: 'emerald', note: pending > 0 && 'Очікують: ' + usd(pending) }),
+        FW.kpi('Витрати', FW.money(cost), { glyph: 'minus', tone: 'gold' }), FW.kpi('Прибуток', FW.money(profit), { glyph: 'bolt', tone: tone(profit) }),
+        FW.kpi('ШІ', usd(report.api_micro, 1e6), { glyph: 'layers', tone: 'violet', note: report.unknown > 0 && 'Без ціни: ' + num(report.unknown) })),
+      report.stale > 0 && FW.callout('Дані трекера неповні', 'warn'),
+      FW.panel({ title: 'Канали', glyph: 'channels', note: report.last_sync && 'Трекер: ' + FW.when(report.last_sync) },
+        rows.length ? FW.table(['Канал', 'Відео', 'Кліки', 'Конверсії', 'Дохід', 'RPM', 'Витрати', 'ШІ', 'Прибуток', 'ROI', ''], rows) : FW.empty('Каналів ще немає')),
+      (pending > 0 || report.unknown > 0) && box('pg-pair even', ...[
+        pending > 0 && FW.panel({ title: 'Очікують підтвердження', glyph: 'calendar', note: usd(pending) },
+          FW.lines(accounts.filter(a => a.pending_cents > 0).map(a => FW.line(null, a.handle, usd(a.pending_cents))))),
+        report.unknown > 0 && FW.panel({ title: 'Виклики без ціни', glyph: 'alert', note: num(report.unknown) }, FW.lines((report.unpriced || []).map(u =>
+          FW.line(null, u.model, date(u.at), btn('Вказати', () => settleForm(u, report.month, reload), null, 'small')))))].filter(Boolean))].filter(Boolean));
     body.id = 'economics';
     return { tools: [picker], body };
   };
