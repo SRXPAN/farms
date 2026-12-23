@@ -33,7 +33,7 @@ func checkBinaries(ctx context.Context, deps Deps, layout toolchain.Layout) []Ch
 		checks = append(checks, probeBinary(ctx, deps, layout, spec))
 	}
 
-	checks = append(checks, checkFonts(layout))
+	checks = append(checks, checkYtRuntime(ctx, deps), checkFonts(layout))
 	if deps.ProbeBrowser != nil {
 		detail, err := deps.ProbeBrowser(ctx)
 		c := Check{Name: "camoufox", Status: StatusOK, Required: true, Detail: detail}

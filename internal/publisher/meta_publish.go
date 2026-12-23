@@ -54,6 +54,13 @@ func (s Service) publishMeta(ctx context.Context, a db.PublisherAccount, p db.Pu
 		return "", err
 	}
 
+	if exists && mc.Status != "IN_PROGRESS" {
+		reason := "Перервано відправку Meta. Перевірте результат вручну"
+		if err := s.Store.FinishMetaPublication(ctx, p.ID, "", mc.Status, "ACTION_REQUIRED", reason, now); err != nil {
+			return "", err
+		}
+		return "", errors.New(reason)
+	}
 	if !exists {
 		videoURL, err := s.metaVideoURL(p)
 		if err != nil {
@@ -92,6 +99,9 @@ func (s Service) publishMeta(ctx context.Context, a db.PublisherAccount, p db.Pu
 		s.notify(ctx, "posted:"+p.ID, "PUBLISHED · Meta · "+a.ID+" · "+p.ID)
 		return "PUBLISHED", nil
 	case "FINISHED":
+		if err := s.Store.BeginMetaSubmit(ctx, p.ID, mc.ContainerID, now); err != nil {
+			return "", err
+		}
 		mediaID, err := client.Publish(ctx, mc.ContainerID)
 		if err != nil {
 			_ = s.Store.FinishMetaPublication(context.WithoutCancel(ctx), p.ID, "", "ERROR", "ACTION_REQUIRED", "Meta Publish: "+err.Error(), now)

@@ -3,6 +3,7 @@ from __future__ import annotations
 import json
 import os
 import shlex
+import shutil
 import subprocess
 import sys
 from datetime import UTC, datetime
@@ -99,14 +100,15 @@ def resolve_pot_url(payload: dict[str, Any] | None = None) -> str:
 
 
 def _exec_ytdlp(args: list[str], proxy: str = "") -> subprocess.CompletedProcess[str]:
+    runtime = ["--js-runtimes", "node"] if shutil.which("node") else []
     # yt-dlp consumes --config-locations - from stdin. Never put credentials in argv.
     if proxy:
         if any(ch in proxy for ch in "\r\n\x00") or not proxy.startswith(("http://", "https://", "socks5://")):
             raise ValueError("invalid proxy")
-        cmd = ["yt-dlp", "--config-locations", "-", "--ignore-config", "--no-playlist", *args]
+        cmd = ["yt-dlp", "--config-locations", "-", "--ignore-config", "--no-playlist", *runtime, *args]
         return subprocess.run(cmd, input=f"--proxy {shlex.quote(proxy)}\n", env=direct_env(), capture_output=True,
                               text=True, encoding="utf-8", errors="replace", check=False)
-    cmd = ["yt-dlp", "--proxy", "", "--no-playlist", *args]
+    cmd = ["yt-dlp", "--ignore-config", "--proxy", "", "--no-playlist", *runtime, *args]
     return subprocess.run(cmd, env=direct_env(), capture_output=True, text=True, check=False)
 
 

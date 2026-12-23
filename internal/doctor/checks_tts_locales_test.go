@@ -92,7 +92,7 @@ func TestDoctorLocaleMatrixSkipsOnlyOptionalMissingModels(t *testing.T) {
 func TestPiperOnlyProbesCompleteModels(t *testing.T) {
 	root := t.TempDir()
 	modelStub(t, root, "piper", "de_DE-thorsten-medium.onnx", []byte("stub"))
-	modelStub(t, root, "piper", "en_GB-alan-medium.onnx", nil)
+	modelStub(t, root, "piper", "en_GB-cori-medium.onnx", nil)
 	for _, ext := range []string{".onnx", ".onnx.json"} {
 		modelStub(t, root, "piper", "fr_FR-siwis-medium"+ext, []byte("stub"))
 	}

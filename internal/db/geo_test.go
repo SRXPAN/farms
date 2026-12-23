@@ -99,8 +99,8 @@ func TestGeoRealSignalsAtYearBoundary(t *testing.T) {
 	execSeed(t, s, `INSERT INTO publication_metrics(publication_id,views,collected_at) VALUES
  ('pub_uk',72,?),('pub_uk',200,?),('pub_uk',900,?)`, FormatTime(now.Add(-72*time.Hour)), ts, FormatTime(now.Add(time.Hour)))
 	execSeed(t, s, `INSERT INTO tracker_events VALUES
- ('shop',1,'link','click','c','c',0,?1),('shop',2,'link','conversion','c','r1',380,?1),
- ('shop',3,'link','conversion','c','r2',100,?1),('shop',4,'link','refund','c','r2',100,?1)`, ts)
+ ('shop',1,'link','click','c','c',0,?1,'approved'),('shop',2,'link','conversion','c','r1',380,?1,'approved'),
+ ('shop',3,'link','conversion','c','r2',100,?1,'paid'),('shop',4,'link','refund','c','r2',100,?1,'refund')`, ts)
 	execSeed(t, s, `INSERT INTO tracker_cursor VALUES('shop',4,?,0)`, ts)
 	execSeed(t, s, `INSERT INTO platform_revenue VALUES('acct_uk','a','2026-12',3100),('acct_uk','b','2027-01',6200)`)
 	execSeed(t, s, `INSERT INTO account_rates VALUES('acct_uk','2026-11',310,999),('acct_uk','2027-01',620,999)`)

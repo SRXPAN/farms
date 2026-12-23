@@ -5,7 +5,10 @@ from pathlib import Path
 
 from playwright.sync_api import expect
 from workbench_dom import assert_hygiene, assert_layout
-from workbench_farm import database
+from workbench_farm import BASE, database
+
+# The System view names the schema the build migrated to: always the newest file.
+LATEST_MIGRATION = max(p.name for p in (BASE / "migrations").glob("*.sql"))
 
 MODES = {
     "canvas": [""],
@@ -53,7 +56,7 @@ def check_modes(page, root: Path) -> None:
             open_mode(page, mode, sub)
             label = f"{mode}/{sub}"
             if label == "system/":
-                expect(page.locator("#view-system")).to_contain_text("0020_geo_roi_allocator.sql")
+                expect(page.locator("#view-system")).to_contain_text(LATEST_MIGRATION)
                 expect(page.locator("#view-system .check-row").first).to_be_visible()
                 expect(page.locator("#view-system .storage-bar")).to_be_visible()
                 expect(page.locator("#view-system .core-tile")).to_have_count(4)

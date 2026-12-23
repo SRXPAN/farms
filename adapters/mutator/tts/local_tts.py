@@ -17,7 +17,7 @@ from text_clean import spoken_tokens
 
 PIPER_VOICE_RE = re.compile(r"[a-z]{2}_[A-Z]{2}-[a-zA-Z0-9_-]+")
 LOCAL_VOICES = {
-    "en-gb": "en_GB-alan-medium",
+    "en-gb": "en_GB-cori-medium",
     "fr": "fr_FR-siwis-medium",
     "de": "de_DE-thorsten-medium",
     "pl": "pl_PL-darkman-medium",
@@ -35,6 +35,8 @@ TEMPO_PASSES = 4
 def model_path(models_dir: Path, language: str, override: str = "") -> Path:
     lang = lang_key(language)
     name = override or LOCAL_VOICES.get(lang)
+    if override.lower().startswith("en_gb-alan-"):
+        raise ValueError("Alan не має комерційної ліцензії. Оберіть Cori або Kokoro")
     if override and (not PIPER_VOICE_RE.fullmatch(override) or lang_key(override) != lang):
         raise FileNotFoundError("невідповідна мова моделі Piper")
     if not name:

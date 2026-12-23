@@ -30,7 +30,7 @@ type PassOptions struct {
 	Config    config.Config
 	Store     *db.Store
 	LockPath  string
-	StageLock bool // true in scheduler: use independent stage_produce lease instead of global factory.lock
+	StageLock bool // scheduler has no manual factory.lock. All producers share stage_produce.lock.
 	DryRun    bool
 	Logger    *slog.Logger
 }
@@ -52,19 +52,25 @@ func RunPass(ctx context.Context, o PassOptions) (RunSummary, error) {
 // share it, so they can never process jobs concurrently with each other or with `factory run`.
 func withLockedEngine(ctx context.Context, o PassOptions, fn func(eng *Engine, bootID string) error) error {
 	o.Root = absRoot(o.Root)
-	var releaseLock func() error
-	if o.StageLock {
-		lease, err := o.Store.AcquireStageLease(ctx, o.LockPath, db.StageProduce, 2*time.Minute)
-		if err != nil {
-			return fmt.Errorf("stage produce зайнятий: %w", err)
-		}
-		releaseLock = lease.Release
-	} else {
+	if !o.StageLock {
 		lock, err := db.AcquireDaemonLock(o.LockPath)
 		if err != nil {
 			return fmt.Errorf("factory.lock зайнятий (інший run/ui вже працює): %w", err)
 		}
-		releaseLock = lock.Release
+		defer lock.Release()
+	}
+	if o.DryRun {
+		lock, err := db.AcquireDaemonLock(db.StageLockPath(o.LockPath, db.StageProduce))
+		if err != nil {
+			return err
+		}
+		defer lock.Release()
+	} else {
+		lease, err := o.Store.AcquireStageLease(ctx, o.LockPath, db.StageProduce, 2*time.Minute)
+		if err != nil {
+			return fmt.Errorf("stage produce зайнятий: %w", err)
+		}
+		defer lease.Release()
 	}
 	if o.Bot == nil {
 		o.Bot = telegram.FromConfig(o.Config)
@@ -72,7 +78,6 @@ func withLockedEngine(ctx context.Context, o PassOptions, fn func(eng *Engine, b
 	if !o.DryRun && o.Bot != nil {
 		defer o.Bot.Changes(ctx, o.Store, time.Now())
 	}
-	defer func() { _ = releaseLock() }()
 	if !o.DryRun {
 		if err := diskguard.EnsureLocked(ctx, o.Store, o.Root, o.Config); err != nil {
 			o.Bot.Notify(ctx, "disk", "Disk Guard: запуск заблоковано. Перевірте диск.", "")
@@ -81,8 +86,10 @@ func withLockedEngine(ctx context.Context, o PassOptions, fn func(eng *Engine, b
 	}
 
 	bootID := fmt.Sprintf("run-%d-%d", os.Getpid(), time.Now().UnixNano())
-	if _, err := recoverLocked(ctx, o, bootID); err != nil {
-		return fmt.Errorf("відновлення перерваних задач: %w", err)
+	if !o.DryRun {
+		if err := o.Store.RecoverProduction(ctx, bootID, time.Now()); err != nil {
+			return fmt.Errorf("відновлення перерваних задач: %w", err)
+		}
 	}
 	eng, bus, err := BuildEngine(ctx, o.Root, o.Config, o.Store, o.Logger)
 	if err != nil {
@@ -94,6 +101,9 @@ func withLockedEngine(ctx context.Context, o PassOptions, fn func(eng *Engine, b
 		eng.alert(ctx, "budget", "LLM бюджет вичерпано · "+msg)
 	}
 	err = fn(eng, bootID)
+	if o.DryRun {
+		return err
+	}
 	_ = o.Store.CheckpointPassive(ctx)
 	if err != nil {
 		return err
@@ -107,13 +117,21 @@ func withLockedEngine(ctx context.Context, o PassOptions, fn func(eng *Engine, b
 // RecoverStartup returns work interrupted by a power loss or reboot to its last checkpoint before
 // the first job starts. A busy factory.lock means that another process is alive and still working.
 func RecoverStartup(ctx context.Context, o PassOptions) (db.StartupReport, error) {
-	lock, err := db.AcquireDaemonLock(o.LockPath)
-	if errors.Is(err, db.ErrDaemonAlreadyRunning) {
+	if o.DryRun {
 		return db.StartupReport{}, nil
-	} else if err != nil {
-		return db.StartupReport{}, err
 	}
-	defer lock.Release()
+	// The boot ID identifies a pass, not a dead owner. Only OS locks prove no stage is live.
+	for _, path := range []string{o.LockPath, db.StageLockPath(o.LockPath, db.StageProduce),
+		db.StageLockPath(o.LockPath, db.StagePublish), db.StageLockPath(o.LockPath, db.StageCollect)} {
+		lock, err := db.AcquireDaemonLock(path)
+		if errors.Is(err, db.ErrDaemonAlreadyRunning) {
+			return db.StartupReport{}, nil
+		}
+		if err != nil {
+			return db.StartupReport{}, err
+		}
+		defer lock.Release()
+	}
 	root := absRoot(o.Root)
 	return recoverLocked(ctx, o, fmt.Sprintf("start-%d-%d", os.Getpid(), time.Now().UnixNano()),
 		filepath.Join(root, "temp"), filepath.Join(root, "data", "cache"))

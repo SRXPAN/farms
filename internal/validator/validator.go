@@ -65,6 +65,12 @@ var (
 // Probe measures a finished video. An error means the tools could not run at all (missing binary,
 // cancelled context), so nothing is known about the file and the check may be repeated.
 func Probe(ctx context.Context, run RunFunc, path string) (Media, error) {
+	return ProbeWithFreeze(ctx, run, path, 1)
+}
+
+// ProbeWithFreeze measures black intervals down to one frame and lets FFmpeg
+// handle even a freeze that continues through the last frame.
+func ProbeWithFreeze(ctx context.Context, run RunFunc, path string, freezeSec float64) (Media, error) {
 	var m Media
 	info, err := os.Stat(strings.TrimSpace(path))
 	if err != nil || !info.Mode().IsRegular() {
@@ -86,9 +92,9 @@ func Probe(ctx context.Context, run RunFunc, path string) (Media, error) {
 		return m, nil
 	}
 	// Decode both streams completely: a truncated or corrupt file fails here, not in the app.
-	args := []string{"-hide_banner", "-nostats", "-xerror", "-i", path, "-map", "0:v:0", "-vf", "blackdetect=d=0.25,freezedetect=n=-50dB:d=1"}
+	args := []string{"-hide_banner", "-nostats", "-xerror", "-i", path, "-map", "0:v:0", "-vf", "blackdetect=d=0.01,freezedetect=n=-50dB:d=" + strconv.FormatFloat(freezeSec, 'f', -1, 64)}
 	if m.HasAudio {
-		args = append(args, "-map", "0:a:0", "-af", "volumedetect,ebur128=framelog=quiet")
+		args = append(args, "-map", "0:a:0", "-af", "volumedetect,ebur128=framelog=verbose")
 	}
 	out, err = run(ctx, "ffmpeg", append(args, "-f", "null", "-")...)
 	if broken, err := rejected(ctx, err); err != nil {
@@ -101,7 +107,7 @@ func Probe(ctx context.Context, run RunFunc, path string) (Media, error) {
 	for _, hit := range openingRe.FindAllStringSubmatch(out, -1) {
 		start, _ := strconv.ParseFloat(hit[1], 64)
 		length, _ := strconv.ParseFloat(hit[3], 64)
-		if start < 2 {
+		if start <= 0.04 {
 			m.OpeningBlackSec += length
 		}
 	}
@@ -129,11 +135,12 @@ func rejected(ctx context.Context, err error) (bool, error) {
 }
 
 func level(re *regexp.Regexp, out string) *float64 {
-	hit := re.FindStringSubmatch(out)
-	if hit == nil {
+	hits := re.FindAllStringSubmatch(out, -1)
+	if len(hits) == 0 {
 		return nil
 	}
-	db, err := strconv.ParseFloat(hit[1], 64)
+	// The integrated EBU R128 summary follows any running frame readings.
+	db, err := strconv.ParseFloat(hits[len(hits)-1][1], 64)
 	if err != nil {
 		return nil
 	}

@@ -174,8 +174,9 @@ def check_errors_visible(page) -> None:
 def check_inspectors(page, root: Path) -> None:
     for key in page.locator(".node:not(.ghost)").evaluate_all("list => list.map(n => n.dataset.node)"):
         panel = open_node(page, key)
-        page.wait_for_timeout(200)
-        assert panel.bounding_box()["width"] == 420, key
+        # The panel slides in. Its box is fractional until the transition ends.
+        panel.evaluate("p => Promise.all(p.getAnimations().map(a => a.finished.catch(() => null)))")
+        assert round(panel.bounding_box()["width"]) == 420, key
         assert panel.locator(".inspector-body > *").count(), (key, "empty panel")
         expect(node(page, key)).to_have_class(re.compile("selected"))
         assert_layout(page, key)

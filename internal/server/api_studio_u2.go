@@ -18,6 +18,7 @@ import (
 
 	"farms/internal/db"
 	"farms/internal/models"
+	"farms/internal/pipeline"
 	"farms/internal/toolchain"
 )
 
@@ -234,7 +235,8 @@ func (s *Server) handleStudioBlacklist(w http.ResponseWriter, r *http.Request) {
 func (s *Server) handleScriptSceneEdit(w http.ResponseWriter, r *http.Request) {
 	var body struct {
 		VariantID string `json:"variant_id"`
-		SceneIdx  int    `json:"scene_idx"`
+		SceneIdx  *int   `json:"scene_idx"`
+		Revision  string `json:"revision"`
 		Narration string `json:"narration"`
 		ShotID    string `json:"shot_id"`
 	}
@@ -242,8 +244,36 @@ func (s *Server) handleScriptSceneEdit(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusBadRequest, err)
 		return
 	}
-	if err := s.opts.Store.UpdateDraftScene(r.Context(), body.VariantID, body.SceneIdx, body.Narration, body.ShotID, time.Now()); err != nil {
+	ctx := r.Context()
+	if !models.IsValidSafeID(body.VariantID) || body.SceneIdx == nil || *body.SceneIdx < 0 ||
+		(strings.TrimSpace(body.Narration) == "" && body.ShotID == "") || len([]rune(body.Narration)) > 600 {
+		invalid(w)
+		return
+	}
+	editor, err := pipeline.OpenStory(ctx, s.opts.Store, body.VariantID)
+	if err != nil || body.Revision != editor.Edit.Revision {
+		writeErr(w, http.StatusConflict, errors.New("оновіть кадрівку, варіант змінився або вже запланований"))
+		return
+	}
+	edit := editor.Edit
+	if *body.SceneIdx >= len(edit.Scenes) {
+		invalid(w)
+		return
+	}
+	scene := &edit.Scenes[*body.SceneIdx]
+	if body.Narration != "" {
+		scene.Narration = body.Narration
+	}
+	if body.ShotID != "" {
+		scene.ShotID = body.ShotID
+	}
+	plan, err := editor.Prepare(s.opts.Root, edit)
+	if err != nil {
 		writeErr(w, http.StatusBadRequest, err)
+		return
+	}
+	if err = plan.SaveDraft(ctx, s.opts.Store, time.Now()); err != nil {
+		writeErr(w, http.StatusConflict, errors.New("кадрівка або доступні шоти змінилися"))
 		return
 	}
 	s.feed.add("info", "Оновлено сцену у варіанті "+body.VariantID)

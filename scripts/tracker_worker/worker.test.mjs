@@ -80,9 +80,10 @@ test('event_id alias and postback status validation and persistence', async ()=>
   assert.equal((await post({kind:'conversion',event_id:'evt-pending',status:'pending'})).status,200)
   assert.equal((await post({kind:'conversion',event_id:'evt-paid',status:'paid'})).status,200)
   assert.equal((await post({kind:'conversion',event_id:'evt-default'})).status,200)
-  // Replay with identical event_id and status succeeds; mismatched status conflicts.
+  // Replays are idempotent and a paid event cannot be demoted.
   assert.equal((await post({kind:'conversion',event_id:'evt-pending',status:'pending'})).status,200)
-  assert.equal((await post({kind:'conversion',event_id:'evt-pending',status:'approved'})).status,409)
+  assert.equal((await post({kind:'conversion',event_id:'evt-paid',status:'approved'})).status,409)
+  assert.equal((await post({kind:'refund',event_id:'evt-pending'})).status,409)
 
   // Refund enforces status='refund' when provided and defaults to 'refund'.
   assert.equal((await post({kind:'refund',event_id:'evt-paid',status:'approved'})).status,400)
@@ -99,4 +100,41 @@ test('event_id alias and postback status validation and persistence', async ()=>
     ['refund','refund'],
   ])
   assert.equal(JSON.stringify(page).includes('evt-pending'),false)
+})
+
+test('promotions cross the sync cursor once, preserve recognition time and cannot resurrect refunds',async()=>{
+  const send = fixture()
+  const click = async()=>new URL((await send(url)).headers.get('Location')).searchParams.get('subid')
+  const click_id = await click(), other = await click()
+  const write = (status,patch={})=>send('/postback',partner,{
+    kind:status==='refund'?'refund':'conversion',click_id,transaction_id:'deal',amount_cents:437,currency:'USD',status,...patch})
+  let after = 0
+  async function readPage(){
+    const {events} = await (await send('/events?after='+after,pull)).json()
+    for (const e of events) {assert.ok(e.seq>after); after=e.seq}
+    return events
+  }
+  assert.equal((await write('pending')).status,200)
+  assert.deepEqual((await readPage()).map(e=>e.status),['approved','approved','pending'])
+  assert.equal((await write('approved',{click_id:other})).status,409)
+  assert.equal((await write('approved',{amount_cents:438})).status,409)
+  assert.deepEqual(await readPage(),[])
+  const responses=await Promise.all([write('approved'),write('approved')])
+  assert.deepEqual(responses.map(r=>r.status),[200,200])
+  const first=await readPage()
+  assert.deepEqual(first.map(e=>e.status),['approved'])
+  assert.equal((await write('paid')).status,200)
+  const paid=await readPage()
+  assert.deepEqual(paid.map(e=>e.status),['paid'])
+  assert.equal(first[0].occurred_at,paid[0].occurred_at)
+  assert.equal((await write('pending')).status,409)
+  assert.equal((await write('refund')).status,200)
+  assert.deepEqual((await readPage()).map(e=>e.status),['refund'])
+  assert.equal((await write('refund')).status,200)
+  assert.deepEqual(await readPage(),[])
+  after=0
+  assert.deepEqual((await readPage()).map(e=>e.status),['approved','approved','paid','refund'])
+  await write('approved',{transaction_id:'early-refund'})
+  await write('refund',{transaction_id:'early-refund'})
+  assert.equal((await write('paid',{transaction_id:'early-refund'})).status,409)
 })

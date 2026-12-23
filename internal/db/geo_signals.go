@@ -48,8 +48,8 @@ const geoSignalsSQL = `WITH public AS (
  AND pm.views IS NOT NULL AND pm.collected_at<=?2 ORDER BY pm.collected_at DESC,pm.id DESC LIMIT 1)) n
  FROM public p WHERE p.published_at>=?1 GROUP BY p.account_id
 ), cash AS (
- SELECT p.account_id,sum(CASE WHEN e.kind='refund' THEN -e.amount_cents ELSE e.amount_cents END)*10000 income
- FROM tracker_events e JOIN public p ON p.redirect_slug=e.slug AND p.tracker_origin=e.origin
+ SELECT p.account_id,sum(e.recognized_cents)*10000 income
+ FROM tracker_ledger e JOIN public p ON p.redirect_slug=e.slug AND p.tracker_origin=e.origin
  JOIN tracker_events click ON click.origin=e.origin AND click.kind='click' AND click.tx_id=e.click_id AND click.slug=e.slug
  WHERE e.kind IN ('conversion','refund') AND e.occurred_at>=?1 AND e.occurred_at<=?2 AND click.occurred_at>=p.published_at
  GROUP BY p.account_id

@@ -86,7 +86,7 @@ def test_wrong_locale_rejected_before_io(tmp_path, lang, field, voice):
     "lang,name",
     [
         ("en-US", "en_US-lessac-medium"),
-        ("en_GB", "en_GB-alan-medium"),
+        ("en_GB", "en_GB-cori-medium"),
         ("de-DE", "de_DE-thorsten-medium"),
         ("fr-FR", "fr_FR-siwis-medium"),
         ("uk-UA", "uk_UA-ukrainian_tts-medium"),
@@ -145,7 +145,7 @@ def test_kokoro_selects_only_installed_regional_voices(tmp_path):
 
 @pytest.mark.parametrize(
     "lang,model",
-    [("en-GB", "en_GB-alan-medium"), ("fr-FR", "fr_FR-siwis-medium"), ("de-DE", "de_DE-thorsten-medium")],
+    [("en-GB", "en_GB-cori-medium"), ("fr-FR", "fr_FR-siwis-medium"), ("de-DE", "de_DE-thorsten-medium")],
 )
 def test_edge_down_and_kokoro_missing_uses_local_piper_only(tmp_path, monkeypatch, lang, model):
     archive(tmp_path, "af_heart")
@@ -176,7 +176,7 @@ def test_edge_down_and_kokoro_missing_uses_local_piper_only(tmp_path, monkeypatc
     "locale,force_piper,expected",
     [
         ("en-GB", False, "bm_lewis"),
-        ("en-GB", True, "en_GB-alan-medium"),
+        ("en-GB", True, "en_GB-cori-medium"),
         ("en-US", False, "af_heart"),
         ("de-DE", False, "de_DE-thorsten-medium"),
         ("fr-FR", False, "ff_siwis"),
@@ -199,6 +199,16 @@ def test_uk_never_falls_back_to_installed_us_weights(tmp_path, monkeypatch):
     monkeypatch.setattr(kokoro_tts, "synthesize_kokoro", lambda *a, **kw: pytest.fail("US Kokoro should not run"))
     result = main.process_request(request(tmp_path, "en-GB"))
     assert not result.ok and result.error_code == "TRANSIENT_ERROR"
-    assert "en_GB-alan-medium" in result.error_reason
+    assert "en_GB-cori-medium" in result.error_reason
     with pytest.raises(FileNotFoundError):
         local_tts.model_path(tmp_path, "en-GB", "en_US-lessac-medium")
+
+
+def test_retired_piper_voice_cannot_be_selected_even_if_installed(tmp_path):
+    piper_files(tmp_path, "en_GB-alan-medium")
+    with pytest.raises(ValueError, match="Cori"):
+        local_tts.model_path(tmp_path, "en-GB", "en_GB-alan-medium")
+    req = request(tmp_path, "en-GB")
+    req.payload["local_voice"] = "en_GB-alan-medium"
+    result = main.process_request(req)
+    assert not result.ok and "Cori" in result.error_reason

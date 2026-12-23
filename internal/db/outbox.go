@@ -56,6 +56,15 @@ type PublicationDetail struct {
 
 // CreateOrGetPublication idempotently creates a SCHEDULED publication for (variant_id, account_id) when non-SUPERSEDED.
 func (s *Store) CreateOrGetPublication(ctx context.Context, p Publication, now time.Time) (Publication, bool, error) {
+	return s.createPublication(ctx, p, nil, now)
+}
+
+// ScheduleReadyPublication rechecks the exact variant used to plan a caption and slot.
+func (s *Store) ScheduleReadyPublication(ctx context.Context, p Publication, v Variant, now time.Time) (Publication, bool, error) {
+	return s.createPublication(ctx, p, &v, now)
+}
+
+func (s *Store) createPublication(ctx context.Context, p Publication, expected *Variant, now time.Time) (Publication, bool, error) {
 	if strings.TrimSpace(p.ID) == "" {
 		p.ID = "pub_" + shortHashHex(p.VariantID+":"+p.AccountID+":"+p.Platform+":"+FormatTime(now), 10)
 	}
@@ -80,6 +89,20 @@ WHERE variant_id = ? AND account_id = ? AND status != 'SUPERSEDED'`
 		}
 		if !errors.Is(sErr, sql.ErrNoRows) {
 			return sErr
+		}
+
+		if expected != nil {
+			var ok bool
+			err := conn.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM variants
+ WHERE id=? AND status='READY' AND storyboard_hold=0 AND qc_status IN ('PASSED','FAILED')
+ AND COALESCE(video_path,'')!='' AND updated_at=? AND script_json=? AND video_path=?)`,
+				p.VariantID, expected.UpdatedAt, expected.ScriptJSON, expected.VideoPath).Scan(&ok)
+			if err != nil {
+				return err
+			}
+			if !ok || expected.ID != p.VariantID {
+				return errVariantState
+			}
 		}
 
 		const insQ = `

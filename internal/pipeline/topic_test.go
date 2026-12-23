@@ -172,7 +172,7 @@ func TestTopicAutopilotEndToEnd(t *testing.T) {
 			if name == "ffprobe" {
 				return `{"streams":[{"codec_type":"video","width":1080,"height":1920,"duration":"29.0"},{"codec_type":"audio","duration":"29.0"}],"format":{"duration":"29.0"}}`, nil
 			}
-			return "[Parsed_volumedetect_0] max_volume: -14.0 dB\n", nil
+			return "[Parsed_volumedetect_0] max_volume: -14.0 dB\nI: -17.2 LUFS\n", nil
 		}}
 
 	sc, err := eng.scoutTopic(ctx, topic.ID)

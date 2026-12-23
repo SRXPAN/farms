@@ -5,7 +5,6 @@ import (
 	"database/sql"
 	"encoding/json"
 	"errors"
-	"strings"
 	"time"
 
 	"farms/internal/models"
@@ -152,67 +151,4 @@ func (s *Store) LatestScriptUsage(ctx context.Context, brandID string) (*ScriptU
 		return nil, err
 	}
 	return &u, nil
-}
-
-// UpdateDraftScene edits narration and/or shot_id of one scene inside an editable variant storyboard.
-// It resets QC status and render manifest so any edit goes through fresh validation.
-func (s *Store) UpdateDraftScene(ctx context.Context, variantID string, idx int, narration, shotID string, now time.Time) error {
-	if !models.IsValidSafeID(variantID) {
-		return errors.New("некоректний ідентифікатор варіанта")
-	}
-	if idx < 0 {
-		return errors.New("некоректний номер сцени")
-	}
-	if shotID != "" && !models.IsValidSafeID(shotID) {
-		return errors.New("некоректний ідентифікатор шоту")
-	}
-	narration = strings.TrimSpace(narration)
-	if len([]rune(narration)) > 600 {
-		return errors.New("текст сцени занадто довгий")
-	}
-	return s.WithWriteTx(ctx, func(conn *sql.Conn) error {
-		var status, raw string
-		err := conn.QueryRowContext(ctx, `SELECT status, script_json FROM variants WHERE id=?`, variantID).Scan(&status, &raw)
-		if errors.Is(err, sql.ErrNoRows) {
-			return errors.New("варіант не знайдено")
-		}
-		if err != nil {
-			return err
-		}
-		switch status {
-		case "MUTATED", "REVIEW_BUFFER", "READY":
-		default:
-			return errors.New("цей статус варіанта не можна редагувати")
-		}
-		var doc map[string]any
-		if err := json.Unmarshal([]byte(raw), &doc); err != nil {
-			return errors.New("некоректний сценарій")
-		}
-		scenes, _ := doc["scenes"].([]any)
-		if idx >= len(scenes) {
-			return errors.New("сцену не знайдено")
-		}
-		scene, ok := scenes[idx].(map[string]any)
-		if !ok {
-			return errors.New("пошкоджений формат сцени")
-		}
-		if narration != "" {
-			scene["narration"] = narration
-		}
-		if shotID != "" {
-			ids, _ := doc["shot_ids"].([]any)
-			for len(ids) <= idx {
-				ids = append(ids, "")
-			}
-			ids[idx] = shotID
-			doc["shot_ids"] = ids
-		}
-		encoded, err := json.Marshal(doc)
-		if err != nil {
-			return err
-		}
-		_, err = conn.ExecContext(ctx, `UPDATE variants SET script_json=?, qc_status='PENDING', qc_report='{}', render_manifest='{}', updated_at=? WHERE id=?`,
-			string(encoded), FormatTime(now), variantID)
-		return err
-	})
 }

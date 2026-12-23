@@ -182,14 +182,14 @@ func TestSyncPaginatedAndFailureMarksIncomplete(t *testing.T) {
 				payload = map[string]any{
 					"events": []db.TrackerEvent{
 						{Seq: 1, Slug: slug, Kind: "click", Click: clickID, Tx: clickID, Cents: 0, At: now},
-						{Seq: 2, Slug: slug, Kind: "conversion", Click: clickID, Tx: txHash, Cents: 1500, At: now},
+						{Seq: 2, Slug: slug, Kind: "conversion", Status: "approved", Click: clickID, Tx: txHash, Cents: 1500, At: now},
 					},
 					"more": true,
 				}
 			} else {
 				payload = map[string]any{
 					"events": []db.TrackerEvent{
-						{Seq: 3, Slug: slug, Kind: "refund", Click: clickID, Tx: txHash, Cents: 1500, At: now},
+						{Seq: 3, Slug: slug, Kind: "refund", Status: "refund", Click: clickID, Tx: txHash, Cents: 1500, At: now},
 					},
 					"more": false,
 				}
@@ -266,6 +266,11 @@ func TestSyncWithSummaryAndStatusField(t *testing.T) {
 	}
 	if sum.Origin != origin || sum.BeforeSeq != 0 || sum.AfterSeq != 2 || sum.Pulled != 2 {
 		t.Fatalf("unexpected summary: %+v", sum)
+	}
+
+	var state string
+	if err := store.Reader().QueryRow("SELECT status FROM tracker_events WHERE kind='conversion'").Scan(&state); err != nil || state != "paid" {
+		t.Fatal("wire status lost", state, err)
 	}
 
 	// Subsequent empty sync preserves BeforeSeq=AfterSeq=2 and Pulled=0.

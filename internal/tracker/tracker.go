@@ -105,14 +105,9 @@ func (t Client) Attach(p *db.Publication, brand, offer, resolved string) error {
 	return nil
 }
 
-type wireEvent struct {
-	db.TrackerEvent
-	Status string `json:"status,omitempty"`
-}
-
 type wirePage struct {
-	Events []wireEvent `json:"events"`
-	More   *bool       `json:"more"`
+	Events []db.TrackerEvent `json:"events"`
+	More   *bool             `json:"more"`
 }
 
 type page struct {
@@ -145,9 +140,5 @@ func (t Client) read(ctx context.Context, seq int64) (page, error) {
 	if dec.Decode(&wp) != nil || dec.Decode(&struct{}{}) != io.EOF || wp.Events == nil || wp.More == nil {
 		return page{}, fmt.Errorf("tracker: некоректна сторінка")
 	}
-	p := page{Events: make([]db.TrackerEvent, len(wp.Events)), More: *wp.More}
-	for i, ev := range wp.Events {
-		p.Events[i] = ev.TrackerEvent
-	}
-	return p, nil
+	return page{Events: wp.Events, More: *wp.More}, nil
 }

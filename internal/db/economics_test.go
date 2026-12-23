@@ -127,7 +127,7 @@ func TestW3UpgradeCohortsShieldAndEconomics(t *testing.T) {
 	evTime := now.Add(-time.Minute).Format(time.RFC3339Nano)
 	if err := store.MirrorPage(ctx, origin, 0, []db.TrackerEvent{
 		{Seq: 1, Slug: slug, Kind: "click", Click: clickID, Tx: clickID, Cents: 0, At: evTime},
-		{Seq: 2, Slug: slug, Kind: "conversion", Click: clickID, Tx: txHash, Cents: 2500, At: evTime},
+		{Seq: 2, Slug: slug, Kind: "conversion", Status: "approved", Click: clickID, Tx: txHash, Cents: 2500, At: evTime},
 	}, false, now); err != nil {
 		t.Fatalf("MirrorPage: %v", err)
 	}

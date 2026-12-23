@@ -99,10 +99,14 @@ func (e *Engine) checkQuality(ctx context.Context, v db.Variant, bootID string, 
 
 // qcLimits uses the preset a topic script was written for. Donor clips keep the validator range.
 func (e *Engine) qcLimits(ctx context.Context, v db.Variant) (l qc.Limits, topicID string, err error) {
+	u, err := e.Store.GetStudioU3(ctx, v.BrandID)
+	if err != nil {
+		return l, "", err
+	}
 	if v.RecipeID != db.TopicRecipeID {
 		o := e.ValidatorOpts.WithDefaults()
 		// Cuts land on whole frames, so a 60 s clip may measure slightly more.
-		return qc.Limits{Name: "clip", MinSec: o.MinDurationSec, MaxSec: o.MaxDurationSec + 0.5}, "", nil
+		return qc.Limits{Name: "clip", MinSec: o.MinDurationSec, MaxSec: o.MaxDurationSec + 0.5}.WithBrand(u), "", nil
 	}
 	p, err := e.Store.VariantPreset(ctx, v.ID)
 	if err != nil {
@@ -112,5 +116,5 @@ func (e *Engine) qcLimits(ctx context.Context, v db.Variant) (l qc.Limits, topic
 		TopicID string `json:"topic_id"`
 	}
 	_ = json.Unmarshal([]byte(v.ScriptJSON), &story)
-	return qc.Limits{Name: p.ID, MinSec: p.MinVideoSec, MaxSec: p.MaxVideoSec}, story.TopicID, nil
+	return qc.Limits{Name: p.ID, MinSec: p.MinVideoSec, MaxSec: p.MaxVideoSec}.WithBrand(u), story.TopicID, nil
 }

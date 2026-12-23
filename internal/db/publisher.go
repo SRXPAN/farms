@@ -239,7 +239,7 @@ func (s *Store) FinishBrowser(ctx context.Context, id, account, state, link, sho
 	})
 }
 
-// RecoverBrowser runs under factory.lock. Never replay a browser submission after a crash.
+// RecoverBrowser runs under stage_publish.lock. Never replay a browser submission after a crash.
 func (s *Store) RecoverBrowser(ctx context.Context, now time.Time) error {
 	return s.WithWriteTx(ctx, func(c *sql.Conn) error {
 		stamp := FormatTime(now)

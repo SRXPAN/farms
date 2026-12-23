@@ -151,7 +151,7 @@ func (e *Engine) scheduleVariant(ctx context.Context, v db.Variant, cache map[st
 			e.warn(sum, "не вдалося прив'язати офер", "variant_id", v.ID, "err", err)
 			continue
 		}
-		if _, _, cErr := e.Store.CreateOrGetPublication(ctx, pub, e.now()); cErr != nil {
+		if _, _, cErr := e.Store.ScheduleReadyPublication(ctx, pub, v, e.now()); cErr != nil {
 			e.warn(sum, "не вдалося створити публікацію", "variant_id", v.ID, "account_id", acc.ID, "err", cErr)
 			continue
 		}

@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 import os
 import re
+import shutil
 import subprocess
 from pathlib import Path
 from typing import Any
@@ -21,7 +22,8 @@ def resolve_pot_url(payload: dict[str, Any] | None = None) -> str:
 
 
 def _exec_ytdlp(args: list[str], timeout: float | None = None) -> subprocess.CompletedProcess[str]:
-    cmd = ["yt-dlp", "--proxy", "", "--no-playlist", "--no-warnings", *args]
+    runtime = ["--js-runtimes", "node"] if shutil.which("node") else []
+    cmd = ["yt-dlp", "--ignore-config", "--proxy", "", "--no-playlist", "--no-warnings", *runtime, *args]
     return subprocess.run(
         cmd,
         env=direct_env(),

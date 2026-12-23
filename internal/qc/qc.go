@@ -20,16 +20,37 @@ const (
 	minPeakDB    = -20
 	minMeanDB    = -40
 	maxBlackPart = 0.25
-	streamGapSec = 0.25
 	frameWidth   = 1080
 	frameHeight  = 1920
 )
 
-// Limits is the length expected from a video.
+// Thresholds is stored alongside the measured values so changing brand settings
+// cannot repaint a past check as though it had run with the new limits.
+type Thresholds struct {
+	Opening float64 `json:"qc_black_start_sec"`
+	Freeze  float64 `json:"qc_freeze_sec"`
+	MinLUFS float64 `json:"qc_lufs_min"`
+	MaxLUFS float64 `json:"qc_lufs_max"`
+	SyncMs  int     `json:"qc_av_sync_ms"`
+	MinSec  float64 `json:"qc_dur_min_sec"`
+	MaxSec  float64 `json:"qc_dur_max_sec"`
+}
+
+// Limits combines recipe constraints with stricter brand requirements.
 type Limits struct {
 	Name           string
 	MinSec, MaxSec float64
 	ExpectedSec    float64
+	Thresholds     Thresholds
+}
+
+// WithBrand may narrow the preset range, never relax its hard boundaries.
+func (l Limits) WithBrand(u db.StudioU3) Limits {
+	l.MinSec = max(l.MinSec, float64(u.QCDurMinSec))
+	l.MaxSec = min(l.MaxSec, float64(u.QCDurMaxSec))
+	l.Thresholds = Thresholds{Opening: u.QCBlackStartSec, Freeze: u.QCFreezeSec, MinLUFS: u.QCLUFSMin,
+		MaxLUFS: u.QCLUFSMax, SyncMs: u.QCAVSyncMs, MinSec: l.MinSec, MaxSec: l.MaxSec}
+	return l
 }
 
 // Check is one verified property. Detail is ready to be shown to the operator.
@@ -41,10 +62,11 @@ type Check struct {
 
 // Report is stored with the variant.
 type Report struct {
-	CheckedAt string   `json:"checked_at"`
-	Limits    string   `json:"limits"`
-	Checks    []Check  `json:"checks"`
-	Reasons   []string `json:"reasons"`
+	Thresholds Thresholds `json:"thresholds"`
+	CheckedAt  string     `json:"checked_at"`
+	Limits     string     `json:"limits"`
+	Checks     []Check    `json:"checks"`
+	Reasons    []string   `json:"reasons"`
 	// DurationSec is the measured file length.
 	DurationSec float64 `json:"duration_sec"`
 	// Measure keeps the raw numbers behind the checks for the QC dashboard.
@@ -79,8 +101,12 @@ func (r Report) Status() string {
 // Inspect runs every check, so one report names all problems. An error means the tools could not
 // run, not that the video is bad.
 func Inspect(ctx context.Context, run validator.RunFunc, video, subs string, l Limits, now time.Time) (Report, error) {
-	r := Report{CheckedAt: db.FormatTime(now), Reasons: []string{}, Limits: fmt.Sprintf("%s · %.0f–%.0f с", l.Name, l.MinSec, l.MaxSec)}
-	m, err := validator.Probe(ctx, run, video)
+	if l.Thresholds.Freeze == 0 {
+		l = l.WithBrand(db.DefaultStudioU3())
+	}
+	t := l.Thresholds
+	r := Report{CheckedAt: db.FormatTime(now), Thresholds: t, Reasons: []string{}, Limits: fmt.Sprintf("%s · %g–%g с", l.Name, l.MinSec, l.MaxSec)}
+	m, err := validator.ProbeWithFreeze(ctx, run, video, t.Freeze)
 	if err != nil {
 		return r, err
 	}
@@ -95,18 +121,23 @@ func Inspect(ctx context.Context, run validator.RunFunc, video, subs string, l L
 	}
 	r.add("resolution", m.Width == frameWidth && m.Height == frameHeight, fmt.Sprintf("кадр %dx%d, потрібно %dx%d", m.Width, m.Height, frameWidth, frameHeight))
 	// The measured value is compared without rounding: 60.99 s does not qualify for rewards.
-	r.add("duration", m.DurationSec >= l.MinSec && m.DurationSec <= l.MaxSec, fmt.Sprintf("тривалість %.2f с, межі %.0f–%.0f с", m.DurationSec, l.MinSec, l.MaxSec))
+	if l.MinSec > l.MaxSec {
+		r.add("duration", false, "пороги тривалості несумісні з форматом "+l.Name)
+	} else {
+		r.add("duration", m.DurationSec >= l.MinSec && m.DurationSec <= l.MaxSec, fmt.Sprintf("тривалість %.2f с, межі %g–%g с", m.DurationSec, l.MinSec, l.MaxSec))
+	}
 	r.audio(m)
 	r.picture(m)
 	cues, last := speechCues(subs)
 	if m.HasAudio {
 		startGap := math.Abs(m.AudioStart - m.VideoStart)
 		endGap := math.Abs(m.VideoStart + m.VideoSec - m.AudioStart - m.AudioSec)
-		r.add("sync", m.AudioSec > 0 && m.VideoSec > 0 && math.Abs(m.AudioSec-m.VideoSec) <= streamGapSec && startGap <= 0.12 && endGap <= streamGapSec,
-			fmt.Sprintf("A/V %.3f / %.3f с, розбіжність на початку %.3f с і в кінці %.3f с", m.AudioSec, m.VideoSec, startGap, endGap))
+		syncSec := float64(t.SyncMs)/1000 + 1e-9
+		r.add("sync", m.AudioSec > 0 && m.VideoSec > 0 && math.Abs(m.AudioSec-m.VideoSec) <= syncSec && startGap <= syncSec && endGap <= syncSec,
+			fmt.Sprintf("A/V на початку %.0f мс, у кінці %.0f мс, різниця довжин %.0f мс, поріг %d мс", startGap*1000, endGap*1000, math.Abs(m.AudioSec-m.VideoSec)*1000, t.SyncMs))
 		expected := max(last, l.ExpectedSec)
 		end := min(m.AudioSec+m.AudioStart, m.VideoSec+m.VideoStart)
-		r.add("tail", end+0.12 >= expected && end+streamGapSec >= m.DurationSec, fmt.Sprintf("фінал %.3f с, очікується щонайменше %.3f с", end, max(expected, m.DurationSec)))
+		r.add("tail", end+0.12 >= expected && end+syncSec >= m.DurationSec, fmt.Sprintf("фінал %.3f с, очікується щонайменше %.3f с", end, max(expected, m.DurationSec)))
 	}
 	r.add("subtitles", cues > 0, fmt.Sprintf("реплік у субтитрах: %d", cues))
 	return r, nil
@@ -120,14 +151,22 @@ func (r *Report) audio(m validator.Media) {
 		r.add("audio", false, "аудіодоріжка порожня або повністю німа")
 	case *m.PeakDB < minPeakDB || m.MeanDB != nil && *m.MeanDB < minMeanDB:
 		r.add("audio", false, fmt.Sprintf("звук надто тихий, пік %.1f дБ", *m.PeakDB))
+	case m.LUFS == nil:
+		r.add("audio", false, "немає виміру інтегральної гучності LUFS")
 	default:
-		r.add("audio", true, fmt.Sprintf("пік %.1f дБ", *m.PeakDB))
+		t := r.Thresholds
+		r.add("audio", *m.LUFS >= t.MinLUFS && *m.LUFS <= t.MaxLUFS, fmt.Sprintf("гучність %.1f LUFS, межі %g…%g, пік %.1f дБ", *m.LUFS, t.MinLUFS, t.MaxLUFS, *m.PeakDB))
 	}
 }
 
 func (r *Report) picture(m validator.Media) {
-	r.add("opening", m.OpeningBlackSec < 0.45, fmt.Sprintf("чорний екран на старті %.2f с", m.OpeningBlackSec))
-	r.add("freeze", !m.Frozen, fmt.Sprintf("зависання кадру ≥1 с · %t", m.Frozen))
+	t := r.Thresholds
+	r.add("opening", m.OpeningBlackSec < t.Opening, fmt.Sprintf("чорний екран на старті %.2f с, поріг %g с", m.OpeningBlackSec, t.Opening))
+	detail := fmt.Sprintf("зависання кадру від %g с", t.Freeze)
+	if !m.Frozen {
+		detail = fmt.Sprintf("без зависань від %g с", t.Freeze)
+	}
+	r.add("freeze", !m.Frozen, detail)
 	r.add("picture", m.Width > 0 && m.BlackSec <= m.DurationSec*maxBlackPart, fmt.Sprintf("чорний екран %.2f с", m.BlackSec))
 }
 func (r *Report) add(name string, ok bool, detail string) {

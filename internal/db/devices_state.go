@@ -163,7 +163,7 @@ WHERE b.device_id=? AND a.platform=? AND a.account_status!='BANNED'`, deviceID, 
 	return n, err
 }
 
-// RecoverAndroid runs under factory.lock and marks crashed ADB publishing jobs as ACTION_REQUIRED.
+// RecoverAndroid runs under stage_publish.lock and marks crashed ADB publishing jobs as ACTION_REQUIRED.
 func (s *Store) RecoverAndroid(ctx context.Context, now time.Time) error {
 	return s.WithWriteTx(ctx, func(c *sql.Conn) error {
 		stamp := FormatTime(now)
@@ -178,10 +178,6 @@ WHERE id IN (
     JOIN publications p ON p.account_id = adb.account_id
     WHERE p.status = 'PUBLISHING'
 )`, stamp); err != nil {
-			return err
-		}
-		if _, err := c.ExecContext(ctx, `
-UPDATE android_devices SET status='ONLINE', updated_at=? WHERE status='BUSY'`, stamp); err != nil {
 			return err
 		}
 		if _, err := c.ExecContext(ctx, `

@@ -276,6 +276,18 @@ func TestWorkbenchStoryboard(t *testing.T) {
 	if _, ok := editor.Media[shots[6].ID]; ok || editor.Media[shots[1].ID] != (choiceMedia{}) {
 		t.Fatal("rejected or missing files must not be offered as playable previews")
 	}
+	const inline = "/api/studio/script/scene"
+	change := map[string]any{"variant_id": id, "scene_idx": 0, "revision": editor.Edit.Revision,
+		"narration": "The city wakes up and you can feel it in every street of the map", "shot_id": shots[6].ID}
+	request("PUT", inline, change, 400)
+	change["shot_id"] = editor.Edit.Scenes[1].ShotID
+	request("PUT", inline, change, 400)
+	change["shot_id"] = ""
+	request("PUT", inline, change, 200)
+	request("PUT", inline, change, 409)
+	if err = json.Unmarshal([]byte(request("GET", path, nil, 200)), &editor); err != nil || editor.Edit.Scenes[0].Narration != change["narration"] {
+		t.Fatal("draft narration missing", err)
+	}
 	edit := editor.Edit
 	original := edit.Scenes[0].ShotID
 	for _, bad := range []string{edit.Scenes[1].ShotID, shots[6].ID, "shot_other"} {
@@ -299,4 +311,6 @@ func TestWorkbenchStoryboard(t *testing.T) {
 		t.Fatal(err)
 	}
 	request("GET", path, nil, 409)
+	change["revision"] = edit.Revision
+	request("PUT", inline, change, 409)
 }

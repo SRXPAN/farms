@@ -11,6 +11,7 @@ import (
 
 	"farms/internal/db"
 	"farms/internal/monetize"
+	"farms/internal/pipeline"
 )
 
 // ---------- sources ----------
@@ -219,6 +220,8 @@ func shotSource(raw string) string {
 // ---------- script ----------
 
 type storyView struct {
+	Revision     string       `json:"revision,omitempty"`
+	Held         bool         `json:"storyboard_hold,omitempty"`
 	VariantID    string       `json:"variant_id"`
 	Status       string       `json:"status"`
 	Angle        string       `json:"angle"`
@@ -320,7 +323,7 @@ func (s *Server) parseStory(ctx context.Context, v db.VariantView) storyView {
 		} `json:"scenes"`
 	}
 	_ = json.Unmarshal([]byte(v.ScriptJSON), &raw)
-	out := storyView{VariantID: v.ID, Status: v.Status, Angle: raw.Angle, Hook: raw.Hook, Caption: raw.Caption, Hashtags: raw.Hashtags,
+	out := storyView{Revision: pipeline.StoryRevision(v), Held: v.StoryboardHold, VariantID: v.ID, Status: v.Status, Angle: raw.Angle, Hook: raw.Hook, Caption: raw.Caption, Hashtags: raw.Hashtags,
 		Model: raw.Model, Preset: v.DurationPreset, CTAApplied: v.CTAApplied, Offer: v.OfferURL, Scenes: []storyScene{}}
 	if raw.Hook != "" && deref(v.VideoPath) != "" {
 		out.HookDuration = s.hookDuration(deref(v.VideoPath))

@@ -7,19 +7,19 @@ import (
 )
 
 // Recheck the revision, publication boundary and shot verdicts in one writer transaction.
-func (s *Store) SaveStoryboard(ctx context.Context, before Variant, topic string, ids []string, script, summary string, now time.Time) error {
+func (s *Store) SaveStoryboard(ctx context.Context, before Variant, topic string, ids []string, script, summary string, hold bool, now time.Time) error {
 	return s.WithWriteTx(ctx, func(c *sql.Conn) error {
 		if err := reserveShots(ctx, c, topic, before.ID, ids); err != nil {
 			return err
 		}
 		var updated string
-		err := c.QueryRowContext(ctx, `UPDATE variants SET script_json=?,status='MUTATED',storyboard_hold=0,
+		err := c.QueryRowContext(ctx, `UPDATE variants SET script_json=?,status='MUTATED',storyboard_hold=?,qc_retry_count=0,
  video_path=NULL,cover_path=NULL,duration_sec=NULL,tts_duration_sec=NULL,qc_status='PENDING',qc_report='{}',render_manifest='{}',
  next_retry_at=NULL,retry_count=0,error_code=NULL,error_reason=NULL,updated_at=?
  WHERE id=? AND status=? AND status IN ('MUTATED','REVIEW_BUFFER','READY')
  AND recipe_id='topic_autopilot' AND updated_at=? AND script_json=?
  AND NOT EXISTS(SELECT 1 FROM publications WHERE variant_id=variants.id AND status!='SUPERSEDED')
- RETURNING id`, script, FormatTime(now), before.ID, before.Status, before.UpdatedAt, before.ScriptJSON).Scan(&updated)
+ RETURNING id`, script, hold, FormatTime(now), before.ID, before.Status, before.UpdatedAt, before.ScriptJSON).Scan(&updated)
 		if err != nil {
 			return err
 		}

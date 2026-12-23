@@ -69,11 +69,22 @@ async function postback(request, env) {
     if (typeof status!=='string' || !['pending','approved','paid'].includes(status)) return empty(400)
   }
   const tx = await sha(reference)
-  // Only a matching complete reversal is accepted. UNIQUE(kind,tx_id) also covers concurrent replays.
-  const source = kind==='refund' ? "kind='conversion' AND tx_id=? AND amount_cents=?" : "kind='click'"
+  // A promotion takes the INSERT's fresh AUTOINCREMENT sequence. A puller that
+  // has already seen pending/approved will see the new version exactly once.
+  const source = kind==='refund'
+    ? "kind='conversion' AND tx_id=? AND amount_cents=? AND status IN ('approved','paid')"
+    : "kind='click'"
   const extra = kind==='refund' ? [tx,amount] : []
-  await env.DB.prepare('INSERT INTO events(slug,kind,click_id,tx_id,amount_cents,status,occurred_at) '+
-    'SELECT slug,?,click_id,?,?,?,? FROM events WHERE click_id=? AND '+source+' ON CONFLICT(kind,tx_id) DO NOTHING')
+  await env.DB.prepare(`INSERT INTO events(slug,kind,click_id,tx_id,amount_cents,status,occurred_at)
+    SELECT slug,?,click_id,?,?,?,? FROM events WHERE click_id=? AND ${source}
+    ON CONFLICT(kind,tx_id) DO UPDATE SET
+      seq=excluded.seq, status=excluded.status,
+      occurred_at=CASE WHEN events.status='pending' THEN excluded.occurred_at ELSE events.occurred_at END
+    WHERE events.kind='conversion' AND events.click_id=excluded.click_id
+      AND events.amount_cents=excluded.amount_cents AND events.slug=excluded.slug
+      AND ((events.status='pending' AND excluded.status IN ('approved','paid'))
+        OR (events.status='approved' AND excluded.status='paid'))
+      AND NOT EXISTS (SELECT 1 FROM events r WHERE r.kind='refund' AND r.tx_id=excluded.tx_id)`)
     .bind(kind,tx,amount,status,new Date().toISOString(),click,...extra).run()
   const row = await env.DB.prepare('SELECT amount_cents,click_id,status FROM events WHERE kind=? AND tx_id=?').bind(kind,tx).first()
   if (!row || row.amount_cents!==amount || row.click_id!==click || row.status!==status) return empty(409)

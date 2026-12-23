@@ -177,6 +177,12 @@ func TestMediaIsServedByIDOnlyInsideProject(t *testing.T) {
 		t.Errorf("file outside the project must be forbidden, got %d", rec.Code)
 	}
 
+	if rec := do(t, h, "POST", "/api/variants/"+id+"/approve", nil, nil); rec.Code != 400 {
+		t.Errorf("unverified review should be blocked: %d", rec.Code)
+	}
+	if _, err := store.Writer().Exec(`UPDATE variants SET video_path=?,qc_status='PASSED' WHERE id=?`, vid, id); err != nil {
+		t.Fatal(err)
+	}
 	if rec := do(t, h, "POST", "/api/variants/"+id+"/approve", nil, nil); rec.Code != 200 {
 		t.Errorf("approve: %d %s", rec.Code, rec.Body)
 	}

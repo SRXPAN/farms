@@ -90,7 +90,7 @@ func newMoneyFarm(t *testing.T, reply func(prompt string, call int) string) *mon
 			if name == "ffprobe" {
 				return `{"streams":[{"codec_type":"video","width":1080,"height":1920,"duration":"` + f.measured + `"},{"codec_type":"audio","duration":"` + f.measured + `"}],"format":{"duration":"` + f.measured + `"}}`, nil
 			}
-			return "mean_volume: -17.0 dB\nmax_volume: -1.0 dB\n", nil
+			return "mean_volume: -17.0 dB\nmax_volume: -1.0 dB\nI: -17.2 LUFS\n", nil
 		}}
 	return f
 }

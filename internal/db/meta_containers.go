@@ -53,6 +53,19 @@ WHERE id=? AND status IN ('SCHEDULED','PUBLISHING')`, next, ts, pubID)
 	})
 }
 
+// BeginMetaSubmit persists the transition out of polling BEFORE the irreversible
+// publish request. A crash or lost reply from this point needs human verification.
+func (s *Store) BeginMetaSubmit(ctx context.Context, pubID, containerID string, now time.Time) error {
+	return s.WithWriteTx(ctx, func(c *sql.Conn) error {
+		var got string
+		return c.QueryRowContext(ctx, `UPDATE meta_containers SET status='FINISHED', updated_at=?
+ WHERE publication_id=? AND container_id=? AND status='IN_PROGRESS'
+ AND EXISTS(SELECT 1 FROM publications p WHERE p.id=meta_containers.publication_id
+  AND p.status='PUBLISHING' AND p.commit_point_reached=1) RETURNING publication_id`,
+			FormatTime(now), pubID, containerID).Scan(&got)
+	})
+}
+
 // FinishMetaPublication records the final Meta Graph API outcome (PUBLISHED or ACTION_REQUIRED).
 func (s *Store) FinishMetaPublication(ctx context.Context, pubID, externalID, containerStatus, state, reason string, now time.Time) error {
 	ts := FormatTime(now)

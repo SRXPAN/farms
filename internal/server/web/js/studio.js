@@ -117,7 +117,7 @@
     const cues = await buildCues(v, videoEl);
     if (seq !== state.seq || !state.panel.dialog.open) return null;
 
-    const actions = [v.status === 'REVIEW_BUFFER' && primary('Схвалити', () => FW.approve(v, FW.refreshStudio)), FW.editButton(v, ''), FW.retryButton('variant', v, FW.refreshStudio)].filter(Boolean);
+    const actions = [v.status === 'REVIEW_BUFFER' && ['PASSED', 'FAILED'].includes(v.qc_status) && primary('Схвалити', () => FW.approve(v, FW.refreshStudio)), FW.editButton(v, ''), FW.retryButton('variant', v, FW.refreshStudio)].filter(Boolean);
     const caption = [sc.caption_text, Array.isArray(sc.hashtags) ? sc.hashtags.join(' ') : ''].filter(Boolean).join('\n\n');
     const problem = [v.error_code ? FW.label(v.error_code) : v.error_reason && FW.human(v.error_reason), v.qc_status === 'FAILED' && (FW.qcReasons(v).join(' · ') || 'Брак')].filter(Boolean).join(' · ');
     return box('studio-grid', box('studio-player', playerNode), box('stack',
@@ -157,7 +157,7 @@
     if (play && v.has_video) start().catch(error => FW.toast(FW.errorText(error), 'bad'));
     return box('mini-player', frame, box('mini-info', el('strong', { class: 'clamp' }, FW.videoName(v)),
       v.qc_status === 'FAILED' ? el('small', { class: 'mini-fail' }, FW.qcReasons(v).join(' · ') || 'Брак') : badge(FW.videoState(v)),
-      v.status === 'REVIEW_BUFFER' && primary('Схвалити', () => FW.approve(v)), FW.editButton(v, ''), btn('Студія', () => FW.studio(v.id, v.publication_id))), cues);
+      v.status === 'REVIEW_BUFFER' && ['PASSED', 'FAILED'].includes(v.qc_status) && primary('Схвалити', () => FW.approve(v)), FW.editButton(v, ''), btn('Студія', () => FW.studio(v.id, v.publication_id))), cues);
   };
 
   FW.studio = (variantId, pubId = null) => {

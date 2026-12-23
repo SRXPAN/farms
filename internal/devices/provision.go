@@ -94,6 +94,11 @@ func (s *Service) withPhone(ctx context.Context, id string, fn func(*setupSessio
 		return err
 	}
 	defer release()
+	owner, err := s.Store.LockDevice(id)
+	if err != nil {
+		return err
+	}
+	defer owner.Release()
 	claimed, err := s.Store.ClaimDeviceBusy(ctx, id, now)
 	if err != nil {
 		return err

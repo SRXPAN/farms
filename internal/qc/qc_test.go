@@ -86,7 +86,7 @@ func TestInspect(t *testing.T) {
 				if name == "ffprobe" {
 					return probe, nil
 				}
-				return pick(tc.log, "mean_volume: -17.0 dB\nmax_volume: -1.0 dB"), nil
+				return pick(tc.log, "mean_volume: -17.0 dB\nmax_volume: -1.0 dB") + "\nI: -16.3 LUFS", nil
 			}
 			r, err := Inspect(context.Background(), run, video, ass, limits(tc.preset), time.Now())
 			if err != nil {

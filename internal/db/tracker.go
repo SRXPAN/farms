@@ -10,13 +10,14 @@ import (
 )
 
 type TrackerEvent struct {
-	Seq   int64  `json:"seq"`
-	Slug  string `json:"slug"`
-	Kind  string `json:"kind"`
-	Click string `json:"click_id"`
-	Tx    string `json:"tx_id"`
-	Cents int64  `json:"amount_cents"`
-	At    string `json:"occurred_at"`
+	Status string `json:"status"`
+	Seq    int64  `json:"seq"`
+	Slug   string `json:"slug"`
+	Kind   string `json:"kind"`
+	Click  string `json:"click_id"`
+	Tx     string `json:"tx_id"`
+	Cents  int64  `json:"amount_cents"`
+	At     string `json:"occurred_at"`
 }
 
 var slugPattern = regexp.MustCompile("^[a-f0-9]{32}$")
@@ -56,10 +57,17 @@ func (s *Store) MirrorPage(ctx context.Context, origin string, after int64, batc
 			}
 			switch e.Kind {
 			case "click":
-				if e.Tx != e.Click || e.Cents != 0 {
+				if e.Status == "" {
+					e.Status = "approved"
+				}
+				if e.Tx != e.Click || e.Cents != 0 || e.Status != "approved" {
 					return fmt.Errorf("invalid click")
 				}
 			case "conversion", "refund":
+				if (e.Kind == "conversion" && e.Status != "pending" && e.Status != "approved" && e.Status != "paid") ||
+					(e.Kind == "refund" && e.Status != "refund") {
+					return fmt.Errorf("invalid tracker status")
+				}
 				if !partnerHash.MatchString(e.Tx) || e.Cents < 1 || e.Cents > 100000000 {
 					return fmt.Errorf("invalid amount or reference")
 				}
@@ -73,12 +81,14 @@ func (s *Store) MirrorPage(ctx context.Context, origin string, after int64, batc
 			default:
 				return fmt.Errorf("invalid tracker kind")
 			}
-			if _, err = c.ExecContext(ctx, `INSERT INTO tracker_events VALUES(?,?,?,?,?,?,?,?)`, origin, e.Seq, e.Slug, e.Kind, e.Click, e.Tx, e.Cents, FormatTime(at)); err != nil {
+			if err := mirrorEvent(ctx, c, origin, e, at); err != nil {
 				return err
 			}
 			seq = e.Seq
 		}
-		r, err := c.ExecContext(ctx, `UPDATE tracker_cursor SET seq=?,incomplete=?,synced_at=CASE WHEN ? THEN synced_at ELSE ? END WHERE origin=? AND seq=?`, seq, more, more, FormatTime(now), origin, after)
+		r, err := c.ExecContext(ctx, `UPDATE tracker_cursor SET seq=?1,
+ incomplete=(?2 OR EXISTS(SELECT 1 FROM tracker_events WHERE origin=?4 AND status='unverified')),
+ synced_at=CASE WHEN ?2 THEN synced_at ELSE ?3 END WHERE origin=?4 AND seq=?5`, seq, more, FormatTime(now), origin, after)
 		if err != nil {
 			return err
 		}
@@ -87,6 +97,30 @@ func (s *Store) MirrorPage(ctx context.Context, origin string, after int64, batc
 		}
 		return nil
 	})
+}
+
+// A status change gets a new upstream position but keeps its business key.
+// Replaying the pre-0022 mirror may present the exact same row and sequence.
+func mirrorEvent(ctx context.Context, c *sql.Conn, origin string, e TrackerEvent, at time.Time) error {
+	const upsert = `INSERT INTO tracker_events AS t
+ (origin,seq,slug,kind,click_id,tx_id,amount_cents,occurred_at,status) VALUES(?,?,?,?,?,?,?,?,?)
+ ON CONFLICT(origin,kind,tx_id) DO UPDATE SET
+  seq=excluded.seq,status=excluded.status,occurred_at=excluded.occurred_at
+ WHERE t.click_id=excluded.click_id AND t.slug=excluded.slug AND t.amount_cents=excluded.amount_cents
+ AND ((t.seq=excluded.seq AND t.occurred_at=excluded.occurred_at
+       AND (t.status=excluded.status OR t.status='unverified'))
+   OR (t.seq<excluded.seq AND t.kind='conversion'
+       AND NOT EXISTS(SELECT 1 FROM tracker_events r WHERE r.origin=t.origin AND r.tx_id=t.tx_id AND r.kind='refund')
+       AND ((t.status IN ('unverified','pending') AND excluded.status IN ('approved','paid'))
+         OR (t.status='approved' AND excluded.status='paid' AND t.occurred_at=excluded.occurred_at))))`
+	res, err := c.ExecContext(ctx, upsert, origin, e.Seq, e.Slug, e.Kind, e.Click, e.Tx, e.Cents, FormatTime(at), e.Status)
+	if err != nil {
+		return err
+	}
+	if n, err := res.RowsAffected(); err != nil || n != 1 {
+		return errors.New("conflicting tracker event")
+	}
+	return nil
 }
 
 func (s *Store) VariantOffer(ctx context.Context, id string) (string, error) {

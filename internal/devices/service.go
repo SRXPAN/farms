@@ -194,6 +194,11 @@ func (s *Service) Publish(ctx context.Context, req PublishRequest) (PublishOutco
 		return PublishOutcome{}, err
 	}
 
+	owner, err := s.Store.LockDevice(dev.ID)
+	if err != nil {
+		return deferred("Телефон "+dev.Label+" зайнятий іншою операцією", busyRetry)
+	}
+	defer owner.Release()
 	claimed, err := s.Store.ClaimDeviceBusy(ctx, dev.ID, now)
 	if err != nil {
 		return PublishOutcome{}, err

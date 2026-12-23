@@ -30,6 +30,7 @@ func ParseTime(s string) (time.Time, error) {
 
 // Store owns the single-writer and multi-reader SQLite connection pools.
 type Store struct {
+	dir    string
 	writer *sql.DB
 	reader *sql.DB
 }
@@ -83,6 +84,7 @@ func Open(dbPath string) (*Store, error) {
 	}
 
 	return &Store{
+		dir:    filepath.Dir(absPath),
 		writer: writer,
 		reader: reader,
 	}, nil

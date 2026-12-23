@@ -12,7 +12,7 @@ import (
 )
 
 var piperNames = map[string]string{
-	"en-gb": "en_GB-alan-medium", "fr": "fr_FR-siwis-medium",
+	"en-gb": "en_GB-cori-medium", "fr": "fr_FR-siwis-medium",
 	"de": "de_DE-thorsten-medium", "pl": "pl_PL-darkman-medium", "es": "es_ES-sharvard-medium",
 	"uk": "uk_UA-ukrainian_tts-medium", "en": "en_US-lessac-medium",
 }

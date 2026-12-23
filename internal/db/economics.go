@@ -20,6 +20,7 @@ type ChannelPL struct {
 	Tracked     int      `json:"tracked"`
 	Clicks      int64    `json:"clicks"`
 	Conversions int      `json:"conversions"`
+	Pending     int64    `json:"pending_cents"`
 	Refunds     int      `json:"refunds"`
 	CPA         int64    `json:"cpa_cents"`
 	Payout      int64    `json:"payout_cents"`
@@ -101,16 +102,16 @@ const channelReport = `WITH
  lag AS (SELECT account_id,count(*) stale FROM public p LEFT JOIN tracker_cursor t ON t.origin=p.tracker_origin
   WHERE redirect_slug IS NOT NULL AND (t.synced_at IS NULL OR t.synced_at<?4 OR t.incomplete=1 OR t.synced_at<p.published_at)
   GROUP BY account_id),
- cash AS (SELECT p.account_id,sum(e.kind='click') clicks,sum(e.kind='conversion') sales,sum(e.kind='refund') refunds,
-  sum(CASE WHEN e.kind='refund' THEN -e.amount_cents ELSE e.amount_cents END) cents
-  FROM tracker_events e JOIN public p ON p.redirect_slug=e.slug AND p.tracker_origin=e.origin
-  JOIN tracker_events click ON click.origin=e.origin AND click.kind='click' AND click.tx_id=e.click_id
+ cash AS (SELECT p.account_id,sum(e.kind='click') clicks,sum(e.recognized_cents>0) sales,sum(e.recognized_cents<0) refunds,
+  sum(e.recognized_cents) cents,sum(CASE WHEN e.status='pending' THEN e.amount_cents ELSE 0 END) pending
+  FROM tracker_ledger e JOIN public p ON p.redirect_slug=e.slug AND p.tracker_origin=e.origin
+  JOIN tracker_events click ON click.origin=e.origin AND click.kind='click' AND click.tx_id=e.click_id AND click.slug=e.slug
   WHERE e.occurred_at>=?1 AND e.occurred_at<?2 AND click.occurred_at>=p.published_at GROUP BY p.account_id),
  costs AS (SELECT account_id,sum(amount_micro) api,sum(amount_micro IS NULL) missing FROM usage_share u
   JOIN llm_usage l ON l.id=u.usage_id WHERE at>=?1 AND at<?2 GROUP BY account_id),
  payouts AS (SELECT account_id,sum(cents) revenue FROM platform_revenue WHERE month=?3 GROUP BY account_id)
  SELECT a.id,a.platform,a.handle,coalesce(posts,0),coalesce(pub_views.views,0),coalesce(cta,0),coalesce(tracked,0),coalesce(clicks,0),
- coalesce(sales,0),coalesce(refunds,0),coalesce(cents,0),coalesce(revenue,0),r.proxy_cents,r.fixed_cents,
+ coalesce(sales,0),coalesce(pending,0),coalesce(refunds,0),coalesce(cents,0),coalesce(revenue,0),r.proxy_cents,r.fixed_cents,
  coalesce(api,0),coalesce(missing,0),coalesce(stale,0)
  FROM platform_accounts a
  LEFT JOIN pub ON pub.account_id=a.id LEFT JOIN pub_views ON pub_views.account_id=a.id LEFT JOIN cash ON cash.account_id=a.id LEFT JOIN lag ON lag.account_id=a.id
@@ -157,7 +158,7 @@ func (s *Store) Economics(ctx context.Context, month string, now time.Time) (Eco
 	defer rows.Close()
 	for rows.Next() {
 		var a ChannelPL
-		if err := rows.Scan(&a.ID, &a.Platform, &a.Handle, &a.Posts, &a.Views, &a.CTA, &a.Tracked, &a.Clicks, &a.Conversions, &a.Refunds, &a.CPA, &a.Payout, &a.Proxy, &a.Fixed, &a.API, &a.Unknown, &a.Stale); err != nil {
+		if err := rows.Scan(&a.ID, &a.Platform, &a.Handle, &a.Posts, &a.Views, &a.CTA, &a.Tracked, &a.Clicks, &a.Conversions, &a.Pending, &a.Refunds, &a.CPA, &a.Payout, &a.Proxy, &a.Fixed, &a.API, &a.Unknown, &a.Stale); err != nil {
 			return out, err
 		}
 		if a.Views > 0 {

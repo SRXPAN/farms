@@ -21,7 +21,7 @@ func extraVoices(key string) []VoiceOption {
 	var ids []string
 	switch key {
 	case "en-gb":
-		locale, piper = "en-GB", "Alan"
+		locale, piper = "en-GB", "Cori"
 		ids = []string{"bf_alice", "bf_emma", "bf_isabella", "bf_lily", "bm_daniel", "bm_fable", "bm_george", "bm_lewis", "en-GB-RyanNeural", "en-GB-SoniaNeural"}
 	case "fr":
 		locale, piper = "fr-FR", "Siwis"

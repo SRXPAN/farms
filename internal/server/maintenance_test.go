@@ -28,6 +28,9 @@ func TestMaintenanceCommands(t *testing.T) {
 	if msg := s.command(ctx, "/status", nil); !strings.Contains(msg, "REVIEW_BUFFER") || !strings.Contains(msg, "GiB") {
 		t.Fatal(msg)
 	}
+	if _, err := store.Writer().Exec("UPDATE variants SET qc_status='PASSED' WHERE id=?", id); err != nil {
+		t.Fatal(err)
+	}
 	if msg := s.command(ctx, "/approve", []string{id}); !strings.Contains(msg, "READY") {
 		t.Fatal(msg)
 	}

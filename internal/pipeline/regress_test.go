@@ -72,7 +72,7 @@ func seedReadyVariant(t *testing.T, store *db.Store, sourceURL, brandID, videoPa
 		t.Fatal(err)
 	}
 	if _, err := store.Writer().ExecContext(ctx,
-		`UPDATE variants SET status='READY', video_path=?, duration_sec=30, created_at=?, script_json=? WHERE id=?`,
+		`UPDATE variants SET status='READY', qc_status='PASSED', video_path=?, duration_sec=30, created_at=?, script_json=? WHERE id=?`,
 		videoPath, db.FormatTime(createdAt), `{"caption_text":"Підпис"}`, v.ID); err != nil {
 		t.Fatal(err)
 	}
@@ -239,7 +239,7 @@ func TestAudioFirstClipWindowLanguageFilterAndPassport(t *testing.T) {
 			if name == "ffprobe" {
 				return `{"streams":[{"codec_type":"video","width":1080,"height":1920,"duration":"29.97"},{"codec_type":"audio","duration":"29.97"}],"format":{"duration":"29.97"}}`, nil
 			}
-			return "[Parsed_volumedetect_0] max_volume: -14.0 dB\n", nil
+			return "[Parsed_volumedetect_0] max_volume: -14.0 dB\nI: -17.2 LUFS\n", nil
 		}}
 
 	sum, err := eng.RunOnce(ctx, "boot-1", false)

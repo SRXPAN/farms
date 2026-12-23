@@ -97,7 +97,7 @@ func TestVisibilityAndForcedReview(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if _, err = store.Writer().Exec("UPDATE variants SET status='REVIEW_BUFFER',qc_status='FAILED' WHERE id=?", v.ID); err != nil {
+		if _, err = store.Writer().Exec("UPDATE variants SET status='REVIEW_BUFFER',qc_status='FAILED',video_path='temp/review.mp4' WHERE id=?", v.ID); err != nil {
 			t.Fatal(err)
 		}
 		path := "/api/variants/" + v.ID + "/approve"

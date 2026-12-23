@@ -91,11 +91,15 @@ func (s *Store) ClaimJob(ctx context.Context, table EntityTable, id, fromStatus,
 	}
 
 	nowStr := FormatTime(now)
+	guard := ""
+	if table == TableVariants {
+		guard = " AND storyboard_hold=0"
+	}
 	query := fmt.Sprintf(`
 UPDATE %s
 SET status = ?, worker_boot_id = ?, locked_at = ?, updated_at = ?
-WHERE id = ? AND status = ? AND (next_retry_at IS NULL OR next_retry_at <= ?)
-RETURNING id`, string(table))
+WHERE id = ? AND status = ? AND (next_retry_at IS NULL OR next_retry_at <= ?)%s
+RETURNING id`, string(table), guard)
 
 	claimed := false
 	err := s.WithWriteTx(ctx, func(conn *sql.Conn) error {
@@ -254,27 +258,33 @@ func (s *Store) RecoverStuckJobs(
 	staleAfter time.Duration,
 	scanDirs ...string,
 ) (RecoveryReport, error) {
+	return s.recoverStuckJobs(ctx, currentBootID, now, staleAfter, true, scanDirs...)
+}
+
+func (s *Store) recoverStuckJobs(ctx context.Context, currentBootID string, now time.Time, staleAfter time.Duration, publications bool, scanDirs ...string) (RecoveryReport, error) {
 	var report RecoveryReport
 	nowStr := FormatTime(now)
 	staleCutoff := FormatTime(now.Add(-staleAfter))
 
 	err := s.WithWriteTx(ctx, func(conn *sql.Conn) error {
-		const pubCommitQ = `
-UPDATE publications
+		if publications {
+			const pubCommitQ = `
+UPDATE publications AS p
 SET status = 'NEEDS_HUMAN', error_code = 'VERIFY_IF_PUBLISHED',
     error_reason = 'процес перервано після точки відправки; перевірте публікацію вручну',
     worker_boot_id = NULL, locked_at = NULL, updated_at = ?
-WHERE status = 'PUBLISHING' AND commit_point_reached = 1
+WHERE status = 'PUBLISHING' AND commit_point_reached = 1 AND NOT ` + pollingMeta + `
   AND (worker_boot_id IS NULL OR worker_boot_id != ? OR locked_at <= ?)`
-		res, err := conn.ExecContext(ctx, pubCommitQ, nowStr, currentBootID, staleCutoff)
-		if err != nil {
-			return fmt.Errorf("recovery publications(commit_point=1): %w", err)
-		}
-		if n, _ := res.RowsAffected(); n > 0 {
-			report.VerifiedHumanPubs += int(n)
-			report.RecoveredJobs += int(n)
-		}
+			res, err := conn.ExecContext(ctx, pubCommitQ, nowStr, currentBootID, staleCutoff)
+			if err != nil {
+				return fmt.Errorf("recovery publications(commit_point=1): %w", err)
+			}
+			if n, _ := res.RowsAffected(); n > 0 {
+				report.VerifiedHumanPubs += int(n)
+				report.RecoveredJobs += int(n)
+			}
 
+		}
 		steps := []struct {
 			table  EntityTable
 			active string
@@ -290,10 +300,17 @@ WHERE status = 'PUBLISHING' AND commit_point_reached = 1
 		}
 
 		for _, st := range steps {
+			if st.table == TablePublications && !publications {
+				continue
+			}
+			guard := ""
+			if st.table == TablePublications {
+				guard = " AND commit_point_reached=0"
+			}
 			q := fmt.Sprintf(`
 UPDATE %s
 SET status = ?, worker_boot_id = NULL, locked_at = NULL, updated_at = ?
-WHERE status = ? AND (worker_boot_id IS NULL OR worker_boot_id != ? OR locked_at <= ?)`, string(st.table))
+WHERE status = ? AND (worker_boot_id IS NULL OR worker_boot_id != ? OR locked_at <= ?)%s`, string(st.table), guard)
 			res, err := conn.ExecContext(ctx, q, st.calm, nowStr, st.active, currentBootID, staleCutoff)
 			if err != nil {
 				return fmt.Errorf("recovery %s(%s): %w", st.table, st.active, err)

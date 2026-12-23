@@ -13,7 +13,7 @@
   // Check lines with short Ukrainian names: stored reports use `name`, node tests use `label`.
   const named = list => (list || []).map(c => ({
     label: NAMES[c.name || c.label] || c.label || FW.human(c.name), ok: c.ok,
-    detail: c.name === 'freeze' || c.label === 'Фриз' ? (c.ok ? 'Зависань немає' : 'Кадр завмер щонайменше на 1 с') : c.detail
+    detail: c.detail
   }));
 
   const u3 = { brand: '', base: null, draft: null, loading: false, saving: false, err: '' };
@@ -28,8 +28,8 @@
     const mk = (label, action, body, msg, cls = '') =>
       FW.btn(label, () => actVariant(ctx, item.variant_id, action, body, msg), null, ('small ' + cls).trim());
     return box('u3-q-actions',
-      mk('Схвалити', 'approve', {}, 'Відео схвалено', 'primary'),
-      item.qc_status === 'FAILED' && mk('Примусово', 'approve', { force: true }, 'Схвалено примусово'),
+      item.status === 'REVIEW_BUFFER' && item.qc_status === 'PASSED' && mk('Схвалити', 'approve', {}, 'Відео схвалено', 'primary'),
+      item.status === 'REVIEW_BUFFER' && item.qc_status === 'FAILED' && mk('Примусово', 'approve', { force: true }, 'Схвалено примусово'),
       mk('На переробку', 'reject', {}, 'Відправлено на переробку', 'danger'));
   }
 
@@ -103,6 +103,8 @@
     ctx.redraw('settings');
     try {
       const saved = await FW.send('studio/u3', { brand_id: brandId, settings: merged }, 'Пороги QC збережено', 'PUT');
+      if (u3.brand !== brandId) return;
+      ctx.test = null;
       u3.base = { ...merged, ...(saved || {}) };
       u3.draft = { ...u3.base };
     } catch (err) {
@@ -218,8 +220,11 @@
 
   async function checkLatest(ctx, sel) {
     const variant_id = sel?.variant_id || (ctx.data.items || [])[0]?.variant_id || '';
-    const res = await FW.send('studio/qc-check', { variant_id, brand_id: ctx.node.brand_id }, 'QC перевірку оновлено');
-    await ctx.reload({ variant: res?.variant_id || variant_id });
+    const ticket = ctx.version;
+    const res = await FW.send('studio/qc-check', { variant_id, brand_id: ctx.node.brand_id }, 'Новий замір QC');
+    if (!ctx.panel.dialog.open || ticket !== ctx.version || res.variant_id !== sel?.variant_id) return;
+    ctx.test = { data: res, ok: res.report.checks.every(c => c.ok), checks: res.report.checks };
+    ctx.redraw('output');
   }
 
   function trafficLights(m, audio, av, check, syncLimit, blackLimit) {
@@ -227,9 +232,9 @@
     const resOk = check('resolution')?.ok ?? (m && m.width > 0 && m.height > 0 ? m.width === 1080 && m.height === 1920 : null);
     const loudOk = check('audio')?.ok ?? (m?.has_audio === false ? false : known(audio?.peak_db) ? audio.peak_db >= -20 : null);
     const syncOk = check('sync')?.ok ?? (av && known(av.start_gap_ms) && known(av.end_gap_ms)
-      ? Math.abs(av.start_gap_ms) <= syncLimit && Math.abs(av.end_gap_ms) <= 250 : null);
+      ? Math.abs(av.start_gap_ms) <= syncLimit && Math.abs(av.end_gap_ms) <= syncLimit : null);
     const frozenOk = typeof m?.frozen === 'boolean' ? !m.frozen : check('freeze')?.ok;
-    const blackOk = known(black) ? black < blackLimit : check('opening')?.ok;
+    const blackOk = check('opening')?.ok ?? (known(black) ? black < blackLimit : null);
     const subOk = check('subtitles')?.ok ?? null;
     const items = [
       ['Чорний старт', blackOk, check('opening')?.detail],
@@ -251,7 +256,7 @@
     const t = ctx.test && !ctx.test.running ? ctx.test : null;
     const result = K.testResult({ test: t ? { ...t, checks: named(t.checks) } : ctx.test });
     const recheckBtn = FW.btn('Перевірити останнє відео', () => checkLatest(ctx, sel), 'refresh', 'small');
-    if (!sel) return [result, K.empty('Немає відео', FW.btn('До монтажу', () => FW.openNodeStudio({ type: 'render', brand: ctx.node.brand_id }), 'film')), recheckBtn];
+    if (!sel) return [result, K.empty('Немає відео', FW.btn('До монтажу', () => FW.openNodeStudio({ type: 'render', brand: ctx.node.brand_id }), 'film'))];
     const fresh = t?.data?.report && t.data.variant_id === sel.variant_id ? t.data.report : null;
     const other = t?.data?.variant_id && t.data.variant_id !== sel.variant_id
       && box('sm-other', K.note('Тест іншого відео'), FW.btn('Показати', () => pick(ctx, t.data.variant_id), null, 'small'));
@@ -263,23 +268,26 @@
     const checks = report.checks || [];
     const check = name => checks.find(c => c.name === name);
     const [label, tone] = fresh ? (checks.length ? (checks.every(c => c.ok) ? PASSED : FAILED) : verdict()) : verdict(sel.qc_status);
-    const blackLimit = u3.base?.qc_black_start_sec ?? 0.45;
-    const syncLimit = u3.base?.qc_av_sync_ms ?? 120;
+    const limits = report.thresholds || {};
+    const blackLimit = limits.qc_black_start_sec ?? 0.45;
+    const syncLimit = limits.qc_av_sync_ms ?? 120;
+    const lo = limits.qc_lufs_min ?? -24, hi = limits.qc_lufs_max ?? -9;
 
     const head = box('sm-qc-head', FW.pill(label, tone), fresh ? FW.pill('Перевірено зараз', 'blue') : el('small', {}, FW.when(report.checked_at)),
-      FW.btn('Перевірити', () => ctx.runTest({ variant_id: sel.variant_id }), 'refresh', 'small'));
+      fresh && el('small', {}, 'Без зміни черги'));
 
     const black = m?.opening_black_sec;
-    const blackOk = known(black) ? black < blackLimit : check('opening')?.ok;
+    const blackOk = check('opening')?.ok ?? (known(black) ? black < blackLimit : null);
     const frame = box('sm-cover', sel.first_frame
       ? el('img', { src: sel.first_frame, alt: 'Перший кадр', title: 'Перший кадр', decoding: 'async' })
       : el('small', { title: 'Перший кадр недоступний' }, 'Кадру немає'),
       box('sm-cover-badge', el('span', {}, el('i', { class: 'dot ' + (blackOk == null ? '' : blackOk ? 'ok' : 'bad') }), 'Чорний кадр'),
         el('b', {}, known(black) ? num(black, 2) + ' с' : '—')));
-    // LUFS is a mixing target. The actual QC peak floor is −20 dB.
-    const loud = meter({ label: 'Гучність', value: audio?.lufs, min: -30, max: -6, format: v => num(v) + ' LUFS',
-      zones: [{ from: -30, to: -6 }] }, [[-30, '−30'], [-14, '−14'], [-6, '−6']]);
-    loud.title = 'Цільова гучність −14 LUFS';
+    const loud = meter({ label: 'Гучність', value: audio?.lufs, min: -40, max: 0, format: v => num(v) + ' LUFS',
+      zones: limits.qc_lufs_min == null ? [] : [
+        { from: -40, to: lo, tone: 'bad' }, { from: lo, to: hi, tone: 'ok' }, { from: hi, to: 0, tone: 'bad' }
+      ] }, limits.qc_lufs_min == null || hi - lo < 5 ? [] : [[lo, String(lo)], [hi, String(hi)]]);
+    loud.title = check('audio')?.detail || 'Гучність LUFS';
     const peak = meter({ label: 'Пік', value: audio?.peak_db, min: -30, max: 0, format: v => num(v) + ' дБ',
       zones: [{ from: -30, to: -20, tone: 'bad' }, { from: -20, to: 0, tone: 'ok' }] },
     [[-30, '−30'], [-20, '−20'], [-1, '−1']]);
@@ -291,13 +299,13 @@
     const reasons = !failed.length && (report.reasons || []).map(r => ({ label: FW.human(r), ok: false }));
 
     return [result, other, box('sm-qc', head,
-      box('u3-q-actions', recheckBtn),
+      sel.video && box('u3-q-actions', recheckBtn),
       trafficLights(m, audio, av, check, syncLimit, blackLimit),
       box('sm-qc-top', frame, box('sm-qc-meters', loud, peak)),
       K.group('Синхронізація A/V', m?.has_audio === false ? K.note('Немає звукової доріжки', 'bad')
-        : box('sm-gaps', gap('Початок', av?.start_gap_ms, syncLimit), gap('Кінець', av?.end_gap_ms, 250))),
+        : box('sm-gaps', gap('Початок', av?.start_gap_ms, syncLimit), gap('Кінець', av?.end_gap_ms, report.thresholds ? syncLimit : 250))),
       box('sm-pills',
-        pill(frozenOk == null ? 'Зависання —' : frozenOk ? 'Без зависань' : 'Зависання', frozenOk, 'Нерухомий кадр від 1 с'),
+        pill(frozenOk == null ? 'Зависання —' : frozenOk ? 'Без зависань' : 'Зависання', frozenOk, check('freeze')?.detail),
         pill('Чорний екран ' + (known(blackSec) ? num(blackSec, 2) + ' с' : '—'), pictureOk, check('picture')?.detail)),
       duration(report),
       m ? (failed.length > 0 || reasons?.length > 0) && K.group('Причини', K.checks(failed.length ? named(failed) : reasons))

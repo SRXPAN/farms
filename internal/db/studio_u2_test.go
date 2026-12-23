@@ -52,20 +52,46 @@ func TestStudioU2Operations(t *testing.T) {
 		t.Fatalf("expected only s2 pinned, got %v err=%v", pins, err)
 	}
 
-	// 3. Inline scene edit resets QC
-	v, err := store.CreateTopicVideo(ctx, topic, "Hook", `{"hook_text":"Hook","shot_ids":["`+s1.ID+`"],"scenes":[{"narration":"Old text","mood":"neutral"}]}`, now)
+	// 3. A saved inline draft drops the old media and only the explicit render releases it.
+	v, err := store.CreateTopicVideo(ctx, topic, "Hook", `{"hook_text":"Hook","shot_ids":["`+s1.ID+`"],"scenes":[{"narration":"Old text"}]}`, now)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := store.writer.ExecContext(ctx, `UPDATE variants SET status='MUTATED', qc_status='PASSED', qc_report='ok' WHERE id=?`, v.ID); err != nil {
+	if _, err := store.writer.ExecContext(ctx, `UPDATE variants SET status='READY',video_path='old.mp4',cover_path='old.jpg',
+ duration_sec=39,tts_duration_sec=38,qc_status='PASSED',qc_report='ok',qc_retry_count=1 WHERE id=?`, v.ID); err != nil {
 		t.Fatal(err)
 	}
-	if err := store.UpdateDraftScene(ctx, v.ID, 0, "Updated narration", s2.ID, now); err != nil {
+	before, err := store.GetVariantView(ctx, v.ID)
+	if err != nil {
 		t.Fatal(err)
 	}
-	var qcStatus string
-	if err := store.reader.QueryRowContext(ctx, `SELECT qc_status FROM variants WHERE id=?`, v.ID).Scan(&qcStatus); err != nil || qcStatus != "PENDING" {
-		t.Fatalf("expected qc_status PENDING after scene edit, got %q err=%v", qcStatus, err)
+	save := func() error {
+		return store.SaveStoryboard(ctx, before.Variant, topic.ID, []string{s2.ID}, `{"shot_ids":["`+s2.ID+`"],"scenes":[{"narration":"Updated"}]}`, "Hook", true, now)
+	}
+	if err = save(); err != nil {
+		t.Fatal(err)
+	}
+	after, err := store.GetVariantView(ctx, v.ID)
+	if err != nil || after.Status != "MUTATED" || !after.StoryboardHold || after.QCStatus != QCPending || after.QCReport != "{}" ||
+		after.RenderManifest != "{}" || after.VideoPath != nil || after.CoverPath != nil || after.DurationSec != nil || after.TTSDurationSec != nil {
+		t.Fatalf("unsafe draft: %+v %v", after, err)
+	}
+	if save() == nil || store.ApproveVariantWithForce(ctx, v.ID, now, true) == nil {
+		t.Fatal("stale edit or unrendered approval accepted")
+	}
+	if ok, err := store.ClaimJob(ctx, TableVariants, v.ID, "MUTATED", "RENDERING", "old-pass", now); ok || err != nil {
+		t.Fatal("an earlier pass took the new draft", err)
+	}
+	if _, _, err = store.ScheduleReadyPublication(ctx, Publication{VariantID: v.ID}, before.Variant, now); err != errVariantState {
+		t.Fatalf("stale scheduler must fail before insertion: %v", err)
+	}
+	if _, err = store.writer.ExecContext(ctx, `UPDATE variants SET status='REVIEW_BUFFER',storyboard_hold=0,video_path='old.mp4' WHERE id=?`, v.ID); err != nil {
+		t.Fatal(err)
+	}
+	for _, force := range []bool{false, true} {
+		if store.ApproveVariantWithForce(ctx, v.ID, now, force) == nil {
+			t.Fatal("PENDING review approved", force)
+		}
 	}
 
 	// 4. LatestScriptUsage joins usage_share without brand_id column on llm_usage

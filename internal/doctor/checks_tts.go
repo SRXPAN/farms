@@ -23,7 +23,7 @@ var samples = map[string]struct {
 	optionalPiper bool
 }{
 	"en-US": {"The morning sun lights up the quiet city.", "en_US-lessac-medium", false},
-	"en-GB": {"The neighbours walk through the garden.", "en_GB-alan-medium", true},
+	"en-GB": {"The neighbours walk through the garden.", "en_GB-cori-medium", true},
 	"de-DE": {"Heute scheint die Sonne über der Stadt.", "de_DE-thorsten-medium", true},
 	"fr-FR": {"Écoutez les oiseaux près de la rivière.", "fr_FR-siwis-medium", true},
 	"uk-UA": {"Ранкове сонце освітлює тихе місто.", "uk_UA-ukrainian_tts-medium", false},

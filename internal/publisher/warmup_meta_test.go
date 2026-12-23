@@ -226,6 +226,9 @@ func TestMetaMultiTickNonBlockingAndErrorAlert(t *testing.T) {
 		t.Fatalf("expected IN_PROGRESS container, got ok=%t mc=%+v err=%v", ok, mc, err)
 	}
 
+	if report, err := store.RecoverStartup(ctx, "restart", now.Add(time.Minute)); err != nil || report.Check != 0 || report.Jobs != 0 {
+		t.Fatalf("legitimate Meta poll treated as crash: %+v %v", report, err)
+	}
 	// Tick 2: pIG1 -> FINISHED -> Publish -> PUBLISHED; pIG2 blocked by daily limit.
 	curNow = now.Add(3 * time.Minute)
 	rep2, err := svc.Run(ctx, Options{})

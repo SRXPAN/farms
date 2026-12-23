@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"path/filepath"
 	"strings"
+	"time"
 	"unicode/utf8"
 
 	"farms/internal/db"
@@ -57,13 +58,22 @@ type StoryEditor struct {
 	policy  videoPlan
 }
 
+// StoryRevision is empty once a render or a publication owns the variant.
+func StoryRevision(v db.VariantView) string {
+	if v.RecipeID != db.TopicRecipeID || v.PubID != "" || (v.Status != "MUTATED" && v.Status != "REVIEW_BUFFER" && v.Status != "READY") {
+		return ""
+	}
+	return fmt.Sprintf("%x", sha256.Sum256([]byte(v.ID+v.UpdatedAt+v.Status+v.ScriptJSON)))
+}
+
 func OpenStory(ctx context.Context, s *db.Store, id string) (StoryEditor, error) {
 	var e StoryEditor
 	v, err := s.GetVariantView(ctx, id)
 	if err != nil {
 		return e, err
 	}
-	if v.RecipeID != db.TopicRecipeID || v.PubID != "" || (v.Status != "MUTATED" && v.Status != "REVIEW_BUFFER" && v.Status != "READY") {
+	e.Edit.Revision = StoryRevision(v)
+	if e.Edit.Revision == "" {
 		return e, errors.New("редагування доступне до планування публікації")
 	}
 	b := &e.story
@@ -87,7 +97,6 @@ func OpenStory(ctx context.Context, s *db.Store, id string) (StoryEditor, error)
 	e.policy.cta.Applied = v.CTAApplied
 	e.before, e.preset = v.Variant, monetize.PresetFor(v.DurationPreset)
 	e.Angle = b.AngleTitle
-	e.Edit.Revision = fmt.Sprintf("%x", sha256.Sum256([]byte(v.ID+v.UpdatedAt+v.Status+v.ScriptJSON)))
 	e.Edit.Hook = b.HookText
 	e.Edit.Caption = b.CaptionText
 	for i, scene := range b.Scenes {
@@ -154,6 +163,11 @@ func (e StoryEditor) Prepare(root string, edit StoryEdit) (RenderPlan, error) {
 	return RenderPlan{e.before, b.TopicID, b.ShotIDs, string(raw), b.HookSummary}, err
 }
 
+// SaveDraft reserves only clean shots and holds the edited script until explicitly rendered.
+func (p RenderPlan) SaveDraft(ctx context.Context, s *db.Store, now time.Time) error {
+	return s.SaveStoryboard(ctx, p.before, p.topic, p.ids, p.raw, p.summary, true, now)
+}
+
 func (p RenderPlan) Render(ctx context.Context, o PassOptions) (RunSummary, error) {
 	var sum RunSummary
 	err := withLockedEngine(ctx, o, func(e *Engine, boot string) error {
@@ -167,7 +181,7 @@ func (p RenderPlan) Render(ctx context.Context, o PassOptions) (RunSummary, erro
 // No generation, scheduling or export. Reuse the normal TTS, multi_scene and validator stages.
 func (e Engine) renderEdit(ctx context.Context, boot string, p RenderPlan) (RunSummary, error) {
 	var sum RunSummary
-	if err := e.Store.SaveStoryboard(ctx, p.before, p.topic, p.ids, p.raw, p.summary, e.now()); err != nil {
+	if err := e.Store.SaveStoryboard(ctx, p.before, p.topic, p.ids, p.raw, p.summary, false, e.now()); err != nil {
 		return sum, errors.New("дані змінилися, оновіть кадрівку")
 	}
 	id := p.before.ID

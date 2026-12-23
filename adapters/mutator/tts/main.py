@@ -221,6 +221,8 @@ def resolve_voices(payload: dict[str, Any], provider: str) -> tuple[str, list[st
     elif voice == local and edge.EDGE_VOICE_RE.fullmatch(voice):
         local = ""
         payload.pop("local_voice", None)
+    if local.lower().startswith("en_gb-alan-"):
+        raise ValueError("Alan не має комерційної ліцензії. Оберіть Cori або Kokoro")
     piper = local_tts.PIPER_VOICE_RE.fullmatch(local) and lang_key(local) == lang
     if local and not piper and not kokoro_tts.matches_language(local, lang):
         raise ValueError("невідповідна мова локального голосу")

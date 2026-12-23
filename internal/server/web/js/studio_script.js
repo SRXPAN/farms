@@ -5,7 +5,6 @@
   const { el, box, data: D } = FW;
   const K = FW.studioKit;
   const meterHosts = new WeakMap(); // ctx -> the node holding the word and scene meters
-  const shotCache = new WeakMap(); // ctx -> { brand, promise } for lazy scout shot list
   const CYCLE = 5; // one 80/20 rotation: four organic videos, the fifth sells (monetize.CarriesCTA)
   const OFFERS = { ratio_80_20: 1, always: CYCLE, off: 0 };
   const TONES = [
@@ -183,22 +182,31 @@
     return el('span', { class: 'u2-usage', title: u.created_at || null }, parts.join(' · '));
   };
 
-  const fetchShots = ctx => {
-    const brand = ctx.node.brand_id || '';
-    const cached = shotCache.get(ctx);
-    if (cached && cached.brand === brand) return cached.promise;
-    const promise = FW.get('studio/node?type=scout&brand=' + encodeURIComponent(brand))
-      .then(res => res?.output?.shots || [])
-      .catch(err => {
-        if (shotCache.get(ctx)?.promise === promise) shotCache.delete(ctx);
-        throw err;
-      });
-    shotCache.set(ctx, { brand, promise });
-    return promise;
+  const storyPath = story => 'variants/' + encodeURIComponent(story.variant_id) + '/storyboard';
+  const fetchEdit = async story => {
+    const current = await FW.get(storyPath(story));
+    if (current.edit?.revision !== story.revision) throw new Error('Сценарій змінився. Оновіть студію');
+    return current;
+  };
+
+  const renderDraft = (ctx, story) => {
+    if (!story.storyboard_hold || !story.revision) return null;
+    const run = FW.btn('Змонтувати чернетку', async () => {
+      run.disabled = true;
+      try {
+        const { edit } = await fetchEdit(story);
+        await FW.send(storyPath(story), edit, 'Монтаж запущено', 'PUT');
+        await ctx.reload();
+      } catch (err) {
+        run.disabled = false;
+        FW.toast(FW.errorText(err), 'bad');
+      }
+    }, 'play', 'primary small');
+    return run;
   };
 
   const board = (ctx, story, onSceneClick) => {
-    const editable = Boolean(story.variant_id && onSceneClick);
+    const editable = Boolean(story.revision && onSceneClick);
     const hook = story.hook_duration_ms > 0 ? 'Хук 0–' + FW.num(story.hook_duration_ms / 1000) + ' с' : 'Хук';
     const cards = [
       beat('st-hook', hook, text(story.hook)),
@@ -239,22 +247,25 @@
       const shotSel = el('select', { 'aria-label': 'Кадр сцени ' + (idx + 1) },
         el('option', { value: '' }, s.shot_id ? 'Поточний · ' + s.shot_id : 'Без зміни кадру'));
       let alive = true;
-      fetchShots(ctx).then(shots => {
+      fetchEdit(story).then(({ choices = [], media = {} }) => {
+        const used = new Set(story.scenes.map(row => row.shot_id));
         if (!alive || activeIdx !== idx) return;
-        for (const sh of shots.filter(x => x.is_clean !== false && x.id !== s.shot_id)) {
-          const tags = Array.isArray(sh.visual_tags) && sh.visual_tags.length ? ' · ' + sh.visual_tags.slice(0, 2).join(', ') : '';
+        for (const sh of choices.filter(x => media[x.id]?.has_video && !used.has(x.id))) {
+          const tags = sh.tags?.length ? ' · ' + sh.tags.slice(0, 2).join(', ') : '';
           const sec = sh.duration_ms ? ' (' + FW.num(sh.duration_ms / 1000) + ' с)' : '';
           shotSel.append(el('option', { value: sh.id }, sh.id + sec + tags));
         }
-      }).catch(() => {});
+      }).catch(err => {
+        if (alive && activeIdx === idx) FW.toast(FW.errorText(err), 'bad');
+      });
       const saveBtn = FW.btn('Зберегти сцену', async () => {
         const narration = inputEl.value.trim();
         if (!narration) { FW.toast('Текст сцени порожній', 'bad'); return; }
         saveBtn.disabled = true;
         try {
           await FW.send('studio/script/scene', {
-            variant_id: story.variant_id, scene_idx: idx, narration, shot_id: shotSel.value
-          }, 'Сцену збережено', 'PUT');
+            variant_id: story.variant_id, revision: story.revision, scene_idx: idx, narration, shot_id: shotSel.value
+          }, 'Чернетку збережено', 'PUT');
           alive = false;
           ctx.reload();
         } catch (err) {
@@ -319,7 +330,7 @@
       K.group('Останній сценарій', box('st-grow', story.angle && el('strong', {}, story.angle),
         K.note([FW.label(story.preset, ''), story.model].filter(Boolean).join(' · ')), usage), structure(ctx, story)),
       host,
-      K.group('Розкадровка', board(ctx, story, editor.toggle), editor.host, FW.detail('Повний текст',
+      K.group('Розкадровка', renderDraft(ctx, story), board(ctx, story, editor.toggle), editor.host, FW.detail('Повний текст',
         box('st-grow', el('strong', {}, story.hook), (story.scenes || []).map(s => el('p', {}, s.text)))))
     ];
   };

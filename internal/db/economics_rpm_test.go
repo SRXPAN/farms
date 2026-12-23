@@ -90,7 +90,7 @@ func TestEconomicsViewsAndRPM(t *testing.T) {
 	evTime := now.Add(-1 * time.Hour).Format(time.RFC3339Nano)
 	if err := store.MirrorPage(ctx, "https://tracker.example", 0, []db.TrackerEvent{
 		{Seq: 1, Slug: slug, Kind: "click", Click: clickID, Tx: clickID, Cents: 0, At: evTime},
-		{Seq: 2, Slug: slug, Kind: "conversion", Click: clickID, Tx: txHash, Cents: 2500, At: evTime},
+		{Seq: 2, Slug: slug, Kind: "conversion", Status: "approved", Click: clickID, Tx: txHash, Cents: 2500, At: evTime},
 	}, false, now); err != nil {
 		t.Fatal(err)
 	}
