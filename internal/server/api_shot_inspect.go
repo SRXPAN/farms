@@ -94,10 +94,20 @@ func (s *Server) handleScanText(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusInternalServerError, err)
 		return
 	}
+	var body struct {
+		Rescan bool `json:"rescan"`
+	}
+	if r.ContentLength != 0 {
+		if err := decodeJSON(r, &body); err != nil {
+			writeErr(w, http.StatusBadRequest, err)
+			return
+		}
+	}
+	rescan := body.Rescan || r.URL.Query().Get("rescan") == "true" || r.URL.Query().Get("rescan") == "1"
 	files := map[string]string{}
 	for i := len(all) - 1; i >= 0 && len(files) < 160; i-- {
 		sh := all[i]
-		if sh.TextHint == nil && strings.EqualFold(filepath.Ext(sh.ThumbPath), ".jpg") && s.available(sh.ThumbPath) {
+		if (rescan || sh.TextHint == nil) && strings.EqualFold(filepath.Ext(sh.ThumbPath), ".jpg") && s.available(sh.ThumbPath) {
 			files[sh.ID] = sh.ThumbPath
 		}
 	}
@@ -108,7 +118,11 @@ func (s *Server) handleScanText(w http.ResponseWriter, r *http.Request) {
 			writeErr(w, http.StatusUnprocessableEntity, errors.New("не вдалося перевірити прев’ю"))
 			return
 		}
-		saved, err = s.opts.Store.SaveShotTextHints(ctx, topic, files, batch.Hints)
+		if rescan {
+			saved, err = s.opts.Store.SaveShotTextHintsOverwrite(ctx, topic, files, batch.Hints)
+		} else {
+			saved, err = s.opts.Store.SaveShotTextHints(ctx, topic, files, batch.Hints)
+		}
 		if err != nil {
 			writeErr(w, http.StatusInternalServerError, err)
 			return

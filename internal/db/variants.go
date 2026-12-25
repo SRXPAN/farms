@@ -94,14 +94,15 @@ ORDER BY v.created_at ASC, v.id ASC`
 	return queryVariants(ctx, s.reader, q, sourceID)
 }
 
-// ListVariantsByStatus returns due variants in status at now.
+// ListVariantsByStatus returns due variants in status at now, most urgent destination first
+// (P1..P4, see VariantPrioritySQL), then FIFO.
 func (s *Store) ListVariantsByStatus(ctx context.Context, status string, now time.Time) ([]Variant, error) {
 	const q = `
-SELECT id, clip_id, brand_id, recipe_id, language, hook_type, voice_id, template_id,
-       script_json, tts_duration_sec, video_path, cover_path, duration_sec, status,
-       retry_count, created_at, updated_at,render_manifest
-FROM variants WHERE status = ? AND storyboard_hold=0 AND (next_retry_at IS NULL OR next_retry_at <= ?)
-ORDER BY created_at ASC, id ASC`
+SELECT v.id, v.clip_id, v.brand_id, v.recipe_id, v.language, v.hook_type, v.voice_id, v.template_id,
+       v.script_json, v.tts_duration_sec, v.video_path, v.cover_path, v.duration_sec, v.status,
+       v.retry_count, v.created_at, v.updated_at, v.render_manifest
+FROM variants v WHERE v.status = ? AND v.storyboard_hold=0 AND (v.next_retry_at IS NULL OR v.next_retry_at <= ?)
+ORDER BY ` + VariantPrioritySQL + `, v.created_at ASC, v.id ASC`
 	return queryVariants(ctx, s.reader, q, status, FormatTime(now))
 }
 

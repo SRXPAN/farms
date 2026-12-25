@@ -18,12 +18,14 @@ import (
 
 // SingBoxRuntime describes the live state of the optional sing-box gateway for /api/maintenance.
 type SingBoxRuntime struct {
-	Running   bool `json:"running"`
-	Routes    int  `json:"routes"`
-	listeners map[string]devices.GatewayRoute
+	Running         bool `json:"running"`
+	BinaryInstalled bool `json:"binary_installed"`
+	Configured      bool `json:"configured"`
+	Routes          int  `json:"routes"`
+	listeners       map[string]devices.GatewayRoute
 }
 
-// WatchdogRuntime describes the external 24/7 watchdog heartbeat from logs/watchdog_heartbeat.json.
+// WatchdogRuntime describes the external or in-process 24/7 watchdog heartbeat from logs/watchdog_heartbeat.json.
 type WatchdogRuntime struct {
 	Active    bool   `json:"active"`
 	PID       int    `json:"pid,omitempty"`
@@ -32,15 +34,38 @@ type WatchdogRuntime struct {
 	Restarts  int    `json:"restarts"`
 }
 
-var singboxStates sync.Map
+var (
+	singboxStates sync.Map
+	watchdogLoops sync.Map
+)
 
 func (s *Server) singboxStatus() SingBoxRuntime {
+	var st SingBoxRuntime
 	if v, ok := singboxStates.Load(s); ok {
-		if st, ok := v.(SingBoxRuntime); ok {
-			return st
+		if live, ok := v.(SingBoxRuntime); ok {
+			st = live
 		}
 	}
-	return SingBoxRuntime{}
+	override := ""
+	if cfg, err := s.loadConfig(); err == nil {
+		if sbCfg, err := cfg.SingBox(); err == nil {
+			override = sbCfg.Path
+		}
+	}
+	st.BinaryInstalled = resolveSingBoxBinary(s.opts.Root, override) != ""
+	if st.Running {
+		st.Configured = st.Routes > 0
+		return st
+	}
+	if devs, err := s.opts.Store.ListProxyDevices(context.Background()); err == nil {
+		for _, dev := range devs {
+			if strings.TrimSpace(dev.ProxyEnvKey) != "" {
+				st.Configured = true
+				break
+			}
+		}
+	}
+	return st
 }
 
 func resolveSingBoxBinary(root, override string) string {

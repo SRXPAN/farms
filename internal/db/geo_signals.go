@@ -36,6 +36,24 @@ type AllocationChannel struct {
 	FormatSec     int               `json:"format_sec"`
 	LastChange    string            `json:"quota_changed_at"`
 	Signals       AllocationSignals `json:"signals"`
+	// Mission guard (0025): GeoROI may retune only own_product and growth channels without a
+	// running client campaign. A guarded channel is treated like a manually locked one.
+	Mission        string `json:"mission"`
+	CampaignActive bool   `json:"campaign_active"`
+	Guarded        bool   `json:"mission_guarded"`
+}
+
+// geoTunableSQL is the SQL form of !MissionGuarded for the platform_accounts row named t (the table
+// name or its alias): the apply UPDATE and implicit replication re-check it.
+func geoTunableSQL(t string) string {
+	return t + `.mission IN ('own_product','growth') AND ` + t + `.account_status!='BANNED'
+ AND NOT EXISTS(SELECT 1 FROM channel_campaigns gc WHERE gc.channel_id=` + t + `.id AND gc.active=1)`
+}
+
+// MissionGuarded reports that GeoROI must not change a channel's frequency or format: its mission
+// is a client order or warmup, a client campaign rides on it, or it is banned.
+func MissionGuarded(mission string, campaign bool, accountStatus string) bool {
+	return (mission != MissionOwnProduct && mission != MissionGrowth) || campaign || accountStatus == "BANNED"
 }
 
 // Use the latest actual views of public posts, and the 72h cohort separately
@@ -65,7 +83,8 @@ const geoSignalsSQL = `WITH public AS (
 SELECT a.id,a.brand_id,b.status='ACTIVE',a.platform,a.handle,a.account_status,a.health_status,a.max_posts_per_day,
  a.region_code,a.allocation_mode,coalesce(a.lock_daily_limit,0),coalesce(a.lock_format_sec,0),a.format_sec,
  coalesce(a.quota_changed_at,''),coalesce(t.posts,0),coalesce(v.n,0),coalesce(c.income,0),coalesce(u.api,0),
- coalesce(u.missing,0)>0,lag.account_id IS NOT NULL
+ coalesce(u.missing,0)>0,lag.account_id IS NOT NULL,a.mission,
+ EXISTS(SELECT 1 FROM channel_campaigns cc WHERE cc.channel_id=a.id AND cc.active=1)
 FROM platform_accounts a JOIN brands b ON a.brand_id=b.id JOIN region_policies r ON r.region_code=a.region_code
 LEFT JOIN views v ON v.account_id=a.id LEFT JOIN cash c ON c.account_id=a.id LEFT JOIN costs u ON a.id=u.account_id
 LEFT JOIN total t ON t.account_id=a.id LEFT JOIN lag ON lag.account_id=a.id
@@ -85,9 +104,10 @@ func allocationSignals(ctx context.Context, q sqlQueryer, now time.Time) ([]Allo
 		m := &a.Signals
 		if err := rows.Scan(&a.AccountID, &a.BrandID, &a.BrandActive, &a.Platform, &a.Handle, &a.AccountStatus, &a.HealthStatus, &a.DailyLimit,
 			&a.RegionCode, &a.AllocationMode, &a.LockDailyLimit, &a.LockFormatSec, &a.FormatSec, &a.LastChange, &a.Published,
-			&m.Views, &m.TrackerMicro, &m.LLMMicro, &m.UnknownCosts, &m.TrackerIncomplete); err != nil {
+			&m.Views, &m.TrackerMicro, &m.LLMMicro, &m.UnknownCosts, &m.TrackerIncomplete, &a.Mission, &a.CampaignActive); err != nil {
 			return nil, err
 		}
+		a.Guarded = MissionGuarded(a.Mission, a.CampaignActive, a.AccountStatus)
 		list = append(list, a)
 	}
 	if err := rows.Err(); err != nil || len(list) == 0 {

@@ -58,16 +58,16 @@
       llmNote = 'Налаштовано';
     }
 
-    const singbox = checks.find(c => c.name === 'singbox');
-    const camoufox = accounts.filter(a => a.publish_mode === 'camoufox');
-    const proxiedAcc = accounts.filter(a => Boolean(a.proxy_env_key));
-    const proxiedDev = devs.filter(d => Boolean(d.proxy_env_key || d.wifi_proxy_host));
-    const anyProxy = proxiedAcc.length > 0 || proxiedDev.length > 0;
-    let proxyTone = '', proxyNote = 'Вимкнено';
-    if ((singbox?.status === 'OK' || (anyProxy && singbox?.status !== 'FAIL')) && (camoufox.length === 0 || proxiedAcc.length === camoufox.length)) {
-      proxyTone = 'ok'; proxyNote = 'Готово';
-    } else if (singbox?.status === 'WARN' || singbox?.status === 'FAIL' || anyProxy || camoufox.length > 0) {
-      proxyTone = 'warn'; proxyNote = 'Частково';
+    const sb = D.maintenance?.singbox;
+    let proxyTone = '', proxyLabel = 'Проксі вимк.', proxyNote = sb?.binary_installed ? 'Не налаштовано' : 'sing-box відсутній';
+    if (sb?.running === true) {
+      proxyTone = 'ok';
+      proxyLabel = 'Проксі OK';
+      proxyNote = sb.routes ? `${sb.routes} маршр.` : 'Шлюз активний';
+    } else if (sb?.binary_installed && sb?.configured) {
+      proxyTone = 'warn';
+      proxyLabel = 'Проксі пауза';
+      proxyNote = 'Налаштовано, зупинено';
     }
 
     const adb = checks.find(c => c.name === 'adb');
@@ -81,7 +81,7 @@
 
     return [
       { id: 'llm', label: 'LLM', tone: llmTone, note: llmNote, go: () => FW.go('system') },
-      { id: 'proxy', label: 'Проксі', tone: proxyTone, note: proxyNote, go: () => FW.go('system') },
+      { id: 'proxy', label: proxyLabel, tone: proxyTone, note: proxyNote, go: () => FW.go('system/maintenance') },
       { id: 'phone', label: 'Тел.', tone: phoneTone, note: phoneNote, go: () => (devs.length ? FW.openNode('dev:' + devs[0].id) : FW.go('system')) }
     ];
   }
@@ -97,14 +97,14 @@
     const z = D['zero-touch'];
     switcher.title = [FW.pilotNote(), z && `Тем: ${z.topics}, без схвалення: ${z.hands_off}`].filter(Boolean).join(' · ');
     if (!switcher.hasAttribute('aria-busy')) switcher.disabled = !a?.online;
-    switcher.replaceChildren(el('i', { class: 'dot' }), el('span', {}, 'Автопілот'), el('b', {}, on ? 'ON' : 'OFF'));
+    switcher.replaceChildren(el('i', { class: 'dot' }), el('span', {}, 'Автопілот:'), el('b', {}, on ? 'УВІМК' : 'ВИМК'));
 
     const stateEl = by('pilot-status');
     if (stateEl) {
-      let text = 'Зупинено', stateTone = 'off';
+      let text = queued > 0 ? `Черга: ${queued}` : 'Ручний режим', stateTone = 'off';
       if (a && !a.online) { text = 'Інший процес'; stateTone = 'warn'; }
-      else if (busy || (on && queued > 0)) { text = queued > 0 ? `Працює · ${queued} в черзі` : 'Працює'; stateTone = 'ok'; }
-      else if (on) { text = 'Очікує'; stateTone = 'ok'; }
+      else if (busy) { text = queued > 0 ? `В роботі · ${queued}` : 'В роботі'; stateTone = 'ok'; }
+      else if (on) { text = a.next_tick ? 'Цикл ' + FW.clock(a.next_tick) : 'Очікує'; stateTone = 'ok'; }
       stateEl.textContent = text;
       stateEl.dataset.state = stateTone;
       stateEl.title = FW.pilotNote() || text;
@@ -114,7 +114,7 @@
     if (strip) {
       const pills = readiness();
       const firstDev = D.devices?.devices?.[0]?.id || '';
-      const key = firstDev + '|' + pills.map(p => `${p.id}:${p.tone}:${p.note}`).join('|');
+      const key = firstDev + '|' + pills.map(p => `${p.id}:${p.tone}:${p.label}:${p.note}`).join('|');
       if (strip.dataset.key !== key) {
         strip.dataset.key = key;
         strip.replaceChildren(...pills.map(p => el('button', {
@@ -277,6 +277,8 @@
       'play', 'primary', { id: 'run-pass', title: 'Запустити обробку черги' });
     area.insertBefore(runPass, by('theme'));
     by('add').append(icon('plus', 16), el('span', {}, 'Додати'));
+    by('add').setAttribute('aria-label', 'Додати');
+    by('add').title = 'Додати';
     FW.menu(by('add'), by('add-menu'), FW.addItems());
     const gear = by('brand-settings');
     gear.append(icon('sliders', 16));

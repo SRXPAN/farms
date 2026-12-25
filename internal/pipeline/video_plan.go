@@ -39,6 +39,10 @@ func (e *Engine) planVideo(ctx context.Context, brand db.Brand, topicID, campaig
 	if err != nil {
 		return p, err
 	}
+	// Growth and warmup channels carry no advertising (0025): without a selling channel the video stays organic.
+	if sells, err := e.Store.BrandSells(ctx, brand.ID); err != nil || !sells {
+		return p, err
+	}
 	p.mode, p.text = resolveBrandCTA(brand, accounts)
 	c := db.VideoCTA{Slot: p.Slot, Offer: strings.TrimSpace(brand.OfferURL), Platform: "youtube", Campaign: campaign}
 	for _, a := range accounts {

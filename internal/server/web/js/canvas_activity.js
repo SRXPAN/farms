@@ -152,4 +152,143 @@
       default: return false;
     }
   };
+
+  // ---------- schema bottom live queue & events console ----------
+  const CONSOLE_KEY = 'fastcore.schema.console';
+  // missionSnap: /api/missions/queue, the queue in processing order (P1 first) and the channel journal.
+  let consoleHost = null, activitySnap = null, activityLoading = null, missionSnap = null;
+
+  function formatEventRow(ev) {
+    const stage = FW.stageOf(ev);
+    const label = [
+      FW.STAGES[stage] || FW.label(ev.entity_type, 'Обробка'),
+      FW.label(ev.status, ''),
+      ev.progress_pct > 0 && Math.round(ev.progress_pct) + '%',
+      ev.step_label
+    ].filter(Boolean).join(' · ');
+    const level = FW.tone(ev.status) === 'bad' ? 'error' : 'pipeline';
+    const stamp = ev.created_at || '';
+    return {
+      stamp,
+      time: FW.date(stamp, { hour: '2-digit', minute: '2-digit', second: '2-digit' }),
+      level,
+      title: FW.human(label)
+    };
+  }
+
+  function consoleEntries() {
+    const seen = new Set(), merged = [];
+    const push = item => {
+      if (!item?.title) return;
+      const key = `${item.stamp || ''}|${item.title}`;
+      if (seen.has(key)) return;
+      seen.add(key);
+      merged.push(item);
+    };
+    for (const l of activitySnap?.logs || []) {
+      const stamp = l.at || '';
+      push({
+        stamp,
+        time: FW.date(stamp, { hour: '2-digit', minute: '2-digit', second: '2-digit' }),
+        level: l.level || 'info',
+        title: FW.human(l.message || '')
+      });
+    }
+    for (const ev of activitySnap?.events || []) push(formatEventRow(ev));
+    for (const it of FW.missionNodes?.eventEntries(missionSnap, activitySnap?.logs) || []) push(it);
+    for (const it of FW.live.slice(-15)) push(it);
+    merged.sort((a, b) => (Date.parse(a.stamp) || 0) - (Date.parse(b.stamp) || 0));
+    return merged.slice(-15);
+  }
+
+  function renderConsole() {
+    if (!consoleHost || !consoleHost.isConnected) return;
+    const open = Boolean(FW.store.read(CONSOLE_KEY, false));
+    const run = FW.run?.running ? FW.run : activitySnap?.run;
+    const running = Boolean(run?.running);
+    const failed = !running && Boolean(run?.error);
+    const q = activitySnap?.queued;
+    const total = q ? q.total : 0;
+    const entries = consoleEntries();
+
+    const stateDot = consoleHost.querySelector('.schema-console-dot');
+    stateDot.className = 'dot schema-console-dot ' + (running ? 'pulse blue' : failed ? 'bad' : 'ok');
+    const stateText = consoleHost.querySelector('.schema-console-state');
+    stateText.textContent = running ? FW.job(run) : failed ? 'Помилка запуску' : 'Очікує';
+
+    const queueEl = consoleHost.querySelector('.schema-console-queue');
+    queueEl.textContent = q ? `Черга: ${total}` : 'Черга: —';
+    const parts = q ? `Джерела ${q.sources} · Виробництво ${q.produce} · Публікація ${q.publish}` : '';
+    const breakEl = consoleHost.querySelector('.schema-console-breakdown');
+    breakEl.textContent = parts;
+    breakEl.hidden = !parts;
+    const prio = consoleHost.querySelector('.schema-console-prio');
+    prio.replaceChildren(...(FW.missionNodes?.queueCounts(missionSnap) || []));
+    prio.hidden = !prio.childElementCount;
+    prio.title = missionSnap?.queue ? 'Задачі ПК за пріоритетом: відео у виробництві й публікації за розкладом' : '';
+
+    const toggle = consoleHost.querySelector('.schema-console-toggle');
+    toggle.setAttribute('aria-expanded', String(open));
+    consoleHost.classList.toggle('open', open);
+
+    const body = consoleHost.querySelector('.schema-console-body');
+    body.hidden = !open;
+    if (!open) return;
+    // Two columns when the priority queue is known: the tasks in processing order and the journal.
+    const tasks = FW.missionNodes?.queueRows(missionSnap);
+    const [taskCol, logCol] = body.children, log = logCol.lastElementChild;
+    body.classList.toggle('with-queue', Boolean(tasks));
+    taskCol.hidden = !tasks;
+    if (tasks) taskCol.lastElementChild.replaceChildren(...tasks);
+    const follow = log.scrollHeight - log.scrollTop - log.clientHeight < 24;
+    log.replaceChildren(...(entries.length ? entries.map(it => {
+      const tone = FW.tone(it.level === 'warning' ? 'warn' : it.level);
+      return FW.box('schema-console-row',
+        FW.el('time', { title: FW.date(it.stamp) }, it.time),
+        FW.el('i', { class: 'dot ' + tone }),
+        FW.el('span', { class: 'ellipsis', title: it.title }, it.title));
+    }) : [FW.el('small', { class: 'schema-console-empty' }, 'Подій поки немає')]));
+    if (follow) log.scrollTop = log.scrollHeight;
+  }
+
+  FW.canvasConsole = {
+    mount() {
+      const toggle = FW.el('button', {
+        type: 'button',
+        class: 'btn small ghost schema-console-toggle',
+        'aria-expanded': String(Boolean(FW.store.read(CONSOLE_KEY, false))),
+        onclick: () => {
+          FW.store.write(CONSOLE_KEY, !FW.store.read(CONSOLE_KEY, false));
+          renderConsole();
+        }
+      }, FW.el('span', {}, 'Черга й події'), FW.icon('down', 14));
+      const bar = FW.box('schema-console-bar',
+        FW.box('schema-console-meta',
+          FW.el('i', { class: 'dot schema-console-dot' }),
+          FW.el('strong', { class: 'schema-console-state' }, 'Очікує'),
+          FW.el('span', { class: 'schema-console-sep', 'aria-hidden': 'true' }, '·'),
+          FW.el('span', { class: 'schema-console-queue' }, 'Черга: —'),
+          FW.el('span', { class: 'schema-console-prio', hidden: true }),
+          FW.el('small', { class: 'schema-console-breakdown ellipsis', hidden: true })),
+        toggle);
+      const column = (cls, title) => FW.box('schema-console-col ' + cls,
+        FW.el('small', { class: 'schema-console-head' }, title), FW.box('schema-console-list'));
+      const body = FW.box('schema-console-body', column('tasks', 'Черга за пріоритетом'), column('log', 'Останні події'));
+      consoleHost = FW.el('section', { class: 'schema-console', 'aria-label': 'Черга та події' }, bar, body);
+      renderConsole();
+      return consoleHost;
+    },
+    refresh() {
+      if (activityLoading || !consoleHost?.isConnected) return activityLoading;
+      const queue = FW.get('missions/queue').catch(() => null);
+      activityLoading = Promise.all([FW.get('activity'), queue]).then(([snap, missions]) => {
+        if (snap) activitySnap = snap;
+        if (missions) missionSnap = missions;
+        renderConsole();
+      }).catch(() => {}).finally(() => { activityLoading = null; });
+      return activityLoading;
+    }
+  };
+  FW.on('event', renderConsole);
+  FW.on('run', () => { renderConsole(); FW.canvasConsole.refresh(); });
 })();

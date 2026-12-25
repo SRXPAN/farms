@@ -36,7 +36,7 @@
 /* montage: timeline beside the phone, wraps below on narrow columns */
 .sm-stage { display: flex; flex-wrap: wrap; align-items: flex-start; gap: 16px; }
 .sm-tl-host { flex: 1 1 320px; min-width: 0; }
-.sm-tl { display: grid; grid-template-columns: 142px minmax(0, 1fr); align-items: center; gap: 4px 8px; }
+.sm-tl { position: relative; display: grid; grid-template-columns: 142px minmax(0, 1fr); align-items: center; gap: 4px 8px; }
 .sm-gutter { display: flex; align-items: center; gap: 4px; min-width: 0; height: 32px; color: var(--body); font-size: 12px; }
 .sm-gutter > .icon { flex: none; color: var(--muted); }
 .sm-gutter > span { flex: 1; min-width: 0; }
@@ -48,7 +48,7 @@
 .sm-lane { position: relative; height: 32px; overflow: hidden; border-radius: 4px; background: var(--soft); transition: opacity var(--ease); }
 .sm-lane.sm-blank { border: 1px dashed var(--stroke); background: none; }
 .sm-lane > span { position: absolute; top: 0; bottom: 0; }
-.sm-lane:not(.sm-blank), .sm-ruler { cursor: pointer; }
+.sm-lane, .sm-ruler { cursor: pointer; }
 .sm-lane .sm-cursor { width: 2px; background: var(--ink); pointer-events: none; }
 .sm-clip { overflow: hidden; border-right: 1px solid var(--surface); background: var(--hover); }
 .sm-strip { display: flex; gap: 1px; }

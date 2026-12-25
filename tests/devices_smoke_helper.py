@@ -80,7 +80,7 @@ def check_donor_channel(page) -> None:
     """The "add" menu puts a new node on the canvas, the inspector pauses and removes it."""
     open_mode(page, "canvas")
     page.locator("#add").click()
-    expect(page.locator("#add-menu [role=menuitem]")).to_have_count(7)
+    expect(page.locator("#add-menu [role=menuitem]")).to_have_count(9)
     page.locator("#add-menu [role=menuitem]", has_text="Донорський канал").click()
     dialog = page.locator("dialog.drawer[open]")
     dialog.locator("input[name=url]").fill("https://youtube.com/@sample")
@@ -227,7 +227,8 @@ def check_channels(page, root: Path) -> None:
     expect(video).to_contain_text("Потрібна дія")
     expect(video.locator(".video-marks svg:is(.youtube, .tiktok)")).to_have_count(2)
     video.click()
-    picker = dialog.get_by_label("Канал публікації")
+    # The custom dropdown (ui_select.js) keeps the native select as the backing control for tests.
+    picker = dialog.locator("select[aria-label='Канал публікації']")
     expect(picker).to_have_value("pub_other")
     expect(dialog.get_by_text("Вирішити", exact=True)).to_be_visible()
     picker.select_option("pub_var_0")

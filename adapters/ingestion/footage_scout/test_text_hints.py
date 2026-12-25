@@ -46,6 +46,12 @@ class TestTextHints(unittest.TestCase):
             boxes = det.detect(banner_p)
             self.assertTrue(len(boxes) > 0, "expected PP-OCR to detect large centered LOGIC FILMS banner")
 
+            low_c_p = Path(tmp) / "bright_white_banner.jpg"
+            bright = np.full((216, 384, 3), 192, dtype=np.uint8)
+            cv.putText(bright, "LOGIC FILMS", (52, 118), cv.FONT_HERSHEY_SIMPLEX, 1.35, (254, 254, 254), 3, cv.LINE_AA)
+            cv.imwrite(str(low_c_p), bright)
+            self.assertTrue(len(det.detect(low_c_p)) > 0, "expected CLAHE pass to catch bright white text on bright bg")
+
 
 if __name__ == "__main__":
     unittest.main()

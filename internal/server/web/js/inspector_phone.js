@@ -73,6 +73,7 @@
           }));
       }).catch(() => {});
       return [
+        FW.missionNodes?.phonePanel(accounts),
         missing && callout(missing + ' не знайдено', 'warn'),
         d.last_error && callout(FW.errorText(d.last_error), 'bad'),
         lowBat && callout('Низький заряд (' + d.battery_pct + '%)', 'bad'),
@@ -89,7 +90,7 @@
           btn('Проксі ON', () => FW.act('devices/' + d.id + '/proxy', { action: 'apply' }, 'Проксі увімкнено'), null, 'small', { disabled: proxyDisabled }),
           btn('Проксі OFF', () => FW.act('devices/' + d.id + '/proxy', { action: 'clear' }, 'Проксі вимкнено'), null, 'small', { disabled: proxyDisabled }))),
         section('Канали', accounts.length ? lines(accounts.map(a => line(a.platform, a.handle, FW.nextPost([a.id]) && FW.when(FW.nextPost([a.id]).scheduled_at),
-          btn('Відкрити', () => FW.openNode('acc:' + a.id), null, 'small')))) : FW.none()),
+          FW.missionNodes?.lineBadge(a.id), btn('Відкрити', () => FW.openNode('acc:' + a.id), null, 'small')))) : FW.none()),
         d.has_screenshot && section('Екран', el('a', { class: 'phone-shot', href: src, target: '_blank', rel: 'noopener noreferrer' }, el('img', { src, loading: 'lazy', alt: 'Знімок екрана' })))];
     }
   };

@@ -155,7 +155,8 @@
         if (w < 80 || h < 80) return;
         touched = false;
         if (animate) glide();
-        const pad = { x: w < 480 ? 4 : 14, top: 28, bottom: 52 };
+        // The issues chip sits 16–48px from the top: a tall farm must start below it.
+        const pad = { x: w < 480 ? 4 : 14, top: 56, bottom: 52 };
         view.k = clamp(Math.min((w - pad.x * 2) / b.w, (h - pad.top - pad.bottom) / b.h, 1.32), MIN, MAX);
         // A farm wider than the minimum zoom starts at its sources, otherwise it is centred.
         view.x = b.w * view.k > w - pad.x * 2 ? pad.x - b.x * view.k : (w - b.w * view.k) / 2 - b.x * view.k;

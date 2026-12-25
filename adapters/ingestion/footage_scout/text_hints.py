@@ -48,6 +48,31 @@ def summarize(views: list[list[Box]], middle: list[Box]) -> dict[str, Any]:
     return {"label": label, "frames": len(views), "hits": hits, "boxes": middle}
 
 
+def _enhance_contrast(canvas: Any) -> Any:
+    import cv2 as cv
+
+    lab = cv.cvtColor(canvas, cv.COLOR_BGR2LAB)
+    l_ch, a_ch, b_ch = cv.split(lab)
+    clahe = cv.createCLAHE(clipLimit=2.5, tileGridSize=(8, 8))
+    enhanced = cv.merge((clahe.apply(l_ch), a_ch, b_ch))
+    return cv.cvtColor(enhanced, cv.COLOR_LAB2BGR)
+
+
+def _unpad_boxes(regions: Any, iw: int, ih: int, scale: float, dx: int, dy: int) -> list[Box]:
+    import numpy as np
+
+    out: list[Box] = []
+    for region in regions[:LIMIT]:
+        pts = np.asarray(region, dtype=float).reshape(-1, 2)
+        pts[:, 0] = np.clip((pts[:, 0] - dx) / max(1e-6, iw * scale) * 1000.0, 0.0, 1000.0)
+        pts[:, 1] = np.clip((pts[:, 1] - dy) / max(1e-6, ih * scale) * 1000.0, 0.0, 1000.0)
+        ip = np.rint(pts).astype(int)
+        rect = ip.min(axis=0).tolist() + ip.max(axis=0).tolist()
+        if rect[0] < rect[2] and rect[1] < rect[3]:
+            out.append(rect)
+    return out
+
+
 class Detector:
     def __init__(self, root: Path) -> None:
         import cv2 as cv
@@ -78,8 +103,8 @@ class Detector:
         net_hi = cv.dnn.readNetFromONNX(np.frombuffer(blob, np.uint8))
         det_hi = cv.dnn_TextDetectionModel_DB(net_hi)
         det_hi.setPreferableBackend(cv.dnn.DNN_BACKEND_OPENCV)
-        det_hi.setBinaryThreshold(0.22)
-        det_hi.setPolygonThreshold(0.38)
+        det_hi.setBinaryThreshold(0.18)
+        det_hi.setPolygonThreshold(0.34)
         det_hi.setUnclipRatio(2.2)
         det_hi.setMaxCandidates(200)
         det_hi.setInputSize(SENSITIVE_SIZE)
@@ -110,15 +135,13 @@ class Detector:
         ih, iw = img.shape[:2]
         padded, scale, dx, dy = _letterbox(img, SENSITIVE_SIZE[0], SENSITIVE_SIZE[1])
         regions_hi, _ = self.sensitive_model.detect(padded)
-        for region in regions_hi[:LIMIT]:
-            pts = np.asarray(region, dtype=float).reshape(-1, 2)
-            pts[:, 0] = np.clip((pts[:, 0] - dx) / max(1e-6, iw * scale) * 1000.0, 0.0, 1000.0)
-            pts[:, 1] = np.clip((pts[:, 1] - dy) / max(1e-6, ih * scale) * 1000.0, 0.0, 1000.0)
-            ip = np.rint(pts).astype(int)
-            rect = ip.min(axis=0).tolist() + ip.max(axis=0).tolist()
-            if rect[0] < rect[2] and rect[1] < rect[3]:
-                out.append(rect)
-        return out
+        out = _unpad_boxes(regions_hi, iw, ih, scale, dx, dy)
+        if out:
+            return out
+
+        # Third pass boosts local contrast for white/stylized overlays on bright footage.
+        regions_clahe, _ = self.sensitive_model.detect(_enhance_contrast(padded))
+        return _unpad_boxes(regions_clahe, iw, ih, scale, dx, dy)
 
     def inspect(self, thumb: Path) -> dict[str, Any]:
         first, mid, last = shots.samples(thumb)

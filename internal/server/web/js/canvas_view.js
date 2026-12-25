@@ -2,8 +2,8 @@
 // The main screen: loads the farm, draws the graph, mounts guide & tactical HUD.
 (() => {
   const { el, box, btn, by, icon, data: D } = FW;
-  const KEYS = 'brands accounts topics feeds channels devices sources clips variants publications analytics maintenance zero-touch';
-  const LIVE = 'accounts topics devices sources clips variants publications';
+  const KEYS = 'brands accounts topics feeds channels devices sources clips variants publications analytics maintenance zero-touch missions';
+  const LIVE = 'accounts topics devices sources clips variants publications missions';
   const cards = new Map();
   let engine, wires, lanes, world, viewport, guideHost, graph = null;
   let ready = false, fitted = false, loading = null, hovered = null;
@@ -170,7 +170,10 @@
     const tracker = el('button', { id: 'tracker', type: 'button', class: 'tracker', hidden: true, onclick: () => FW.canvasTracker.open() });
     guideHost = el('div', { id: 'onboarding', class: 'canvas-guide-host' });
     const dock = box('canvas-dock', box('canvas-dock-left', tracker, controls), guideHost);
-    host.replaceChildren(viewport, box('canvas-top', chip), hiddenCards, dock, FW.inspectorHost());
+    host.replaceChildren(
+      box('canvas-stage', viewport, box('canvas-top', chip), hiddenCards, dock, FW.inspectorHost()),
+      FW.canvasConsole.mount()
+    );
     engine = FW.createEngine({
       viewport, world,
       onResize() { if (world.classList.contains('compact') !== narrow()) draw(); },
@@ -279,6 +282,7 @@
     FW.emit('health');
     if (FW.mode !== 'canvas') return;
     draw();
+    FW.canvasConsole?.refresh?.();
     await FW.refreshInspector(force);
   }
 
@@ -292,6 +296,7 @@
   FW.on('run', run => { soon(); if (run.running) setTimeout(() => refresh().catch(() => {}), 900); });
   FW.on('health', soon);
   FW.on('trigger', repaintWires);
+  FW.on('missions:changed', () => refresh(false, true).catch(() => {}));
   let beats = 0;
   FW.on('tick', () => {
     const busy = FW.run?.running || D.autopilot?.running || graph?.active.size;
@@ -314,6 +319,7 @@
         FW.syncBrands();
         if (FW.mode !== 'canvas') return;
         draw();
+        FW.canvasConsole?.refresh?.();
         if (!fitted) { engine.fit(false); fitted = true; }
         const id = FW.pendingNode;
         FW.pendingNode = null;

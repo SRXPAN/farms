@@ -63,3 +63,14 @@ func (s *Server) refreshGateway() error {
 	}
 	return nil
 }
+
+func (s *Server) stopSingBoxService() {
+	g := &s.gateway
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	if g.stop != nil {
+		g.stop()
+		g.stop = nil
+	}
+	singboxStates.Delete(s)
+}

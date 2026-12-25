@@ -214,11 +214,13 @@
   }
 
   function channels() {
-    const mine = list('accounts').filter(a => own(a) && a.account_status !== 'BANNED');
+    // A banned channel keeps its card: the ban badge and the way out live there (mission_nodes.js).
+    const all = list('accounts').filter(own);
+    const mine = all.filter(a => a.account_status !== 'BANNED');
     const post = ids => { const p = FW.nextPost(ids); return p ? FW.when(p.scheduled_at) : ''; };
     const allocChannels = D.allocator?.channels || [];
 
-    const out = mine.filter(a => FW.accountNode(a.id) === 'acc:' + a.id).map(a => {
+    const out = all.filter(a => FW.accountNode(a.id) === 'acc:' + a.id).map(a => {
       const active = FW.activeAccount(a) && a.account_status === 'ACTIVE';
       const days = a.warmup_days || 4, started = Date.parse(a.warmup_started_at);
       const day = Math.min(days, Math.max(1, started ? Math.floor((Date.now() - started) / 86400000) + 1 : 1));
@@ -231,8 +233,8 @@
       const proxyOk = Boolean(a.proxy_env_key);
       return {
         id: 'acc:' + a.id, type: 'channel', col: 'channel', icon: a.platform, title: a.handle, data: a, line,
-        tone: active ? 'ok' : 'warn',
-        state: active ? 'Активний' : a.account_status === 'WARMING_UP' ? 'Прогрів' : 'Пауза',
+        tone: active ? 'ok' : a.account_status === 'BANNED' ? 'bad' : 'warn',
+        state: active ? 'Активний' : a.account_status === 'BANNED' ? 'Заблоковано' : a.account_status === 'WARMING_UP' ? 'Прогрів' : 'Пауза',
         preview: {
           kind: 'channel', geo, proxyOk, slot: next ? FW.clock(next.scheduled_at) : '',
           limit: a.max_posts_per_day || 2
@@ -241,7 +243,7 @@
     });
 
     for (const d of devices()) {
-      const bound = mine.filter(a => a.publish_mode === 'adb_android' && FW.deviceOf(a)?.id === d.id);
+      const bound = all.filter(a => a.publish_mode === 'adb_android' && FW.deviceOf(a)?.id === d.id);
       if (FW.brand && !bound.length) continue;
       const proxyOk = Boolean((d.wifi_proxy_host && d.wifi_proxy_port > 0) || d.proxy_env_key);
       const proxyLabel = d.wifi_proxy_host && d.wifi_proxy_port > 0 ? 'Wi-Fi' : d.proxy_env_key ? 'Проксі' : 'Без проксі';
@@ -268,7 +270,7 @@
         preview: { kind: 'outbox', ready, snippet: nextVar ? FW.videoName(nextVar) : '' }
       });
     }
-    if (!mine.length) out.push(ghost('add:channel', 'channel', 'Додати канал', () => FW.accountForm()));
+    if (!all.length) out.push(ghost('add:channel', 'channel', 'Додати канал', () => FW.accountForm()));
     if (!devices().length) out.push(ghost('add:phone', 'channel', 'Підключити телефон', scanPhones));
     return out;
   }
@@ -305,7 +307,9 @@
   FW.buildGraph = () => {
     const src = sources(), out = channels();
     const nodes = [...src, ...stages(), ...out, analytics()];
-    const dashed = n => n.type === 'ghost' || n.type === 'phone' && !n.accounts.length ? 'ghost' : '';
+    FW.missionNodes?.decorate(nodes);
+    const idle = n => n.type === 'ghost' || n.type === 'phone' && !n.accounts.length || FW.missionNodes?.banned(n);
+    const dashed = n => idle(n) ? 'ghost' : '';
     const edges = [
       ...src.map(n => [n.id, n.to, dashed(n)]),
       ['scout', 'script'], ['import', 'script'], ['script', 'voice'], ['voice', 'render'], ['render', 'qc'],

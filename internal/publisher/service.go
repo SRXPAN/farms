@@ -196,6 +196,13 @@ func (s Service) Run(ctx context.Context, o Options) (Report, error) {
 	var problems []error
 	for _, item := range items {
 		p, a := item.Detail, item.Account
+		if blocked, gErr := s.guard(ctx, p, o); blocked {
+			r.Blocked++
+			if gErr != nil {
+				problems = append(problems, gErr)
+			}
+			continue
+		}
 		if a.Mode == "meta_api" && !metaPublic(o.Visibility, p.Visibility, a.Visibility) {
 			r.Blocked++
 			r.MetaVisibilityBlocked++

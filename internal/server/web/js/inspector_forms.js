@@ -1,10 +1,16 @@
 'use strict';
 // Every "add" form. Each one can report the created row, so the canvas shows the new node at once.
 (() => {
-  const { data: D } = FW;
+  const { el, box, btn, data: D } = FW;
 
   const LANGS = ['en-US', 'en-GB', 'de-DE', 'fr-FR', 'es-ES', 'pl-PL', 'uk-UA', 'pt-BR'];
   const PLATFORMS = ['youtube', 'tiktok', 'instagram', 'facebook', 'threads', 'x'];
+  const GEO_PRESETS = [
+    { code: 'US', lang: 'en-US', country: 'US', zone: 'America/New_York' },
+    { code: 'UK', lang: 'en-GB', country: 'UK', zone: 'Europe/London' },
+    { code: 'DE', lang: 'de-DE', country: 'DE', zone: 'Europe/Berlin' },
+    { code: 'FR', lang: 'fr-FR', country: 'FR', zone: 'Europe/Paris' }
+  ];
 
   function slugFrom(name) {
     const letters = 'абвгґдеєжзиіїйклмнопрстуфхцчшщьюя';
@@ -31,31 +37,60 @@
     const country = FW.input('market_country', 'US', { required: true, maxlength: 2, pattern: '[A-Za-z]{2}' });
     const zone = FW.input('target_timezone', 'America/New_York', { required: true });
     let market = true;
-    [country, zone].forEach(input => input.addEventListener('input', () => { market = false; }));
-    language.addEventListener('change', () => { if (market) [country.value, zone.value] = MARKETS[language.value]; });
+    const presetButtons = GEO_PRESETS.map(p => el('button', {
+      type: 'button',
+      class: 'btn small geo-chip',
+      title: `${p.country} · ${p.lang} · ${p.zone}`,
+      onclick: () => {
+        language.value = p.lang;
+        country.value = p.country;
+        zone.value = p.zone;
+        market = true;
+        syncPresets();
+      }
+    }, p.code));
+    const syncPresets = () => {
+      const c = country.value.trim().toUpperCase();
+      presetButtons.forEach((b, i) => {
+        const p = GEO_PRESETS[i];
+        b.setAttribute('aria-pressed', String(language.value === p.lang && c === p.country && zone.value.trim() === p.zone));
+      });
+    };
+    [country, zone].forEach(input => input.addEventListener('input', () => { market = false; syncPresets(); }));
+    language.addEventListener('change', () => {
+      if (market && MARKETS[language.value]) [country.value, zone.value] = MARKETS[language.value];
+      syncPresets();
+    });
+    syncPresets();
 
-    FW.form(FW.drawer('Новий бренд'), 'Створити', async v => {
+    const d = FW.drawer('Новий бренд');
+    FW.form(d, 'Створити', async v => {
       const created = await FW.send('brands', { ...v, market_country: v.market_country.toUpperCase(), auto_approve: v.auto_approve_policy === 'qc_pass' }, 'Бренд створено');
       return { afterClose: () => onDone(created) };
     },
-    FW.field('Назва', name), FW.fields(FW.field('Ніша', FW.input('niche', '', { required: true, placeholder: 'Подорожі' })), FW.field('Мова', language)),
+    FW.field('Назва', name),
+    box('geo-presets', el('small', {}, 'GEO пресети:'), ...presetButtons),
+    FW.fields(FW.field('Ніша', FW.input('niche', '', { required: true, placeholder: 'Подорожі' })), FW.field('Мова', language)),
     ...FW.policyFields({ target_duration_preset: 'short_40s', cta_rotation_mode: 'ratio_80_20', auto_approve_policy: 'manual' }),
     FW.advanced(FW.field('Код', slug, 'Для папок і посилань: латиниця, цифри, _ і -'), FW.fields(FW.field('Країна', country), FW.field('Часовий пояс', zone)),
       FW.field('Стиль сценарію', FW.area('persona_prompt', '', 2, { placeholder: 'Лаконічний оглядач' })),
       FW.fields(FW.field('Текст заклику', FW.input('cta_text')), FW.field('Посилання', FW.input('offer_url', '', { type: 'url', placeholder: 'https://…' })))));
+    FW.enhanceSelects?.(d.body);
   };
 
   FW.accountForm = (onDone = FW.placed('account')) => FW.withBrand(async () => {
-    await FW.load('devices');
+    await FW.load('devices accounts');
     const platform = FW.select('platform', PLATFORMS.map(p => [p, FW.label(p)]), 'youtube', { required: true });
     const pub = FW.publisherFields({}, () => platform.value);
     platform.addEventListener('change', pub.sync);
-    FW.form(FW.drawer('Новий канал'), 'Додати', async v => {
+    const d = FW.drawer('Новий канал');
+    FW.form(d, 'Додати', async v => {
       const created = await FW.send('accounts', { brand_id: v.brand_id, platform: v.platform, handle: v.handle, ...FW.readLimits(v), ...pub.read() }, 'Канал додано');
       return { afterClose: () => onDone(created) };
     },
     FW.fields(FW.field('Бренд', FW.brandSelect()), FW.field('Платформа', platform)), FW.field('Канал', FW.input('handle', '', { required: true, placeholder: '@mychannel' })),
     ...pub.basic, FW.advanced(...pub.advanced, ...FW.limitFields()));
+    FW.enhanceSelects?.(d.body);
   });
 
   FW.topicForm = (onDone = FW.placed('topic')) => FW.withBrand(async () => {
@@ -101,9 +136,96 @@
     FW.advanced(FW.field('Інтервал, хв', FW.number('poll_interval_min', 180, 5, 10080))));
   });
 
+  FW.offerQuickForm = () => FW.withBrand(async () => {
+    const d = FW.drawer('Офер / BioPage');
+    FW.form(d, 'Додати офер', async v => {
+      await FW.send('brands/' + encodeURIComponent(v.brand_id) + '/offers', {
+        title: v.title, url: v.url, badge: v.badge, description: v.description, active: true
+      }, 'Офер додано');
+      if (v.build_bio === 'yes') {
+        await FW.send('brands/' + encodeURIComponent(v.brand_id) + '/biopage/build', {}, 'Bio-сторінку зібрано');
+      }
+      return { afterClose: () => FW.openNode('brand:' + v.brand_id) };
+    },
+    FW.field('Бренд', FW.brandSelect()),
+    FW.field('Назва', FW.input('title', '', { required: true, maxlength: 80, placeholder: 'VPN зі знижкою' })),
+    FW.field('Посилання', FW.input('url', '', { type: 'url', required: true, pattern: 'https://.+', placeholder: 'https://…' }), 'Лише HTTPS'),
+    FW.fields(
+      FW.field('Мітка', FW.input('badge', '', { maxlength: 24, placeholder: 'ТОП' })),
+      FW.field('Опис', FW.input('description', '', { maxlength: 160 }))),
+    FW.check('build_bio', 'Зібрати Bio-сторінку після збереження', true));
+    FW.enhanceSelects?.(d.body);
+  });
+
+  FW.proxyQuickForm = async () => {
+    await FW.load('devices accounts maintenance');
+    const devices = D.devices?.devices || [];
+    const accounts = (D.accounts || []).filter(a => a.publish_mode === 'camoufox' && a.account_status !== 'BANNED');
+    const targets = [
+      ...devices.map(dev => ['dev:' + dev.id, 'Телефон · ' + (dev.label || dev.model || dev.serial)]),
+      ...accounts.map(acc => ['acc:' + acc.id, 'Канал · ' + acc.handle + ' (' + FW.label(acc.platform) + ')'])
+    ];
+    const d = FW.drawer('Маршрут проксі');
+    if (!targets.length) {
+      d.body.append(FW.callout('Спочатку додайте Android-телефон або браузерний канал для прив’язки проксі.', 'warn'));
+      d.foot.append(btn('Закрити', d.close), FW.primary('Налаштування sing-box', () => { d.close(); FW.go('system/maintenance'); }, 'chain'));
+      return;
+    }
+    const targetSel = FW.select('target', targets, targets[0][0], { required: true });
+    const keyInput = FW.input('proxy_env_key', '', { placeholder: 'PROXY_US_1', pattern: 'PROXY_[A-Z0-9_]{1,80}', autocomplete: 'off' });
+    const hostInput = FW.input('wifi_proxy_host', '', { placeholder: '192.168.1.10' });
+    const portInput = FW.number('wifi_proxy_port', '', 0, 65535, { required: false, placeholder: '10808' });
+    const sync = () => {
+      const [kind, id] = targetSel.value.split(':');
+      const isDev = kind === 'dev';
+      hostInput.disabled = portInput.disabled = !isDev;
+      if (isDev) {
+        const dev = devices.find(x => x.id === id);
+        keyInput.value = dev?.proxy_env_key || '';
+        hostInput.value = dev?.wifi_proxy_host || '';
+        portInput.value = dev?.wifi_proxy_port || '';
+      } else {
+        const acc = accounts.find(x => x.id === id);
+        keyInput.value = acc?.proxy_env_key || '';
+        hostInput.value = '';
+        portInput.value = '';
+      }
+    };
+    targetSel.addEventListener('change', sync);
+    sync();
+    const canStart = Boolean(D.maintenance?.singbox?.binary_installed && !D.maintenance?.singbox?.running);
+    FW.form(d, 'Зберегти маршрут', async v => {
+      const [kind, id] = v.target.split(':');
+      if (kind === 'dev') {
+        const dev = devices.find(x => x.id === id) || {};
+        await FW.send('devices/' + encodeURIComponent(id), {
+          label: dev.label || '', geo_tag: dev.geo_tag || '', status: dev.status || 'ONLINE',
+          profile_override: dev.profile_override || '', proxy_env_key: v.proxy_env_key,
+          wifi_proxy_host: v.wifi_proxy_host, wifi_proxy_port: Number(v.wifi_proxy_port || 0)
+        }, 'Проксі телефону збережено', 'PUT');
+        if (v.start_singbox === 'yes') await FW.send('maintenance/singbox', { action: 'start' }, 'Шлюз sing-box запущено');
+      } else {
+        const acc = accounts.find(x => x.id === id) || {};
+        await FW.send('accounts/' + encodeURIComponent(id) + '/publisher', {
+          publish_mode: acc.publish_mode || 'camoufox',
+          default_visibility: acc.default_visibility || 'private',
+          proxy_env_key: v.proxy_env_key
+        }, 'Проксі каналу збережено');
+      }
+      return { afterClose: () => FW.openNode(v.target) };
+    },
+    FW.field('Пристрій або канал', targetSel),
+    FW.field('Ключ проксі (.env)', keyInput, 'Назва змінної PROXY_… у .env'),
+    FW.fields(FW.field('Wi-Fi Proxy Host', hostInput), FW.field('Wi-Fi Proxy Port', portInput)),
+    canStart && FW.check('start_singbox', 'Запустити sing-box шлюз', true));
+    d.foot.prepend(btn('Служби', () => { d.close(); FW.go('system/maintenance'); }, 'settings', 'ghost'));
+    FW.enhanceSelects?.(d.body);
+  };
+
   // New nodes appear on the canvas right after saving.
   FW.addItems = () => [
     ['bulb', 'Тема', () => FW.topicForm()], ['rss', 'Стрічка', () => FW.feedForm()], ['film', 'Донорський канал', () => FW.donorForm()], ['download', 'Відео за посиланням', () => FW.sourceForm()],
-    ['layers', 'Бренд', () => FW.brandForm()], ['channels', 'Канал', () => FW.accountForm()], ['phone', 'Телефон', () => FW.scanForm()]
+    ['layers', 'Бренд', () => FW.brandForm()], ['channels', 'Канал', () => FW.accountForm()], ['phone', 'Телефон', () => FW.scanForm()],
+    ['globe', 'Офер / BioPage', () => FW.offerQuickForm()], ['chain', 'Проксі', () => FW.proxyQuickForm()]
   ];
 })();

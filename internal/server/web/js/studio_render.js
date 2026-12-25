@@ -135,7 +135,7 @@
     }, 'film'))];
     ctx.smPickerHost = box('u3-shot-host');
     ctx.smTL = box('sm-tl-host', timeline(ctx, last), ctx.smPickerHost);
-    return [K.testResult(ctx), box('sm-stage', ctx.smTL, phone(ctx, last))];
+    return [K.testResult(ctx), box('sm-stage', ctx.smTL, FW.renderPreview.phone(ctx, last, lengthMs))];
   }
 
   // Only the timeline follows the draft: the phone keeps playing. The volume slider moves the
@@ -165,11 +165,9 @@
       if (r.width && total) ctx.smMonitor?.seek((clientX - r.left) / r.width);
     };
     const lane = (cls, ...kids) => {
-      const cursor = el('span', { class: 'sm-cursor', 'aria-hidden': 'true' });
-      ctx.smCursors.push(cursor);
-      const body = box('sm-lane ' + cls, kids, cursor);
-      if (body.childElementCount === 1) body.classList.add('sm-blank');
-      else body.addEventListener('click', seek);
+      const body = box('sm-lane ' + cls, kids);
+      if (body.childElementCount === 0) body.classList.add('sm-blank');
+      body.addEventListener('click', seek);
       return body;
     };
 
@@ -200,14 +198,14 @@
       const cover = last.cover || ctx.data.first_frame;
       const title = thumbs.length ? 'Кадри сценарію' : 'Готовий файл';
       video.classList.remove('sm-blank');
-      video.insertBefore(place(el('span', {
+      video.append(place(el('span', {
         class: 'sm-clip sm-strip u3-clip-btn', title: title + ' · ' + M().sec(total),
         onclick: e => {
           e.stopPropagation();
           seekClientX(video, e.clientX);
           FW.renderPreview?.pickShot?.(ctx, last, null, ctx.smPickerHost);
         }
-      }, (thumbs.length ? thumbs : [cover]).filter(Boolean).map(src => el('img', { src, alt: '' }))), 0, total, total), video.firstChild);
+      }, (thumbs.length ? thumbs : [cover]).filter(Boolean).map(src => el('img', { src, alt: '' }))), 0, total, total));
       video.addEventListener('click', seek);
     }
     const extras = d.memes || d.overlays;
@@ -239,6 +237,8 @@
       [icon('music', 16), 'Музика', music, ['music'], d.music, 'для наступного монтажу']
     ];
     const ruler = el('div', { class: 'sm-ruler', onclick: seek }, total > 0 && M().ruler(total, true));
+    const playhead = el('span', { class: 'u3-playhead', 'aria-hidden': 'true' });
+    ctx.smPlayhead = playhead;
     return box('sm-tl', box('sm-gutter', K.note('Останній монтаж')), ruler, rows.map(([glyph, label, body, keys, on, scope]) => {
       body.classList.toggle('off', !on);
       const title = label + ' · ' + (on ? 'вимкнути ' : 'увімкнути ') + scope;
@@ -246,134 +246,7 @@
         title, 'aria-label': title, 'data-track': keys[0],
         onclick: () => apply(ctx, Object.fromEntries(keys.map(k => [k, !on]))) }, icon(on ? 'eye' : 'eyeOff', 16));
       return [box('sm-gutter' + (on ? '' : ' off'), glyph, el('span', { class: 'ellipsis', title: label }, label), eye), body];
-    }));
-  }
-
-  function phone(ctx, last) {
-    const frame = box('sm-phone');
-    const safe = box('sm-safe', ['top', 'bottom', 'right'].map(z => el('i', { class: 'sm-zone ' + z })),
-      box('sm-social', ['heart', 'comment', 'share'].map(name => icon(name, 22))), box('sm-caption', el('i'), el('i')));
-    const video = el('video', { playsinline: true, poster: last.cover || ctx.data.first_frame || null, 'aria-label': 'Останній монтаж' });
-    const label = K.note('Монітор');
-    const canRerender = ['REVIEW_BUFFER', 'READY'].includes(last.status);
-    const rerenderBtn = FW.btn('Перерендерити відео', async () => {
-      if (ctx.dirty) {
-        if (!await FW.confirm('Зберегти й перерендерити?', 'Змінені параметри монтажу буде збережено перед новим рендером.', 'Зберегти й запустити')) return;
-        await ctx.save();
-        if (ctx.dirty) return;
-      } else if (!await FW.confirm('Перерендерити відео?', 'Поточний варіант перейде на переробку, і конвеєр збере нове відео.', 'Перерендерити')) {
-        return;
-      }
-      await FW.send('variants/' + encodeURIComponent(last.variant_id) + '/reject', {}, null, 'POST');
-      await FW.send('run', { dry_run: false }, 'Рендер запущено', 'POST');
-      await ctx.reload();
-    }, 'refresh', 'small', {
-      disabled: !canRerender,
-      title: canRerender ? 'Відхилити поточний варіант і запустити новий рендер' : 'Доступно лише до планування публікації'
-    });
-
-    const button = FW.ib('Відтворити', 'play', toggle, 'small');
-    button.disabled = !last.video;
-    const play = el('button', { type: 'button', class: 'sm-play-over', title: 'Відтворити відео', 'aria-label': 'Відтворити відео',
-      onclick: () => FW.busy(button, toggle) }, icon('play', 20));
-    const clock = el('small', { class: 'sm-clock' });
-    const scrub = el('input', { type: 'range', value: 0, min: 0, max: 1000, 'aria-label': 'Позиція відео',
-      oninput: e => seek(Number(e.target.value) / 1000) });
-    play.hidden = scrub.disabled = !last.video;
-    frame.append(video);
-    FW.renderPreview?.mountSubtitles?.(ctx, frame, last.hook);
-    frame.append(play, safe);
-    const controller = new AbortController();
-    const { signal } = controller;
-    let url = '', loading, pending = null, playback = 0;
-    const duration = () => Number.isFinite(video.duration) && video.duration > 0 ? video.duration : lengthMs(last) / 1000;
-    const paint = () => {
-      const seconds = duration();
-      const f = pending ?? (seconds ? Math.min(1, video.currentTime / seconds) : 0);
-      scrub.value = Math.round(f * 1000);
-      clock.textContent = K.time(f * seconds * 1000) + ' / ' + K.time(seconds * 1000);
-      scrub.setAttribute('aria-valuetext', clock.textContent);
-      for (const cursor of ctx.smCursors) cursor.style.left = f * 100 + '%';
-    };
-    const sync = () => {
-      const d = ctx.draft;
-      video.hidden = d.preview_video === false;
-      video.muted = d.preview_voice === false;
-      safe.className = 'sm-safe' + (d.safe_zone ? ' ' + d.safe_zone : '');
-      safe.hidden = !d.safe_zone;
-      label.textContent = 'Монітор' + (video.hidden ? ' · без відео' : '') + (video.muted ? ' · без звуку' : '');
-      paint();
-    };
-
-    // A blob releases the source file on Windows even while the preview is paused.
-    async function load() {
-      try {
-        const res = await fetch(last.video, { signal });
-        if (!res.ok) throw Error();
-        const data = await res.blob();
-        if (signal.aborted) return;
-        video.src = url = URL.createObjectURL(data);
-        return true;
-      } catch {
-        if (signal.aborted) return;
-        FW.toast('Відео не завантажено', 'bad');
-        loading = null;
-        pending = null;
-        paint();
-      }
-    }
-
-    async function toggle() {
-      if (!video.paused) return video.pause();
-      ctx.smVoice?.pause();
-      const ticket = ++playback;
-      if (!await (loading ||= load()) || signal.aborted || ticket !== playback) return;
-      try { await video.play(); }
-      catch (error) {
-        if (!signal.aborted && error.name !== 'AbortError') FW.toast('Не вдалося відтворити відео', 'bad');
-      }
-    }
-
-    function seek(f) {
-      if (!last.video || signal.aborted) return;
-      pending = Math.max(0, Math.min(1, f));
-      if (video.readyState) {
-        video.currentTime = pending * duration();
-        pending = null;
-      } else loading ||= load();
-      paint();
-    }
-
-    const transport = () => {
-      play.hidden = true;
-      button.replaceChildren(icon(video.paused ? 'play' : 'pause', 16));
-      button.title = video.paused ? 'Відтворити' : 'Пауза';
-      button.setAttribute('aria-label', button.title);
-      paint();
-    };
-    video.addEventListener('loadedmetadata', () => {
-      play.hidden = true;
-      if (pending == null) paint();
-      else seek(pending);
-    }, { signal });
-    video.addEventListener('timeupdate', paint, { signal });
-    video.addEventListener('play', transport, { signal });
-    video.addEventListener('pause', transport, { signal });
-    video.addEventListener('click', () => FW.busy(button, toggle), { signal });
-    ctx.smMonitor = { pause() { playback++; video.pause(); }, sync, seek };
-    if (!ctx.smStopVideo) ctx.cleanup(() => ctx.smStopVideo());
-    ctx.smStopVideo = () => {
-      if (signal.aborted) return;
-      controller.abort();
-      video.pause();
-      video.removeAttribute('src');
-      video.load();
-      if (url) URL.revokeObjectURL(url);
-    };
-    sync();
-    return box('sm-phone-box', box('sm-phone-head', label, rerenderBtn), frame, box('sm-transport', button, scrub, clock),
-      K.segmented('Безпечна зона', [['', 'Без сітки'], ['tiktok', 'TikTok', 'tiktok'], ['shorts', 'Shorts', 'youtube']],
-        ctx.draft.safe_zone || '', v => ctx.set('safe_zone', v)));
+    }), box('u3-playhead-layer', playhead));
   }
 
   FW.registerNodeStudio('render', { title: 'Монтаж', icon: 'film', input, settings, output, update });

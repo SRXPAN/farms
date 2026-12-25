@@ -136,16 +136,18 @@
       return box('node-body', box('node-checks', p.chips.map(c =>
         el('span', { class: 'node-check ' + c.state }, el('i', { class: 'node-check-dot' }), el('span', { class: 'ellipsis' }, c.label)))));
     }
+    // Phone and channel cards carry a mission line above the chips (mission_nodes.js).
+    const withMission = chips => FW.missionNodes?.body(node, chips) || box('node-body', chips);
     if (p.kind === 'phone') {
-      return box('node-body', box('node-chips',
+      return withMission(box('node-chips',
         p.geo && chip(p.geo),
         chip(p.proxyLabel, p.proxyOk ? 'ok' : ''),
         p.model && chip(p.model)));
     }
     if (p.kind === 'channel') {
-      return box('node-body', box('node-chips',
+      return withMission(box('node-chips',
         p.geo && chip(p.geo),
-        chip(p.proxyOk ? 'Проксі' : 'Прямий', p.proxyOk ? 'ok' : ''),
+        p.proxyOk && FW.missionNodes?.proxyChip(node) || chip(p.proxyOk ? 'Проксі' : 'Прямий', p.proxyOk ? 'ok' : ''),
         chip(p.limit + '/день')));
     }
     if (p.kind === 'outbox') {
@@ -188,6 +190,7 @@
     if (node.id === 'qc') return ['Перевірити ролик', 'play', () => FW.act('studio/qc-check', { variant_id: '', brand_id: FW.brand || '' }, 'Замір QC оновлено')];
     if (node.type === 'phone') return ['Сканувати', 'refresh', () => FW.act('devices/scan', {}, r => 'Телефонів: ' + (r.devices?.length ?? 0))];
     if (node.type === 'channel') {
+      if (FW.missionNodes?.banned(node)) return null; // the card body has the way out of the ban
       if (d.publish_mode === 'camoufox' && FW.needsLogin(d)) return ['Увійти', 'signIn', () => FW.login(d)];
       if (d.proxy_env_key) return ['Тест проксі', 'chain', () => testChannelProxy(d)];
       const next = FW.nextPost([d.id]);
@@ -248,7 +251,7 @@
   const signature = n => JSON.stringify([
     n.title, n.line, n.tone, n.state, n.icon, n.battery, n.preview,
     tooltip(n), n.live?.pct != null && Math.round(n.live.pct), Boolean(n.live), n.trouble?.tone,
-    busyNodes.has(n.id), n.data?.proxy_env_key, n.data?.auto_draft, n.data?.publish_mode, n.data?.session_status
+    busyNodes.has(n.id), n.data?.proxy_env_key, n.data?.auto_draft, n.data?.publish_mode, n.data?.session_status, n.mission
   ]);
 
   FW.drawNode = (node, previous) => {
@@ -264,7 +267,7 @@
     host.key = key;
     const triggering = busyNodes.has(node.id);
     const kept = ['selected', 'dragging', 'fresh', 'guide-focus', 'is-hovered', 'is-active'].filter(c => host.classList.contains(c));
-    host.className = ['node', node.type, node.trouble?.tone === 'bad' && 'failed', node.live && 'working', triggering && 'is-triggering', ...kept].filter(Boolean).join(' ');
+    host.className = ['node', node.type, node.trouble?.tone === 'bad' && 'failed', node.live && 'working', triggering && 'is-triggering', FW.missionNodes?.banned(node) && 'is-banned', ...kept].filter(Boolean).join(' ');
     host.dataset.tone = node.live || triggering ? 'blue' : (node.tone || '');
     host.title = tooltip(node);
     host.setAttribute('aria-label', tooltip(node).replace(/\n/g, '. '));

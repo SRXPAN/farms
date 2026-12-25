@@ -48,6 +48,17 @@
     ctx.redraw('output');
   }
 
+  function openQcPlayer(item) {
+    if (!item?.variant_id) return;
+    const src = item.video || ('/media/variant/' + encodeURIComponent(item.variant_id) + '/video');
+    const d = FW.drawer('Прев’ю QC', 'u3-qc-modal');
+    const video = el('video', { class: 'u3-qc-player', controls: true, autoplay: true, playsinline: true, poster: item.cover || null, src });
+    const errBox = box('stack');
+    video.addEventListener('error', () => { video.hidden = true; errBox.replaceChildren(FW.callout('Відеофайл недоступний', 'bad')); });
+    d.cleanup(() => { video.pause(); video.removeAttribute('src'); video.load(); });
+    d.body.append(video, errBox, FW.ids(item.variant_id));
+  }
+
   function queueActions(ctx, item) {
     if (item.status !== 'REVIEW_BUFFER') return null;
     const mk = (label, action, body, msg, cls = '') =>
@@ -89,10 +100,14 @@
         const name = v && FW.videoName ? FW.videoName(v) : 'Відео';
         const stateText = item.status !== 'REVIEW_BUFFER' ? FW.label(item.status, '') : '';
         const metaText = [stateText, FW.when(item.updated_at)].filter(Boolean).join(' · ');
-        return el('li', {}, el('button', { type: 'button', class: 'sm-qitem', 'aria-current': item.variant_id === current ? 'true' : null, title: name,
-          onclick: () => pick(ctx, item.variant_id) },
-        box('sm-mini', item.cover ? el('img', { src: item.cover, alt: '', loading: 'lazy', decoding: 'async' }) : icon('film', 16)),
-        box('sm-qtext', el('span', { class: 'ellipsis' }, name), box('sm-qmeta', FW.pill(label, tone), el('small', { class: 'ellipsis' }, metaText)))),
+        const playBtn = FW.ib('Відтворити відео', 'play', () => openQcPlayer(item), 'small u3-qc-play');
+        if (v && v.has_video === false) playBtn.disabled = true;
+        return el('li', {}, box('u3-qc-item-row',
+          el('button', { type: 'button', class: 'sm-qitem', 'aria-current': item.variant_id === current ? 'true' : null, title: name,
+            onclick: () => pick(ctx, item.variant_id) },
+          box('sm-mini', item.cover ? el('img', { src: item.cover, alt: '', loading: 'lazy', decoding: 'async' }) : icon('film', 16)),
+          box('sm-qtext', el('span', { class: 'ellipsis' }, name), box('sm-qmeta', FW.pill(label, tone), el('small', { class: 'ellipsis' }, metaText)))),
+          playBtn),
         queueActions(ctx, item));
       })))
     ];
@@ -110,26 +125,18 @@
   }
 
   async function loadU3(ctx, brandId) {
-    u3.brand = brandId;
-    u3.base = u3.draft = null;
-    u3.loading = true;
-    u3.err = '';
-    ctx.cleanup(() => {
-      if (u3.brand === brandId && !u3.saving) Object.assign(u3, { brand: '', base: null, draft: null, loading: false, err: '' });
-    });
+    Object.assign(u3, { brand: brandId, base: null, draft: null, loading: true, err: '' });
+    ctx.cleanup(() => { if (u3.brand === brandId && !u3.saving) Object.assign(u3, { brand: '', base: null, draft: null, loading: false, err: '' }); });
     try {
       const res = await FW.get('studio/u3?brand=' + encodeURIComponent(brandId));
       if (u3.brand !== brandId || !ctx.panel.dialog.open) return;
-      u3.base = { ...res };
-      u3.draft = { ...res };
-      u3.loading = false;
+      Object.assign(u3, { base: { ...res }, draft: { ...res }, loading: false });
       ctx.markExtraDirty?.(false);
       ctx.redraw('settings');
       ctx.redraw('output');
     } catch (err) {
       if (u3.brand !== brandId || !ctx.panel.dialog.open) return;
-      u3.loading = false;
-      u3.err = FW.errorText(err);
+      Object.assign(u3, { loading: false, err: FW.errorText(err) });
       ctx.redraw('settings');
     }
   }
@@ -138,17 +145,9 @@
     if (!u3.base || !u3.draft || u3.saving || !isU3Dirty()) return;
     const errText = thresholdError();
     if (errText) throw Error(errText);
-    const d = u3.draft;
-    const merged = {
-      ...u3.base,
-      qc_black_start_sec: Number(d.qc_black_start_sec),
-      qc_freeze_sec: Number(d.qc_freeze_sec),
-      qc_lufs_min: Number(d.qc_lufs_min),
-      qc_lufs_max: Number(d.qc_lufs_max),
-      qc_av_sync_ms: Math.round(Number(d.qc_av_sync_ms)),
-      qc_dur_min_sec: Math.round(Number(d.qc_dur_min_sec)),
-      qc_dur_max_sec: Math.round(Number(d.qc_dur_max_sec))
-    };
+    const merged = { ...u3.base };
+    for (const k of THRESHOLD_KEYS) merged[k] = Number(u3.draft[k]);
+    for (const k of ['qc_av_sync_ms', 'qc_dur_min_sec', 'qc_dur_max_sec']) merged[k] = Math.round(merged[k]);
     u3.saving = true;
     try {
       const saved = await FW.send('studio/u3', { brand_id: brandId, settings: merged }, null, 'PUT');
@@ -166,9 +165,7 @@
     if (!brandId) return null;
     if (!ctx._u3Save) {
       ctx._u3Save = () => saveU3(ctx, ctx.node?.brand_id || '');
-      ctx._u3Reset = () => {
-        if (u3.base) u3.draft = { ...u3.base };
-      };
+      ctx._u3Reset = () => { if (u3.base) u3.draft = { ...u3.base }; };
     }
     ctx.onExtraSave?.(ctx._u3Save);
     ctx.onExtraReset?.(ctx._u3Reset);
@@ -177,19 +174,12 @@
     if (u3.err) return K.group('Пороги QC', K.note(u3.err, 'bad'), FW.btn('Спробувати знову', () => loadU3(ctx, brandId), 'refresh', 'small'));
     if (!u3.draft) return null;
     const errNote = K.note('', 'bad');
-    const syncErr = () => {
-      const msg = thresholdError();
-      errNote.textContent = msg;
-      errNote.hidden = !msg;
-    };
+    const syncErr = () => { const m = thresholdError(); errNote.textContent = m; errNote.hidden = !m; };
     syncErr();
-    const sliders = THRESHOLDS.map(([key, label, min, max, step, format]) =>
+    return K.group('Пороги QC', ...THRESHOLDS.map(([key, label, min, max, step, format]) =>
       K.slider({ label, value: u3.draft[key], min, max, step, format, disabled: u3.saving, onInput: v => {
-        u3.draft[key] = v;
-        syncErr();
-        ctx.markExtraDirty?.(isU3Dirty());
-      } }));
-    return K.group('Пороги QC', ...sliders, errNote);
+        u3.draft[key] = v; syncErr(); ctx.markExtraDirty?.(isU3Dirty());
+      } })), errNote);
   }
 
   // Keep the control (and any pending request) when threshold sliders redraw.
@@ -206,15 +196,9 @@
         let { enabled } = await FW.get(path);
         const row = K.toggle('Авто-перезбірка при браку (×1)', enabled, async next => {
           button.disabled = true;
-          try {
-            const reply = await FW.send(path, { enabled: next }, 'Параметри перезбірки збережено', 'PUT');
-            enabled = reply.enabled;
-          } catch (error) {
-            FW.toast(FW.errorText(error), 'bad');
-          } finally {
-            button.setAttribute('aria-checked', String(enabled));
-            button.disabled = false;
-          }
+          try { enabled = (await FW.send(path, { enabled: next }, 'Параметри перезбірки збережено', 'PUT')).enabled; }
+          catch (error) { FW.toast(FW.errorText(error), 'bad'); }
+          finally { button.setAttribute('aria-checked', String(enabled)); button.disabled = false; }
         });
         const button = row.querySelector('button');
         button.dataset.qcRetry = node.brand_id;
@@ -228,13 +212,10 @@
   }
 
   function settings(ctx) {
-    const items = ctx.data.items || [];
-    const good = items.filter(i => i.qc_status === 'PASSED').length, bad = items.filter(i => i.qc_status === 'FAILED').length;
     return [K.group('Схвалення',
       K.segmented('Схвалення', [['manual', 'Вручну', 'edit'], ['qc_pass', 'Авто після QC', 'bolt']], ctx.draft.auto_approve_policy,
         v => ctx.set('auto_approve_policy', v)),
-      retryControl(ctx.node),
-      K.stats(K.stat('Придатне', good, good ? 'ok' : ''), K.stat('Брак', bad, bad ? 'bad' : ''))),
+      retryControl(ctx.node)),
     thresholdGroup(ctx)];
   }
 
@@ -293,18 +274,15 @@
     }));
   }
 
-  function verdictActions(ctx, sel, failedList, reasonsList) {
-    const canApprove = sel.status === 'REVIEW_BUFFER' && Boolean(sel.video) && (sel.qc_status === 'PASSED' || sel.qc_status === 'FAILED');
+  function verdictActions(ctx, sel, qcPassed) {
+    const canApprove = sel.status === 'REVIEW_BUFFER' && Boolean(sel.video) && qcPassed;
     const canReject = sel.status === 'REVIEW_BUFFER' || sel.status === 'READY';
-    const approveBtn = FW.btn('Схвалити в публікацію', async () => {
-      const force = sel.qc_status === 'FAILED';
-      if (force) {
-        const details = (failedList.length ? failedList.map(c => NAMES[c.name] || FW.human(c.name))
-          : (reasonsList || []).map(r => r.label)).filter(Boolean).join(' · ');
-        if (!await FW.confirm('Схвалити брак?', details, 'Схвалити', true)) return;
-      }
-      await actVariant(ctx, sel.variant_id, 'approve', force ? { force: true } : {}, 'Відео схвалено в публікацію');
-    }, 'check', 'primary', { disabled: !canApprove, title: canApprove ? 'Перевести відео в чергу публікації' : 'Доступно для перевіреного відео на перевірці' });
+    const approveBtn = FW.btn('Схвалити в публікацію',
+      () => actVariant(ctx, sel.variant_id, 'approve', {}, 'Відео схвалено в публікацію'),
+      'check', 'primary', {
+        disabled: !canApprove,
+        title: canApprove ? 'Перевести відео в чергу публікації' : 'Спочатку пройдіть перевірку QC'
+      });
     const rejectBtn = FW.btn('Перезібрати відео', () => actVariant(ctx, sel.variant_id, 'reject', {}, 'Відправлено на переробку'),
       'refresh', 'danger', { disabled: !canReject, title: canReject ? 'Відхилити поточний варіант на перезбірку' : 'Доступно лише до планування публікації' });
     return box('u3-qc-verdict-actions', approveBtn, rejectBtn, !canApprove && !canReject ? K.note(FW.label(sel.status, '')) : null);
@@ -338,6 +316,11 @@
     const frame = box('sm-cover', sel.first_frame
       ? el('img', { src: sel.first_frame, alt: 'Перший кадр', title: 'Перший кадр', decoding: 'async' })
       : el('small', { title: 'Перший кадр недоступний' }, 'Кадру немає'),
+      sel.video && el('button', {
+        type: 'button', class: 'sm-play-over u3-qc-cover-play',
+        title: 'Відтворити відео', 'aria-label': 'Відтворити відео',
+        onclick: () => openQcPlayer(sel)
+      }, icon('play', 18)),
       box('sm-cover-badge', el('span', {}, el('i', { class: 'dot ' + (blackOk == null ? '' : blackOk ? 'ok' : 'bad') }), 'Чорний кадр'),
         el('b', {}, known(black) ? num(black, 2) + ' с' : '—')));
     const loud = meter({ label: 'Гучність', value: audio?.lufs, min: -40, max: 0, format: v => num(v) + ' LUFS',
@@ -355,6 +338,7 @@
     const failed = checks.filter(c => !c.ok);
     const reasons = !failed.length && (report.reasons || []).map(r => ({ label: FW.human(r), ok: false }));
 
+    const qcPassed = sel.qc_status === 'PASSED' && (!fresh || (checks.length > 0 && checks.every(c => c.ok)));
     return [result, other, box('sm-qc', head,
       sel.video && box('u3-q-actions', recheckBtn),
       trafficLights(m, audio, av, check, syncLimit, blackLimit),
@@ -367,7 +351,7 @@
       duration(report),
       m ? (failed.length > 0 || reasons?.length > 0) && K.group('Причини', K.checks(failed.length ? named(failed) : reasons))
         : checks.length > 0 && K.group('Перевірки', K.checks(named(checks))),
-      verdictActions(ctx, sel, failed, reasons))];
+      verdictActions(ctx, sel, qcPassed))];
   }
 
   FW.registerNodeStudio('qc', { title: 'Контроль якості', icon: 'quality', input, settings, output, update: () => {},

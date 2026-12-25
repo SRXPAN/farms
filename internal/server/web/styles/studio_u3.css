@@ -15,6 +15,11 @@
 .u3-color-row { display: flex; align-items: center; justify-content: space-between; gap: 8px; font-size: 12px; }
 .u3-color-row input[type=color] { width: 32px; height: 24px; padding: 0; border: 1px solid var(--stroke); border-radius: 4px; background: none; cursor: pointer; }
 .u3-sub-preview { position: absolute; right: 6%; left: 6%; bottom: 28%; z-index: 2; pointer-events: none; text-align: center; line-height: 1.25; paint-order: stroke fill; word-break: break-word; display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
+.u3-sub-preview.is-overlay { padding: 2px 6px; border-radius: 4px; background: rgb(0 0 0 / 36%); }
+.u3-sub-toggle { width: min(100%, 300px); min-height: 24px; font-size: 12px; }
+.u3-playhead-layer { grid-column: 2; grid-row: 1 / 6; position: relative; pointer-events: none; z-index: 5; }
+.u3-playhead { position: absolute; top: 12px; bottom: 0; left: 0; width: 2px; margin-left: -1px; background: var(--red); }
+.u3-playhead::before { content: ""; position: absolute; top: -4px; left: -4px; width: 10px; height: 6px; background: var(--red); clip-path: polygon(0 0, 100% 0, 50% 100%); }
 .u3-clip-btn { cursor: pointer; transition: outline-color var(--ease), opacity var(--ease); }
 .u3-clip-btn:hover, .u3-clip-btn[aria-current="true"] { outline: 2px solid var(--accent); outline-offset: -2px; z-index: 1; }
 .u3-shot-host:empty { display: none; }
@@ -40,6 +45,12 @@
 .u3-qc-reasons li { display: flex; align-items: center; justify-content: space-between; gap: 8px; color: var(--body); }
 .u3-qc-reasons li b { flex: none; color: var(--red); font-variant-numeric: tabular-nums; }
 .u3-qc-verdict-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding-top: 12px; border-top: 1px solid var(--line); }
+.u3-qc-item-row { display: flex; align-items: center; gap: 4px; min-width: 0; }
+.u3-qc-item-row .sm-qitem { flex: 1; min-width: 0; }
+.u3-qc-play { flex: none; }
+.u3-qc-cover-play { width: 34px; height: 34px; margin: -17px 0 0 -17px; z-index: 2; }
+.drawer.u3-qc-modal { inset: 0; width: min(440px, calc(100vw - 32px)); height: fit-content; max-height: calc(100dvh - 48px); margin: auto; border: 1px solid var(--line); border-radius: 12px; overflow: hidden; box-shadow: inset 0 1px var(--edge), var(--popup); animation: studio-in var(--ease); }
+.u3-qc-player { width: 100%; max-height: 68dvh; aspect-ratio: 9 / 16; border-radius: var(--card); background: #0f131b; object-fit: contain; }
 .u3-deliv-row { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
 .u3-offer-list { display: grid; gap: 6px; }
 .u3-offer-row { display: flex; align-items: center; gap: 6px; padding: 6px 8px; border: 0; border-bottom: 1px solid var(--line); border-radius: var(--radius); background: color-mix(in srgb, var(--soft) 55%, var(--surface)); font-size: 12px; }

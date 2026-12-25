@@ -1,0 +1,42 @@
+/* Missions and priorities (missions_kit.js). One accent: P1 is filled, P2 outlined, P3 and P4 neutral.
+   Red is reserved for the ban and burned proxies. */
+.prio-badge {
+  --tone: var(--body);
+  display: inline-flex;
+  align-items: center;
+  flex: none;
+  height: 20px;
+  padding: 0 8px;
+  border: 1px solid color-mix(in srgb, var(--tone) 30%, var(--line));
+  border-radius: 999px;
+  color: var(--tone);
+  font-size: 12px;
+  font-weight: 600;
+  line-height: 18px;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.prio-badge.p1 { color: #fff; background: var(--accent); border-color: var(--accent); }
+.prio-badge.p2 { --tone: var(--accent-ink); background: var(--accent-soft); }
+.prio-badge.p3 { --tone: var(--body); }
+.prio-badge.p4 { --tone: var(--muted); border-style: dashed; }
+.ban-badge {
+  display: inline-flex;
+  align-items: center;
+  flex: none;
+  height: 20px;
+  padding: 0 8px;
+  border-radius: 999px;
+  color: #fff;
+  background: var(--red);
+  font-size: 12px;
+  font-weight: 600;
+  line-height: 20px;
+}
+.mission-progress { display: inline-flex; align-items: center; gap: 8px; min-width: 0; font-size: 12px; color: var(--body); }
+.mission-progress .num { font-variant-numeric: tabular-nums; color: var(--ink); white-space: nowrap; }
+.mission-progress .mission-client { max-width: 160px; }
+.mission-bar { position: relative; flex: 1 1 64px; min-width: 48px; height: 4px; overflow: hidden; border-radius: 2px; background: var(--line); }
+.mission-bar > i { position: absolute; inset: 0 auto 0 0; display: block; border-radius: inherit; background: var(--accent); }
+.mission-progress.compact { gap: 6px; }
+.mission-progress.compact .mission-bar { min-width: 36px; flex-basis: 36px; }

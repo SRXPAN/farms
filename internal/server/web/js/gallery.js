@@ -1,22 +1,23 @@
 'use strict';
-// Gallery interactions: skimming a video under the pointer, quick actions on the cover,
-// arrow keys between cards and a selection that approves or retries several videos at once.
+// Gallery interactions: skimming a video under the pointer, preview modal, quick actions on
+// every card, arrow keys between cards and batch selection.
 (() => {
   const { el, box, icon, btn } = FW;
   const STUCK = new Set(['FAILED', 'QUARANTINE', 'NEEDS_HUMAN']);
+  const LIVE_OR_QUEUED = new Set(['PUBLISHED', 'DRAFT_UPLOADED', 'SCHEDULED', 'EXPORTED', 'PUBLISHING']);
+  const ACTIVE_PUB = p => !['CANCELLED', 'SUPERSEDED'].includes(p.status);
   const approvable = v => v?.status === 'REVIEW_BUFFER' && v.qc_status !== 'FAILED';
   const retryable = v => STUCK.has(v?.status);
   const selectable = v => approvable(v) || retryable(v);
+  const rejectable = (v, posts) => ['REVIEW_BUFFER', 'READY'].includes(v?.status) && !posts.some(ACTIVE_PUB);
 
-  // ---------- skimming ----------
-  // The file is read into memory as in the studio, so Windows never sees it held open.
-  // The pointer position picks the frame, the line under the cover shows where it is.
+  // ---------- skimming & preview modal ----------
   const blobs = new Map();
   async function blobOf(v, signal) {
     const key = v.id + '|' + (v.updated_at || '');
     if (blobs.has(key)) return blobs.get(key);
-    const res = await fetch('/media/variant/' + encodeURIComponent(v.id) + '/video', { signal });
-    if (!res.ok) throw Error('video');
+    const res = await fetch('/media/variant/' + encodeURIComponent(v.id) + '/video', signal ? { signal } : undefined);
+    if (!res.ok) throw Error('Не вдалося завантажити відео');
     const url = URL.createObjectURL(await res.blob());
     blobs.set(key, url);
     if (blobs.size > 3) {
@@ -26,6 +27,32 @@
     }
     return url;
   }
+
+  FW.previewVideoModal = v => {
+    if (!v?.has_video) return FW.toast('Відео ще не змонтовано', 'warn');
+    const title = FW.videoName(v);
+    const d = FW.drawer(title, 'wide');
+    let videoEl = null, blobUrl = '';
+    d.cleanup(() => {
+      if (blobUrl) FW.releaseVideo(videoEl, blobUrl);
+      videoEl = null;
+      blobUrl = '';
+    });
+    FW.readDrawer(d, async () => {
+      const res = await fetch('/media/variant/' + encodeURIComponent(v.id) + '/video');
+      if (!res.ok) throw Error('Не вдалося завантажити відео');
+      const url = URL.createObjectURL(await res.blob());
+      if (!d.dialog.open) { URL.revokeObjectURL(url); return null; }
+      blobUrl = url;
+      videoEl = el('video', {
+        class: 'studio-video preview-modal-video', controls: true, autoplay: true, playsinline: true,
+        preload: 'auto', src: url, poster: v.has_cover ? '/media/variant/' + encodeURIComponent(v.id) + '/cover' : null
+      });
+      videoEl.play().catch(() => {});
+      return box('preview-modal-stage', videoEl);
+    });
+  };
+
   let skim = null;
   function stop() {
     if (!skim) return;
@@ -71,12 +98,12 @@
   }
 
   // ---------- quick actions ----------
-  // On the cover: approve, retry, and the studio of the step that waits for the operator.
   const quickBtn = (title, glyph, fn, tone = '') => btn(null, fn, glyph, ('icon-only quick ' + tone).trim(), { title, 'aria-label': title });
   function quick(v, posts) {
     const steps = FW.videoStages(v, posts);
     const step = steps.find(s => s.state === 'bad') || steps.find(s => s.state === 'active');
     const items = [
+      v.has_video && quickBtn('Прев’ю', 'play', () => FW.previewVideoModal(v)),
       v.status === 'REVIEW_BUFFER' && quickBtn('Схвалити', 'check', () => FW.approve(v), 'ok'),
       retryable(v) && quickBtn('Повторити', 'refresh', async () => {
         await FW.send('retry', { entity: 'variant', id: v.id, force: false }, 'Повернуто в чергу');
@@ -86,9 +113,27 @@
     ].filter(Boolean);
     return items.length ? box('video-quick', items) : null;
   }
+
+  function cardActions(v, posts) {
+    const readyToPublish = v.status === 'READY' && !posts.some(p => LIVE_OR_QUEUED.has(p.status));
+    const canDelete = rejectable(v, posts);
+    const openStudio = () => FW.studio(v.id, posts[0]?.id || v.publication_id);
+    const del = async () => {
+      if (!await FW.confirm('Відхилити відео?', FW.videoName(v) + ' буде перенесено у відхилені.', 'Видалити', true)) return;
+      await FW.send('variants/' + encodeURIComponent(v.id) + '/reject', {}, 'Відео відхилено');
+      await FW.refresh();
+    };
+    return box('video-actions',
+      btn('Прев’ю', () => FW.previewVideoModal(v), 'play', 'small', { disabled: !v.has_video, title: v.has_video ? 'Переглянути відео' : 'Відео ще не змонтовано' }),
+      btn('У студію', openStudio, 'sliders', 'small', { title: 'Відкрити студію' }),
+      readyToPublish && btn('У публікацію', FW.exportAll, 'send', 'small', { title: 'Запланувати готові відео' }),
+      canDelete && FW.ib('Видалити', 'trash', del, 'small danger'));
+  }
+
   FW.videoTile = (card, v, posts = []) => {
     const thumb = card.querySelector('.thumb');
-    const tile = box('video-tile', card, quick(v, posts), selectable(v) && el('span', { class: 'tile-check', 'aria-hidden': 'true' }, icon('check', 14)));
+    const tile = box('video-tile', card, quick(v, posts), cardActions(v, posts),
+      selectable(v) && el('span', { class: 'tile-check', 'aria-hidden': 'true' }, icon('check', 14)));
     tile.dataset.video = v.id;
     if (thumb) {
       tile.addEventListener('pointerenter', () => start(thumb, v));
@@ -143,7 +188,6 @@
     await FW.refresh();
   }
 
-  // Arrow keys move between cards row by row, A approves the selection, Escape leaves it.
   function keys(e) {
     const cards = [...pick.grid.querySelectorAll('.video-card')];
     const at = cards.indexOf(e.target);
@@ -159,7 +203,6 @@
 
   FW.gallery = {
     stop, selectable,
-    // The view hands over the cards on screen in their order. The selection outlives a refresh.
     mount(grid, items) {
       pick.grid = grid;
       pick.items = items;
@@ -182,7 +225,6 @@
       if (!on) { pick.ids.clear(); pick.last = ''; }
       sync();
     },
-    // A press on a card: in the selection mode it marks the card instead of opening the studio.
     press(e, v) {
       stop();
       if (!pick.on) return false;

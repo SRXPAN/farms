@@ -2,7 +2,7 @@
 // Auxiliary widgets for Node Studio «Пошук + Vision»: Left Column topic/sources/stocks
 // controls and Right Column gallery filter & batch action strip.
 (() => {
-  const { el, box, btn, data: D } = FW;
+  const { el, box, data: D } = FW;
   const K = FW.studioKit;
 
   let stocksCache = null;
@@ -204,15 +204,6 @@
         filterKey = 'all';
         searchQuery = '';
       }
-      const total = shots.length;
-      const cleanCount = shots.filter(s => s.is_clean === true).length;
-      const rejectedCount = shots.filter(s => s.is_clean === false).length;
-      const unscannedCount = shots.filter(s => ocrState(s) === 'unscanned').length;
-      const textCount = shots.filter(s => ocrState(s) === 'text_detected').length;
-      const pinnedCount = shots.filter(s => Boolean(s.pin_hook)).length;
-      const checkedCount = total - unscannedCount;
-      const missingCount = shots.filter(s => ocrState(s) === 'unscanned' && s.thumb).length;
-
       const match = s => {
         if (filterKey === 'clean' && s.is_clean !== true) return false;
         if (filterKey === 'rejected' && s.is_clean !== false) return false;
@@ -228,6 +219,12 @@
 
       const emptyNote = K.note('За цим фільтром кадрів немає');
       emptyNote.hidden = true;
+      const tabButtons = [];
+      const tabHost = box('u2-filter-tabs');
+      tabHost.setAttribute('role', 'group');
+      tabHost.setAttribute('aria-label', 'Фільтр кадрів');
+      const batchRow = box('u2-batch-row');
+
       const applyFilter = () => {
         let visible = 0;
         for (const [, shot, wrap] of cards) {
@@ -235,41 +232,13 @@
           wrap.hidden = !show;
           if (show) visible++;
         }
-        if (wall) wall.hidden = visible === 0 && total > 0;
-        emptyNote.hidden = !(total > 0 && visible === 0);
+        if (wall) wall.hidden = visible === 0 && shots.length > 0;
+        emptyNote.hidden = !(shots.length > 0 && visible === 0);
         onFilterEmpty?.(visible);
       };
 
-      const tabs = [
-        ['all', 'Усі · ' + total],
-        ['clean', 'Чисті · ' + cleanCount],
-        ['rejected', 'Брак · ' + rejectedCount],
-        ['unscanned', 'Не перевірені · ' + unscannedCount],
-        ['text', 'З текстом · ' + textCount],
-        ['pinned', 'Закріплені · ' + pinnedCount]
-      ];
-      const tabButtons = [];
-      const tabHost = box('u2-filter-tabs', tabs.map(([key, label]) => {
-        const b = FW.btn(label, () => {
-          filterKey = key;
-          for (const item of tabButtons) item.setAttribute('aria-pressed', String(item === b));
-          applyFilter();
-        }, null, 'small ghost', { 'aria-pressed': String(filterKey === key) });
-        tabButtons.push(b);
-        return b;
-      }));
-      tabHost.setAttribute('role', 'group');
-      tabHost.setAttribute('aria-label', 'Фільтр кадрів');
-
-      const searchInput = el('input', {
-        type: 'search', value: searchQuery, placeholder: 'Пошук за тегами…', 'aria-label': 'Пошук за тегами'
-      });
-      searchInput.addEventListener('input', () => {
-        searchQuery = searchInput.value.trim().toLowerCase();
-        applyFilter();
-      });
-
       const clearRejected = async () => {
+        const rejectedCount = shots.filter(s => s.is_clean === false).length;
         if (!topic || rejectedCount === 0) return;
         const ok = await FW.confirm(
           'Очистити брак?',
@@ -284,113 +253,71 @@
         await ctx.reload();
       };
 
-      const scanMissing = async () => {
+      const runScan = async rescan => {
         if (!topic) return;
-        const res = await FW.send('topics/' + encodeURIComponent(topic.id) + '/text-scan', {});
+        const res = await FW.send('topics/' + encodeURIComponent(topic.id) + '/text-scan', { rescan });
         FW.toast('Перевірено · ' + (res?.checked ?? 0) + (res?.skipped ? ' · пропущено ' + res.skipped : ''));
         await FW.refresh?.();
         await ctx.reload();
       };
 
-      const ocrLabel = !ctx.caps.ppocr && !checkedCount
-        ? 'PP-OCR · без моделі'
-        : 'PP-OCR · ' + checkedCount + '/' + total;
+      const syncBar = () => {
+        const total = shots.length;
+        const cleanCount = shots.filter(s => s.is_clean === true).length;
+        const rejectedCount = shots.filter(s => s.is_clean === false).length;
+        const unscannedCount = shots.filter(s => ocrState(s) === 'unscanned').length;
+        const textCount = shots.filter(s => ocrState(s) === 'text_detected').length;
+        const pinnedCount = shots.filter(s => Boolean(s.pin_hook)).length;
+        const checkedCount = total - unscannedCount;
+        const missingCount = shots.filter(s => ocrState(s) === 'unscanned' && s.thumb).length;
 
-      const batchRow = box('u2-batch-row',
-        el('strong', { class: 'u2-ocr-stat' }, ocrLabel),
-        topic && FW.btn('Очистити брак', clearRejected, 'trash', 'small danger', {
-          disabled: rejectedCount === 0,
-          title: rejectedCount ? 'Видалити відхилені кадри (' + rejectedCount + ')' : 'Відхилених кадрів немає'
-        }),
-        topic && ctx.caps.ppocr && missingCount > 0 && FW.btn('Доперевірити решту ' + missingCount, scanMissing, 'search', 'small'));
+        const tabs = [
+          ['all', 'Усі · ' + total],
+          ['clean', 'Чисті · ' + cleanCount],
+          ['rejected', 'Брак · ' + rejectedCount],
+          ['unscanned', 'Не перевірені · ' + unscannedCount],
+          ['text', 'З текстом · ' + textCount],
+          ['pinned', 'Закріплені · ' + pinnedCount]
+        ];
+        tabButtons.length = 0;
+        tabHost.replaceChildren(...tabs.map(([key, label]) => {
+          const b = FW.btn(label, () => {
+            filterKey = key;
+            for (const item of tabButtons) item.setAttribute('aria-pressed', String(item === b));
+            applyFilter();
+          }, null, 'small ghost', { 'aria-pressed': String(filterKey === key) });
+          tabButtons.push(b);
+          return b;
+        }));
 
-      queueMicrotask(applyFilter);
+        const ocrLabel = !ctx.caps.ppocr && !checkedCount
+          ? 'PP-OCR · без моделі'
+          : 'PP-OCR · ' + checkedCount + '/' + total;
+        batchRow.replaceChildren(...[
+          el('strong', { class: 'u2-ocr-stat' }, ocrLabel),
+          topic && FW.btn('Очистити брак', clearRejected, 'trash', 'small danger', {
+            disabled: rejectedCount === 0,
+            title: rejectedCount ? 'Видалити відхилені кадри (' + rejectedCount + ')' : 'Відхилених кадрів немає'
+          }),
+          topic && ctx.caps.ppocr && missingCount > 0 && FW.btn('Доперевірити · ' + missingCount, () => runScan(false), 'search', 'small'),
+          topic && ctx.caps.ppocr && total > 0 && FW.btn('Перевірити знову', () => runScan(true), 'refresh', 'small', {
+            title: 'Перевірити всі кадри PP-OCR знову'
+          })
+        ].filter(Boolean));
+        applyFilter();
+      };
+
+      const searchInput = el('input', {
+        type: 'search', value: searchQuery, placeholder: 'Пошук за тегами…', 'aria-label': 'Пошук за тегами'
+      });
+      searchInput.addEventListener('input', () => {
+        searchQuery = searchInput.value.trim().toLowerCase();
+        applyFilter();
+      });
+
+      if (wall) wall._refreshFilter = syncBar;
+      syncBar();
       return [box('u2-gallery-bar', tabHost, box('u2-gallery-tools', searchInput), batchRow), emptyNote];
-    },
-
-    openShotModal({ ctx, shot, topic, verdict, ocrState: state, hintLabel, sec }) {
-      const d = FW.drawer('Кадр · ' + sec(shot.duration_ms), 'u2-shot-modal');
-      const stage = box('u2-shot-stage');
-      const video = el('video', {
-        class: 'u2-shot-video', controls: true, autoplay: true, muted: true, playsinline: true, loop: true,
-        poster: shot.thumb || '', src: '/media/shot/' + encodeURIComponent(shot.id) + '/video'
-      });
-      video.muted = true;
-      const poster = shot.thumb ? el('img', { class: 'u2-shot-poster', src: shot.thumb, alt: 'Кадр', hidden: true }) : null;
-      video.addEventListener('error', () => {
-        video.hidden = true;
-        if (poster) poster.hidden = false;
-      });
-      stage.append(video, poster || '');
-      const h = shot.text_hint || {};
-      if (state === 'unscanned') {
-        stage.append(el('span', { class: 'st-text-tag unverified' }, 'Не перевірено'));
-      } else if (state === 'clean') {
-        stage.append(el('span', { class: 'st-text-tag clean' }, 'Чистий 0/' + (h.frames ?? 3)));
-      } else {
-        const labels = { captions: 'Титри?', hud: 'HUD?', text: 'Текст' };
-        stage.append(el('span', { class: 'st-text-tag flagged' }, labels[h.label] || 'Текст',
-          el('small', {}, (h.hits ?? 0) + '/' + (h.frames ?? 3))));
-        if (h.boxes?.length) {
-          const drawBoxes = (w, ht) => {
-            if (!w || !ht || stage.querySelector('.u2-modal-regions')) return;
-            const rects = h.boxes.map(([x, y, x2, y2]) => FW.svg('rect', {
-              x: x * w / 1000, y: y * ht / 1000, width: (x2 - x) * w / 1000, height: (y2 - y) * ht / 1000,
-              rx: 2, 'vector-effect': 'non-scaling-stroke'
-            }));
-            stage.append(FW.svg('svg', {
-              class: 'u2-modal-regions', 'aria-hidden': 'true',
-              viewBox: '0 0 ' + w + ' ' + ht, preserveAspectRatio: 'xMidYMid meet'
-            }, ...rects));
-          };
-          video.addEventListener('loadedmetadata', () => drawBoxes(video.videoWidth, video.videoHeight), { once: true });
-          if (poster) {
-            if (poster.complete) drawBoxes(poster.naturalWidth, poster.naturalHeight);
-            else poster.addEventListener('load', () => drawBoxes(poster.naturalWidth, poster.naturalHeight), { once: true });
-          }
-        }
-      }
-      d.cleanup(() => {
-        video.pause();
-        video.removeAttribute('src');
-        video.load();
-      });
-
-      const statusTone = shot.is_clean === true ? 'ok' : shot.is_clean === false ? 'bad' : 'warn';
-      const sourceText = shot.source === 'pexels' ? 'Pexels' : shot.source === 'pixabay' ? 'Pixabay' : shot.source || 'Локальний';
-      const meta = [
-        FW.pill(verdict || 'Без оцінки', statusTone),
-        el('span', {}, hintLabel),
-        el('span', {}, 'Джерело: ' + sourceText),
-        Number.isInteger(shot.hash_distance) && shot.hash_distance >= 0 && el('span', {}, 'dhash ' + shot.hash_distance),
-        shot.usage_count > 0 && el('span', {}, 'Використано ×' + shot.usage_count)
-      ].filter(Boolean);
-      const tags = Array.isArray(shot.visual_tags) && shot.visual_tags.length > 0
-        && box('u2-shot-tags-list', shot.visual_tags.map(t => el('span', { class: 'u2-shot-tag' }, t)));
-      d.body.append(stage, box('u2-shot-info', box('u2-shot-info-row', meta), tags || null), FW.ids(shot.id));
-
-      const markShot = async clean => {
-        await FW.send('shots/' + encodeURIComponent(shot.id) + '/mark', { clean },
-          clean ? 'Кадр позначено чистим' : 'Кадр відправлено у брак');
-        d.close();
-        await ctx.reload();
-      };
-      const pinShot = async () => {
-        const next = !shot.pin_hook;
-        await FW.send('shots/' + encodeURIComponent(shot.id) + '/pin', { pinned: next },
-          next ? 'Кадр закріплено на старт' : 'Закріплення знято');
-        d.close();
-        await ctx.reload();
-      };
-      d.foot.append(
-        btn('Позначити чистим', () => markShot(true), 'check', shot.is_clean === true ? 'small primary' : 'small', { disabled: shot.is_clean === true }),
-        btn('У брак', () => markShot(false), 'close', shot.is_clean === false ? 'small danger solid' : 'small danger', { disabled: shot.is_clean === false }),
-        btn(shot.pin_hook ? 'Зняти хук' : 'Закріпити хук', pinShot, 'pin', shot.pin_hook ? 'small primary' : 'small', {
-          'aria-pressed': String(Boolean(shot.pin_hook)),
-          disabled: !shot.pin_hook && (shot.is_clean !== true || shot.usage_count >= 3)
-        }),
-        topic && btn('Відкрити галерею', () => { d.close(); FW.openGallery(topic, shot.id); }, 'external', 'small ghost')
-      );
     }
   };
 })();

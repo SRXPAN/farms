@@ -112,6 +112,13 @@ INSERT INTO publications(
 		if _, iErr := conn.ExecContext(ctx, insQ, p.ID, p.VariantID, p.AccountID, p.Platform, p.CaptionText, p.ScheduledAt, p.RedirectSlug, p.TrackingURL, p.TrackerOrigin, ts, ts); iErr != nil {
 			return iErr
 		}
+		// A client campaign on the channel may claim this slot for its CTA (0025).
+		if sErr := StampCampaign(ctx, conn, p.ID, p.AccountID, now); sErr != nil {
+			return sErr
+		}
+		if sErr := conn.QueryRowContext(ctx, "SELECT caption_text FROM publications WHERE id=?", p.ID).Scan(&p.CaptionText); sErr != nil {
+			return sErr
+		}
 		p.Status, p.CreatedAt, p.UpdatedAt = string(models.PubScheduled), ts, ts
 		out = p
 		return nil
@@ -203,7 +210,7 @@ WHERE (CASE WHEN adb.device_id IS NOT NULL THEN 'adb_android'
 		q += " AND p.status = ?"
 		args = append(args, strings.TrimSpace(statusFilter))
 	}
-	q += " ORDER BY p.scheduled_at ASC, p.id ASC"
+	q += " ORDER BY pa.priority ASC, p.scheduled_at ASC, p.id ASC"
 
 	rows, err := s.reader.QueryContext(ctx, q, args...)
 	if err != nil {

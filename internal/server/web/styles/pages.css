@@ -50,6 +50,9 @@
 :is(.stat.kpi, .pg-panel, .ch-card)[data-tone=emerald] { --tone: var(--emerald); }
 :is(.stat.kpi, .pg-panel, .ch-card)[data-tone=bad] { --tone: var(--red); }
 .pg-seg { flex-wrap: wrap; }
+.pg-filters { display: grid; gap: 8px; }
+.pg-filter-row { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; }
+.pg-sort { min-width: 176px; }
 
 /* Stages of one video: the same five steps as the production lane of the canvas. */
 .stage-strip { display: flex; align-items: flex-start; gap: 0; padding: 4px 0; }

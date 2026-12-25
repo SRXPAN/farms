@@ -10,6 +10,13 @@ video-frame { display: block; width: 100%; height: 100%; background: var(--hover
 .thumb-placeholder { display: grid; place-items: center; height: 100%; color: var(--muted); }
 .thumb-duration { position: absolute; right: 8px; bottom: 8px; padding: 1px 6px; border-radius: 4px; background: rgb(14 16 20 / 74%); color: #fff; font-size: 11px; line-height: 16px; font-weight: 500; font-variant-numeric: tabular-nums; }
 .video-marks { display: flex; align-items: center; gap: 8px; color: var(--muted); }
+.video-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; margin-top: 6px; }
+.video-actions .btn.small { padding: 0 7px; gap: 4px; }
+.video-actions .btn.danger { margin-left: auto; }
+.picking .video-actions { display: none; }
+.preview-modal-stage { display: flex; justify-content: center; align-items: center; min-height: 360px; }
+.preview-modal-video { max-height: 75dvh; border-radius: var(--card); background: #000; }
+#view-videos > .masthead, #view-videos .tools { flex-wrap: wrap; }
 .week-grid { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); min-height: 480px; border-block: 1px solid var(--line); }
 .week-day { display: flex; flex-direction: column; gap: 8px; min-width: 0; padding: 8px; }
 .week-day + .week-day { border-left: 1px solid var(--line); }

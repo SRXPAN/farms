@@ -136,6 +136,7 @@ func (s *Server) routes() error {
 	s.replicationRoutes()
 	s.studioRoutes()
 	s.allocatorRoutes()
+	s.missionRoutes()
 	return nil
 }
 

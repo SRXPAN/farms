@@ -45,7 +45,9 @@ func calculate(plan *db.AllocationPlan) {
 		c := &work[i]
 		c.decision = d
 		c.limitLocked = a.LockDailyLimit > 0
-		c.manual = plan.Mode == "manual" || p.Mode == "manual" || a.AllocationMode == "manual"
+		operator := plan.Mode == "manual" || p.Mode == "manual" || a.AllocationMode == "manual"
+		// A channel whose mission GeoROI may not tune is held exactly like a manual one.
+		c.manual = operator || a.Guarded
 		d.OverriddenByManual = c.manual || a.LockDailyLimit > 0 || a.LockFormatSec > 0
 		if !p.Enabled || m == nil || !active(a) {
 			c.note("Регіон, бренд або канал неактивний")
@@ -56,8 +58,11 @@ func calculate(plan *db.AllocationPlan) {
 		if !c.manual && a.LockFormatSec == 0 && !m.unknown && !m.lag {
 			d.FormatSec = d.RecommendedFormatSec
 		}
-		if c.manual {
+		if operator {
 			c.note("Ручний режим")
+		}
+		if a.Guarded {
+			c.note(guardNote(a))
 		}
 		if a.LockDailyLimit > 0 {
 			c.note("Ліміт зафіксовано")
@@ -139,6 +144,14 @@ func calculate(plan *db.AllocationPlan) {
 		}
 	}
 	reserve(destinations, split(total).replicas, day)
+}
+
+// guardNote explains why GeoROI leaves a mission-guarded channel as it is.
+func guardNote(a db.AllocationChannel) string {
+	if a.CampaignActive {
+		return "Кампанія клієнта: частоту й формат не змінюємо"
+	}
+	return "Місія «" + db.MissionLabel(a.Mission) + "»: частоту й формат не змінюємо"
 }
 
 func accepts(destination db.RegionPolicy, policies map[string]db.RegionPolicy) bool {

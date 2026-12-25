@@ -43,11 +43,12 @@
 
   const input = ctx => {
     const topics = (D.topics?.topics || []).filter(t => t.brand_id === ctx.node.brand_id);
-    const best = topics.sort((a, b) => b.shots_clean - a.shots_clean)[0];
+    const best = [...topics].sort((a, b) => b.shots_clean - a.shots_clean)[0];
     const clean = best?.shots_clean ?? 0;
     const need = presetOf(ctx)?.min_shots;
     const cta = ctx.data.cta || {};
     return [
+      ...(FW.scriptEditor?.inputQueue?.(ctx) || []),
       ctx.target.feedback && feedback(ctx),
       K.group('Матеріали', K.stats(K.stat('Чисті плани', need ? clean + ' / ' + need : clean, clean >= need ? 'ok' : 'warn'),
         K.stat('Використані сюжети', FW.sum(topics, 'angles_used'))),
@@ -167,9 +168,6 @@
   };
 
   // ---------- Результат ----------
-  const beat = (cls, label, ...kids) => box('st-beat ' + cls, el('small', { class: 'st-beat-label' }, label), kids);
-  const text = value => el('p', { class: 'st-clamp', title: value || null }, value || '—');
-
   const usagePill = u => {
     if (!u) return null;
     const inTok = u.input_tokens || 0, outTok = u.output_tokens || 0, total = inTok + outTok;
@@ -182,20 +180,13 @@
     return el('span', { class: 'u2-usage', title: u.created_at || null }, parts.join(' · '));
   };
 
-  const storyPath = story => 'variants/' + encodeURIComponent(story.variant_id) + '/storyboard';
-  const fetchEdit = async story => {
-    const current = await FW.get(storyPath(story));
-    if (current.edit?.revision !== story.revision) throw new Error('Сценарій змінився. Оновіть студію');
-    return current;
-  };
-
   const renderDraft = (ctx, story) => {
     if (!story.storyboard_hold || !story.revision) return null;
     const run = FW.btn('Змонтувати чернетку', async () => {
       run.disabled = true;
       try {
-        const { edit } = await fetchEdit(story);
-        await FW.send(storyPath(story), edit, 'Монтаж запущено', 'PUT');
+        const { edit } = await FW.scriptEditor.fetchEdit(story);
+        await FW.send(FW.scriptEditor.storyPath(story.variant_id), edit, 'Монтаж запущено', 'PUT');
         await ctx.reload();
       } catch (err) {
         run.disabled = false;
@@ -203,90 +194,6 @@
       }
     }, 'play', 'primary small');
     return run;
-  };
-
-  const board = (ctx, story, onSceneClick) => {
-    const editable = Boolean(story.revision && onSceneClick);
-    const hook = story.hook_duration_ms > 0 ? 'Хук 0–' + FW.num(story.hook_duration_ms / 1000) + ' с' : 'Хук';
-    const cards = [
-      beat('st-hook', hook, text(story.hook)),
-      ...(story.scenes || []).map((s, i) => {
-        const card = beat('st-scene' + (editable ? ' u2-beat-edit' : ''), 'Сцена ' + (i + 1),
-          K.thumb(s.thumb, 'Сцена ' + (i + 1)), text(s.text),
-          el('small', {}, FW.count(s.words || 0, 'слово', 'слова', 'слів')));
-        if (editable) {
-          card.setAttribute('role', 'button');
-          card.setAttribute('tabindex', '0');
-          card.setAttribute('title', 'Натисніть, щоб редагувати сцену');
-          card.addEventListener('click', () => onSceneClick(i));
-          card.addEventListener('keydown', e => {
-            if (e.key !== 'Enter' && e.key !== ' ') return;
-            e.preventDefault();
-            onSceneClick(i);
-          });
-        }
-        return card;
-      }),
-      beat('st-cta ' + (story.cta_applied ? 'offer' : 'organic'), 'CTA',
-        el('strong', {}, story.cta_applied ? (story.offer_url ? 'З посиланням' : 'Є заклик') : 'Без CTA'))
-    ];
-    return box('st-board', cards.map((card, i) => box('st-step', i > 0 && el('i', { class: 'st-arrow', 'aria-hidden': 'true' }), card)));
-  };
-
-  const makeSceneEditor = (ctx, story) => {
-    const host = box('st-grow');
-    let activeIdx = -1;
-    const toggle = idx => {
-      if (activeIdx === idx) { activeIdx = -1; host.replaceChildren(); return; }
-      const s = (story.scenes || [])[idx];
-      if (!s) return;
-      activeIdx = idx;
-      const inputEl = el('textarea', { class: 'u2-note-input', maxlength: 600,
-        'aria-label': 'Текст сцени ' + (idx + 1) });
-      inputEl.value = s.text || '';
-      const shotSel = el('select', { 'aria-label': 'Кадр сцени ' + (idx + 1) },
-        el('option', { value: '' }, s.shot_id ? 'Поточний · ' + s.shot_id : 'Без зміни кадру'));
-      let alive = true;
-      fetchEdit(story).then(({ choices = [], media = {} }) => {
-        const used = new Set(story.scenes.map(row => row.shot_id));
-        if (!alive || activeIdx !== idx) return;
-        for (const sh of choices.filter(x => media[x.id]?.has_video && !used.has(x.id))) {
-          const tags = sh.tags?.length ? ' · ' + sh.tags.slice(0, 2).join(', ') : '';
-          const sec = sh.duration_ms ? ' (' + FW.num(sh.duration_ms / 1000) + ' с)' : '';
-          shotSel.append(el('option', { value: sh.id }, sh.id + sec + tags));
-        }
-      }).catch(err => {
-        if (alive && activeIdx === idx) FW.toast(FW.errorText(err), 'bad');
-      });
-      const saveBtn = FW.btn('Зберегти сцену', async () => {
-        const narration = inputEl.value.trim();
-        if (!narration) { FW.toast('Текст сцени порожній', 'bad'); return; }
-        saveBtn.disabled = true;
-        try {
-          await FW.send('studio/script/scene', {
-            variant_id: story.variant_id, revision: story.revision, scene_idx: idx, narration, shot_id: shotSel.value
-          }, 'Чернетку збережено', 'PUT');
-          alive = false;
-          ctx.reload();
-        } catch (err) {
-          saveBtn.disabled = false;
-          FW.toast(FW.errorText(err), 'bad');
-        }
-      }, 'check', 'primary small');
-      const refreshSave = () => {
-        saveBtn.disabled = !shotSel.value && inputEl.value.trim() === (s.text || '').trim();
-      };
-      inputEl.addEventListener('input', refreshSave);
-      shotSel.addEventListener('change', refreshSave);
-      refreshSave();
-      const cancelBtn = FW.btn('Скасувати', () => {
-        alive = false; activeIdx = -1; host.replaceChildren();
-      }, 'close', 'ghost small');
-      host.replaceChildren(box('u2-inline-edit',
-        el('strong', {}, 'Сцена ' + (idx + 1)), inputEl, shotSel, box('u2-actions', saveBtn, cancelBtn)));
-      inputEl.focus();
-    };
-    return { host, toggle };
   };
 
   // Target and accepted intervals differ. The red state is reserved for a failed check.
@@ -324,19 +231,19 @@
   };
 
   const output = ctx => {
-    const story = ctx.test?.data?.variant_id ? ctx.test.data : ctx.data.story;
+    const story = ctx.test?.data?.variant_id ? ctx.test.data : (ctx._pickedStory || ctx.data.story);
     if (!story) return [K.testResult(ctx), K.group('План сценарію', structure(ctx)),
       K.empty('Ще немає сценарію', FW.btn('Обрати тему', () => FW.openNodeStudio({ type: 'scout', brand: ctx.node.brand_id }), 'bulb'))];
     const host = box('st-meters', meters(ctx, story));
     meterHosts.set(ctx, host);
-    const editor = makeSceneEditor(ctx, story);
+    const editor = FW.scriptEditor.makeEditor(ctx, story);
     const usage = usagePill(ctx.data.usage);
     return [
       K.testResult(ctx),
       K.group('Останній сценарій', box('st-grow', story.angle && el('strong', {}, story.angle),
         K.note([FW.label(story.preset, ''), story.model].filter(Boolean).join(' · ')), usage), structure(ctx, story)),
       host,
-      K.group('Розкадровка', renderDraft(ctx, story), board(ctx, story, editor.toggle), editor.host, FW.detail('Повний текст',
+      K.group('Розкадровка', renderDraft(ctx, story), FW.scriptEditor.board(story, editor), editor.host, FW.detail('Повний текст',
         box('st-grow', el('strong', {}, story.hook), (story.scenes || []).map(s => el('p', {}, s.text)))))
     ];
   };

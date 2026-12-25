@@ -12,9 +12,12 @@ import (
 
 // DueResult summarizes one isolated export pass over SCHEDULED manual_outbox publications.
 type DueResult struct {
-	Exported int      `json:"exported"`
-	Failed   int      `json:"failed"`
-	Errors   []string `json:"errors,omitempty"`
+	Exported int `json:"exported"`
+	Failed   int `json:"failed"`
+	// Held counts packages the channel isolation guard kept back (banned channel, burned proxy) or
+	// sent to manual review (another brand, language or target list). They are not failures.
+	Held   int      `json:"held,omitempty"`
+	Errors []string `json:"errors,omitempty"`
 }
 
 // ExportDue exports every SCHEDULED manual_outbox package. A broken package (missing video,
@@ -52,6 +55,19 @@ func ExportDueFor(
 	}
 	for _, pub := range due {
 		if keep != nil && !keep(pub) {
+			continue
+		}
+		// Dry runs only read the verdict; a real pass journals holds and moves rejects to review.
+		verdict, gErr := store.PublicationGuard(ctx, pub.ID, now(), !dryRun)
+		if gErr != nil {
+			res.Failed++
+			res.Errors = append(res.Errors, fmt.Sprintf("%s: перевірка каналу: %v", pub.ID, gErr))
+			logWarn(logger, "перевірка каналу перед експортом не вдалася", "pub_id", pub.ID, "err", gErr)
+			continue
+		}
+		if !verdict.Allow {
+			res.Held++
+			logWarn(logger, "пакет outbox притримано перевіркою каналу", "pub_id", pub.ID, "reason", verdict.Reason)
 			continue
 		}
 		if _, eErr := ExportPackage(rootDir, pub, dryRun); eErr != nil {

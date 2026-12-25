@@ -232,3 +232,23 @@ main:focus { outline: none; }
   #run-pass { width: var(--control); padding: 0; }
   #run-pass span { display: none; }
 }
+.drawer-body > form { padding-bottom: 20px; }
+.geo-presets { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.geo-presets > small { margin-right: 4px; }
+.geo-chip[aria-pressed="true"] {
+  border-color: var(--accent);
+  background: var(--accent-soft);
+  color: var(--accent-ink);
+}
+.pub-manual-hint {
+  padding: 8px 10px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  background: var(--soft);
+  color: var(--body);
+  font-size: 12px;
+  line-height: 16px;
+}
+.brand-row { align-items: center; }
+.brand-meta { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; min-width: 0; }
+.brand-actions { flex: none; gap: 6px; }

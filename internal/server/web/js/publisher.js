@@ -1,6 +1,6 @@
 'use strict';
 (() => {
-  const { row, data: D } = FW;
+  const { el, row, data: D } = FW;
 
   const MODES = ['manual_outbox', 'camoufox', 'adb_android', 'official_api'];
   const VISIBILITIES = ['private', 'unlisted', 'draft', 'public'];
@@ -27,15 +27,22 @@
     const devices = D.devices?.devices || [];
     const modeSel = FW.select('publish_mode', MODES.map(m => [m, FW.label(m)]), values.publish_mode || 'manual_outbox');
     const visSel = FW.select('default_visibility', VISIBILITIES.map(v => [v, FW.label(v)]), values.default_visibility || 'private');
+    const proxyKeys = [...new Set([
+      ...(D.accounts || []).map(a => a.proxy_env_key),
+      ...devices.map(d => d.proxy_env_key)
+    ].filter(Boolean))];
+    const proxyListId = proxyKeys.length ? 'proxy-keys-' + Math.random().toString(36).slice(2, 7) : null;
     const keyInput = FW.input('proxy_env_key', values.proxy_env_key || '', {
-      placeholder: 'PROXY_YT_1', pattern: 'PROXY_[A-Z0-9_]{1,80}', autocomplete: 'off'
+      placeholder: 'PROXY_YT_1', pattern: 'PROXY_[A-Z0-9_]{1,80}', autocomplete: 'off', list: proxyListId
     });
+    const proxyDatalist = proxyListId ? el('datalist', { id: proxyListId }, proxyKeys.map(k => el('option', { value: k }))) : null;
     const devChoices = [
       ['', devices.length ? 'Оберіть телефон' : 'Немає телефонів'],
       ...devices.map(d => [d.id, (d.label || d.serial) + ' · ' + FW.label(d.status)])
     ];
     const devSel = FW.select('device_id', devChoices, values.device_id || '');
     const pkgInput = FW.input('app_package', values.app_package || '', { placeholder: 'com.zhiliaoapp.musically' });
+    const manualHint = el('small', { class: 'pub-manual-hint' }, 'Відео пакується в папку Outbox для ручної публікації');
 
     const sync = () => {
       const platform = getPlatform();
@@ -47,6 +54,7 @@
       if (modeSel.selectedOptions[0]?.disabled) modeSel.value = 'manual_outbox';
 
       const mode = modeSel.value;
+      manualHint.hidden = mode !== 'manual_outbox';
       keyInput.disabled = mode !== 'camoufox';
       if (mode !== 'camoufox') keyInput.value = '';
 
@@ -75,10 +83,15 @@
 
     return {
       basic: [
-        FW.field('Спосіб', modeSel), FW.field('Видимість', visSel), FW.field('Телефон', devSel)
-      ],
+        FW.field('Спосіб', modeSel),
+        manualHint,
+        FW.field('Видимість', visSel),
+        FW.field('sing-box Проксі', keyInput, 'Назва змінної з .env, не сама адреса'),
+        proxyDatalist,
+        FW.field('ADB телефон', devSel)
+      ].filter(Boolean),
       advanced: [
-        FW.field('Змінна проксі', keyInput, 'Назва змінної з .env, не сама адреса'), FW.field('Android-пакет', pkgInput)
+        FW.field('Android-пакет', pkgInput)
       ],
       sync,
       read: () => ({
@@ -118,7 +131,7 @@
   };
 
   FW.publisherForm = async (account, onDone = null) => {
-    await FW.load('devices');
+    await FW.load('devices accounts');
     const d = FW.drawer(account.handle);
     const pub = FW.publisherFields(account, () => account.platform);
     const before = JSON.stringify(pub.read());
@@ -132,5 +145,6 @@
       if (typeof onDone === 'function') return { afterClose: () => onDone(account) };
     },
     ...pub.basic, ...FW.limitFields(account), FW.advanced(...pub.advanced));
+    FW.enhanceSelects?.(d.body);
   };
 })();

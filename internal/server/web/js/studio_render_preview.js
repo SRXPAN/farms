@@ -1,6 +1,6 @@
 'use strict';
-// Render studio interactive preview: live subtitle overlay on the 9:16 phone frame
-// and inline timeline shot swapper backed by /api/topics/{id}/shots + /api/studio/script/scene.
+// Render studio interactive preview: 9:16 phone player, live subtitle style toggle,
+// synced playhead & inline timeline shot swapper.
 (() => {
   const { el, box, icon } = FW;
   const K = FW.studioKit;
@@ -12,17 +12,17 @@
     'Impact': 'Impact, "Arial Black", sans-serif'
   };
   const DEFAULTS = {
-    sub_font: 'Montserrat-Bold',
-    sub_size: 64,
-    sub_color: '#2EC4C4',
-    sub_outline: 4,
-    sub_pos_pct: 28
+    sub_font: 'Montserrat-Bold', sub_size: 64, sub_color: '#2EC4C4', sub_outline: 4, sub_pos_pct: 28
   };
 
   function applySubtitleStyles(ctx) {
     const preview = ctx._subPreview;
     if (!preview || !preview.sub.isConnected) return;
     const { frame, sub } = preview;
+    const visible = ctx._subStylePreview !== false;
+    sub.hidden = !visible;
+    if (!visible) return;
+    sub.classList.toggle('is-overlay', Boolean(ctx._subHasBurnedSubs));
     const s = ctx.u3?.state || DEFAULTS;
     const w = frame.clientWidth || 200;
     const scale = w / 1080;
@@ -42,7 +42,13 @@
     sub.style.bottom = bottomPct + '%';
   }
 
-  function mountSubtitles(ctx, frame, hookText) {
+  function mountSubtitles(ctx, frame, hookText, hasSubs = false) {
+    const vidId = ctx.data?.last?.variant_id || '';
+    if (ctx._subPreviewVariant !== vidId) {
+      ctx._subPreviewVariant = vidId;
+      ctx._subStylePreview = !hasSubs;
+    }
+    ctx._subHasBurnedSubs = Boolean(hasSubs);
     const text = String(hookText || '').trim() || 'Приклад тексту субтитрів';
     const sub = el('div', { class: 'u3-sub-preview', 'aria-hidden': 'true' }, text);
     frame.append(sub);
@@ -56,6 +62,149 @@
     }
     requestAnimationFrame(() => applySubtitleStyles(ctx));
     return sub;
+  }
+
+  function phone(ctx, last, lengthMs) {
+    const frame = box('sm-phone');
+    const safe = box('sm-safe', ['top', 'bottom', 'right'].map(z => el('i', { class: 'sm-zone ' + z })),
+      box('sm-social', ['heart', 'comment', 'share'].map(name => icon(name, 22))), box('sm-caption', el('i'), el('i')));
+    const video = el('video', { playsinline: true, poster: last.cover || ctx.data.first_frame || null, 'aria-label': 'Останній монтаж' });
+    const label = K.note('Монітор');
+    const canRerender = ['REVIEW_BUFFER', 'READY'].includes(last.status);
+    const rerenderBtn = FW.btn('Перерендерити відео', async () => {
+      if (ctx.dirty) {
+        if (!await FW.confirm('Зберегти й перерендерити?', 'Змінені параметри монтажу буде збережено перед новим рендером.', 'Зберегти й запустити')) return;
+        await ctx.save();
+        if (ctx.dirty) return;
+      } else if (!await FW.confirm('Перерендерити відео?', 'Поточний варіант перейде на переробку, і конвеєр збере нове відео.', 'Перерендерити')) {
+        return;
+      }
+      await FW.send('variants/' + encodeURIComponent(last.variant_id) + '/reject', {}, null, 'POST');
+      await FW.send('run', { dry_run: false }, 'Рендер запущено', 'POST');
+      await ctx.reload();
+    }, 'refresh', 'small', {
+      disabled: !canRerender,
+      title: canRerender ? 'Відхилити поточний варіант і запустити новий рендер' : 'Доступно лише до планування публікації'
+    });
+
+    const button = FW.ib('Відтворити', 'play', toggle, 'small');
+    button.disabled = !last.video;
+    const play = el('button', { type: 'button', class: 'sm-play-over', title: 'Відтворити відео', 'aria-label': 'Відтворити відео',
+      onclick: () => FW.busy(button, toggle) }, icon('play', 20));
+    const clock = el('small', { class: 'sm-clock' });
+    const scrub = el('input', { type: 'range', value: 0, min: 0, max: 1000, 'aria-label': 'Позиція відео',
+      oninput: e => seek(Number(e.target.value) / 1000) });
+    play.hidden = scrub.disabled = !last.video;
+    frame.append(video);
+    mountSubtitles(ctx, frame, last.hook, last.has_subs);
+    frame.append(play, safe);
+
+    const styleSwitch = K.toggle('Прев’ю стилю', ctx._subStylePreview !== false, on => {
+      ctx._subStylePreview = on;
+      applySubtitleStyles(ctx);
+    }, { hint: last.has_subs ? 'У відео вже є титри' : '' });
+    styleSwitch.classList.add('u3-sub-toggle');
+
+    const controller = new AbortController();
+    const { signal } = controller;
+    let url = '', loading, pending = null, playback = 0, raf = 0;
+    const duration = () => Number.isFinite(video.duration) && video.duration > 0 ? video.duration : lengthMs(last) / 1000;
+    const paint = () => {
+      const seconds = duration();
+      const f = pending ?? (seconds ? Math.min(1, video.currentTime / seconds) : 0);
+      scrub.value = Math.round(f * 1000);
+      clock.textContent = K.time(f * seconds * 1000) + ' / ' + K.time(seconds * 1000);
+      scrub.setAttribute('aria-valuetext', clock.textContent);
+      if (ctx.smPlayhead) ctx.smPlayhead.style.left = (f * 100) + '%';
+      for (const cursor of ctx.smCursors || []) cursor.style.left = (f * 100) + '%';
+    };
+    const tick = () => {
+      paint();
+      raf = !video.paused && !signal.aborted ? requestAnimationFrame(tick) : 0;
+    };
+    const sync = () => {
+      const d = ctx.draft;
+      video.hidden = d.preview_video === false;
+      video.muted = d.preview_voice === false;
+      safe.className = 'sm-safe' + (d.safe_zone ? ' ' + d.safe_zone : '');
+      safe.hidden = !d.safe_zone;
+      label.textContent = 'Монітор' + (video.hidden ? ' · без відео' : '') + (video.muted ? ' · без звуку' : '');
+      paint();
+    };
+
+    async function load() {
+      try {
+        const res = await fetch(last.video, { signal });
+        if (!res.ok) throw Error();
+        const data = await res.blob();
+        if (signal.aborted) return;
+        video.src = url = URL.createObjectURL(data);
+        return true;
+      } catch {
+        if (signal.aborted) return;
+        FW.toast('Відео не завантажено', 'bad');
+        loading = null;
+        pending = null;
+        paint();
+      }
+    }
+
+    async function toggle() {
+      if (!video.paused) return video.pause();
+      ctx.smVoice?.pause();
+      const ticket = ++playback;
+      if (!await (loading ||= load()) || signal.aborted || ticket !== playback) return;
+      try { await video.play(); }
+      catch (error) {
+        if (!signal.aborted && error.name !== 'AbortError') FW.toast('Не вдалося відтворити відео', 'bad');
+      }
+    }
+
+    function seek(f) {
+      if (!last.video || signal.aborted) return;
+      pending = Math.max(0, Math.min(1, f));
+      if (video.readyState) {
+        video.currentTime = pending * duration();
+        pending = null;
+      } else loading ||= load();
+      paint();
+    }
+
+    const transport = () => {
+      play.hidden = true;
+      button.replaceChildren(icon(video.paused ? 'play' : 'pause', 16));
+      button.title = video.paused ? 'Відтворити' : 'Пауза';
+      button.setAttribute('aria-label', button.title);
+      cancelAnimationFrame(raf);
+      if (!video.paused) raf = requestAnimationFrame(tick);
+      else paint();
+    };
+    video.addEventListener('loadedmetadata', () => {
+      play.hidden = true;
+      if (pending == null) paint();
+      else seek(pending);
+    }, { signal });
+    video.addEventListener('timeupdate', paint, { signal });
+    video.addEventListener('seeked', paint, { signal });
+    video.addEventListener('play', transport, { signal });
+    video.addEventListener('pause', transport, { signal });
+    video.addEventListener('click', () => FW.busy(button, toggle), { signal });
+    ctx.smMonitor = { pause() { playback++; video.pause(); }, sync, seek, paint };
+    if (!ctx.smStopVideo) ctx.cleanup(() => ctx.smStopVideo());
+    ctx.smStopVideo = () => {
+      if (signal.aborted) return;
+      cancelAnimationFrame(raf);
+      controller.abort();
+      video.pause();
+      video.removeAttribute('src');
+      video.load();
+      if (url) URL.revokeObjectURL(url);
+    };
+    sync();
+    return box('sm-phone-box', box('sm-phone-head', label, rerenderBtn), styleSwitch, frame,
+      box('sm-transport', button, scrub, clock),
+      K.segmented('Безпечна зона', [['', 'Без сітки'], ['tiktok', 'TikTok', 'tiktok'], ['shorts', 'Shorts', 'youtube']],
+        ctx.draft.safe_zone || '', v => ctx.set('safe_zone', v)));
   }
 
   function markClipSelection(ctx, sceneIdx) {
@@ -118,10 +267,7 @@
         const tags = (s.visual_tags || []).slice(0, 2).join(', ');
         const caption = tags ? sec + ' · ' + tags : sec + ' · #' + (idx + 1);
         const btn = el('button', {
-          type: 'button',
-          class: 'u3-shot-opt',
-          'aria-pressed': String(current),
-          disabled: current,
+          type: 'button', class: 'u3-shot-opt', 'aria-pressed': String(current), disabled: current,
           title: current ? 'Поточний кадр' : 'Замінити на цей кадр'
         },
         s.has_thumb !== false
@@ -133,10 +279,7 @@
           for (const b of cards) b.disabled = true;
           try {
             await FW.send('studio/script/scene', {
-              variant_id: last.variant_id,
-              scene_idx: sceneIdx,
-              revision: last.story_revision,
-              shot_id: s.id
+              variant_id: last.variant_id, scene_idx: sceneIdx, revision: last.story_revision, shot_id: s.id
             }, 'Кадр сцени оновлено', 'PUT');
             ctx._activeShotKey = '';
             await ctx.reload();
@@ -155,9 +298,5 @@
     }
   }
 
-  FW.renderPreview = {
-    mountSubtitles,
-    syncSubtitles: applySubtitleStyles,
-    pickShot
-  };
+  FW.renderPreview = { mountSubtitles, syncSubtitles: applySubtitleStyles, pickShot, phone };
 })();

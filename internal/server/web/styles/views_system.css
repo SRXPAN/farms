@@ -10,7 +10,7 @@
 }
 /* The card itself (.sys-card) lives in pages.css, shared by every page mode. */
 .storage-panel { gap: 14px; align-content: space-between; }
-.storage-heading { display: flex; align-items: baseline; flex-wrap: wrap; gap: 4px 12px; }
+.storage-heading { display: flex; align-items: baseline; flex-wrap: wrap; gap: 4px 12px; min-width: 0; }
 .storage-heading h2 { font-size: 14px; line-height: 20px; font-weight: 600; }
 .storage-total { font-size: 22px; line-height: 28px; letter-spacing: -.025em; font-variant-numeric: tabular-nums; }
 .storage-chart { display: grid; gap: 12px; }
@@ -28,6 +28,7 @@
 .storage-legend small::before { content: ''; flex: none; width: 8px; height: 8px; border-radius: 2px; background: var(--bucket); }
 .storage-legend strong { padding-left: 14px; font-size: 13px; color: var(--ink); font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
 .storage-meta { border-top: 1px solid var(--line); padding-top: 12px; }
+.storage-scope { color: var(--muted); font-size: 12px; line-height: 16px; }
 .volume-free.bad { color: var(--red); }
 
 /* A moving indicator is reserved for an observed active lease or lock. */
@@ -109,12 +110,11 @@
 }
 .module-tiles .check-row:is(:hover, :has(:focus-visible)) { border-color: var(--focus); background: var(--accent-soft); color: var(--ink); transform: translateY(-1px); }
 .module-tiles .check-main > .icon { color: var(--muted); }
-.module-tiles .check-env {
-  height: 24px;
-  padding: 0 6px;
-  font: 11px/16px "Cascadia Mono", Consolas, monospace;
-  color: var(--accent-ink);
-}
+.module-tiles .check-label { display: grid; gap: 1px; min-width: 0; }
+.module-tiles .check-sub { font-size: 11px; line-height: 14px; font-weight: 400; color: var(--muted); }
+.module-tiles .check-row.ok .check-sub { color: var(--green); }
+.module-tiles .check-env { color: var(--muted); }
+.module-tiles .check-env:hover { color: var(--ink); }
 .module-tiles .check-row:is(.warn, .bad) .check-env { color: inherit; }
 .check-mark {
   display: grid;
@@ -154,6 +154,8 @@
 
 .system-service { grid-template-columns: repeat(2, minmax(0, 1fr)); align-items: start; }
 .system-service > .section:nth-child(2) { grid-row: 1 / span 3; grid-column: 2; }
+.system-service .pg-head, .system-service .pg-actions { flex-wrap: wrap; }
+.system-service .line .grow { min-width: 0; }
 .system-service h3 { font-size: 14px; line-height: 20px; font-weight: 600; }
 .system-service progress { height: 8px; border-radius: 4px; }
 

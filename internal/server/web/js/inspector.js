@@ -41,8 +41,12 @@
     const account = type === 'acc' && (FW.data.accounts || []).find(a => a.id === key);
     if (!account) return null;
     const items = FW.issues().filter(i => i.node === FW.accountNode(key) && i.subject === account.handle);
+    // The core's single state (0025) wins over the raw account status, so the head never contradicts the body.
+    const m = FW.missionNodes?.row(key);
+    const fine = m ? ['active', 'warmup'].includes(m.state) : account.account_status === 'ACTIVE';
     return { id, type: 'channel', icon: account.platform, title: account.handle, data: account, trouble: items.length ? { tone: 'bad', items } : null,
-      tone: items.length ? 'bad' : account.account_status === 'ACTIVE' ? 'ok' : 'warn', state: FW.label(account.account_status) };
+      tone: items.length || m?.state === 'banned' ? 'bad' : fine ? 'ok' : 'warn',
+      state: m ? FW.missions.stateText(m.state) : FW.label(account.account_status) };
   }
   const viewOf = node => FW.inspectors[node.type === 'stage' ? node.id : node.type];
   const subtitle = ({ type, data: d }) => ({
@@ -93,6 +97,9 @@
     else FW.openNode?.(id);
   };
   function drawFlow(node) {
+    const noFlow = ['brands', 'brand'].includes(node.type);
+    flow.hidden = noFlow;
+    if (noFlow) { flowKey = ''; return; }
     const state = FW.canvas?.getState?.() || FW.buildGraph?.() || { nodes: [], edges: [] };
     const byId = new Map((state.nodes || []).map(n => [n.id, n]));
     const graphId = byId.has(node.id) ? node.id : (node.type === 'channel' && node.data?.id ? FW.accountNode?.(node.data.id) : node.id);

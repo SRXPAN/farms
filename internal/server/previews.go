@@ -73,6 +73,7 @@ SELECT topic_id, id, thumb_path FROM (
 }
 
 type snapshotInfo struct {
+	Name string    `json:"name,omitempty"`
 	At   time.Time `json:"at"`
 	Size int64     `json:"bytes"`
 }
@@ -95,7 +96,7 @@ func recentSnapshots(root string) []snapshotInfo {
 			continue
 		}
 		if info, err := f.Info(); err == nil && info.Mode().IsRegular() && info.Size() > 0 {
-			out = append(out, snapshotInfo{at, info.Size()})
+			out = append(out, snapshotInfo{Name: f.Name(), At: at, Size: info.Size()})
 		}
 	}
 	return out

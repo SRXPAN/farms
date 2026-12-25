@@ -63,15 +63,27 @@ func scanShotHint(raw string) *ShotTextHint {
 // SaveShotTextHints updates only the selected topic, never Vision tags, clean flags
 // or human overrides. An outdated inspection cannot update a replacement image.
 func (s *Store) SaveShotTextHints(ctx context.Context, topic string, expected map[string]string, hints map[string]*ShotTextHint) (int, error) {
+	return s.saveShotTextHints(ctx, topic, expected, hints, false)
+}
+
+// SaveShotTextHintsOverwrite refreshes text_hint_json even when a previous scan cached 0/3.
+func (s *Store) SaveShotTextHintsOverwrite(ctx context.Context, topic string, expected map[string]string, hints map[string]*ShotTextHint) (int, error) {
+	return s.saveShotTextHints(ctx, topic, expected, hints, true)
+}
+
+func (s *Store) saveShotTextHints(ctx context.Context, topic string, expected map[string]string, hints map[string]*ShotTextHint, overwrite bool) (int, error) {
 	saved := 0
+	query := `UPDATE topic_shots SET text_hint_json=? WHERE id=? AND topic_id=? AND thumb_path=?`
+	if !overwrite {
+		query += ` AND text_hint_json IS NULL`
+	}
 	err := s.WithWriteTx(ctx, func(c *sql.Conn) error {
 		for id, h := range hints {
 			path, ok := expected[id]
 			if !ok || path == "" || !h.Valid() {
 				return errors.New("некоректний результат перевірки написів")
 			}
-			res, err := c.ExecContext(ctx, `UPDATE topic_shots SET text_hint_json=?
- WHERE id=? AND topic_id=? AND thumb_path=? AND text_hint_json IS NULL`, h.encoded(), id, topic, path)
+			res, err := c.ExecContext(ctx, query, h.encoded(), id, topic, path)
 			if err != nil {
 				return err
 			}

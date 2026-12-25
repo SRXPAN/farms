@@ -1,0 +1,73 @@
+/* Custom styled dark/light select wrapper & portal menu */
+.ui-select {
+  position: relative;
+  display: inline-grid;
+  align-items: center;
+  min-width: 0;
+  height: var(--control);
+}
+.field .ui-select, .geo-fields .ui-select, .fields .ui-select { display: grid; width: 100%; }
+.ui-select-native {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  opacity: 0;
+  pointer-events: none;
+  margin: 0;
+}
+.ui-select-btn {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  width: 100%;
+  min-width: 0;
+  height: var(--control);
+  padding: 0 10px;
+  border: 1px solid var(--stroke);
+  border-radius: var(--radius);
+  background: var(--soft);
+  color: var(--ink);
+  font-size: 13px;
+  font-weight: 500;
+  text-align: left;
+  transition: border-color var(--ease), background-color var(--ease), box-shadow var(--ease);
+}
+.ui-select-btn .icon { flex: none; color: var(--muted); transition: transform var(--ease), color var(--ease); }
+.ui-select.open .ui-select-btn .icon { transform: rotate(180deg); color: var(--accent-ink); }
+.ui-select-btn:hover:not(:disabled) { border-color: var(--muted); background: var(--hover); }
+.ui-select.open .ui-select-btn, .ui-select-btn:focus-visible { border-color: var(--accent); outline: none; box-shadow: 0 0 0 2px color-mix(in srgb, var(--accent) 22%, transparent); }
+.ui-select-btn:disabled { opacity: .55; cursor: not-allowed; }
+.ui-select-menu {
+  position: fixed;
+  z-index: 90;
+  display: grid;
+  gap: 2px;
+  padding: 4px;
+  overflow: auto;
+  border: 1px solid var(--stroke);
+  border-radius: var(--card);
+  background: var(--surface);
+  color: var(--ink);
+  box-shadow: inset 0 1px 0 var(--edge), var(--popup);
+}
+.ui-select-opt {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  min-height: 30px;
+  padding: 4px 10px;
+  border-radius: 5px;
+  color: var(--body);
+  font-size: 13px;
+  text-align: left;
+  transition: background-color var(--ease), color var(--ease);
+}
+.ui-select-opt:is(:hover, :focus-visible) { background: var(--hover); color: var(--ink); outline: none; }
+.ui-select-opt.is-selected { background: var(--accent-soft); color: var(--accent-ink); font-weight: 600; }
+.ui-select-opt:disabled { opacity: .45; cursor: not-allowed; }
+#scope .ui-select#brand-filter, #scope .ui-select:has(#brand-filter) { width: 168px; }
+@media (max-width: 1520px) { #scope .ui-select:has(#brand-filter) { width: 132px; } }
+@media (max-width: 1360px) { #scope .ui-select:has(#brand-filter) { width: 112px; } }

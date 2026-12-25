@@ -12,6 +12,7 @@
       return el('option', { value: id }, label);
     }));
     if (value != null && Array.from(control.options).some(o => o.value === String(value))) control.value = value;
+    FW.enhanceSelect?.(control);
     return control;
   };
   FW.field = (name, control, hint) => {

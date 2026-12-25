@@ -144,9 +144,10 @@
 
   const open = (ctx, shot) => {
     const topic = topicOf(ctx);
-    if (FW.scoutBar?.openShotModal) {
+    const modalFn = FW.scoutModal?.openShotModal || FW.scoutBar?.openShotModal;
+    if (modalFn) {
       const [, verdict] = judge(shot, ctx.draft);
-      FW.scoutBar.openShotModal({
+      modalFn({
         ctx, shot, topic, verdict,
         ocrState: ocrState(shot),
         hintLabel: hintTitle(shot),
@@ -222,6 +223,30 @@
     await ctx.reload();
   };
 
+  const markRejected = async (ctx, s, wrap, rejectBtn, pinBtn) => {
+    if (s.is_clean === false) return;
+    const wasClean = s.is_clean === true;
+    await FW.send('shots/' + encodeURIComponent(s.id) + '/mark', { clean: false }, 'Кадр відправлено у брак');
+    s.is_clean = false;
+    s.manual = true;
+    wrap.classList.add('rejected');
+    rejectBtn.classList.add('solid');
+    rejectBtn.setAttribute('aria-pressed', 'true');
+    rejectBtn.title = 'Кадр у браку';
+    rejectBtn.disabled = true;
+    if (!s.pin_hook) pinBtn.disabled = true;
+    const t = topicOf(ctx);
+    if (t) {
+      if (wasClean && t.clean > 0) t.clean--;
+      else if (!wasClean && t.untagged > 0) t.untagged--;
+      t.rejected = (t.rejected || 0) + 1;
+      ctx.redraw('input');
+    }
+    reclass(ctx);
+    wrap.closest('.u2-wall')?._refreshFilter?.();
+    FW.refresh?.().catch(() => {});
+  };
+
   const shotMetaText = s => {
     const parts = [];
     if (Array.isArray(s.visual_tags) && s.visual_tags.length) parts.push(s.visual_tags.join(', '));
@@ -292,10 +317,16 @@
       title: s.pin_hook ? 'Зняти з початку відео' : 'На старт'
     });
     const delBtn = FW.ib('Видалити', 'trash', () => deleteShot(ctx, s), 'small danger');
-    const wrap = box('u2-shot-wrap' + (s.pin_hook ? ' pinned' : ''), fig,
+    const rejectBtn = FW.btn('У брак', () => markRejected(ctx, s, wrap, rejectBtn, pinBtn), 'close',
+      'small danger u2-reject-btn' + (s.is_clean === false ? ' solid' : ''), {
+        disabled: s.is_clean === false,
+        'aria-pressed': String(s.is_clean === false),
+        title: s.is_clean === false ? 'Кадр у браку' : 'Відправити у брак'
+      });
+    const wrap = box('u2-shot-wrap' + (s.pin_hook ? ' pinned' : '') + (s.is_clean === false ? ' rejected' : ''), fig,
       box('u2-shot-meta',
         el('span', { class: 'u2-shot-tags', title: [tags, durUses].filter(Boolean).join(' · ') }, tags),
-        box('u2-shot-btns', pinBtn, delBtn)));
+        box('u2-shot-btns', rejectBtn, pinBtn, delBtn)));
     return [fig, s, wrap];
   };
 

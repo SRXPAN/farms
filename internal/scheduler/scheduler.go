@@ -106,6 +106,9 @@ func (l *Loop) Run(ctx context.Context) {
 		l.mu.Unlock()
 		if enabled {
 			l.cycle(tick)
+		} else if err := l.runCampaigns(tick, time.Now()); err != nil && l.Warn != nil {
+			// Campaign deadlines pass while the autopilot is off as well.
+			l.Warn("Кампанії клієнтів · не вдалося перевірити кінцеву дату")
 		}
 		cancel()
 		l.mu.Lock()
@@ -132,6 +135,7 @@ func (l *Loop) cycle(ctx context.Context) {
 	o.StageLock = true
 	phones := &devices.Service{Root: o.Root, Store: o.Store, Config: o.Config}
 	l.report(ctx, "warmup", runWarmup(ctx, o.Store, time.Now, phones.Warmup))
+	l.report(ctx, "campaigns", l.runCampaigns(ctx, time.Now()))
 	if ctx.Err() != nil {
 		return
 	}

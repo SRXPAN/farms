@@ -33,6 +33,7 @@ func (s *Server) maintenanceRoutes() {
 	s.mux.HandleFunc("GET /api/maintenance", s.maintenanceInfo)
 	s.mux.HandleFunc("GET /api/maintenance/storage", s.storageUsage)
 	s.mux.HandleFunc("POST /api/maintenance/cache", s.clearCache)
+	s.maintenanceOpsRoutes()
 	for _, cmd := range []string{"backup", "cleanup"} {
 		s.mux.HandleFunc("POST /api/"+cmd, func(w http.ResponseWriter, r *http.Request) {
 			msg, err := s.maintain(r.Context(), cmd)

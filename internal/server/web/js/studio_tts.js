@@ -80,24 +80,36 @@
 
   function voiceCards(ctx, voices) {
     const d = ctx.draft;
-    const list = d.tts_engine ? voices.filter(v => v.engine === d.tts_engine) : voices;
-    if (!list.length) return K.note('Немає голосів для вибраного рушія');
+    const filtered = d.tts_engine ? voices.filter(v => v.engine === d.tts_engine) : voices;
+    const autoVoice = {
+      id: '',
+      engine: d.tts_engine || '',
+      name: ctx.caps.voice || 'Типовий голос',
+      timbre: PROVIDER[ctx.caps.provider] || 'Авто',
+      note: 'За замовчуванням',
+      isAuto: true
+    };
+    const list = [autoVoice, ...filtered];
     return el('div', { class: 'u2-voices', role: 'radiogroup', 'aria-label': 'Конкретний голос' }, list.map(v => {
-      const active = d.voice_id === v.id;
+      const active = (d.voice_id || '') === v.id;
       const pick = () => {
-        if (ctx.draft.tts_engine !== v.engine) ctx.set('tts_engine', v.engine);
+        if (!v.isAuto && ctx.draft.tts_engine !== v.engine) ctx.set('tts_engine', v.engine);
         ctx.set('voice_id', v.id);
       };
       const play = el('button', {
         type: 'button', class: 'btn small icon-only ghost', 'aria-label': 'Прослухати · ' + v.name, title: 'Прослухати · ' + v.name,
-        onclick: e => { e.stopPropagation(); return FW.busy(e.currentTarget, () => listen(ctx, v.engine, v.id)); }
+        onclick: e => { e.stopPropagation(); return FW.busy(e.currentTarget, () => listen(ctx, v.isAuto ? d.tts_engine : v.engine, v.id)); }
       }, icon('play', 14));
+      const badge = active && el('span', { class: 'badge blue u2-voice-badge' }, v.isAuto ? 'Активний · Авто' : 'Активний');
       return el('div', {
         class: 'u2-voice-card' + (active ? ' active' : ''), role: 'radio', 'aria-checked': String(active), tabindex: 0,
         title: [v.name, v.timbre, v.note].filter(Boolean).join(' · '),
         onclick: pick,
         onkeydown: e => { if (e.key === ' ' || e.key === 'Enter') { e.preventDefault(); pick(); } }
-      }, box('u2-voice-head', el('strong', { class: 'ellipsis' }, v.name), play),
+      }, box('u2-voice-head',
+        active && el('span', { class: 'u2-voice-check', 'aria-hidden': 'true' }, icon('check', 12)),
+        el('strong', { class: 'ellipsis' }, v.name), play),
+        badge,
         v.timbre && el('small', { class: 'ellipsis muted' }, v.timbre),
         v.note && el('small', { class: 'ellipsis muted' }, v.note));
     }));
@@ -105,7 +117,7 @@
 
   function settings(ctx) {
     const d = ctx.draft, eng = ctx.caps.engines || {}, voices = ctx.caps.voices || [];
-    const cards = [{ value: '', title: 'Типовий', note: PROVIDER[ctx.caps.provider] || 'Авто', glyph: 'settings' },
+    const cards = [{ value: '', title: 'Типовий', note: !d.tts_engine ? 'Активний · ' + (PROVIDER[ctx.caps.provider] || 'Авто') : (PROVIDER[ctx.caps.provider] || 'Авто'), glyph: 'settings' },
       ...ENGINES.map(([value, title, glyph]) => ({ value, title, glyph, note: eng[value]?.note || '—', disabled: !eng[value]?.ok, hint: eng[value]?.ok ? null : eng[value]?.note || null }))];
     for (const c of cards) {
       c.badge = el('button', { type: 'button', class: 'btn small sm-listen', disabled: Boolean(c.disabled), 'aria-label': 'Прослухати · ' + c.title,
@@ -135,7 +147,7 @@
       : 'Голос';
     return [
       K.group('Рушій озвучення', K.choices('Рушій озвучення', cards, d.tts_engine, onEngine, { columns: 2 })),
-      voices.length > 0 && K.group(voiceTitle, voiceCards(ctx, voices)),
+      K.group(voiceTitle, voiceCards(ctx, voices)),
       K.group('Мовлення',
         K.slider({ label: 'Темп', value: d.voice_rate_pct, min: -20, max: 20, format: K.pct, onInput: v => ctx.set('voice_rate_pct', v), marks: ['−20%', '0', '+20%'] }),
         lufs,

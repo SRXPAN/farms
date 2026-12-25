@@ -148,7 +148,7 @@ func writeAllocation(ctx context.Context, c *sql.Conn, plan *AllocationPlan, now
 		}
 		delete(channels, d.AccountID)
 		r := policies[a.RegionCode]
-		manual := plan.Mode == "manual" || r.Mode == "manual" || a.AllocationMode == "manual"
+		manual := plan.Mode == "manual" || r.Mode == "manual" || a.AllocationMode == "manual" || a.Guarded
 		frozen := manual || !r.Enabled || !a.BrandActive || a.AccountStatus != "ACTIVE" && a.AccountStatus != "WARMING_UP"
 		if d.ProfitScore != nil && (math.IsNaN(*d.ProfitScore) || math.IsInf(*d.ProfitScore, 0)) ||
 			(frozen || a.LockFormatSec > 0) && d.FormatSec != a.FormatSec ||
@@ -160,9 +160,9 @@ func writeAllocation(ctx context.Context, c *sql.Conn, plan *AllocationPlan, now
 		d.Date = plan.AsOf
 		d.OverriddenByManual = manual || a.LockDailyLimit > 0 || a.LockFormatSec > 0
 		if a.DailyLimit != d.NewLimit || a.FormatSec != d.FormatSec {
-			res, err := c.ExecContext(ctx, `UPDATE platform_accounts SET max_posts_per_day=?,format_sec=?,updated_at=? WHERE id=?`,
-				d.NewLimit, d.FormatSec, d.Date, d.AccountID)
-			if err := affected(res, err, "канал не знайдено"); err != nil {
+			// GeoROI writes only frequency and format, never the passport (proxy, region, brand), and
+			// only on a channel whose mission it may tune. A guarded row keeps its values.
+			if err := applyTunable(ctx, c, d, a); err != nil {
 				return err
 			}
 		}
@@ -175,6 +175,29 @@ func writeAllocation(ctx context.Context, c *sql.Conn, plan *AllocationPlan, now
 	if len(channels) != 0 {
 		return errors.New("план не охоплює всі канали")
 	}
+	return nil
+}
+
+// applyTunable writes one decision's limit and format. If the mission guard refuses the row in SQL
+// (the snapshot said it was tunable), the decision is recorded unchanged instead of failing the run.
+func applyTunable(ctx context.Context, c *sql.Conn, d *AllocationDecision, a AllocationChannel) error {
+	res, err := c.ExecContext(ctx, `UPDATE platform_accounts SET max_posts_per_day=?,format_sec=?,updated_at=?
+ WHERE id=? AND `+geoTunableSQL("platform_accounts"), d.NewLimit, d.FormatSec, d.Date, d.AccountID)
+	if err != nil {
+		return err
+	}
+	if n, err := res.RowsAffected(); err != nil || n > 0 {
+		return err
+	}
+	var exists bool
+	if err := c.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM platform_accounts WHERE id=?)`, d.AccountID).Scan(&exists); err != nil {
+		return err
+	}
+	if !exists {
+		return errors.New("канал не знайдено")
+	}
+	d.NewLimit, d.FormatSec, d.ReplicationSlots, d.OverriddenByManual = a.DailyLimit, a.FormatSec, 0, true
+	d.Reason += " · Місія каналу: GeoROI не змінює канал"
 	return nil
 }
 

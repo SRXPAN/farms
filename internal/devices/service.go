@@ -227,9 +227,12 @@ func (s *Service) Publish(ctx context.Context, req PublishRequest) (PublishOutco
 		if onboard.Stage != "ready" || !onboard.Confirmed {
 			return deferred("Телефон ще не готовий", hardwareRetry)
 		}
-		if _, err := VerifyExit(ctx, dev); err != nil {
+		ip, err := VerifyExit(ctx, dev)
+		if err != nil {
 			return deferred("Не підтверджено вихідний IP", hardwareRetry)
 		}
+		// The channel passport shows the last confirmed exit address of the phone's proxy.
+		_ = s.Store.RecordProxyIP(context.WithoutCancel(ctx), dev.ProxyEnvKey, ip, time.Now().UTC())
 		if dev.ProfileOverride == "" && onboard.Profile != "" {
 			if onboard.Profile != ModelProfile(root, dev.Model) {
 				return deferred("Перевірте профіль моделі", hardwareRetry)

@@ -1,0 +1,68 @@
+/* Missions on the canvas (mission_nodes.js): a 16px mission line on channel and phone cards, the mission
+   block of the inspector and the priorities of the live queue strip. Cards keep their 96px height:
+   two 16px lines fit the body under a two-line head. Red is reserved for the ban. */
+#view-canvas .world .node:has(> .node-body.has-mission) { gap: 4px; }
+#view-canvas .world .node-body.has-mission { flex-direction: column; align-items: stretch; justify-content: center; gap: 2px; }
+.node-body.has-mission .node-chip { padding-block: 0; line-height: 14px; }
+.node-mission { display: flex; align-items: center; gap: 6px; height: 16px; min-width: 0; overflow: hidden; }
+.node-mission :is(.prio-badge, .ban-badge),
+.prio-badge.tiny { height: 16px; padding: 0 6px; font-size: 11px; line-height: 14px; }
+.node-mission .ban-badge { line-height: 16px; }
+.node-mission .mission-progress { flex: 1; min-width: 0; font-size: 11px; }
+.node-mission .mission-progress .num { font-size: 11px; color: var(--body); }
+.mission-fix {
+  display: inline-flex;
+  align-items: center;
+  flex: 0 1 auto;
+  min-width: 0;
+  height: 16px;
+  padding: 0 4px;
+  border: 0;
+  border-radius: 4px;
+  background: none;
+  color: var(--accent-ink);
+  font: inherit;
+  font-size: 11px;
+  font-weight: 600;
+  line-height: 16px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  cursor: pointer;
+  transition: background-color var(--ease), color var(--ease);
+}
+.mission-fix:hover { background: var(--accent-soft); color: var(--focus); }
+.mission-fix:focus-visible { outline: 2px solid var(--focus); outline-offset: 1px; }
+#view-canvas .world .node.is-banned:not(.selected, .guide-focus) { border-color: color-mix(in srgb, var(--red) 45%, var(--stroke)); }
+#view-canvas .world .node.is-banned::before { background: var(--red); }
+
+/* Inspector block «Місія» */
+.mission-panel { gap: 6px; }
+.mission-row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; min-width: 0; }
+.mission-note { min-width: 0; color: var(--muted); font-size: 12px; line-height: 16px; }
+.mission-panel > .mission-progress .mission-client { max-width: 200px; color: var(--ink); font-weight: 500; }
+.line > .row > :is(.prio-badge, .ban-badge) { flex: none; }
+
+/* Live queue strip: tiny priority counts in the bar, tasks and journal side by side when open */
+.schema-console-prio { display: inline-flex; align-items: center; gap: 10px; flex: none; }
+.queue-prio { display: inline-flex; align-items: center; gap: 4px; color: var(--body); font-size: 12px; line-height: 16px; }
+.queue-prio .num { font-variant-numeric: tabular-nums; color: var(--ink); font-weight: 500; }
+.schema-console-body { display: grid; grid-template-columns: minmax(0, 1fr); overflow: hidden; }
+.schema-console-body.with-queue { max-height: 176px; grid-template-columns: minmax(0, 2fr) minmax(0, 3fr); gap: 16px; }
+.schema-console-col { display: grid; grid-template-rows: auto minmax(0, 1fr); min-width: 0; min-height: 0; }
+.schema-console-head { padding: 2px 0; color: var(--muted); font-size: 12px; font-weight: 600; line-height: 18px; }
+.schema-console-body:not(.with-queue) .schema-console-head { display: none; }
+.schema-console-list { max-height: 120px; overflow-y: auto; scrollbar-width: thin; }
+.with-queue .schema-console-list { max-height: 146px; }
+.schema-console-task { display: flex; align-items: center; gap: 8px; min-height: 22px; font-size: 12px; line-height: 18px; }
+.schema-console-task .prio-badge { flex: none; }
+.schema-console-title { flex: 1 1 auto; min-width: 0; color: var(--body); }
+.schema-console-task > small { flex: 0 1 auto; max-width: 50%; color: var(--muted); font-variant-numeric: tabular-nums; }
+@media (max-width: 720px) {
+  .schema-console-body.with-queue { grid-template-columns: minmax(0, 1fr); }
+  .schema-console-col.tasks { display: none; }
+  .schema-console-body.with-queue .schema-console-head { display: none; }
+}
+@media (max-width: 560px) {
+  .schema-console-prio { display: none; }
+}

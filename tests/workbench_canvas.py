@@ -147,7 +147,7 @@ def check_pilot(page) -> None:
     """The pill reflects the loop state. Enabling always asks first, cancel changes nothing."""
     pilot = page.locator("#pilot")
     expect(pilot).to_have_attribute("aria-checked", "false")
-    expect(pilot).to_contain_text("OFF")
+    expect(pilot).to_contain_text("ВИМК")
     expect(page.locator("#tick")).to_be_disabled()
     pilot.click()
     dialog = page.locator("dialog.drawer.confirm[open]")

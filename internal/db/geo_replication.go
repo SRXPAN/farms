@@ -49,6 +49,7 @@ func cloneLanes(ctx context.Context, q sqlQueryer, now time.Time) ([]CloneLane, 
  WHERE b.status='ACTIVE' AND a.account_status='ACTIVE' AND a.health_status='HEALTHY' AND a.allocation_mode='auto'
  AND d.region_code=r.region_code AND d.platform=a.platform AND d.new_limit=a.max_posts_per_day AND d.format_sec=a.format_sec AND d.overridden_by_manual=0
  AND a.lock_format_sec IS NULL AND a.lock_daily_limit IS NULL AND r.enabled=1 AND r.mode='auto' AND d.replication_slots>0
+ AND `+geoTunableSQL("a")+`
  AND coalesce((SELECT value FROM runtime_state WHERE key='ALLOCATOR_MODE'),'auto')='auto'
  ORDER BY remaining DESC,d.profit_score DESC,a.id`, FormatTime(start), FormatTime(now))
 	if err != nil {

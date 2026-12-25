@@ -102,6 +102,11 @@ func (s *Store) SetAutoTopic(ctx context.Context, id string, on bool, posts, min
 	return s.growthUpdate(ctx, "UPDATE topics SET autopilot_enabled=?,posts_per_day=?,min_clean_shots=? WHERE id=?", on, posts, minShots, id)
 }
 
+// topicPrioritySQL is the queue priority of a topic (aliases t, b): the most urgent non-banned
+// channel of its brand, P4 when it has none. Autopilot topics run P1 first, then by last run.
+const topicPrioritySQL = `coalesce((SELECT min(qa.priority) FROM platform_accounts qa
+ WHERE qa.brand_id=b.id AND qa.account_status!='BANNED'),4)`
+
 type AutoTopic struct {
 	ID, Zone, Last, Preset   string
 	Posts, Min, Clean, Fresh int // Fresh shots have never been used in a video
@@ -119,7 +124,7 @@ func (s *Store) AutoTopics(ctx context.Context) ([]AutoTopic, error) {
  SELECT 1 FROM platform_accounts pa WHERE pa.brand_id=b.id AND pa.account_status IN ('ACTIVE','WARMING_UP')
  AND `+geoEligible+` AND NOT EXISTS(SELECT 1 FROM publications p
  WHERE p.variant_id=v.id AND p.account_id=pa.id AND p.status!='SUPERSEDED'))))))
- ORDER BY t.last_run_at,t.id`)
+ ORDER BY `+topicPrioritySQL+`,t.last_run_at,t.id`)
 	if err != nil {
 		return nil, err
 	}

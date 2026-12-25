@@ -70,6 +70,8 @@
 .sd-hostport { display: grid; grid-template-columns: minmax(0, 1fr) 96px; gap: 8px; }
 .sd-actions { display: flex; flex-wrap: wrap; gap: 8px; }
 .btn.switch.sd-unknown::after { transform: translateX(6px); }
+.u3-deliv-field { display: grid; gap: 8px; }
+.u3-offer-form { display: grid; gap: 8px; padding: 10px; border: 1px solid var(--line); border-radius: var(--radius); background: var(--soft); }
 
 /* phone silhouette with battery and temperature bars */
 .sd-phone-row { display: flex; align-items: stretch; gap: clamp(12px, 1.4vw, 24px); min-width: 0; }

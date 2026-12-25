@@ -10,8 +10,22 @@ import (
 	"farms/internal/regions"
 )
 
-// Only variable names cross this boundary. The CLI and current API clients
-// retain the flat list of checks.
+// Only configurable .env integrations carry edit hints for the Diagnostics UI.
+var configurableIntegrationKeys = map[string][]string{
+	"stocks:pexels":  {"PEXELS_API_KEY"},
+	"stocks:pixabay": {"PIXABAY_API_KEY"},
+	"bgutil:pot":     {"YTDLP_POT_PROVIDER_URL"},
+	"tracker":        {"TRACKER_ORIGIN", "TRACKER_PULL_TOKEN"},
+	"meta:instagram": {"META_ACCESS_TOKEN", "IG_USER_ID"},
+	"meta:threads":   {"META_ACCESS_TOKEN", "THREADS_USER_ID"},
+	"telegram":       {"TELEGRAM_BOT_TOKEN", "TELEGRAM_CHAT_ID"},
+	"backup:sync":    {"BACKUP_SYNC_CMD"},
+	"adb":            {"ADB_PATH"},
+	"scrcpy":         {"SCRCPY_PATH"},
+	"singbox":        {"SINGBOX_PATH"},
+}
+
+// Re-check endpoint also covers runtime environment checks without exposing them as editable .env keys.
 var integrationKeys = map[string][]string{
 	"stocks:pexels":    {"PEXELS_API_KEY"},
 	"stocks:pixabay":   {"PIXABAY_API_KEY"},

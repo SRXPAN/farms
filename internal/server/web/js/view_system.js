@@ -50,7 +50,7 @@
     if (request === panel.scan) paintStorage(panel, snapshot);
   }
   async function clearCache(panel) {
-    if (!await FW.confirm('Очистити кеш?', 'Видалити лише JSON-файли кешу завершених задач? Футажі, профілі й бекапи залишаться.', 'Очистити кеш', true)) return;
+    if (!await FW.confirm('Очистити тимчасові?', 'Видалити лише JSON-файли кешу завершених задач? Футажі, профілі й бекапи залишаться.', 'Очистити тимчасові', true)) return;
     try {
       await FW.send('maintenance/cache', {}, r => 'Видалено ' + FW.count(r.files, 'файл', 'файли', 'файлів') + ' · ' + bytes(r.bytes));
     } finally {
@@ -64,8 +64,10 @@
       box('core-icon', FW.icon(glyph, 19)), el('strong', {}, title), el('small', { role: 'status' })));
     const panel = box('system-cockpit', box('sys-card storage-panel',
       box('split', box('storage-heading', el('h2', {}, 'Робочі папки'), el('strong', { class: 'storage-total' })),
-        btn('Очистити кеш', () => clearCache(panel), 'trash', 'cache-clear')),
-      box('storage-chart'), box('split storage-meta', el('small', { class: 'volume-free' }), el('small', { class: 'storage-time' }))),
+        btn('Очистити тимчасові', () => clearCache(panel), 'trash', 'cache-clear')),
+      box('storage-chart'),
+      box('split storage-meta', el('small', { class: 'volume-free' }), el('small', { class: 'storage-time' })),
+      el('small', { class: 'storage-scope' }, 'Тимчасові задачі · БД і футажі збережені')),
       box('core-tiles', tiles));
     paintStorage(panel, snapshot);
     paintLive(panel, m);
@@ -150,6 +152,13 @@
   const STATUS = { OK: ['Готово', 'check'], WARN: ['Застереження', 'alert'], FAIL: ['Помилка', 'close'], SKIP: ['Вимкнено', 'pause'] };
   const hints = name => (D.doctor?.env_hints?.[name] || []).filter(key => /^[A-Z][A-Z0-9_]*$/.test(key));
   const result = c => c.status === 'SKIP' && c.required ? 'Пропущено' : STATUS[c.status][0];
+  function singboxInfo(c) {
+    const sb = D.maintenance?.singbox;
+    if (sb?.running) return { status: 'OK', text: 'Запущено', detail: sb.routes ? 'Запущено · ' + num(sb.routes) + ' маршр.' : 'Запущено' };
+    if (c.status === 'OK') return { status: 'SKIP', text: 'Встановлено · Вимкнено', detail: 'Встановлено · Вимкнено' };
+    return { status: c.status, text: result(c), detail: result(c) };
+  }
+  const effectiveStatus = c => c.name === 'singbox' ? singboxInfo(c).status : c.status;
 
   function applyCheck(check) {
     const doctor = D.doctor;
@@ -183,9 +192,12 @@
     const panel = FW.drawer(checkLabel(c.name), 'module-detail');
     const summary = el('div', { class: 'stack', 'aria-live': 'polite' });
     const describe = check => {
+      const info = check.name === 'singbox' ? singboxInfo(check) : null;
+      const status = info ? info.status : check.status;
+      const badgeText = info ? info.detail : result(check);
       const raw = String(check.detail || '').replace(/https?:\/\/\S+/gi, 'сервер').replace(/quiet=true/g, 'режим тиші');
       const text = /cannot find|no such file|не вдається знайти/i.test(raw) ? 'Файл не знайдено' : FW.human(raw);
-      summary.replaceChildren(FW.row(FW.badge(check.status, result(check)), small(check.required ? 'Обов’язкова перевірка' : 'Додаткова перевірка')),
+      summary.replaceChildren(FW.row(FW.badge(status, badgeText), small(check.required ? 'Обов’язкова перевірка' : 'Додаткова перевірка')),
         el('p', {}, text.replace(/^… /, 'Параметр ').replace(/(\d+) bytes, (\d+) ms, (\d+) words/, '$1 Б, $2 мс, слів · $3')));
     };
     describe(c);
@@ -214,19 +226,23 @@
   }
 
   function checkButton(c, voice = false) {
-    const label = checkLabel(c.name), hint = label + ' · ' + result(c);
-    const mark = el('span', { class: 'check-mark' }, FW.icon(STATUS[c.status][1], 14));
+    const info = !voice && c.name === 'singbox' ? singboxInfo(c) : null;
+    const status = info ? info.status : c.status;
+    const label = checkLabel(c.name), hint = label + ' · ' + (info ? info.detail : result(c));
+    const mark = el('span', { class: 'check-mark' }, FW.icon(STATUS[status][1], 14));
     if (voice) {
-      return el('button', { type: 'button', class: 'voice-check ' + FW.tone(c.status), 'data-check': c.name,
-        'data-status': c.status, title: hint, 'aria-label': hint, 'aria-haspopup': 'dialog', onclick: () => details(c) }, mark);
+      return el('button', { type: 'button', class: 'voice-check ' + FW.tone(status), 'data-check': c.name,
+        'data-status': status, title: hint, 'aria-label': hint, 'aria-haspopup': 'dialog', onclick: () => details(c) }, mark);
     }
     const configurable = hints(c.name).length > 0;
+    const text = info ? el('span', { class: 'check-label' }, el('span', {}, label), el('small', { class: 'check-sub' }, info.text))
+      : el('span', {}, label);
     const main = el('button', { type: 'button', class: 'check-main', 'aria-label': hint, 'aria-haspopup': 'dialog',
-      onclick: () => details(c) }, mark, el('span', {}, label), !configurable && FW.icon('right', 14));
-    const envBtn = configurable && el('button', { type: 'button', class: 'btn small ghost check-env',
+      onclick: () => details(c) }, mark, text, !configurable && FW.icon('right', 14));
+    const envBtn = configurable && el('button', { type: 'button', class: 'btn small icon-only ghost check-env',
       title: 'Налаштувати', 'aria-label': 'Налаштувати · ' + label, 'aria-haspopup': 'dialog',
-      onclick: () => openConfig(c) }, '.env');
-    return el('div', { class: 'check-row ' + FW.tone(c.status), 'data-check': c.name, 'data-status': c.status, title: hint },
+      onclick: () => openConfig(c) }, FW.icon('settings', 14));
+    return el('div', { class: 'check-row ' + FW.tone(status), 'data-check': c.name, 'data-status': status, title: hint },
       main, envBtn);
   }
 
@@ -247,13 +263,18 @@
   function modules(checks, selected) {
     const grid = box('module-groups'), filters = box('module-filters');
     const rank = { FAIL: 0, WARN: 1, SKIP: 2, OK: 3 };
-    const choices = [['Усі', checks], ['Проблеми', checks.filter(c => rank[c.status] < 2)], ['Вимкнено', checks.filter(c => c.status === 'SKIP')]];
+    const choices = [
+      ['Усі', checks],
+      ['Проблеми', checks.filter(c => rank[effectiveStatus(c)] < 2)],
+      ['Вимкнено', checks.filter(c => effectiveStatus(c) === 'SKIP')]
+    ];
     const show = index => {
       const items = choices[index][1];
       [...filters.children].forEach((b, i) => b.setAttribute('aria-pressed', String(i === index)));
       grid.replaceChildren();
       for (const group of GROUPS) {
-        const list = items.filter(c => categoryOf(c.name) === group).sort((a, b) => rank[a.status] - rank[b.status]);
+        const list = items.filter(c => categoryOf(c.name) === group)
+          .sort((a, b) => rank[effectiveStatus(a)] - rank[effectiveStatus(b)]);
         if (list.length) grid.append(FW.section(group, box('module-tiles', list.map(c => checkButton(c)))));
       }
     };
@@ -274,6 +295,7 @@
     const report = box('system-report');
     report.draw = () => {
       report.doctor = D.doctor;
+      report.singboxRunning = Boolean(D.maintenance?.singbox?.running);
       const checks = D.doctor.checks.filter(c => !c.name.startsWith('tts:'));
       const selected = Number(report.querySelector('[data-filter][aria-pressed=true]')?.dataset.filter) || 0;
       report.replaceChildren(checks.length ? modules(checks, selected) : FW.callout('Діагностика недоступна', 'bad'), FW.stack(voiceMatrix(), buildInfo));
@@ -283,25 +305,57 @@
   }
   FW.on('health', () => {
     const report = document.querySelector('#view-system .system-report');
-    if (report && report.doctor !== D.doctor) report.draw();
+    const sbRunning = Boolean(D.maintenance?.singbox?.running);
+    if (report && (report.doctor !== D.doctor || report.singboxRunning !== sbRunning)) report.draw();
   });
+
+  async function toggleService(svc, action) {
+    const label = svc === 'watchdog' ? 'Watchdog' : 'sing-box';
+    try {
+      await FW.send('maintenance/' + svc, { action }, label + (action === 'start' ? ' запущено' : ' зупинено'));
+    } finally {
+      await FW.load('maintenance').catch(() => {});
+      FW.emit('health');
+      await FW.refresh().catch(() => {});
+    }
+  }
+  async function restoreBackup(snap) {
+    if (!snap?.name) return;
+    if (!await FW.confirm('Відновити бекап?', 'Базу даних буде повернуто до знімка ' + FW.when(snap.at) + '. Перед цим створиться страхувальна копія.', 'Відновити', true)) return;
+    try {
+      await FW.send('maintenance/backup/restore', { name: snap.name }, r => r.message || 'Бекап відновлено');
+    } finally {
+      await FW.load('maintenance').catch(() => {});
+      FW.emit('health');
+      await FW.refresh().catch(() => {});
+    }
+  }
 
   function servicePage(m) {
     if (!m) return FW.empty('Стан служб недоступний', btn('Оновити', FW.refresh, 'refresh'));
     const free = m.free_gb, total = m.total_gb;
     const next = D['zero-touch']?.next_digest;
-    const head = (title, glyph, end) => FW.panelHead({ title, glyph, actions: [end] });
+    const head = (title, glyph, ...end) => FW.panelHead({ title, glyph, actions: end });
     const dot = on => el('i', { class: 'dot' + (on ? ' ok' : '') });
+    const wdOn = Boolean(m.watchdog?.active), sbOn = Boolean(m.singbox?.running);
+    const wdNote = wdOn ? (m.watchdog.last_ok_utc ? 'Працює · ' + FW.when(m.watchdog.last_ok_utc) : 'Працює') : 'Вимкнено';
+    const sbNote = sbOn ? (m.singbox.routes ? 'Запущено · ' + num(m.singbox.routes) + ' маршр.' : 'Запущено')
+      : m.singbox?.binary_installed ? 'Встановлено · Вимкнено' : 'Вимкнено';
     return box('system-service',
       FW.section(head('Диск', 'folder', btn('Очистити', FW.clean)),
         el('progress', { class: m.blocked ? 'bad' : free < m.min_free_gb * 1.5 ? 'warn' : 'ok', max: 100, value: total ? 100 * free / total : 0, 'aria-label': 'Вільне місце' }),
         small(`Вільно ${num(free)} з ${num(total)} ГБ, поріг ${num(m.min_free_gb)} ГБ`)),
-      FW.section(head('Бекапи', 'download', btn('Створити бекап', FW.backup)),
-        m.backups?.length ? FW.lines(m.backups.map(b => FW.line(null, FW.when(b.at), null, small(bytes(b.bytes))))) : FW.none()),
+      FW.section(head('Бекапи', 'download',
+        btn('Відкрити папку', () => FW.send('maintenance/backup/open', {}, r => r.message || 'Відкрито папку backups'), 'folder', 'small'),
+        btn('Створити бекап', FW.backup)),
+        m.backups?.length ? FW.lines(m.backups.map(b => FW.line(null, FW.when(b.at), bytes(b.bytes),
+          b.name && btn('Відновити', () => restoreBackup(b), 'reset', 'small')))) : FW.none()),
       FW.section(head('Служби', 'settings'), FW.lines(
-        FW.line(dot(m.watchdog?.active), 'Watchdog', null, small(m.watchdog?.active ? 'Працює · ' + FW.when(m.watchdog.last_ok_utc) : 'Вимкнено')),
-        FW.line(dot(m.singbox?.running), 'sing-box', null, small(m.singbox?.running ? m.singbox.routes + ' маршр.' : 'Вимкнено')))),
-      FW.section(head('Telegram', 'send', FW.badge(m.telegram || 'вимкнено')), next && small('Звіт ' + FW.when(next))));
+        FW.line(dot(wdOn), 'Watchdog', wdNote, btn(wdOn ? 'Зупинити' : 'Запустити', () => toggleService('watchdog', wdOn ? 'stop' : 'start'), wdOn ? 'pause' : 'play', 'small')),
+        FW.line(dot(sbOn), 'sing-box', sbNote, btn(sbOn ? 'Зупинити' : 'Запустити', () => toggleService('singbox', sbOn ? 'stop' : 'start'), sbOn ? 'pause' : 'play', 'small')))),
+      FW.section(head('Telegram', 'send', FW.badge(m.telegram || 'вимкнено'),
+        btn('Тест сповіщення', () => FW.send('maintenance/telegram/test', {}, r => r.message || 'Тестове сповіщення надіслано'), 'send', 'small')),
+        next && small('Звіт ' + FW.when(next))));
   }
 
   FW.views.system = async sub => {

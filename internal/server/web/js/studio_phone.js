@@ -79,7 +79,9 @@
       box('sd-tags', d.model && tag(d.model, 'Модель'), d.android_version && tag('Android ' + d.android_version),
         d.serial && tag('#' + String(d.serial).slice(-4), 'Кінець серійного номера'), d.last_seen_at && tag(FW.when(d.last_seen_at), 'На зв’язку', 'refresh')),
       d.last_error && K.note(cleanMessage(d.last_error), 'bad'),
-      K.group('Канали', accounts.length ? box('sd-chips', accounts.map(chip)) : K.empty('Каналів не прив’язано'))
+      // Phone passport, bound channels with their mission and state, recovery per channel (passport_card.js).
+      FW.phonePassport ? FW.phonePassport(d, accounts, chip)
+        : K.group('Канали', accounts.length ? box('sd-chips', accounts.map(chip)) : K.empty('Каналів не прив’язано'))
     ];
   }
 

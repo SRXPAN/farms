@@ -29,11 +29,14 @@ kbd {
 }
 #find:hover { border-color: var(--stroke); background: var(--hover); color: var(--ink); }
 #find kbd { margin-left: auto; }
+@media (max-width: 1520px) { #find { width: 120px; } }
 @media (max-width: 1360px) { #find { width: auto; } #find kbd { display: none; } }
 @media (max-width: 1100px) { #find { width: var(--control); padding: 0; justify-content: center; } #find span { display: none; } }
 /* Phones keep the full toolbar for the brand and the pilot; the palette stays on Ctrl+K and /. */
 @media (max-width: 760px) { #find { display: none; } }
 @media (min-width: 721px) and (max-width: 900px) { #brand-filter { width: 112px; } }
+/* Tablets: the cockpit keeps its labels, «Додати» becomes an icon like on phones. */
+@media (max-width: 900px) { #add { width: var(--control); padding: 0; } #add span { display: none; } }
 
 /* ---------- command palette ---------- */
 .drawer.palette {

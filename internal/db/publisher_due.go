@@ -51,7 +51,7 @@ WHERE (adb.device_id IS NOT NULL OR a.publish_mode = 'camoufox' OR (a.execution_
   AND (p.status='PUBLISHING' OR ` + geoQueued + `)
   AND (?1 = '' OR p.account_id = ?1)
   AND (?2 = '' OR p.id = ?2)
-ORDER BY p.scheduled_at ASC, p.id ASC`
+ORDER BY a.priority ASC, p.scheduled_at ASC, p.id ASC`
 
 	rows, err := s.reader.QueryContext(ctx, q, strings.TrimSpace(accountID), strings.TrimSpace(pubID))
 	if err != nil {

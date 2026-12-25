@@ -33,9 +33,11 @@
   FW.inspectors.channel = {
     actions: ({ data: a }) => {
       const login = FW.needsLogin(a), auto = a.publish_mode !== 'manual_outbox', next = FW.nextPost([a.id]);
+      // A banned channel leaves only through «Замінити проксі →» in the mission block.
+      const banned = a.account_status === 'BANNED';
       return [
-        auto && btn('Опублікувати', () => FW.publishDrawer(next), 'send', login ? '' : 'primary', { title: 'Найближчий пост зараз', disabled: login || FW.shielded(a) || !next }),
-        a.publish_mode === 'camoufox' && btn('Увійти', () => FW.login(a), 'signIn', login ? 'primary' : ''),
+        auto && !banned && btn('Опублікувати', () => FW.publishDrawer(next), 'send', login ? '' : 'primary', { title: 'Найближчий пост зараз', disabled: login || FW.shielded(a) || !next }),
+        a.publish_mode === 'camoufox' && !banned && btn('Увійти', () => FW.login(a), 'signIn', login ? 'primary' : ''),
         (a.publish_mode === 'camoufox' || a.proxy_env_key) && btn('Тест проксі', () => testProxy(a), 'chain', '', { disabled: !a.proxy_env_key, title: a.proxy_env_key ? 'Перевірити з’єднання з проксі' : 'Ключ проксі не задано' }),
         FW.ib('Змінити', 'edit', () => FW.publisherForm(a))
       ];
@@ -47,7 +49,9 @@
       const started = Date.parse(a.warmup_started_at), days = a.warmup_days || 4;
       const day = Math.min(days, Math.max(1, started ? Math.floor((Date.now() - started) / 86400000) + 1 : 1));
       const warming = a.account_status === 'WARMING_UP';
-      return [queue([a]),
+      // Priority, campaign and ban; a channel inside a phone or the outbox has no card, so the block adds its state.
+      const mission = FW.missionNodes?.channelPanel(a.id, !FW.canvas.node('acc:' + a.id));
+      return [mission, queue([a]),
         a.last_error_screenshot && section('Знімок помилки', el('img', { class: 'shot-preview', loading: 'lazy', alt: 'Знімок помилки',
           src: '/media/publisher/' + encodeURIComponent(a.id) + '?t=' + encodeURIComponent(a.updated_at) })),
         warming && section('Прогрів', box('meter',
@@ -114,7 +118,28 @@
   };
   FW.inspectors.brands = {
     actions: () => [primary('Новий бренд', () => FW.brandForm(), 'plus')],
-    body: () => [(D.brands || []).length ? lines(D.brands.map(b => line(null, b.name, b.niche, b.status !== 'ACTIVE' && badge('PAUSED'),
-      btn('Відкрити', () => FW.openNode('brand:' + b.id), null, 'small')))) : FW.none()]
+    body: () => {
+      const list = D.brands || [];
+      if (!list.length) return [FW.none()];
+      const accounts = D.accounts || [];
+      const topics = D.topics?.topics || [];
+      return [lines(list.map(b => {
+        const activeAcc = accounts.filter(a => a.brand_id === b.id && a.account_status === 'ACTIVE').length;
+        const pilotTopics = topics.filter(t => t.brand_id === b.id && t.autopilot_enabled).length;
+        const geo = [b.market_country, b.language].filter(Boolean).join(' / ');
+        const sub = [b.niche, FW.count(activeAcc, 'активний канал', 'активні канали', 'активних каналів')].filter(Boolean).join(' · ');
+        const on = b.status === 'ACTIVE';
+        const toggle = FW.switcher(on ? 'Пауза бренду' : 'Увімкнути бренд', on, async next => {
+          await FW.act('brands/' + encodeURIComponent(b.id) + '/status', { status: next ? 'ACTIVE' : 'PAUSED' }, next ? 'Бренд увімкнено' : 'Бренд на паузі');
+        });
+        const edit = FW.btn(null, () => FW.openNode('brand:' + b.id), 'edit', 'icon-only ghost small', { title: 'Редагувати', 'aria-label': 'Редагувати' });
+        const del = FW.btn(null, () => {}, 'trash', 'icon-only ghost small danger', { title: 'Видалення бренду недоступне — використайте паузу', 'aria-label': 'Видалити', disabled: true });
+        return box('line brand-row',
+          box('grow',
+            box('brand-meta', el('strong', { class: 'ellipsis' }, b.name), geo && FW.pill(geo), pilotTopics > 0 && FW.pill('Автопілот', 'ok')),
+            el('small', { class: 'ellipsis' }, sub)),
+          box('row brand-actions', toggle, edit, del));
+      }))];
+    }
   };
 })();

@@ -40,6 +40,7 @@
 | Workbench UI | `internal/server/api_*.go`, `internal/server/web/{js,styles}/` | §5, §5.3, §5.12 | `tests/workbench_*.py`, `node --test` |
 | Doctor, конфіг | `internal/doctor/`, `internal/config/`, `.env.example` | — | `internal/doctor`, `internal/config` |
 | Нативна оболонка Windows | `desktop/src-tauri/src/`, `desktop/ui/`, `internal/server/api_health.go`, `scripts/build_desktop.ps1` | §5.14, `docs/DESKTOP_BUILD.md` | `cargo test` у `desktop/src-tauri`, `internal/server` |
+| Місії, пріоритети, паспорт каналу, бан | `internal/db/{missions,campaigns,passport,proxy_states,ban_recovery,mission_queue,isolation_guard}.go`, `internal/server/api_missions.go`, `web/js/{missions_kit,passport_card,ban_recovery,mission_nodes}.js` | §5.15 | `internal/db`, `internal/publisher`, `internal/server` |
 | Схема БД | `migrations/*.sql` (остання названа в `TASKS.md`) | §3 | `internal/db` |
 
 ### 0.3. Джерела правди (не дублювати їх у цьому файлі)
@@ -184,6 +185,7 @@ powershell -ExecutionPolicy Bypass -File scripts/build_desktop.ps1   # dist/desk
 - `variants`: `PENDING -> MUTATING -> MUTATED -> RENDERING -> RENDERED -> VALIDATING -> REVIEW_BUFFER | READY | FAILED | QUARANTINE` (Sanity Gate — у кінці `MUTATING`)
 - `publications`: `SCHEDULED -> PUBLISHING -> PUBLISHED | DRAFT_UPLOADED | ACTION_REQUIRED | FAILED | NEEDS_HUMAN | QUARANTINE | SUPERSEDED`; для `manual_outbox`: `SCHEDULED -> EXPORTED -> PUBLISHED | SUPERSEDED` (або `SCHEDULED -> FAILED` при битому пакеті)
 - З `ACTION_REQUIRED` оператор може перевести слот у `PUBLISHED`, `SCHEDULED` або кінцевий `CANCELLED`.
+- З `BANNED` канал виходить лише формою «Змінити / Після бану» (`RecoverChannel`, §5.15): `ACTIVE` або `WARMING_UP` з дня 1.
 - `platform_accounts`: `NEW -> WARMING_UP -> ACTIVE -> COOLDOWN -> NEEDS_HUMAN | BANNED` (`manual_outbox` створюється одразу `ACTIVE`)
 
 **Переходи:** ідемпотентність — CAS + унікальні ключі. `TRANSIENT_ERROR`/`TIMEOUT` з `retry_count < 3` (і `commit_point_reached == 0`) -> попередній спокійний чекпоінт (`PENDING`, `TRIAGED`, `MUTATED`, `RENDERED`) з `next_retry_at` (backoff); `>= 3` -> `QUARANTINE`. `FAILED` — термінальні відмови; `NEEDS_HUMAN` ніколи не ретраїться автоматично. `commit_point_reached = 1` (перед кліком Publish) -> будь-який збій = `NEEDS_HUMAN (VERIFY_IF_PUBLISHED)`, без сліпого перезаливу. Ручний `factory retry` / кнопка Retry повертає `FAILED|QUARANTINE|NEEDS_HUMAN` у чекпоінт.
@@ -355,6 +357,25 @@ Go виведе каталог `ARTIFACTS` з `preview.mp4`, `subs.ass` та `wo
 - Порт 8080, інакше перший вільний у 8081–8099. Workbench того самого кореня в цьому діапазоні — під'єднання без володіння (Restart і Quit його не зупиняють). Ядро стартує з `CREATE_NO_WINDOW` у Job Object `KILL_ON_JOB_CLOSE`. Через 15 с після запиту зупинки, а також після падіння оболонки Job Object знімає все дерево разом із FFmpeg та адаптерами. Вивід — `logs/desktop_backend.log` (ротація 5 MB). Падіння після старту — до трьох автоперезапусків, далі картка помилки з хвостом журналу.
 - Корінь: `FRANKENSTEIN_ROOT` → найближчий предок теки exe з `config\` і `factory.exe` або `bin\factory.exe` → тека exe. Інсталятор NSIS `currentUser` ставить програму в `%LOCALAPPDATA%\Frankenstein` без UAC. X ховає вікно в трей. «Вийти» або `Frankenstein.exe --quit` зупиняють ферму. Автозапуск — HKCU Run з `--minimized`, не вмикай його разом із `scripts/install_autostart.ps1`.
 - Ядро шукається в `<корінь>\bin`, далі поруч із exe, далі в `bin\` теки програми, а запускається його копія з `%LOCALAPPDATA%\com.frankenstein.factory\core\`. `bin\factory.exe` не блокується, тож гейт `go build` працює при відкритій програмі. «Налаштування й оновлення» (`desktop/ui/settings.*`, `updater.rs`) збирає `bin\factory.next.exe`, перевіряє `factory version`, за вибором проганяє `go vet`/`go test` і `uv sync --locked` для адаптерів із новішим `uv.lock`, підміняє бінарник і перезапускає ядро. Якщо нове ядро не піднялося, повертається попередня версія (`factory.prev.exe`). «Зібрати інсталятор» запускає `scripts/build_desktop.ps1 -SkipGo`. Workbench показує вхід лише з `?shell=1`. Журнал — `logs/desktop_update.log`.
+
+### 5.15. Паспорт каналу, місії, пріоритети й відновлення після бану
+
+- `0025_missions_priorities_ban_recovery.sql` додає до `platform_accounts` базову й поточну місію та пріоритет: `client_order` P1, `own_product` P2, `growth` P3, `warmup` P4. Також з'являються `channel_campaigns`, `proxy_states` і журнал `channel_events`. Наявні канали отримали `growth` P3. Канали брендів із CTA або `offer_url` отримали `own_product` P2, щоб не втратити заклик.
+- Паспорт каналу: проксі (ключ `PROXY_…`, у телефона — його власний), регіон, бренд із мовою й часовим поясом. Автопілот, черги й GeoROI паспорт лише читають. Змінює його тільки власник: у налаштуваннях каналу або формою «Змінити / Після бану» (`POST /api/channels/{id}/ban-recovery`).
+- Ролик із CTA бренду потрапляє лише на канали з базовою місією `own_product` або `client_order`. На канал у прогріві він не потрапляє (`eligible_variant_accounts`). Якщо продажного каналу в бренду немає, сценарій виходить органічним (`BrandSells`). Новий канал бренду з CTA отримує `own_product` P2 (тригер `account_default_mission`). Перед публікацією й експортом спрацьовує `PublicationGuard`:
+  - чужий бренд, мова або `geo_targets` переводять слот в `ACTION_REQUIRED`;
+  - бан каналу або спалений проксі залишають слот у черзі до заміни.
+  Обидва випадки записуються в журнал каналу.
+- Черги беруть роботу за пріоритетом, усередині пріоритету — за часом. Пріоритет ролика дорівнює найвищому серед незаблокованих каналів призначення (`VariantPrioritySQL`). Власник може змінити пріоритет вручну.
+- Кампанія клієнта додає CTA клієнта в підпис кожного N-го нового слота каналу (`StampCampaign`). На час кампанії канал має місію `client_order` P1.
+  - Тригер `campaign_delivery` рахує доставки на будь-якому шляху до `PUBLISHED`.
+  - На ліміті кампанія завершується. Дату перевіряє планувальник (`ExpireCampaigns`) щотіку, навіть із вимкненим автопілотом.
+  - Після завершення канал повертається до базової місії й пріоритету.
+- `mark_banned` зупиняє канал. Контент лишається на ньому, у чужий телефон нічого не переноситься. `recover` за один крок підставляє новий проксі; старий за замовчуванням позначається `burned` і більше не пропонується. Далі за потреби:
+  - новий нік;
+  - нове ГЕО чи бренд, після чого заплановані ролики йдуть на ручну перевірку;
+  - прогрів з дня 1: місія `warmup`, доки акаунт не вийде з прогріву.
+- GeoROI змінює частоту й формат лише для `own_product` і `growth` без активної кампанії та бану. Паспорт він не змінює.
 
 ## 6. ОБОВ'ЯЗКОВІ ТЕСТИ
 - **Go Core:** переходи 5 машин станів; ідемпотентність унікальних ключів; конкурентний CAS (2 горутини -> рівно один переможець без `database is locked`); `recover_stuck_jobs()`; `AcquireOrdered`; **`proc_windows.go`** (tree kill + закриття pipe-хендлів); watchdog; батч `items[]` + ізоляція часткового збою; абсолютний `workdir`; Re-fanout і мовний фільтр брендів; суворий рендерер промптів; кеш `data/cache/`; Sanity Gate; `ffprobe` валідатор; Drip-Feed по `source_id` + Jitter; ізоляція битого пакета outbox; межі кліпів `<= 60 с`; провайдери LLM (`GPU_LOCK` лише локально, JSON-mode fallback); doctor по обраному провайдеру; захист і медіа Workbench; міграція копії бекапу; пресети тривалості та `>= 61 с`; ротація CTA 80/20 і UTM; QC на реальних файлах (придатний, короткий, тихий, без звуку); відновлення при старті; звіт Telegram і режим тиші; публікація ADB через окремий процес-телефон (`internal/devices/process_test.go`): підтвердження до кліку, аудиторія, активний профіль, перегрів.
