@@ -1,9 +1,9 @@
-/* Infinite dotted canvas, wires and floating controls. */
+/* Tactical dotted canvas, dynamic wires, adaptive swimlanes and floating controls. */
 .canvas {
   position: absolute;
   inset: 0;
   overflow: hidden;
-  background: var(--canvas) radial-gradient(circle at 1px 1px, var(--dots) 1px, transparent 1.2px);
+  background: var(--canvas) radial-gradient(circle at 1px 1px, var(--line) 1px, transparent 1.2px);
   background-size: 24px 24px;
   cursor: grab;
   touch-action: none;
@@ -14,37 +14,29 @@
 .world { position: absolute; top: 0; left: 0; width: 0; height: 0; transform-origin: 0 0; }
 .world.gliding { transition: transform 240ms cubic-bezier(0.22, 1, 0.36, 1); }
 .wires { position: absolute; top: 0; left: 0; overflow: visible; pointer-events: none; }
-.wire path { fill: none; stroke-linecap: round; }
+.wire { transition: opacity var(--ease); }
+.wire path { fill: none; stroke-linecap: round; transition: stroke var(--ease), stroke-width var(--ease), opacity var(--ease); }
 .wire.used .wire-base {
   stroke: color-mix(in srgb, var(--teal) 60%, var(--focus));
   stroke-width: 2;
   opacity: .8;
 }
-.wire.used .wire-flow {
-  stroke: var(--flow);
-  stroke-width: 3;
-  stroke-dasharray: 14 86;
-  animation: transit 3.8s ease-in-out infinite;
-}
-@keyframes transit {
-  0% { opacity: 0; stroke-dashoffset: 14; }
-  20%, 65% { opacity: .9; }
-  85%, 100% { opacity: 0; stroke-dashoffset: -86; }
-}
-@media (prefers-reduced-motion: reduce) {
-  .world .wire:is(.used, .flow) .wire-flow { animation: none; opacity: 0; }
-  .world .wire.flow .wire-base { opacity: 1; }
-}
 .wire-base { stroke: var(--wire); stroke-width: 1.5; }
 .wire.ghost .wire-base { stroke-dasharray: 5 5; }
 .wire.loop .wire-base { stroke-dasharray: 4 4; }
-.wire.idle.near .wire-base { stroke: var(--muted); }
+.wire.idle.near .wire-base { stroke: var(--ink); stroke-width: 2; }
+.wire.used.near .wire-base { stroke: var(--focus); stroke-width: 2.5; opacity: 1; }
+.wire.dim { opacity: .22; }
 .wire.error .wire-base { stroke: var(--wire-bad); stroke-width: 2; }
 /* Active flows are teal, controls and the selection stay blue. */
-.wire.flow .wire-base { stroke: var(--flow); opacity: .35; stroke-width: 2; }
+.wire.flow .wire-base { stroke: var(--flow); opacity: .45; stroke-width: 2; animation: pulse 1.4s ease-in-out infinite alternate; }
 .wire-flow { stroke: none; }
-.wire.flow .wire-flow { stroke: var(--flow); stroke-width: 2; stroke-dasharray: 8 16; animation: flow .8s linear infinite; }
+.wire.flow .wire-flow { stroke: var(--flow); stroke-width: 2.25; stroke-dasharray: 8 16; animation: flow .8s linear infinite; }
 @keyframes flow { to { stroke-dashoffset: -24; } }
+@media (prefers-reduced-motion: reduce) {
+  .world .wire.flow .wire-base { animation: none; opacity: 1; }
+  .world .wire.flow .wire-flow { animation: none; opacity: 0; }
+}
 /* Swimlanes: first in the world, below the wires and the cards. Geometry comes from canvas_lanes.js. */
 .swimlanes { position: absolute; top: 0; left: 0; width: 0; height: 0; pointer-events: none; }
 .swimlane {
@@ -54,9 +46,16 @@
   overflow: hidden;
   border: 1px solid var(--line);
   border-radius: 14px;
-  background: color-mix(in srgb, var(--surface) 44%, transparent);
+  background: color-mix(in srgb, var(--surface) 40%, transparent);
   box-shadow: inset 0 1px var(--edge);
+  transition: opacity var(--ease), border-color var(--ease), background-color var(--ease);
 }
+.swimlane.is-mixed {
+  border-style: dashed;
+  background: color-mix(in srgb, var(--surface) 24%, transparent);
+  opacity: .55;
+}
+.swimlane.is-mixed .swimlane-head { opacity: .35; }
 .swimlane-head {
   position: absolute;
   top: 14px;
@@ -69,6 +68,7 @@
   letter-spacing: -0.01em;
   white-space: nowrap;
   text-overflow: ellipsis;
+  transition: opacity var(--ease);
 }
 .swimlane-head b {
   display: inline-block;
@@ -100,11 +100,16 @@
 .world .node[data-node="voice"] { --node-accent: var(--violet); }
 .world .node[data-node="render"] { --node-accent: var(--gold); }
 .world .node:is([data-node="qc"], .channel, .phone, .outbox, .analytics) { --node-accent: var(--emerald); }
-.world .node:not(.ghost, .dragging, .selected) {
+.world .node:not(.ghost, .dragging, .selected, .guide-focus) {
   box-shadow: inset 0 1px var(--edge), 0 1px 4px color-mix(in srgb, var(--shade) 18%, transparent);
 }
-.world .node:not(.ghost, .dragging, .selected):hover {
+.world .node:not(.ghost, .dragging, .selected, .guide-focus):hover {
   box-shadow: inset 0 1px var(--edge), 0 4px 12px color-mix(in srgb, var(--shade) 24%, transparent);
+}
+.world .node.guide-focus {
+  border-color: var(--focus);
+  box-shadow: 0 0 0 2px var(--focus), 0 6px 18px color-mix(in srgb, var(--shade) 28%, transparent);
+  z-index: 3;
 }
 .world .node:not(.ghost)::before {
   content: "";
@@ -185,7 +190,7 @@
 .world.compact .node-line { font-size: 12px; }
 .world.compact .swimlane-head { font-size: 14px; }
 .world.compact .node-icon:has(.topic-collage img) { width: 40px; }
-.canvas-controls, .chip, .guide, .tracker {
+.canvas-controls, .chip, .tracker {
   display: flex;
   align-items: center;
   border: 1px solid var(--line);
@@ -202,16 +207,32 @@
   bottom: 12px;
   right: 16px;
   display: flex;
-  align-items: center;
+  align-items: flex-end;
+  justify-content: space-between;
   flex-wrap: wrap;
   gap: 12px;
   pointer-events: none;
 }
-.canvas-dock > * { pointer-events: auto; box-shadow: inset 0 1px var(--edge), var(--popup); border-radius: var(--card); }
-.inspecting .canvas-dock { right: 436px; }
-.canvas-controls { flex: none; padding: 2px; gap: 2px; }
+.canvas-dock-left {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 8px;
+  max-width: 100%;
+  pointer-events: none;
+}
+.canvas-dock-left > *, .canvas-dock > #onboarding {
+  pointer-events: auto;
+  box-shadow: inset 0 1px var(--edge), var(--popup);
+  border-radius: var(--card);
+}
+:is(.inspecting, .has-inspector) .canvas-dock { right: 436px; }
+.canvas-controls { flex: none; flex-wrap: wrap; max-width: 100%; padding: 2px; gap: 2px; }
 .canvas-controls > button:not(.btn) { width: 48px; height: var(--control); border-radius: var(--radius); color: var(--ink); font-weight: 500; font-variant-numeric: tabular-nums; transition: background-color var(--ease), color var(--ease); }
 .canvas-controls > button:not(.btn):hover { background: var(--soft); color: var(--accent-ink); }
+.canvas-controls > .btn { padding-inline: 10px; gap: 6px; }
+.canvas-controls > .btn.icon-only { padding-inline: 0; }
+#auto-arrange { border-left: 1px solid var(--line); border-radius: 0 var(--radius) var(--radius) 0; }
 #reset-layout { border-left: 1px solid var(--line); border-radius: 0; }
 .tracker {
   width: 352px;
@@ -251,10 +272,8 @@
   color: var(--muted);
 }
 .tracker-thumb :is(img, video-frame) { width: 100%; height: 100%; min-height: 0; object-fit: cover; }
-#onboarding { max-width: 100%; margin-left: auto; }
-#onboarding:empty, .inspecting #onboarding { display: none; }
-.guide { gap: 4px; padding: 4px; flex-wrap: wrap; }
-.guide-mark { display: grid; place-items: center; width: 16px; height: 16px; border-radius: 50%; background: var(--hover); font-size: 11px; line-height: 1; }
+#onboarding { max-width: 100%; }
+#onboarding:empty, :is(.inspecting, .has-inspector) #onboarding { display: none; }
 #view-canvas > .empty { height: 100%; }
 [data-mode="canvas"] #task {
   left: auto;
@@ -264,21 +283,20 @@
   transform: none;
 }
 [data-mode="canvas"]:has(#connection:not([hidden])) #task { top: calc(var(--bar) + var(--control) + 16px); }
-@media (max-width: 1024px) {
-  #reset-layout span { display: none; }
-  #reset-layout { width: var(--control); padding: 0; }
-  .guide .btn { padding-inline: 6px; gap: 4px; }
+@media (max-width: 1180px) {
+  .canvas-controls > .btn span { display: none; }
+  .canvas-controls > .btn { width: var(--control); padding: 0; }
 }
+:is(.inspecting, .has-inspector) .canvas-controls > .btn span { display: none; }
+:is(.inspecting, .has-inspector) .canvas-controls > .btn { width: var(--control); padding: 0; }
 @media (max-width: 759px) {
-  .inspecting .canvas-dock, .inspecting .canvas-top { display: none; }
+  :is(.inspecting, .has-inspector) .canvas-dock, :is(.inspecting, .has-inspector) .canvas-top { display: none; }
   .canvas-dock { gap: 8px; }
   #onboarding { margin-left: 0; }
-  .guide { gap: 0; justify-content: center; }
 }
 @media (max-width: 540px) {
   .canvas-dock { left: 8px; right: 8px; }
   .tracker:not(.empty-tracker) { width: 100%; }
-  .guide .btn { padding-inline: 4px; font-size: 12px; }
   [data-mode="canvas"] #task { max-width: calc(100vw - 160px); padding-inline: 8px; overflow: hidden; }
   [data-mode="canvas"] #task small { display: none; }
 }

@@ -1,16 +1,30 @@
 'use strict';
-// Placement on an 8px grid: equal gaps, no overlaps. Only nodes moved by hand are stored.
+// Free 4-direction placement with optional 16px snap and deterministic 8px reset layout.
 (() => {
   const KEY = 'fastcore.canvas.v2';
-  const GRID = 8, GAP = { column: 64, stage: 24, row: 16, turn: 48, wrap: 40 };
-  // Reference screen of the automatic layout. A fixed one keeps cards still while a window is resized.
+  const SNAP_KEY = 'fastcore.canvas.snap';
+  const GRID = 8, SNAP = 16, MIN = 16, MAX = 99999;
+  const GAP = { column: 64, stage: 24, row: 16, turn: 48, wrap: 40 };
   const SCREEN = { w: 1360, h: 720 };
-  // The middle of the first column. Far from zero, so every wire keeps positive coordinates.
   const ORIGIN = { x: 400, y: 1200 };
-  const snap = v => Math.round(v / GRID) * GRID;
+  const snap8 = v => Math.round(v / GRID) * GRID;
+  const snap16 = v => Math.round(v / SNAP) * SNAP;
+  const clamp = v => Math.max(MIN, Math.min(MAX, Number.isFinite(v) ? v : MIN));
+
+  function readSnap() {
+    try {
+      const raw = localStorage.getItem(SNAP_KEY);
+      if (raw === null) return true;
+      return raw !== '0' && raw !== 'false' && raw !== '"0"';
+    } catch { return true; }
+  }
+  function writeSnap(on) {
+    try { localStorage.setItem(SNAP_KEY, on ? '1' : '0'); } catch { /* session only */ }
+  }
+
+  let snapOn = readSnap();
   let moved = FW.store.read(KEY, {});
   if (!moved || typeof moved !== 'object' || Array.isArray(moved)) moved = {};
-  const limits = new Map();
 
   function column(list, size, x, parts) {
     const at = {};
@@ -18,7 +32,7 @@
     for (let i = 0; i < list.length; i += per) {
       const part = list.slice(i, i + per);
       const height = part.reduce((sum, n) => sum + size(n).h + GAP.row, -GAP.row);
-      let y = ORIGIN.y + snap(-height / 2);
+      let y = ORIGIN.y + snap8(-height / 2);
       for (const n of part) {
         at[n.id] = [x, y];
         y += size(n).h + GAP.row;
@@ -34,13 +48,9 @@
     x += GAP.column;
     const place = (id, top) => {
       const n = nodes.find(item => item.id === id);
-      at[id] = [x, ORIGIN.y + snap(top(size(n).h))];
+      at[id] = [x, ORIGIN.y + snap8(top(size(n).h))];
       return size(n).w;
     };
-    // Two rows keep the graph legible. The script sits on the bottom row for the feedback loop.
-    // Scout ─┐     Voice → Render
-    //        ├───┐   ↑       ↓
-    // Import ┘   Script     QC
     for (const [upper, lower] of [['scout', 'import'], ['voice', 'script'], ['render', 'qc']]) {
       const w = Math.max(place(upper, h => -h - GAP.turn / 2), place(lower, () => GAP.turn / 2));
       x += w + GAP.stage;
@@ -49,10 +59,11 @@
     Object.assign(at, channels);
     x = end + GAP.column;
     const right = x + place('analytics', h => -h / 2);
-    const top = Math.min(...nodes.map(n => at[n.id][1])), bottom = Math.max(...nodes.map(n => at[n.id][1] + size(n).h));
+    const top = Math.min(...nodes.map(n => at[n.id][1]));
+    const bottom = Math.max(...nodes.map(n => at[n.id][1] + size(n).h));
     return { at, scale: Math.min(SCREEN.w / (right - ORIGIN.x + 48), SCREEN.h / (bottom - top + 120)) };
   }
-  // Long groups continue in a second column when this makes the whole farm larger on screen.
+
   function auto(nodes, size) {
     let best = null;
     const parts = col => Math.min(col === 'channel' ? 4 : 3, nodes.filter(n => n.col === col).length);
@@ -65,57 +76,129 @@
     return best.at;
   }
 
-  // A manual drag can rearrange a lane, but cannot cover the neighbouring lane or its title.
-  function setLimits(nodes, at, size) {
-    limits.clear();
-    const rects = nodes.map(n => ({ id: n.id, x: at[n.id][0], y: at[n.id][1], ...size(n) }));
-    const bands = FW.canvasLanes.bands(rects, nodes);
-    for (const r of rects) {
-      const band = bands.find(b => b.x <= r.x && r.x < b.x + b.w);
-      if (!band) continue;
-      const left = band === bands[0] ? GRID : band.x + 3 * GRID;
-      const right = band === bands.at(-1) ? Infinity : band.x + band.w - 3 * GRID - r.w;
-      limits.set(r.id, { left, right });
+  // Free 4-direction clamp across [16, 99999] on both axes.
+  function limit(_id, [x, y]) {
+    return [clamp(Math.round(x)), clamp(Math.round(y))];
+  }
+
+  function overlaps([x, y], { w, h }, taken, pad = GRID) {
+    return taken.some(t => x < t.x + t.w + pad && x + w + pad > t.x && y < t.y + t.h + pad && y + h + pad > t.y);
+  }
+
+  function align(v, step, dir) {
+    if (step <= 1) return Math.round(v);
+    if (dir > 0) return Math.ceil(v / step) * step;
+    if (dir < 0) return Math.floor(v / step) * step;
+    return Math.round(v / step) * step;
+  }
+
+  // Finds nearest non-overlapping spot in all 4 directions, aligned to 16px when snap is on.
+  function free(_id, at, rect, taken, useSnap = snapOn) {
+    const step = useSnap ? SNAP : 1;
+    const tx = clamp(align(at[0], step, 0));
+    const ty = clamp(align(at[1], step, 0));
+    const fits = (x, y) => x >= MIN && x <= MAX && y >= MIN && y <= MAX && !overlaps([x, y], rect, taken, GRID);
+    if (fits(tx, ty)) return [tx, ty];
+
+    const candidates = [];
+    for (const t of taken) {
+      candidates.push(
+        [align(t.x - rect.w - GRID, step, -1), ty],
+        [align(t.x + t.w + GRID, step, 1), ty],
+        [tx, align(t.y - rect.h - GRID, step, -1)],
+        [tx, align(t.y + t.h + GRID, step, 1)],
+        [align(t.x - rect.w - GRID, step, -1), align(t.y - rect.h - GRID, step, -1)],
+        [align(t.x + t.w + GRID, step, 1), align(t.y - rect.h - GRID, step, -1)],
+        [align(t.x - rect.w - GRID, step, -1), align(t.y + t.h + GRID, step, 1)],
+        [align(t.x + t.w + GRID, step, 1), align(t.y + t.h + GRID, step, 1)]
+      );
     }
+    const ring = useSnap ? SNAP : SNAP;
+    const dirs = [[1, 0], [-1, 0], [0, 1], [0, -1], [1, 1], [-1, 1], [1, -1], [-1, -1]];
+    for (let r = 1; r <= 32; r++) {
+      for (const [dx, dy] of dirs) candidates.push([tx + dx * r * ring, ty + dy * r * ring]);
+    }
+    let best = null, bestDist = Infinity;
+    for (const [cx, cy] of candidates) {
+      if (!fits(cx, cy)) continue;
+      const dist = Math.hypot(cx - tx, cy - ty);
+      if (dist < bestDist) { bestDist = dist; best = [cx, cy]; }
+    }
+    return best || [tx, ty];
   }
 
-  function limit(id, [x, y]) {
-    const { left, right } = limits.get(id) || { left: GRID, right: Infinity };
-    return [Math.max(left, Math.min(right, snap(x))), Math.max(GRID, snap(y))];
+  function defaultMeasure(node) {
+    const el = document.querySelector(`.node[data-node="${CSS.escape(node.id)}"]`);
+    return { w: el?.offsetWidth || 184, h: el?.offsetHeight || 72 };
   }
 
-  // Snap vertically to the nearest free gap, even in a column longer than the viewport.
-  function free(id, at, { w, h }, taken) {
-    const [x, y] = limit(id, at);
-    const near = taken.filter(t => x < t.x + t.w + GRID && t.x < x + w + GRID);
-    const fits = top => top >= GRID && near.every(t => top >= t.y + t.h + GRID || top + h + GRID <= t.y);
-    if (fits(y)) return [x, y];
-    const tops = near.flatMap(t => [t.y - h - GRID, t.y + t.h + GRID]);
-    tops.sort((a, b) => Math.abs(a - y) - Math.abs(b - y));
-    return [x, tops.find(fits)];
+  // Balances nodes into 16px-aligned columns without altering snap preference.
+  function autoArrange(graphOrNodes, sizeFn) {
+    const nodes = Array.isArray(graphOrNodes) ? graphOrNodes : graphOrNodes?.nodes || [];
+    if (!nodes.length) return {};
+    const size = sizeFn || defaultMeasure;
+    const base = auto(nodes, size);
+    const cols = new Map();
+    for (const n of nodes) {
+      const [bx, by] = base[n.id];
+      if (!cols.has(bx)) cols.set(bx, []);
+      cols.get(bx).push({ n, rect: size(n), y: by });
+    }
+    const sortedCols = [...cols.entries()].sort((a, b) => a[0] - b[0]);
+    const next = {}, taken = [];
+    let minColX = MIN;
+    for (const [rawX, items] of sortedCols) {
+      const colX = clamp(Math.max(minColX, snap16(rawX)));
+      items.sort((a, b) => a.y - b.y);
+      let minY = MIN;
+      for (const { n, rect, y } of items) {
+        const targetY = clamp(Math.max(minY, snap16(y)));
+        const pos = free(n.id, [colX, targetY], rect, taken, true);
+        next[n.id] = pos;
+        taken.push({ ...rect, x: pos[0], y: pos[1] });
+        minY = snap16(pos[1] + rect.h + SNAP);
+      }
+      const maxW = Math.max(...items.map(item => item.rect.w));
+      minColX = snap16(colX + maxW + GAP.stage);
+    }
+    moved = next;
+    FW.store.write(KEY, moved);
+    return moved;
   }
 
   FW.layout = {
     limit,
-    // Cards placed by hand win, automatic ones make room for them.
+    snapEnabled: () => snapOn,
+    setSnap(on) {
+      snapOn = Boolean(on);
+      writeSnap(snapOn);
+      return snapOn;
+    },
+    hasMoved: () => Object.keys(moved).length > 0,
+    get customized() { return Object.keys(moved).length > 0; },
     positions(nodes, size) {
       const at = auto(nodes, size), taken = [];
-      setLimits(nodes, at, size);
       const fixed = n => Array.isArray(moved[n.id]) && moved[n.id].length === 2 && moved[n.id].every(Number.isFinite);
-      for (const n of [...nodes.filter(fixed), ...nodes.filter(n => !fixed(n))]) {
+      for (const n of nodes.filter(fixed)) {
         const rect = size(n);
-        at[n.id] = free(n.id, fixed(n) ? moved[n.id] : at[n.id], rect, taken);
+        const pos = limit(n.id, moved[n.id]);
+        at[n.id] = overlaps(pos, rect, taken, GRID) ? free(n.id, pos, rect, taken, snapOn) : pos;
+        taken.push({ ...rect, x: at[n.id][0], y: at[n.id][1] });
+      }
+      for (const n of nodes.filter(n => !fixed(n))) {
+        const rect = size(n);
+        const pos = at[n.id];
+        at[n.id] = overlaps(pos, rect, taken, GRID) ? free(n.id, pos, rect, taken, false) : pos;
         taken.push({ ...rect, x: at[n.id][0], y: at[n.id][1] });
       }
       return at;
     },
-    // Returns where the dropped card really lands.
     drop(id, rect, others) {
-      moved[id] = free(id, [rect.x, rect.y], rect, others);
+      moved[id] = free(id, [rect.x, rect.y], rect, others, snapOn);
       FW.store.write(KEY, moved);
       return moved[id];
     },
-    get customized() { return Object.keys(moved).length > 0; },
+    autoArrange,
     reset() {
       moved = {};
       FW.store.write(KEY, null);

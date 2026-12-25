@@ -41,11 +41,48 @@
     ]);
   };
 
+  function studioSummary(node, brandId, title, render) {
+    const host = box('quick-content', el('small', { role: 'status' }, 'Завантаження…'));
+    const card = box('section', el('h3', {}, title), host);
+    const load = async () => {
+      try {
+        const res = await FW.get('studio/node?' + new URLSearchParams({ type: node.id, brand: brandId || '' }));
+        if (!card.isConnected || card.closest('[inert], [hidden]')) return;
+        host.replaceChildren(render(res));
+      } catch {
+        if (card.isConnected) host.replaceChildren(FW.none('Немає даних'));
+      }
+    };
+    queueMicrotask(load);
+    return card;
+  }
+
   FW.inspectors.scout = {
     body(node) {
       const topics = (D.topics?.topics || []).filter(t => FW.inBrand(t.brand_id)).sort((a, b) => a.shots_clean - b.shots_clean);
       const latest = recent(topics).find(t => shotIDs(t).length) || topics[0];
-      return [FW.inspectorShots(node, latest), topics.length > 0 && section('Запас кадрів', lines(topics.map(t => {
+      const readyTopics = topics.filter(t => t.shots_clean >= (t.min_clean_shots || 8)).length;
+      const totalClean = FW.sum(topics, 'shots_clean');
+      const totalUntagged = FW.sum(topics, 'shots_untagged');
+      const ocr = studioSummary(node, latest?.brand_id || FW.brand, 'Пошук і PP-OCR', res => {
+        const hasOCR = Boolean(res.capabilities?.ppocr);
+        const target = latest || (res.input?.topics || [])[0];
+        const scanText = async () => {
+          const reply = await FW.act('topics/' + encodeURIComponent(target.id) + '/text-scan', {});
+          FW.toast('Перевірено: ' + (reply?.checked ?? 0));
+        };
+        return box('stack-tight',
+          FW.values({
+            'Готових тем': readyTopics + ' / ' + topics.length,
+            'Чистих кадрів': totalClean,
+            'Без оцінки': totalUntagged || null,
+            'PP-OCR': hasOCR ? 'Готово' : 'Немає моделі'
+          }),
+          FW.row(
+            target && btn('Скан тексту', scanText, 'search', 'small', { disabled: !hasOCR }),
+            btn('Студія кадрів', () => FW.studioNode('scout'), 'sliders', 'small')));
+      });
+      return [FW.inspectorShots(node, latest), ocr, topics.length > 0 && section('Запас кадрів', lines(topics.map(t => {
         const need = t.min_clean_shots || 8;
         return line(null, t.query, box('meter', el('progress', { max: need, value: Math.min(need, t.shots_clean), class: t.shots_clean < need ? 'warn' : 'ok', 'aria-label': 'Запас кадрів' }),
           el('small', {}, t.shots_clean + ' / ' + need)), FW.ib('Кадри', 'grid', () => FW.openGallery(t), 'small'), btn('Знайти', () => FW.scout(t), null, 'small'));
@@ -54,6 +91,14 @@
   };
 
   FW.inspectors.script = {
+    actions: node => {
+      const topic = (D.topics?.topics || []).find(t => FW.inBrand(t.brand_id) && t.shots_clean > 0) || (D.topics?.topics || []).find(t => FW.inBrand(t.brand_id));
+      return [
+        primary('Студія сценарію', () => FW.studioNode('script'), 'sliders'),
+        topic ? btn('Нова чернетка', () => FW.generate(topic, 1, true), 'play')
+          : btn('Запуск черги', () => FW.act('run', { dry_run: false }, 'Обробку запущено'), 'play', '', { disabled: Boolean(FW.run?.running) })
+      ];
+    },
     body(node) {
       const hook = v => FW.human(FW.json(v.script_json).hook_text).trim();
       const stories = recent(variants()).filter(v => v.storyboard_hold || hook(v));
@@ -66,7 +111,16 @@
       const preview = result(node, latest ? { brand: latest.brand_id } : {}, latest?.storyboard_hold ? 'Чернетка' : 'Останній сценарій',
         latest ? [el('p', { class: 'quick-hook clamp', title: hook(latest) }, hook(latest)),
           box('split', meta(latest.brand_name, scenes && FW.count(scenes, 'сцена', 'сцени', 'сцен')), edit(latest))] : FW.none('Ще немає сценарію'));
-      return [preview, drafts.length > 0 && section('Чернетки', lines(drafts.map(item))), rest.length > 0 && section('Попередні', lines(rest.map(item)))];
+      const llm = studioSummary(node, latest?.brand_id || FW.brand, 'Стан LLM', res => {
+        const c = res.capabilities || {}, s = res.settings || {};
+        const model = s.script_engine === 'local' ? c.local_model : s.script_engine === 'cloud' ? c.cloud_model : (c.primary_model || c.cloud_model || c.local_model);
+        return FW.values({
+          Маршрут: FW.label(s.script_engine === 'auto' ? c.routing : s.script_engine, 'Авто'),
+          Модель: model || 'Не задано',
+          Чернеток: stories.filter(v => v.storyboard_hold).length
+        });
+      });
+      return [preview, llm, drafts.length > 0 && section('Чернетки', lines(drafts.map(item))), rest.length > 0 && section('Попередні', lines(rest.map(item)))];
     }
   };
 
@@ -117,11 +171,15 @@
   const manifest = v => FW.json(v.render_manifest);
   const ENGINES = { piper: 'Piper', kokoro: 'Kokoro', edge: 'Edge', 'edge-tts': 'Edge' };
   function voicePreview(res) {
+    const s = res.settings || {}, c = res.capabilities || {};
+    const provider = ENGINES[s.tts_engine] || FW.label(c.provider, 'Авто');
+    const vad = s.vad_trim ? 'Silero VAD · ' + (s.vad_pause_ms || 300) + ' мс' : 'Silero VAD · вимкнено';
+    const info = FW.row(FW.pill(provider, 'blue'), FW.pill(vad, s.vad_trim ? 'ok' : ''));
     const last = res.output?.last;
-    if (!last) return FW.none('Ще немає озвучки');
+    if (!last) return box('quick-content', info, FW.none('Ще немає озвучки'));
     const label = last.kind === 'mix' ? 'Звук відео' : 'Озвучка';
     const summary = meta(FW.brandName(res.brand_id), ENGINES[last.engine], last.duration_ms > 0 && FW.duration(last.duration_ms / 1000));
-    if (!last.audio || last.kind === 'metadata') return box('quick-content', FW.none('Аудіофайл недоступний'), summary);
+    if (!last.audio || last.kind === 'metadata') return box('quick-content', info, FW.none('Аудіофайл недоступний'), summary);
     const wave = last.peaks?.length && FW.svg('svg', { class: 'quick-wave', viewBox: '0 0 960 96', preserveAspectRatio: 'none', 'aria-hidden': 'true' },
       FW.svg('path', { d: FW.studioMedia.bars(last.peaks) }));
     const audio = el('audio', { src: last.audio, controls: true, preload: 'auto', 'aria-label': label,
@@ -130,7 +188,7 @@
     const v = variants().find(item => item.id === last.variant_id);
     const script = res.input?.script;
     const caption = v ? FW.videoName(v) : script?.variant_id === last.variant_id && script?.lines?.[0];
-    return el('inspector-audio', {}, box('split', el('strong', {}, label), summary), caption && meta(caption), wave || null, audio);
+    return el('inspector-audio', {}, info, box('split', el('strong', {}, label), summary), caption && meta(caption), wave || null, audio);
   }
 
   FW.inspectors.voice = {
@@ -146,16 +204,34 @@
     }
   };
 
+  function renderAssetsPreview(res) {
+    const a = res.capabilities?.assets || {};
+    const enc = FW.label(res.capabilities?.encoder, res.capabilities?.encoder || 'Авто');
+    return box('quick-content', FW.values({
+      Кодер: enc,
+      Музика: a.music ?? 0,
+      SFX: a.sfx ?? 0,
+      Меми: a.memes ?? 0,
+      Накладки: a.overlays ?? 0
+    }));
+  }
+
   FW.inspectors.render = {
-    body() {
-      const broken = variants().filter(v => ['FAILED', 'QUARANTINE', 'NEEDS_HUMAN'].includes(v.status) || v.next_retry_at).slice(0, 8);
-      return [section('', FW.videoDeck(recent(variants())) || FW.none()),
-        broken.length > 0 && section('Збої', lines(broken.map(v => line(null, FW.videoName(v), v.error_reason && FW.human(v.error_reason), FW.retryButton('variant', v)))))];
+    body(node) {
+      const all = recent(variants());
+      const broken = all.filter(v => ['FAILED', 'QUARANTINE', 'NEEDS_HUMAN'].includes(v.status) || v.next_retry_at).slice(0, 8);
+      return [
+        mediaResult(node, all[0], 'Активи монтажу', renderAssetsPreview),
+        section('', FW.videoDeck(all) || FW.none()),
+        broken.length > 0 && section('Збої', lines(broken.map(v => line(null, FW.videoName(v), v.error_reason && FW.human(v.error_reason), FW.retryButton('variant', v)))))
+      ];
     }
   };
 
   const CHECKS = { file: 'Файл', resolution: 'Розмір', duration: 'Тривалість', audio: 'Звук', opening: 'Старт',
     freeze: 'Зависання', picture: 'Чорний екран', sync: 'Синхронність', tail: 'Фінал', subtitles: 'Субтитри' };
+  const rejectVideo = id => FW.act('variants/' + encodeURIComponent(id) + '/reject', {}, 'Відправлено на переробку');
+  const checkVideo = (id, brandId) => FW.act('studio/qc-check', { variant_id: id, brand_id: brandId || '' }, 'Замір QC оновлено');
   function qcPreview(res, target) {
     const sel = res.output?.selected;
     if (!sel) return FW.none('Ще немає відео');
@@ -177,8 +253,12 @@
     const image = still && el('img', { src: still, alt: sel.first_frame ? 'Перший кадр' : 'Обкладинка', decoding: 'async',
       onerror: e => e.target.remove() });
     const v = variants().find(item => item.id === sel.variant_id);
+    const canReject = ['REVIEW_BUFFER', 'READY'].includes(sel.status);
     return box('quick-content', box('split', status, meta(v ? FW.videoName(v) : FW.brandName(res.brand_id))),
-      box('quick-qc', image, box('quick-lights', lights)));
+      box('quick-qc', image, box('quick-lights', lights)),
+      FW.row(
+        sel.video && btn('Перевірити ролик', () => checkVideo(sel.variant_id, res.brand_id), 'refresh', 'small'),
+        canReject && btn('На переробку', () => rejectVideo(sel.variant_id), 'close', 'small danger')));
   }
 
   FW.inspectors.qc = {
@@ -187,7 +267,10 @@
       const review = all.filter(v => v.status === 'REVIEW_BUFFER').sort((a, b) => (b.qc_status === 'FAILED') - (a.qc_status === 'FAILED'));
       const pick = all.find(v => v.has_video) || all.find(v => ['PASSED', 'FAILED'].includes(v.qc_status));
       return [mediaResult(node, pick, 'Останнє відео', qcPreview),
-        review.length ? section('На перевірці', FW.videoDeck(review) || FW.none('Відео недоступне')) : FW.none('Нічого на перевірку')];
+        review.length ? section('На перевірці', FW.videoDeck(review) || FW.none('Відео недоступне'),
+          FW.row(review[0].has_video && btn('Перевірити ролик', () => checkVideo(review[0].id, review[0].brand_id), 'refresh', 'small'),
+            btn('На переробку', () => rejectVideo(review[0].id), 'close', 'small danger')))
+          : FW.none('Нічого на перевірку')];
     }
   };
 
@@ -225,14 +308,22 @@
         }, 'small')))) : FW.none());
   }
 
-  // Only the totals. Charts, money and tables live in the Analytics mode.
+  // Only the totals + GeoROI overview. Charts, money and tables live in the Analytics mode.
   FW.inspectors.analytics = {
-    actions: () => [primary('Відкрити аналітику', () => FW.go('analytics'), 'chart')],
+    actions: () => [
+      primary('Відкрити аналітику', () => FW.go('analytics'), 'chart'),
+      btn('Алокатор GeoROI', () => FW.studioNode('analytics'), 'globe'),
+      FW.ib('Оновити метрики', 'refresh', () => FW.act('metrics/collect', {}, 'Збір метрик запущено'))
+    ],
     async body() {
       const videos = (D.analytics?.videos || []).filter(v => FW.inBrand(v.brand_id));
       const total = (key, known = v => v[key] != null) => videos.some(known) ? FW.num(FW.sum(videos.filter(known), key)) : null;
-      const [repData, ruleData] = await Promise.all([FW.get('replication/hits').catch(() => ({ hits: [], replications: [] })),
-        FW.get('replication/rules').catch(() => ({ rules: [] }))]);
+      const [repData, ruleData, allocData] = await Promise.all([
+        FW.get('replication/hits').catch(() => ({ hits: [], replications: [] })),
+        FW.get('replication/rules').catch(() => ({ rules: [] })),
+        FW.get('allocator/state').catch(() => null)
+      ]);
+      if (allocData) D.allocator = allocData;
       const rules = (ruleData?.rules || []).filter(r => !FW.brand || [r.source_brand_id, r.target_brand_id].includes(FW.brand));
       const brandHits = (repData?.hits || []).filter(h => FW.inBrand(h.brand_id));
       const hitIDs = new Set(brandHits.map(h => h.publication_id));
@@ -240,8 +331,22 @@
       const reps = (repData?.replications || []).filter(r => !FW.brand || r.target_brand_id === FW.brand || hitIDs.has(r.source_publication_id));
       const canClone = hit => (D.brands || []).some(b => b.id !== hit.brand_id && b.status === 'ACTIVE');
       const repBadge = r => r.status === 'CREATED' ? FW.pill('Створено', 'ok') : FW.badge(r.status, null, { title: r.error_reason ? FW.human(r.error_reason) : '' });
+      const geoSection = allocData && section(
+        box('split', el('h3', {}, 'GeoROI'),
+          btn(allocData.mode === 'manual' ? 'Увімкнути Авто' : 'Режим Вручну', async () => {
+            const next = allocData.mode === 'manual' ? 'auto' : 'manual';
+            await FW.act('allocator/mode', { mode: next }, 'Режим збережено', 'PUT');
+          }, allocData.mode === 'manual' ? 'unlock' : 'lock', 'small')),
+        lines((allocData.regions || []).map(r => {
+          const modeTxt = !r.enabled ? 'Пауза' : r.mode === 'manual' ? 'Вручну' : 'Авто';
+          const tone = !r.enabled ? 'warn' : r.mode === 'manual' ? 'blue' : 'ok';
+          const pair = (allocData.pairs || []).find(p => p.region_code === r.region_code);
+          const note = [r.min_daily_posts + '–' + r.max_daily_posts + '/день', pair?.profit_score != null && 'Score ' + FW.num(pair.profit_score)].filter(Boolean).join(' · ');
+          return line('globe', r.region_code, note, FW.pill(modeTxt, tone));
+        })));
       return [
         section('', FW.values({ Публікації: videos.length, Перегляди: total('views'), Кліки: total('clicks', v => v.clicks_known) })),
+        geoSection,
         section('Хіти', hits.length ? lines(hits.map(h => line(h.platform, h.angle_title || h.brand_name,
           [h.brand_name, FW.num(h.views) + ' · ' + (h.age_hours ?? 0) + 'г'].join(' · '),
           btn('Клонувати', () => cloneDrawer(h), null, 'small', { disabled: !canClone(h) })))) : FW.none()),

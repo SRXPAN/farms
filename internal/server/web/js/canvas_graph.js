@@ -27,6 +27,15 @@
   const ghost = (id, col, title, run, to) => ({ id, type: 'ghost', col, icon: 'plus', title, line: '', data: {}, run, to });
   const scanPhones = () => FW.scanForm()
     .catch(error => FW.toast(FW.errorText(error), 'bad'));
+  let allocAt = 0, allocLoading = false;
+  function ensureAllocator() {
+    if (allocLoading || (D.allocator && Date.now() - allocAt < 30000)) return;
+    allocLoading = true;
+    FW.get('allocator/state')
+      .then(res => { if (res) { D.allocator = res; allocAt = Date.now(); FW.emit('health'); } })
+      .catch(() => { allocAt = Date.now(); })
+      .finally(() => { allocLoading = false; });
+  }
 
   function sources() {
     const out = topics().filter(own).map(t => {
@@ -106,11 +115,17 @@
   }
 
   function analytics() {
+    ensureAllocator();
     const videos = (D.analytics?.videos || []).filter(own);
     const compact = new Intl.NumberFormat('uk-UA', { notation: 'compact', maximumFractionDigits: 1 });
     const known = videos.some(v => v.views != null);
-    return { id: 'analytics', type: 'analytics', col: 'analytics', icon: 'chart', title: FW.STAGES.analytics, data: {}, tone: known ? 'ok' : '',
-      line: !known ? 'Немає даних' : compact.format(FW.sum(videos, 'views')) + ' переглядів' };
+    const mode = D.allocator?.mode;
+    const modeLabel = mode === 'manual' ? 'Geo-Ручн.' : mode === 'auto' ? 'Geo-Авто' : '';
+    const line = !known
+      ? (modeLabel || 'Немає даних')
+      : (modeLabel ? compact.format(FW.sum(videos, 'views')) + ' · ' + modeLabel : compact.format(FW.sum(videos, 'views')) + ' переглядів');
+    return { id: 'analytics', type: 'analytics', col: 'analytics', icon: 'chart', title: FW.STAGES.analytics, data: {},
+      tone: known ? 'ok' : '', state: mode === 'manual' ? 'GeoROI · Вручну' : mode === 'auto' ? 'GeoROI · Авто' : '', line };
   }
 
   FW.buildGraph = () => {

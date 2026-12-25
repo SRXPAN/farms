@@ -22,11 +22,23 @@
       await FW.act('accounts/' + a.id + '/reset-shield', {}, 'Паузу знято');
     }
   };
+  async function testProxy(a) {
+    const resp = await fetch('/api/channels/' + encodeURIComponent(a.id) + '/test-proxy', {
+      method: 'POST', headers: { 'X-Factory-UI': '1', 'Content-Type': 'application/json' }, mode: 'same-origin', body: '{}'
+    });
+    const res = await resp.json().catch(() => null);
+    if (!resp.ok || !res) throw Error(res?.error || 'Помилка перевірки проксі');
+    FW.toast(res.detail || (res.ok ? 'Проксі OK' : 'Помилка проксі'), res.ok ? 'ok' : 'bad');
+  }
   FW.inspectors.channel = {
     actions: ({ data: a }) => {
       const login = FW.needsLogin(a), auto = a.publish_mode !== 'manual_outbox', next = FW.nextPost([a.id]);
-      return [auto && btn('Опублікувати', () => FW.publishDrawer(next), 'send', login ? '' : 'primary', { title: 'Найближчий пост зараз', disabled: login || FW.shielded(a) || !next }),
-        a.publish_mode === 'camoufox' && btn('Увійти', () => FW.login(a), 'signIn', login ? 'primary' : ''), FW.ib('Змінити', 'edit', () => FW.publisherForm(a))];
+      return [
+        auto && btn('Опублікувати', () => FW.publishDrawer(next), 'send', login ? '' : 'primary', { title: 'Найближчий пост зараз', disabled: login || FW.shielded(a) || !next }),
+        a.publish_mode === 'camoufox' && btn('Увійти', () => FW.login(a), 'signIn', login ? 'primary' : ''),
+        (a.publish_mode === 'camoufox' || a.proxy_env_key) && btn('Тест проксі', () => testProxy(a), 'chain', '', { disabled: !a.proxy_env_key, title: a.proxy_env_key ? 'Перевірити з’єднання з проксі' : 'Ключ проксі не задано' }),
+        FW.ib('Змінити', 'edit', () => FW.publisherForm(a))
+      ];
     },
     ids: ({ data: a }) => [a.id, a.brand_id],
     body({ data: a }) {
@@ -34,16 +46,20 @@
       const health = (D.analytics?.accounts || []).find(x => x.id === a.id) || {};
       const started = Date.parse(a.warmup_started_at), days = a.warmup_days || 4;
       const day = Math.min(days, Math.max(1, started ? Math.floor((Date.now() - started) / 86400000) + 1 : 1));
+      const warming = a.account_status === 'WARMING_UP';
       return [queue([a]),
         a.last_error_screenshot && section('Знімок помилки', el('img', { class: 'shot-preview', loading: 'lazy', alt: 'Знімок помилки',
           src: '/media/publisher/' + encodeURIComponent(a.id) + '?t=' + encodeURIComponent(a.updated_at) })),
+        warming && section('Прогрів', box('meter',
+          el('progress', { max: days, value: day, class: 'warn', 'aria-label': 'Прогрів' }),
+          el('small', {}, `День ${day} / ${days}`))),
         section('Параметри', FW.values({ Спосіб: FW.label(a.publish_mode), Сесія: ['camoufox', 'adb_android'].includes(a.publish_mode) && FW.label(a.session_status) || null,
           Телефон: device && btn(device.label || device.model, () => FW.openNode('dev:' + device.id), null, 'link') || null,
           Видимість: a.publish_mode !== 'manual_outbox' && FW.label(a.default_visibility) || null, Ліміт: a.max_posts_per_day + '/день',
           Години: a.posting_window_start + '–' + a.posting_window_end, Заклик: FW.label(a.cta_mode), Проксі: a.proxy_env_key && 'Увімкнено',
-          Прогрів: a.account_status === 'WARMING_UP' ? `День ${day} / ${days}` : null,
+          Прогрів: warming ? `День ${day} / ${days}` : null,
           Захист: FW.shielded(a) ? 'Пауза до ' + FW.when(health.cooldown_until) : null })),
-        section('', FW.accountActions(a))];
+        section('', row(FW.accountActions(a), FW.shielded(a) && btn('Зняти захист', () => FW.resetShield(a), 'unlock', 'small')))];
     }
   };
   FW.inspectors.outbox = {

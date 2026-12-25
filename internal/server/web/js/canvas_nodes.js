@@ -44,32 +44,64 @@
     return tile;
   }
 
-  const signature = (n, shots) => JSON.stringify([shots, n.title, n.line, n.tone, n.icon, n.battery, tooltip(n), n.live?.pct != null && Math.round(n.live.pct), Boolean(n.live), n.trouble?.tone]);
+  const signature = (n, shots) => JSON.stringify([shots, n.title, n.line, n.tone, n.state, n.icon, n.battery, tooltip(n),
+    n.live?.pct != null && Math.round(n.live.pct), Boolean(n.live), n.trouble?.tone, n.data?.proxy_env_key, n.data?.auto_draft]);
 
   FW.drawNode = (node, previous) => {
     const host = previous || el('div', { class: 'node', tabindex: 0, role: 'button', 'data-node': node.id });
+    if (!previous) {
+      host.addEventListener('pointerenter', () => { if (!host.classList.contains('dragging')) host.classList.add('is-hovered'); });
+      host.addEventListener('pointerleave', () => host.classList.remove('is-hovered'));
+    }
     host.info = node;
     if (node.type !== 'ghost') host.setAttribute('aria-keyshortcuts', 'Enter Shift+Enter');
     const shots = previews(node), key = signature(node, shots);
     if (host.key === key) return host;
     host.key = key;
-    const kept = ['selected', 'dragging', 'fresh'].filter(c => host.classList.contains(c));
+    const kept = ['selected', 'dragging', 'fresh', 'guide-focus', 'is-hovered', 'is-active'].filter(c => host.classList.contains(c));
     host.className = ['node', node.type, node.trouble?.tone === 'bad' && 'failed', node.live && 'working', ...kept].filter(Boolean).join(' ');
+    host.dataset.tone = node.live ? 'blue' : (node.tone || '');
     host.title = tooltip(node);
     host.setAttribute('aria-label', tooltip(node).replace(/\n/g, '. '));
     const ports = [node.col !== 'source' && 'in', node.id !== 'analytics' && 'out', ['analytics', 'script'].includes(node.id) && 'down']
       .filter(Boolean).map(side => el('i', { class: FW.portClass(node.id, side) }));
     host.replaceChildren(...[glyph(node, shots, host),
       box('node-text', el('strong', { class: 'ellipsis' }, node.title), second(node)),
-      node.type !== 'ghost' && el('i', { class: 'dot ' + (node.live ? 'flow pulse' : node.tone) }), gear(host), ...ports].filter(Boolean));
+      node.type !== 'ghost' && el('i', { class: 'dot ' + (node.live ? 'flow pulse' : node.tone) }), quickActions(host), ...ports].filter(Boolean));
     return host;
   };
-  // Settings of the node: shown on hover or focus above the top-right corner, never moves the card.
-  // data-ui keeps the canvas engine from taking its press for a drag or a pick.
-  function gear(host) {
-    if (!FW.hasNodeStudio?.(host.info)) return null;
-    const button = FW.ib('Налаштувати', 'settings', () => FW.openNodeStudio(host.info), 'small node-gear');
+  const qbtn = (title, glyphName, fn, extra = '') => {
+    const button = FW.ib(title, glyphName, fn, ('small node-qbtn ' + extra).trim());
     button.dataset.ui = '';
+    button.addEventListener('pointerdown', e => e.stopPropagation());
+    button.addEventListener('click', e => e.stopPropagation());
     return button;
+  };
+  async function testChannelProxy(channel) {
+    const resp = await fetch('/api/channels/' + encodeURIComponent(channel.id) + '/test-proxy', {
+      method: 'POST', headers: { 'X-Factory-UI': '1', 'Content-Type': 'application/json' }, mode: 'same-origin', body: '{}'
+    });
+    const res = await resp.json().catch(() => null);
+    if (!resp.ok || !res) throw Error(res?.error || 'Помилка перевірки проксі');
+    FW.toast(res.detail || (res.ok ? 'Проксі OK' : 'Помилка проксі'), res.ok ? 'ok' : 'bad');
+  }
+  function quickRun(node) {
+    const d = node.data || {};
+    if (node.type === 'topic') return qbtn('Скаутити', 'search', () => FW.scout(d));
+    if (node.type === 'feed') return qbtn('Опитати фід', 'refresh', () => FW.act('feeds/poll', { auto_draft: Boolean(d.auto_draft) }, 'Фіди опитано'));
+    if (node.type === 'donor') return qbtn('Перевірити', 'refresh', () => FW.act('channels/poll', {}, 'Перевірку запущено'));
+    if (node.id === 'import') return qbtn('Обробити чергу', 'play', () => FW.act('run', { dry_run: false }, 'Обробку запущено'));
+    if (node.id === 'qc') return qbtn('Перевірити ролик', 'quality', () => FW.act('studio/qc-check', { variant_id: '', brand_id: FW.brand || '' }, 'Замір QC оновлено'));
+    if (node.type === 'phone') return qbtn('Сканувати', 'refresh', () => FW.act('devices/scan', {}, r => 'Телефонів: ' + (r.devices?.length ?? 0)));
+    if (node.id === 'analytics') return qbtn('Оновити метрики', 'refresh', () => FW.act('metrics/collect', {}, 'Збір метрик запущено'));
+    if (node.type === 'channel' && d.proxy_env_key) return qbtn('Тест проксі', 'chain', () => testChannelProxy(d));
+    return null;
+  }
+  // Quick actions float above the top-right corner on hover/focus/select so the card size never shifts.
+  function quickActions(host) {
+    const node = host.info;
+    if (!node || node.type === 'ghost') return null;
+    const items = [quickRun(node), FW.hasNodeStudio?.(node) && qbtn('Налаштувати', 'sliders', () => FW.openNodeStudio(node), 'node-gear')].filter(Boolean);
+    return items.length ? box('node-quick-actions', items) : null;
   }
 })();

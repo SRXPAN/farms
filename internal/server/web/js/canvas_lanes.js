@@ -1,6 +1,5 @@
 'use strict';
-// Swimlanes: four numbered parts of the farm behind the cards. They are measured from the real card
-// rectangles after every layout and drag, live in the world below the wires and never take a click.
+// Adaptive swimlanes: backdrop zones around the four farm phases that settle gently when cards roam freely.
 (() => {
   const { el, box } = FW;
   const LANES = [
@@ -9,12 +8,8 @@
     ['Публікація', ['channel']],
     ['Ріст і гроші', ['analytics']]
   ];
-  // SIDE: room left and right of the cards. HEAD: header band above the topmost card (16 + 16 + 24).
-  // FOOT: room below the lowest card or the feedback loop. INSET: header offset inside a lane.
   const SIDE = 24, HEAD = 56, FOOT = 24, INSET = 16, GAP = 8;
 
-  // rects: [{ id, x, y, w, h }]; nodes: graph nodes with their column; floor: y of the feedback loop.
-  // Every lane shares one top and one bottom, so the headers stand on one line.
   function bands(rects, nodes, floor = -Infinity) {
     if (!rects.length) return [];
     const col = new Map(nodes.map(n => [n.id, n.col]));
@@ -29,15 +24,17 @@
     }).filter(Boolean);
   }
 
-  // A header never runs into the next lane: it stops before the next header begins.
+  function overlapsOther(band, list) {
+    return list.some(b => b.key !== band.key && b.x < band.x + band.w - GAP && band.x < b.x + b.w - GAP);
+  }
+
   function room(band, list) {
-    const next = Math.min(Infinity, ...list.filter(b => b.x > band.x).map(b => b.x));
+    const next = Math.min(Infinity, ...list.filter(b => b.key !== band.key && b.x > band.x).map(b => b.x));
     return Math.max(0, Math.min(band.w - INSET * 2, next - band.x - GAP));
   }
 
   FW.canvasLanes = {
     bands,
-    // The layer goes first in the world: below the wires, below the cards.
     create(world) {
       const layer = el('div', { class: 'swimlanes', 'aria-hidden': 'true' });
       world.prepend(layer);
@@ -46,6 +43,8 @@
         draw(list) {
           const keep = new Set(list.map(b => b.key));
           for (const [key, lane] of lanes) if (!keep.has(key)) { lane.host.remove(); lanes.delete(key); }
+          const tangled = list.some(b => overlapsOther(b, list));
+          layer.classList.toggle('is-tangled', tangled);
           for (const band of list) {
             let lane = lanes.get(band.key);
             if (!lane) {
@@ -56,6 +55,8 @@
               lanes.set(band.key, lane);
             }
             const { host, head } = lane;
+            const collided = overlapsOther(band, list);
+            host.classList.toggle('is-mixed', collided);
             host.style.transform = `translate(${band.x}px, ${band.y}px)`;
             host.style.width = band.w + 'px';
             host.style.height = band.h + 'px';

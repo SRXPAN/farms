@@ -1,7 +1,7 @@
 'use strict';
-// Pan, zoom, node dragging and fit-to-view. Knows geometry only, nothing about the farm.
+// Pan, zoom, 60 FPS node dragging and fit-to-view. Knows geometry only, nothing about the farm.
 (() => {
-  const MIN = 0.4, MAX = 1.8;
+  const MIN = 0.4, MAX = 1.8, DRAG_THRESHOLD = 4;
   const clamp = (v, lo, hi) => Math.min(hi, Math.max(lo, v));
 
   // onDouble(card): a second click on the same card. The first click has already been a pick.
@@ -45,34 +45,62 @@
     }, { passive: false });
 
     let drag = null, last = null;
+    function flushDrag() {
+      if (!drag || !drag.dirty) return;
+      drag.dirty = false;
+      if (drag.node) onMove(drag.node, drag.pendingAt);
+      else {
+        view.x = drag.pendingView[0];
+        view.y = drag.pendingView[1];
+        apply();
+      }
+    }
+    function scheduleDrag() {
+      if (!drag.raf) {
+        flushDrag();
+        drag.raf = requestAnimationFrame(() => {
+          if (!drag) return;
+          drag.raf = 0;
+          if (drag.dirty) flushDrag();
+        });
+      }
+    }
+
     viewport.addEventListener('pointerdown', e => {
       if (drag || e.button > 1 || e.target.closest('button, a, input, select, [data-ui]')) { last = null; return; }
       const node = e.button === 0 ? e.target.closest('.node') : null;
       settle();
-      drag = { id: e.pointerId, node, x: e.clientX, y: e.clientY, from: node ? [...node.at] : [view.x, view.y], moved: false };
+      drag = {
+        id: e.pointerId, node, x: e.clientX, y: e.clientY,
+        from: node ? [...node.at] : [view.x, view.y],
+        moved: false, dirty: false, raf: 0, pendingAt: null, pendingView: null
+      };
       viewport.setPointerCapture(e.pointerId);
       if (!node) viewport.classList.add('panning');
     });
     viewport.addEventListener('pointermove', e => {
       if (!drag || drag.id !== e.pointerId) return;
       const dx = e.clientX - drag.x, dy = e.clientY - drag.y;
-      if (!drag.moved && Math.hypot(dx, dy) < 4) return;
+      if (!drag.moved && Math.hypot(dx, dy) < DRAG_THRESHOLD) return;
       drag.moved = true;
       if (drag.node) {
         drag.node.classList.add('dragging');
         const next = drag.from.map((v, i) => v + [dx, dy][i] / view.k);
-        onMove(drag.node, FW.layout.limit(drag.node.dataset.node, next));
+        drag.pendingAt = FW.layout.limit(drag.node.dataset.node, next);
       } else {
         touched = true;
-        view.x = drag.from[0] + dx;
-        view.y = drag.from[1] + dy;
-        apply();
+        drag.pendingView = [drag.from[0] + dx, drag.from[1] + dy];
       }
+      drag.dirty = true;
+      scheduleDrag();
     });
     function finish(e) {
       if (!drag || drag.id !== e.pointerId) return;
-      const { node, moved, from } = drag;
+      const d = drag;
+      if (d.raf) cancelAnimationFrame(d.raf);
+      if (e.type === 'pointerup' && d.dirty) flushDrag();
       drag = null;
+      const { node, moved, from } = d;
       viewport.classList.remove('panning');
       node?.classList.remove('dragging');
       if (e.type !== 'pointerup' || moved) last = null;

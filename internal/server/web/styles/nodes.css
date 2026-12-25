@@ -12,18 +12,20 @@
   border: 1px solid var(--stroke);
   border-radius: var(--card);
   background: var(--surface);
+  font-variant-numeric: tabular-nums;
   cursor: pointer;
   transition: border-color var(--ease), box-shadow var(--ease), background-color var(--ease);
 }
 .node.stage { width: 152px; }
-.node:hover { border-color: var(--muted); z-index: 1; }
+.node:hover, .node.is-hovered { border-color: var(--muted); z-index: 1; }
 .node:focus-within { z-index: 1; }
 .node:focus-visible { outline-offset: 2px; }
 .node.working { border-color: var(--flow); box-shadow: 0 0 0 1px color-mix(in srgb, var(--flow) 25%, transparent); }
 .node.working progress { --tone: var(--flow); }
 .node.working progress:indeterminate { background: linear-gradient(90deg, var(--hover) 30%, var(--flow) 50%, var(--hover) 70%) 0 0 / 200% 100%; }
 .node.failed { border-color: var(--wire-bad); }
-.node.selected { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent), 0 6px 16px color-mix(in srgb, var(--accent) 16%, transparent); z-index: 2; }
+.node.guide-focus { border-color: var(--accent); box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 28%, transparent); z-index: 2; }
+.node.selected, .node.is-active { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent), 0 6px 16px color-mix(in srgb, var(--accent) 16%, transparent); z-index: 2; }
 .node.dragging { z-index: 3; box-shadow: var(--popup); cursor: grabbing; }
 .node-icon { display: grid; place-items: center; flex: none; width: 32px; height: 32px; border-radius: var(--radius); background: var(--soft); color: var(--body); }
 .node-text { display: grid; flex: 1; min-width: 0; }
@@ -33,16 +35,22 @@
 .node-line:has(progress) { display: flex; align-items: center; gap: 8px; height: 20px; }
 .node-line b { color: var(--body); font-size: 12px; }
 .node > .dot { align-self: flex-start; margin-top: 12px; }
+.node > .dot.ok { box-shadow: 0 0 0 2px color-mix(in srgb, var(--green) 22%, transparent); }
+.node > .dot.warn { box-shadow: 0 0 0 2px color-mix(in srgb, var(--amber) 24%, transparent); }
+.node > .dot.bad { box-shadow: 0 0 0 2px color-mix(in srgb, var(--red) 28%, transparent); }
+.node > .dot.flow { box-shadow: 0 0 0 2px color-mix(in srgb, var(--flow) 28%, transparent); }
 .node.ghost { border-style: dashed; background: none; }
 .node.ghost .node-icon { background: none; color: var(--muted); }
 .node.ghost strong { color: var(--muted); font-weight: 500; }
 .node.ghost:is(:hover, :focus-visible) strong, .node.ghost:is(:hover, :focus-visible) .node-icon { color: var(--ink); }
-/* Studio button: above the top-right corner, left of the tracker mark and clear of the status dot.
-   Absolute, so the card keeps its size; shown on hover and on keyboard focus of the card or the button. */
-.node-gear.btn { position: absolute; top: -13px; right: 20px; display: none; border-color: var(--stroke); background: var(--surface); }
-.node:is(:hover, :focus-visible, :has(> .node-gear:focus-visible)):not(.dragging) > .node-gear { display: inline-flex; }
+/* Quick-actions bar: floats above the top-right corner without changing card geometry. */
+.node-quick-actions { position: absolute; top: -13px; right: 16px; z-index: 4; display: none; align-items: center; gap: 4px; }
+.node-qbtn.btn { border-color: var(--stroke); background: var(--surface); color: var(--ink); box-shadow: var(--popup); }
+.node-qbtn.btn:hover:not(:disabled) { border-color: var(--accent); background: var(--accent-soft); color: var(--accent-ink); }
+.node:is(:hover, :focus-visible, .is-hovered, .is-active, .selected, :has(> .node-quick-actions .node-qbtn:focus-visible)):not(.dragging) > .node-quick-actions { display: inline-flex; }
+.node:is(:hover, :focus-visible, .is-hovered, .is-active, .selected, :has(> .node-quick-actions .node-qbtn:focus-visible)):not(.dragging) > .track-mark { opacity: 0; }
 /* The tracked video: a check on a passed stage, a pulsing ring on the current one. Centred on the corner. */
-.track-mark { position: absolute; top: -9px; right: -9px; display: grid; place-items: center; width: 16px; height: 16px; border-radius: 50%; pointer-events: none; }
+.track-mark { position: absolute; top: -9px; right: -9px; display: grid; place-items: center; width: 16px; height: 16px; border-radius: 50%; pointer-events: none; transition: opacity var(--ease); }
 .track-mark.done { background: var(--flow); color: var(--surface); }
 .track-mark.at { border: 2px solid var(--flow); background: var(--surface); animation: pulse 1.4s ease-in-out infinite alternate; }
 .phone-glyph { flex: none; margin: 0 4px; color: var(--muted); }

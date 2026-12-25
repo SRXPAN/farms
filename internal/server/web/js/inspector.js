@@ -3,14 +3,26 @@
 (() => {
   const { el, box, btn, icon, small } = FW;
   FW.INSPECTOR = 420;
-  let host, head, body, current = null, stamp = '', ticket = 0, arriving = 0, headKey = '';
+  let host, head, flow, body, current = null, stamp = '', ticket = 0, arriving = 0, headKey = '', flowKey = '';
 
   FW.inspectorHost = () => {
     head = box('inspector-top');
+    flow = el('nav', { class: 'inspector-flow', 'aria-label': 'Потік ноди' });
     body = box('inspector-body');
-    host = el('aside', { id: 'inspector', 'aria-label': 'Інспектор', inert: true }, head, body);
+    host = el('aside', { id: 'inspector', 'aria-label': 'Інспектор', inert: true }, head, flow, body);
     host.addEventListener('keydown', e => { if (e.key === 'Escape') FW.closeInspector(); });
     return host;
+  };
+  FW.studioNode = (target, extra = {}) => {
+    if (typeof target === 'string') {
+      const node = FW.canvas?.node(target);
+      if (node) return FW.openNodeStudio(node, extra);
+      const [kind, key] = target.split(':');
+      const mapped = { topic: { type: 'scout', topic: key }, feed: { type: 'sources', feed: key },
+        donor: { type: 'sources', donor: key }, acc: { type: 'channel', id: key }, dev: { type: 'phone', id: key } }[kind];
+      return FW.openNodeStudio(mapped || { type: target, brand: FW.brand || '' }, extra);
+    }
+    return FW.openNodeStudio(target, extra);
   };
   const isOpen = () => host?.classList.contains('open');
 
@@ -64,6 +76,48 @@
     }
     head.replaceChildren(...parts);
   }
+  const FLOW_ROLES = {
+    topic: 'Тема', feed: 'Стрічка', donor: 'Донор', scout: 'Кадри', import: 'Імпорт',
+    script: 'Сценарій', voice: 'Озвучка', render: 'Монтаж', qc: 'Якість',
+    channel: 'Канал', phone: 'Телефон', outbox: 'Вихід', analytics: 'GeoROI', brand: 'Бренд', brands: 'Бренди'
+  };
+  const shortChip = title => {
+    const words = String(title || 'Нода').trim().split(/[\s·/]+/).filter(Boolean).slice(0, 2);
+    let label = words.join(' ') || 'Нода';
+    if (label.length > 14) label = label.slice(0, 13).trimEnd() + '…';
+    return label;
+  };
+  const goNode = id => {
+    if (typeof FW.canvas?.focusNode === 'function') FW.canvas.focusNode(id, { open: true });
+    else if (typeof FW.canvas?.open === 'function') FW.canvas.open(id);
+    else FW.openNode?.(id);
+  };
+  function drawFlow(node) {
+    const state = FW.canvas?.getState?.() || FW.buildGraph?.() || { nodes: [], edges: [] };
+    const byId = new Map((state.nodes || []).map(n => [n.id, n]));
+    const graphId = byId.has(node.id) ? node.id : (node.type === 'channel' && node.data?.id ? FW.accountNode?.(node.data.id) : node.id);
+    const pick = ids => [...new Set(ids)].map(id => byId.get(id)).filter(n => n && n.type !== 'ghost');
+    const upstream = pick((state.edges || []).filter(e => e.to === graphId).map(e => e.from));
+    const downstream = pick((state.edges || []).filter(e => e.from === graphId).map(e => e.to));
+    const role = FLOW_ROLES[node.type === 'stage' ? node.id : node.type] || 'Нода';
+    const tone = node.live ? 'blue' : (node.tone || 'blue');
+    const key = JSON.stringify([node.id, role, tone, upstream.map(n => [n.id, n.title]), downstream.map(n => [n.id, n.title])]);
+    if (key === flowKey) return;
+    flowKey = key;
+    const renderChips = list => {
+      if (!list.length) return el('small', { class: 'flow-empty' }, '—');
+      return box('flow-chips',
+        list.slice(0, 2).map(n => btn(el('span', { class: 'ellipsis' }, shortChip(n.title)), () => goNode(n.id), n.icon, 'small flow-chip', { title: n.title })),
+        list.length > 2 && el('small', { class: 'flow-more', title: list.slice(2).map(n => n.title).join(', ') }, '+' + (list.length - 2)));
+    };
+    const currentPill = FW.pill(role, tone);
+    currentPill.classList.add('flow-current');
+    flow.replaceChildren(
+      box('flow-slot', el('small', { class: 'flow-label' }, 'Вхід'), renderChips(upstream)),
+      box('flow-slot flow-center', el('small', { class: 'flow-label' }, 'Дія'), currentPill),
+      box('flow-slot', el('small', { class: 'flow-label' }, 'Вихід'), renderChips(downstream))
+    );
+  }
   const signature = n => JSON.stringify([n.line, n.state, Boolean(n.live), n.trouble?.items.map(i => i.title), n.data?.updated_at, n.data?.status]);
 
   function journal(node) {
@@ -108,6 +162,7 @@
     host.classList.add('open');
     document.getElementById('view-canvas').classList.add('inspecting');
     drawHead(node);
+    drawFlow(node);
     if (!same) body.replaceChildren(FW.skeleton(2));
     await drawBody(node, same);
   };
@@ -123,19 +178,21 @@
     FW.canvas.select(null);
     // A closed panel holds nothing: no hidden selects for a screen reader, no stale references.
     headKey = '';
-    setTimeout(() => { if (!isOpen()) { head.replaceChildren(); body.replaceChildren(); } }, 200);
+    flowKey = '';
+    setTimeout(() => { if (!isOpen()) { head.replaceChildren(); flow.replaceChildren(); body.replaceChildren(); } }, 200);
     card?.focus({ preventScroll: true });
   };
   // Cheap update on every event: the header and the current process.
   FW.inspectorLive = () => {
     const node = current && isOpen() && panelNode(current);
-    if (node) drawHead(node);
+    if (node) { drawHead(node); drawFlow(node); }
   };
   FW.refreshInspector = async (force = false) => {
     if (!current || !isOpen()) return;
     const node = panelNode(current);
     if (!node) return FW.closeInspector();
     drawHead(node);
+    drawFlow(node);
     const key = signature(node);
     if (!force && (key === stamp || FW.editing(body))) return;
     stamp = key;

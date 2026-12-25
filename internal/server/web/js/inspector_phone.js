@@ -54,16 +54,38 @@
       const src = '/media/devices/' + encodeURIComponent(d.id) + '?t=' + encodeURIComponent(d.updated_at || '');
       const hasProxy = Boolean(d.wifi_proxy_host && d.wifi_proxy_port > 0);
       const proxyDisabled = !meta().adb_available || d.status === 'BUSY';
-      return [missing && callout(missing + ' не знайдено', 'warn'),
-        section('', FW.values({
+      const minBat = 15, maxTemp = 43;
+      const lowBat = d.battery_pct != null && d.battery_pct < minBat;
+      const hot = d.temperature_c != null && d.temperature_c >= maxTemp;
+      const routeHost = FW.box('stack-tight');
+      const studioBtn = btn('Маршрут', () => FW.studioNode('dev:' + d.id), 'sliders', 'small');
+      FW.get('studio/node?' + new URLSearchParams({ type: 'phone', id: d.id })).then(res => {
+        if (!routeHost.isConnected) return;
+        const p = res.output?.proxy || {}, caps = res.capabilities || {};
+        const gw = p.gateway?.running ? 'Увімкнено' : 'Вимкнено';
+        const gwTone = p.gateway?.running ? 'ok' : '';
+        routeHost.replaceChildren(
+          FW.values({
+            'Поріг заряду': '≥ ' + (caps.min_battery_pct ?? minBat) + '%',
+            'Поріг темп.': '≤ ' + (caps.max_temp_c ?? maxTemp) + ' °C',
+            'Шлюз sing-box': FW.pill(gw, gwTone),
+            Маршрут: p.route_ready ? 'Порт ' + p.listen_port : 'Не налаштовано'
+          }));
+      }).catch(() => {});
+      return [
+        missing && callout(missing + ' не знайдено', 'warn'),
+        d.last_error && callout(FW.errorText(d.last_error), 'bad'),
+        lowBat && callout('Низький заряд (' + d.battery_pct + '%)', 'bad'),
+        hot && callout('Перегрів (' + Number(d.temperature_c).toFixed(1) + ' °C)', 'bad'),
+        section(FW.box('split', el('h3', {}, 'Стан'), studioBtn), FW.values({
           Заряд: d.battery_pct == null ? null : d.battery_pct + '%',
           Температура: d.temperature_c == null ? null : Number(d.temperature_c).toFixed(1) + ' °C',
           'На зв’язку': d.last_seen_at && FW.when(d.last_seen_at),
           Android: d.android_version,
           Профіль: d.profile_override,
-          'Wi-Fi Proxy': hasProxy ? d.wifi_proxy_host + ':' + d.wifi_proxy_port : null,
+          'Wi-Fi Proxy': hasProxy ? d.wifi_proxy_host + ':' + d.wifi_proxy_port : 'Не задано',
           'Проксі ключ': d.proxy_env_key || null
-        }), hasProxy && row(
+        }), routeHost, hasProxy && row(
           btn('Проксі ON', () => FW.act('devices/' + d.id + '/proxy', { action: 'apply' }, 'Проксі увімкнено'), null, 'small', { disabled: proxyDisabled }),
           btn('Проксі OFF', () => FW.act('devices/' + d.id + '/proxy', { action: 'clear' }, 'Проксі вимкнено'), null, 'small', { disabled: proxyDisabled }))),
         section('Канали', accounts.length ? lines(accounts.map(a => line(a.platform, a.handle, FW.nextPost([a.id]) && FW.when(FW.nextPost([a.id]).scheduled_at),

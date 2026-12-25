@@ -13,7 +13,9 @@
     actions: ({ data: t }) => {
       const count = el('input', { type: 'number', min: 1, max: 5, value: 1, required: true, class: 'count-box', 'aria-label': 'Кількість відео' });
       return [primary('Створити відео', () => count.reportValidity() && FW.generate(t, Number(count.value)), 'play'), count,
-        btn('Чернетка', () => FW.generate(t, 1, true), 'script', '', { title: 'Змінити кадри й текст до монтажу' }), FW.ib('Змінити', 'edit', () => FW.topicSettings(t))];
+        btn('Скаутити', () => FW.scout(t), 'search', '', { title: 'Знайти нові кадри', disabled: t.status === 'SCOUTING' }),
+        btn('Чернетка', () => FW.generate(t, 1, true), 'script', '', { title: 'Змінити кадри й текст до монтажу' }),
+        FW.ib('Змінити', 'edit', () => FW.topicSettings(t))];
     },
     ids: ({ data: t }) => [t.id, t.brand_id],
     async body(node) {
@@ -25,10 +27,21 @@
       const needFrames = t.shots_clean > 0 && !D.topics?.previews?.[t.id]?.length;
       const [angles, frames] = await Promise.all([FW.angleList(t).catch(() => FW.none('Сюжети недоступні')),
         needFrames && FW.shotGrid(t).catch(() => null)]);
-      return [FW.inspectorShots(node, t, frames), section('', lines(line(null, 'Автопілот', `${t.posts_per_day || 1}/день, запас ${t.min_clean_shots || 8}`, FW.topicSwitch(t)),
-        line(null, 'Формат', null, FW.policyEditor('topics', t, brand, true)))),
-      drafts.length > 0 && section('Чернетки', lines(drafts.map((id, i) => line('script', 'Чернетка ' + (i + 1), null, btn('Редагувати', () => FW.openStory({ id }), null, 'small'))))),
-      videos && section('Відео', videos), angles];
+      const shotSummary = [
+        FW.count(t.shots_clean || 0, 'чистий', 'чисті', 'чистих'),
+        t.shots_untagged > 0 && t.shots_untagged + ' без оцінки',
+        t.shots_rejected > 0 && t.shots_rejected + ' брак'
+      ].filter(Boolean).join(' · ');
+      return [
+        t.error_reason && FW.callout(FW.errorText(t.error_reason), 'bad'),
+        FW.inspectorShots(node, t, frames),
+        section('', lines(
+          line(null, 'Кадри', shotSummary, btn('Студія', () => FW.studioNode('topic:' + t.id), 'sliders', 'small')),
+          line(null, 'Автопілот', `${t.posts_per_day || 1}/день, запас ${t.min_clean_shots || 8}`, FW.topicSwitch(t)),
+          line(null, 'Формат', null, FW.policyEditor('topics', t, brand, true)))),
+        drafts.length > 0 && section('Чернетки', lines(drafts.map((id, i) => line('script', 'Чернетка ' + (i + 1), null, btn('Редагувати', () => FW.openStory({ id }), null, 'small'))))),
+        videos && section('Відео', videos), angles
+      ];
     }
   };
 
@@ -43,14 +56,22 @@
       btn('У тему', async () => FW.placed('topic')(await FW.act('feeds/items/' + it.id + '/promote', {}, 'Тему створено')), null, 'small'),
       FW.ib('Сховати', 'close', () => FW.act('feeds/items/' + it.id + '/dismiss', {}, 'Сховано'), 'small')]);
   FW.inspectors.feed = {
-    actions: ({ data: f }) => [primary('Оновити', () => pollFeeds(f), 'refresh'), pause('feeds/' + f.id, f.status === 'ACTIVE'), remove('Видалити стрічку?', 'feeds/' + f.id, 'Стрічку видалено')],
+    actions: ({ data: f }) => [primary('Опитати фід', () => pollFeeds(f), 'refresh'), pause('feeds/' + f.id, f.status === 'ACTIVE'), remove('Видалити стрічку?', 'feeds/' + f.id, 'Стрічку видалено')],
     ids: ({ data: f }) => [f.id],
     body({ data: f }) {
       const items = (D.feeds?.items || []).filter(i => i.feed_id === f.id && i.status !== 'DISMISSED').slice(0, 15);
-      return [section('Ідеї', items.length ? lines(items.map(idea)) : FW.none()),
-        section('',
+      return [
+        f.last_error && FW.callout(FW.errorText(f.last_error), 'bad'),
+        section('Ідеї', items.length ? lines(items.map(idea)) : FW.none()),
+        section(box('split', el('h3', {}, 'Параметри'), btn('Студія', () => FW.studioNode('feed:' + f.id), 'sliders', 'small')),
           lines(line(null, 'Авто-теми', null, FW.switcher('Авто-теми', f.auto_draft !== false, next => FW.act('feeds/' + f.id, { auto_draft: next }, next ? 'Авто-теми увімкнено' : 'Авто-теми вимкнено', 'PUT')))),
-          FW.values({ Країна: f.geo, Інтервал: every(f.poll_interval_min), Оновлено: f.last_polled_at && FW.when(f.last_polled_at) }))];
+          FW.values({
+            Статус: FW.label(f.status),
+            Країна: f.geo,
+            Інтервал: every(f.poll_interval_min),
+            Опитано: f.last_polled_at ? FW.when(f.last_polled_at) : 'Ще не опитано'
+          }))
+      ];
     }
   };
 
@@ -102,13 +123,35 @@
     async body() {
       await FW.load('run');
       const sources = D.sources || [], clips = FW.donorClips();
+      const failed = sources.filter(s => ['FAILED', 'QUARANTINE'].includes(s.status)).length;
+      const queued = sources.filter(s => s.status === 'PENDING').length;
+      const readyTone = failed ? 'bad' : queued ? 'warn' : 'ok';
+      const readyText = failed ? failed + ' збоїв' : queued ? queued + ' у черзі' : 'Готово';
+      const retryFailed = async () => {
+        const res = await FW.act('sources/retry-failed', {});
+        FW.toast('Повернуто: ' + (res?.retried ?? 0));
+      };
+      const clearFailed = async () => {
+        if (!await FW.confirm('Очистити збійні відео?', 'Збійні відео без фрагментів буде видалено (' + failed + ').', 'Очистити', true)) return;
+        const res = await FW.act('sources/clear-failed', {});
+        FW.toast('Прибрано: ' + (res?.deleted ?? 0));
+      };
+      const recovery = failed > 0 && FW.row(
+        btn('Повторити збої', retryFailed, 'refresh', 'small'),
+        btn('Очистити збої', clearFailed, 'trash', 'small danger'));
       const source = s => line(s.origin_platform, box('stack-tight', link(s.url, s.title || FW.label(s.origin_platform, 'Відео')),
         FW.small([s.duration_sec && FW.duration(s.duration_sec), reason(s)].filter(Boolean).join(' · '))), null, badge(s.status), FW.retryButton('source', s));
       const clip = c => line(null, FW.duration(c.start_ms / 1000) + ' – ' + FW.duration(c.end_ms / 1000), reason(c), badge(c.status), FW.retryButton('clip', c));
       const list = clips.length > 0 && FW.detail('Фрагменти · ' + clips.length, lines(clips.slice(0, 60).map(clip)));
       if (list) list.open = clips.some(stuck);
       const last = FW.runSummary(FW.run || D.run);
-      return [last && section('Останній запуск', last), section('Черга', sources.length ? lines(sources.slice(0, 30).map(source)) : FW.none()), list];
+      return [
+        last && section('Останній запуск', last),
+        section(box('split', el('h3', {}, 'Черга'), FW.pill(readyText, readyTone)),
+          recovery,
+          sources.length ? lines(sources.slice(0, 30).map(source)) : FW.none()),
+        list
+      ];
     }
   };
 })();
