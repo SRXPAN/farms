@@ -23,6 +23,15 @@ from smart_crop import detect_focus_x
 LOUDNORM = "loudnorm=I=-14:TP=-1.0:LRA=11"
 
 
+def loudnorm(lufs: Any = None) -> str:
+    """Final mix target from the voice studio (-18..-10 LUFS); -14 when not set."""
+    try:
+        target = max(-18.0, min(-10.0, float(lufs)))
+    except (TypeError, ValueError):
+        return LOUDNORM
+    return f"loudnorm=I={target:g}:TP=-1.0:LRA=11"
+
+
 def motion_index(i: int, motion: str) -> int:
     """Montage studio camera: zoom in, zoom out, pans left/right, or all four in turn (mix)."""
     if motion == "zoom_in":
@@ -82,7 +91,7 @@ def sfx_cuts(cuts: list[float], pct: Any = None) -> list[float]:
 
 def mix_audio(cmd: list[str], graph: list[str], n: int, music: str | None,
               sfx: str | None, cuts: list[float], volume: float = 0.22, ducking: bool = True,
-              duck_db: Any = None, sfx_pct: Any = None) -> None:
+              duck_db: Any = None, sfx_pct: Any = None, lufs: Any = None) -> None:
     layers = [f"[{n}:a]"]
     if music:
         cmd += ["-stream_loop", "-1", "-i", music]
@@ -103,7 +112,7 @@ def mix_audio(cmd: list[str], graph: list[str], n: int, music: str | None,
             graph.append(f"[fx{i}]adelay={round(t * 1000)}:all=1[hit{i}]")
             layers.append(f"[hit{i}]")
     mix = f"amix=inputs={len(layers)}:duration=first:normalize=0," if len(layers) > 1 else ""
-    graph.append(f"{''.join(layers)}{mix}{LOUDNORM},aresample=48000[aout]")
+    graph.append(f"{''.join(layers)}{mix}{loudnorm(lufs)},aresample=48000[aout]")
 
 
 def _music_volume(p: dict[str, Any]) -> float:
@@ -119,7 +128,8 @@ def build_command(scenes: list[dict[str, Any]], audio: str, music: str | None, r
                   focus_xs: list[float] | None = None, has_hook: bool = False,
                   overlay: str | Path | None = None, music_volume: float = 0.22,
                   ducking: bool = True, placed: dict[str, list[int]] | None = None,
-                  motion: str = "mix", duck_db: Any = None, sfx_pct: Any = None) -> list[str]:
+                  motion: str = "mix", duck_db: Any = None, sfx_pct: Any = None,
+                  lufs: Any = None) -> list[str]:
     n = len(scenes)
     cmd = ["ffmpeg", "-y", "-hide_banner", "-loglevel", "error"]
     durs = [max(0.4, int(s["duration_ms"]) / 1000.0) for s in scenes]
@@ -133,7 +143,7 @@ def build_command(scenes: list[dict[str, Any]], audio: str, music: str | None, r
     # Only blend around selected boundaries. No overlap, black fade or change in timeline length.
     enable = "+".join(f"between(t,{t:.3f},{t + .08:.3f})" for t in cuts[::3])
     blend = f"tmix=frames=3:weights='1 2 3':enable='{enable}'," if enable else ""
-    mix_audio(cmd, graph, n, music, sfx, cuts, music_volume, ducking, duck_db, sfx_pct)
+    mix_audio(cmd, graph, n, music, sfx, cuts, music_volume, ducking, duck_db, sfx_pct, lufs)
     video_in = "[vcat]"
     total_sec = sum(durs)
     next_idx = n + 1 + int(bool(music)) + int(bool(sfx and sfx_cuts(cuts, sfx_pct)))
@@ -265,7 +275,7 @@ def _montage(req: Any, workdir: Path, project_root: Path, encoders: list[str], h
                                 overlay=overlay_png, music_volume=_music_volume(p),
                                 ducking=bool(p.get("ducking", True)), placed=placed,
                                 motion=str(p.get("camera_motion") or "mix"), duck_db=p.get("duck_db"),
-                                sfx_pct=p.get("sfx_freq_pct"))
+                                sfx_pct=p.get("sfx_freq_pct"), lufs=p.get("voice_lufs"))
             proc = subprocess.run(cmd, cwd=str(project_root), capture_output=True, text=True,
                                   encoding="utf-8", errors="replace", check=False)
             if proc.returncode == 0 and part.exists() and part.stat().st_size > 0:

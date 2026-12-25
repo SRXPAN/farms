@@ -67,6 +67,15 @@ def _pause_ms(payload: dict[str, Any]) -> int:
     return max(200, min(500, value))
 
 
+def _keep_ms(payload: dict[str, Any], max_pause: int) -> int:
+    """Silence left inside a trimmed pause, set per brand in the voice studio (80..200 ms)."""
+    try:
+        value = int(payload.get("vad_keep_pause_ms") or 120)
+    except (TypeError, ValueError):
+        value = 120
+    return max(80, min(200, max_pause - 20, value))
+
+
 def _finish(
     req: AdapterRequest,
     audio_part: Path,
@@ -91,6 +100,7 @@ def _finish(
                 duration_ms,
                 silero_dir=silero_dir,
                 max_pause_ms=_pause_ms(req.payload),
+                keep_pause_ms=_keep_ms(req.payload, _pause_ms(req.payload)),
                 cuts_out=cuts,
             )
         except (OSError, RuntimeError, ValueError, subprocess.SubprocessError) as exc:

@@ -86,7 +86,7 @@ func (e *Engine) renderTopicVariant(ctx context.Context, bootID string, v db.Var
 	for k, val := range map[string]any{
 		"mode": "multi_scene", "scenes": scenes, "audio_path": voice.audioPath, "words_path": voice.wordsPath,
 		"hook_text": sb.HookText, "project_root": e.Root, "ffmpeg_encoder": encoder,
-		"detected_encoder": e.Hardware.VideoEncoder,
+		"detected_encoder": e.Hardware.VideoEncoder, "voice_lufs": studio.VoiceLUFS,
 	} {
 		extras[k] = val
 	}

@@ -57,3 +57,8 @@ def test_ducking_depth_and_sfx_frequency():
                            ducking=True, duck_db=-12, sfx_pct=0)
     graph = cmd[cmd.index("-filter_complex") + 1]
     assert "ratio=2.5" in graph and "hit.wav" not in cmd and "[2:a]" in graph
+
+
+def test_voice_loudness_target():
+    assert ms.loudnorm(None) == ms.LOUDNORM and ms.loudnorm(-16) == "loudnorm=I=-16:TP=-1.0:LRA=11"
+    assert ms.loudnorm(-30).startswith("loudnorm=I=-18:") and ms.loudnorm(-13.5).startswith("loudnorm=I=-13.5:")

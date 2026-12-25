@@ -214,7 +214,7 @@ func TestTopicAutopilotEndToEnd(t *testing.T) {
 	// The montage studio reaches the renderer (subtitles, camera, ducking, pinned encoder).
 	style, _ := req["sub_style"].(map[string]any)
 	if style["color"] != "#FF3366" || style["pos_pct"] != float64(32) || req["camera_motion"] != "pan" ||
-		req["duck_db"] != float64(-18) || req["ffmpeg_encoder"] != "libx264" {
+		req["duck_db"] != float64(-18) || req["ffmpeg_encoder"] != "libx264" || req["voice_lufs"] != float64(-14) {
 		t.Fatalf("montage studio settings missing from the render request: %v", req)
 	}
 	var total float64

@@ -166,3 +166,10 @@ def test_pause_threshold_is_clamped() -> None:
     assert main._pause_ms({"vad_max_pause_ms": 900}) == 500
     assert main._pause_ms({"vad_max_pause_ms": "x"}) == 300
     assert main._pause_ms({}) == 300
+
+
+def test_kept_pause_follows_the_voice_studio() -> None:
+    assert main._keep_ms({"vad_keep_pause_ms": 180}, 300) == 180
+    assert main._keep_ms({"vad_keep_pause_ms": 20}, 300) == 80
+    assert main._keep_ms({"vad_keep_pause_ms": 200}, 200) == 180  # always shorter than the pause it trims
+    assert main._keep_ms({}, 300) == 120
