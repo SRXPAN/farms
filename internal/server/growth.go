@@ -2,6 +2,7 @@ package server
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"time"
 
@@ -55,14 +56,10 @@ func (s *Server) growthCommand(ctx context.Context, cmd string, args []string) s
 		if len(args) != 1 || args[0] != "on" && args[0] != "off" {
 			return "/autopilot on|off"
 		}
-		enabled := args[0] == "on"
-		s.loop.Set(enabled)
+		if err := s.setAutopilot(ctx, args[0] == "on"); err != nil {
+			return err.Error()
+		}
 		if s.loop.Settings.Persist {
-			val := "false"
-			if enabled {
-				val = "true"
-			}
-			_ = s.opts.Store.SetRuntimeState(ctx, "autopilot_enabled", val, time.Now())
 			return "Autopilot " + args[0] + " (збережено)"
 		}
 		return "Autopilot " + args[0]
@@ -81,4 +78,20 @@ func (s *Server) growthCommand(ctx context.Context, cmd string, args []string) s
 		}
 		return text
 	}
+}
+
+// setAutopilot saves the switch before applying it (AUTOPILOT_PERSIST), so a restart never comes
+// back in a state the owner did not choose. A failed write changes nothing and is reported.
+func (s *Server) setAutopilot(ctx context.Context, on bool) error {
+	if s.loop.Settings.Persist {
+		val := "false"
+		if on {
+			val = "true"
+		}
+		if err := s.opts.Store.SetRuntimeState(ctx, "autopilot_enabled", val, time.Now()); err != nil {
+			return errors.New("не вдалося зберегти стан автопілота, перемикач не змінено")
+		}
+	}
+	s.loop.Set(on)
+	return nil
 }
