@@ -57,3 +57,33 @@ func (s *Store) ShotOCRAgreement(ctx context.Context) (OCRAgreement, error) {
 	}
 	return out, rows.Err()
 }
+
+// MediaItem is a finished video or a long donor file for the duplicate report (OSS #9).
+type MediaItem struct {
+	Kind        string
+	ID          string
+	Path        string
+	DurationSec float64
+}
+
+// ReportMedia lists rendered videos and downloaded donor files with their length.
+func (s *Store) ReportMedia(ctx context.Context) ([]MediaItem, error) {
+	rows, err := s.reader.QueryContext(ctx, `
+SELECT 'video', id, video_path, coalesce(duration_sec,0) FROM variants WHERE coalesce(video_path,'')!=''
+UNION ALL
+SELECT 'source', id, media_path, coalesce(duration_sec,0) FROM sources
+ WHERE coalesce(media_path,'')!='' AND origin_platform!=?`, TopicOrigin)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []MediaItem
+	for rows.Next() {
+		var m MediaItem
+		if err := rows.Scan(&m.Kind, &m.ID, &m.Path, &m.DurationSec); err != nil {
+			return nil, err
+		}
+		out = append(out, m)
+	}
+	return out, rows.Err()
+}
