@@ -184,7 +184,7 @@ impl Backend {
             .append(true)
             .open(&log_path)
             .map_err(|e| format!("Не вдалося відкрити {}: {e}", log_path.display()))?;
-        let _ = writeln!(log, "\n--- Frankenstein: {} ui --addr 127.0.0.1:{port} ---", exe.display());
+        let _ = writeln!(log, "\n{} {} ui --addr 127.0.0.1:{port} ---", paths::RUN_MARK, exe.display());
         let token = winproc::random_token().map_err(|e| format!("Не вдалося створити токен: {e}"))?;
         let job = Job::new().map_err(|e| format!("Не вдалося створити Job Object: {e}"))?;
         let err_log = log.try_clone().map_err(|e| e.to_string())?;
@@ -286,7 +286,7 @@ impl Backend {
 
     fn fail(&self, app: &AppHandle, message: &str) {
         self.set("error", message);
-        lock(&self.status).log_tail = paths::tail(&self.layout.log_file(), 30);
+        lock(&self.status).log_tail = paths::last_run(&self.layout.log_file(), 30);
         crate::tray::set_tooltip(app, "Frankenstein · ядро не працює");
         show_splash(app);
     }

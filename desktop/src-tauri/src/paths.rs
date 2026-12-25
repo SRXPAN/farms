@@ -98,6 +98,17 @@ pub fn rotate(log: &Path, limit: u64) -> io::Result<()> {
     }
 }
 
+/// Header line that starts every launch in desktop_backend.log.
+pub const RUN_MARK: &str = "--- Frankenstein:";
+
+/// The last `n` lines of the latest launch only, from its RUN_MARK header on.
+pub fn last_run(log: &Path, n: usize) -> Vec<String> {
+    let lines = tail(log, 400);
+    let start = lines.iter().rposition(|l| l.starts_with(RUN_MARK)).unwrap_or(0);
+    let run = &lines[start..];
+    run[run.len().saturating_sub(n)..].to_vec()
+}
+
 /// The last `n` non-empty lines of a log, read from at most its final 64 KiB.
 pub fn tail(log: &Path, n: usize) -> Vec<String> {
     let Ok(mut file) = fs::File::open(log) else {
@@ -203,6 +214,8 @@ mod tests {
         rotate(&log, 4).unwrap();
         assert!(!log.exists() && root.join("desktop_backend.log.1").exists());
         assert!(tail(&log, 5).is_empty());
+        fs::write(&log, format!("{RUN_MARK} a ---\nold error\n{RUN_MARK} b ---\nnew error\n")).unwrap();
+        assert_eq!(last_run(&log, 30), vec![format!("{RUN_MARK} b ---"), "new error".to_string()]);
         fs::remove_dir_all(root).unwrap();
     }
 }
