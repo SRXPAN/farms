@@ -177,3 +177,13 @@
   .sd-steps li { font-size: 11px; text-align: center; overflow-wrap: anywhere; }
   .sd-wizard-main .btn { max-width: 100%; height: auto; min-height: var(--control); white-space: normal; }
 }
+
+/* Wave 1: campaign mode toggle, mode badge, channel bio rebuild row */
+.pp-mode-seg { flex-wrap: wrap; }
+.pp-mode-seg button { height: 24px; padding: 0 10px; white-space: nowrap; }
+.pp-dedicated { display: grid; gap: 12px; }
+.pp-mode-badge { display: inline-flex; align-items: center; height: 24px; padding: 0 8px; border: 1px solid var(--line); border-radius: 6px; background: var(--soft); color: var(--body); font-size: 12px; font-weight: 600; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.pp-mode-badge.dedicated { border-color: color-mix(in srgb, var(--accent) 40%, var(--line)); background: var(--accent-soft); color: var(--accent-ink); }
+.sd-bio-attr { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; font-variant-numeric: tabular-nums; }
+.sd-bio-status { color: var(--muted); font-size: 12px; line-height: 16px; }
+.sd-bio-status:empty { display: none; }

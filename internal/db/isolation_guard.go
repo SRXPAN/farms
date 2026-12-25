@@ -22,6 +22,7 @@ type GuardVerdict struct {
 type guardFacts struct {
 	status, account, accountBrand, accountStatus string
 	variantBrand, variantLang, brandLang, proxy  string
+	variantCampaign, campaignChannel             string
 	inTargets                                    bool
 }
 
@@ -29,6 +30,8 @@ type guardFacts struct {
 const guardFactsSQL = `SELECT p.status, a.id, a.brand_id, a.account_status, v.brand_id, coalesce(v.language,''),
  coalesce(ab.language,''),
  CASE WHEN adb.device_id IS NOT NULL THEN coalesce(d.proxy_env_key,'') ELSE coalesce(a.proxy_env_key,'') END,
+ coalesce(v.campaign_id,''),
+ coalesce((SELECT cc.channel_id FROM channel_campaigns cc WHERE cc.id=v.campaign_id),''),
  CASE WHEN v.geo_targets IS NULL THEN 1
       WHEN json_valid(v.geo_targets) THEN EXISTS(SELECT 1 FROM json_each(v.geo_targets) j WHERE j.value=a.id)
       ELSE 0 END
@@ -40,7 +43,7 @@ WHERE p.id=?`
 func readGuardFacts(ctx context.Context, q studioReader, pubID string) (guardFacts, error) {
 	var f guardFacts
 	err := q.QueryRowContext(ctx, guardFactsSQL, pubID).Scan(&f.status, &f.account, &f.accountBrand, &f.accountStatus,
-		&f.variantBrand, &f.variantLang, &f.brandLang, &f.proxy, &f.inTargets)
+		&f.variantBrand, &f.variantLang, &f.brandLang, &f.proxy, &f.variantCampaign, &f.campaignChannel, &f.inTargets)
 	if errors.Is(err, sql.ErrNoRows) {
 		err = fmt.Errorf("публікацію %q не знайдено", pubID)
 	}
@@ -64,6 +67,8 @@ func (f guardFacts) rejectReason() string {
 	switch {
 	case f.variantBrand != f.accountBrand:
 		return "Ролик зроблено для іншого бренду, ніж бренд каналу" + tail
+	case f.variantCampaign != "" && f.campaignChannel != f.account:
+		return "Ролик створено під замовлення іншого каналу" + tail
 	case vl != "" && bl != "" && vl != bl:
 		return fmt.Sprintf("Мова ролика (%s) не збігається з мовою бренду каналу (%s)%s", f.variantLang, f.brandLang, tail)
 	case !f.inTargets:

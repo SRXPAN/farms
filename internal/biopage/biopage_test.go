@@ -202,3 +202,142 @@ func TestBuildFallbackOfferURLAndBuildAll(t *testing.T) {
 		t.Fatal("expected error for invalid brand_id")
 	}
 }
+
+func seedPubForAttr(t *testing.T, store *db.Store, brandID, accID, platform, suffix, status, trackingURL, ts string) string {
+	t.Helper()
+	srcID := "src_" + suffix
+	clipID := "clip_" + suffix
+	varID := "var_" + suffix
+	pubID := "pub_" + suffix
+	exec := func(q string, args ...any) {
+		if _, err := store.Writer().Exec(q, args...); err != nil {
+			t.Fatal(err)
+		}
+	}
+	exec(`INSERT INTO sources(id, url, origin_platform, external_id, title, source_type, triage_json, status, created_at, updated_at)
+VALUES(?, ?, 'topic', ?, 'Title', 'topic', '{}', 'CLIPPED', ?, ?) ON CONFLICT DO NOTHING`, srcID, "topic://"+suffix, suffix, ts, ts)
+	exec(`INSERT INTO source_clips(id, source_id, start_ms, end_ms, recipe_id, status, created_at, updated_at)
+VALUES(?, ?, 1000, 2000, 'topic_autopilot', 'READY', ?, ?)`, clipID, srcID, ts, ts)
+	exec(`INSERT INTO variants(id, clip_id, brand_id, recipe_id, language, status, created_at, updated_at)
+VALUES(?, ?, ?, 'topic_autopilot', 'en', 'READY', ?, ?)`, varID, clipID, brandID, ts, ts)
+	exec(`INSERT INTO publications(id, variant_id, account_id, platform, scheduled_at, published_at, status, tracking_url, created_at, updated_at)
+VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`, pubID, varID, accID, platform, ts, ts, status, trackingURL, ts, ts)
+	return varID
+}
+
+func TestBuildChannelAttributionModesAndBuildIntegration(t *testing.T) {
+	ctx := context.Background()
+	store := openTestStore(t)
+	root := t.TempDir()
+	now := time.Date(2026, 12, 20, 10, 0, 0, 0, time.UTC)
+
+	brand, err := store.CreateBrand(ctx, db.Brand{
+		Slug:          "attr_brand",
+		Name:          "Attr Brand",
+		Niche:         "Tech",
+		Language:      "en",
+		MarketCountry: "US",
+		Status:        "ACTIVE",
+	}, now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	offer, err := store.AddBrandOffer(ctx, db.BrandOffer{
+		ID:      "off_attr_1",
+		BrandID: brand.ID,
+		Title:   "Main Tool",
+		URL:     "https://offer.example.com/buy?ref=1",
+		Active:  true,
+	}, now)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	addAcc := func(id, platform, handle, status string) {
+		ts := db.FormatTime(now)
+		if _, err := store.Writer().ExecContext(ctx, `
+INSERT INTO platform_accounts(id, brand_id, platform, handle, execution_mode, account_status, publish_mode, created_at, updated_at)
+VALUES(?, ?, ?, ?, 'manual_outbox', ?, 'manual_outbox', ?, ?)`, id, brand.ID, platform, handle, status, ts, ts); err != nil {
+			t.Fatal(err)
+		}
+	}
+	addAcc("acc_track", "youtube", "@track_yt", "ACTIVE")
+	addAcc("acc_var", "tiktok", "@var_tt", "ACTIVE")
+	addAcc("acc_none", "instagram", "@none_ig", "ACTIVE")
+	addAcc("acc_warm", "youtube", "@warm_yt", "WARMING_UP")
+
+	// Case 1: PUBLISHED tracking_url wins even over newer DRAFT_UPLOADED without tracking_url.
+	seedPubForAttr(t, store, brand.ID, "acc_track", "youtube", "c1_pub", "PUBLISHED",
+		"https://go.example.com/t/sig123", db.FormatTime(now))
+	seedPubForAttr(t, store, brand.ID, "acc_track", "youtube", "c1_draft", "DRAFT_UPLOADED",
+		"", db.FormatTime(now.Add(time.Minute)))
+
+	// Case 2: No tracking_url -> falls back to variant_id UTM tagging.
+	varID := seedPubForAttr(t, store, brand.ID, "acc_var", "tiktok", "c2_exp", "EXPORTED",
+		"http://insecure.example.com/bad", db.FormatTime(now))
+
+	// Case 3: 0 publications -> falls back to offer ID UTM tagging.
+	res1, err := biopage.BuildChannel(ctx, store, root, "acc_track")
+	if err != nil {
+		t.Fatal(err)
+	}
+	want1 := filepath.Join(root, "data", "bio_pages", brand.Slug, "channels", "acc_track", "index.html")
+	if res1.Path != want1 || res1.AttrSource != "tracking_url" || res1.OffersCount != 1 {
+		t.Fatalf("case 1 mismatch: %+v", res1)
+	}
+	raw1, err := os.ReadFile(want1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(raw1), `href="https://go.example.com/t/sig123"`) {
+		t.Fatalf("expected tracking_url in channel 1 HTML:\n%s", raw1)
+	}
+
+	res2, err := biopage.BuildChannel(ctx, store, root, "acc_var")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if res2.AttrSource != "variant_id" {
+		t.Fatalf("case 2 AttrSource=%q, want variant_id", res2.AttrSource)
+	}
+	raw2, err := os.ReadFile(res2.Path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	wantURL2 := "https://offer.example.com/buy?ref=1&amp;utm_source=tiktok&amp;utm_campaign=attr_brand&amp;utm_content=" + varID
+	if !strings.Contains(string(raw2), wantURL2) {
+		t.Fatalf("expected variant UTM URL %q in HTML:\n%s", wantURL2, raw2)
+	}
+
+	res3, err := biopage.BuildChannel(ctx, store, root, "acc_none")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if res3.AttrSource != "brand_offer" {
+		t.Fatalf("case 3 AttrSource=%q, want brand_offer", res3.AttrSource)
+	}
+	raw3, err := os.ReadFile(res3.Path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	wantURL3 := "https://offer.example.com/buy?ref=1&amp;utm_source=instagram&amp;utm_campaign=attr_brand&amp;utm_content=" + offer.ID
+	if !strings.Contains(string(raw3), wantURL3) {
+		t.Fatalf("expected offer UTM URL %q in HTML:\n%s", wantURL3, raw3)
+	}
+
+	// Build brand must also rebuild active channels only (3 active, skipping WARMING_UP).
+	brandRes, err := biopage.Build(ctx, store, root, brand.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if brandRes.ChannelsBuilt != 3 {
+		t.Fatalf("got ChannelsBuilt=%d, want 3", brandRes.ChannelsBuilt)
+	}
+	warmPath := filepath.Join(root, "data", "bio_pages", brand.Slug, "channels", "acc_warm", "index.html")
+	if _, err := os.Stat(warmPath); !os.IsNotExist(err) {
+		t.Fatalf("warming channel bio page should not be built, err=%v", err)
+	}
+	if _, err := biopage.BuildChannel(ctx, store, root, "../bad"); err == nil {
+		t.Fatal("expected error for invalid account_id")
+	}
+}

@@ -103,11 +103,11 @@
   FW.on('health', () => { for (const host of document.querySelectorAll('.mission-panel')) fill(host); });
 
   // ---------- live queue strip ----------
-  const queueTitle = item => FW.human(item.title || '') || (item.kind === 'publication' ? 'Публікація' : 'Відео');
+  const queueTitle = item => FW.human(item.title || '') || (item.kind === 'publication' ? 'Публікація' : item.kind === 'source' ? 'Джерело' : 'Відео');
   function queueRow(item) {
     const where = item.kind === 'publication'
       ? [FW.label(item.platform, ''), item.handle].filter(Boolean).join(' ')
-      : [FW.label(item.status, ''), item.brand_name].filter(Boolean).join(' · ');
+      : [FW.label(item.status, ''), item.brand_name || (item.kind === 'source' ? 'Донор' : '')].filter(Boolean).join(' · ');
     const at = item.kind === 'publication' ? FW.when(item.at) : '';
     const title = [queueTitle(item), 'P' + item.priority + (item.mission ? ' · ' + M.label(item.mission) : '')].join('\n');
     return el('div', { class: 'schema-console-task', title }, M.badge(item.priority, null, { class: 'tiny' }),

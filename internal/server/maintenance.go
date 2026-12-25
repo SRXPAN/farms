@@ -13,6 +13,7 @@ import (
 	"farms/internal/db"
 	"farms/internal/digest"
 	"farms/internal/diskguard"
+	"farms/internal/doctor"
 	"farms/internal/orchestrator"
 	"farms/internal/pipeline"
 	"farms/internal/telegram"
@@ -70,15 +71,19 @@ func (s *Server) maintenanceInfo(w http.ResponseWriter, r *http.Request) {
 	if err != nil || leases == nil {
 		leases = []db.StageLeaseInfo{}
 	}
+	asCtx, asCancel := context.WithTimeout(r.Context(), 3*time.Second)
+	autostart := doctor.AutostartMode(asCtx, doctor.DefaultDepsForRoot(s.opts.Root))
+	asCancel()
 	gb := float64(free) / (1 << 30)
 	writeJSON(w, 200, map[string]any{
 		"telegram": s.bot.Status(), "last_backup": stamp, "backups": recentSnapshots(s.opts.Root),
 		"free_gb": gb, "total_gb": capacityGB(s.opts.Root), "min_free_gb": c.DiskMinFreeGB,
 		"blocked":      gb < float64(c.DiskMinFreeGB),
 		"stage_leases": leases, "leases_known": err == nil,
-		"gpu_lock": map[string]any{"active": orchestrator.GPUInUse(), "scope": "process"},
-		"watchdog": s.readWatchdogStatus(time.Now().UTC()),
-		"singbox":  s.singboxStatus(),
+		"gpu_lock":  map[string]any{"active": orchestrator.GPUInUse(), "scope": "process"},
+		"watchdog":  s.readWatchdogStatus(time.Now().UTC()),
+		"singbox":   s.singboxStatus(),
+		"autostart": autostart,
 	})
 }
 

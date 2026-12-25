@@ -35,14 +35,16 @@ type AllocationPair struct {
 }
 
 type AllocationPlan struct {
-	Mode       string               `json:"mode"`
-	AsOf       string               `json:"as_of"`
-	WindowDays int                  `json:"window_days"`
-	Regions    []RegionPolicy       `json:"regions"`
-	Channels   []AllocationChannel  `json:"channels"`
-	Pairs      []AllocationPair     `json:"pairs"`
-	Decisions  []AllocationDecision `json:"decisions"`
-	Skipped    bool                 `json:"skipped"`
+	Mode        string               `json:"mode"`
+	AsOf        string               `json:"as_of"`
+	WindowDays  int                  `json:"window_days"`
+	Regions     []RegionPolicy       `json:"regions"`
+	Channels    []AllocationChannel  `json:"channels"`
+	Pairs       []AllocationPair     `json:"pairs"`
+	Decisions   []AllocationDecision `json:"decisions"`
+	ShareCounts []AccountShareCount  `json:"-"`
+	ShareReport *CloneShareReport    `json:"share_report,omitempty"`
+	Skipped     bool                 `json:"skipped"`
 }
 
 type AllocationOperation int
@@ -76,6 +78,9 @@ func (s *Store) PlanAllocation(ctx context.Context, now time.Time, fallback stri
 			return err
 		}
 		if plan.Channels, err = allocationSignals(ctx, q, now); err != nil {
+			return err
+		}
+		if plan.ShareCounts, err = publishedShareCounts(ctx, q, now, plan.WindowDays); err != nil {
 			return err
 		}
 		calculate(&plan)

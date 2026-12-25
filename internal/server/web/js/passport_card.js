@@ -61,34 +61,62 @@
   }
 
   // ---------- Кампанія клієнта ----------
+  const MODE_LABEL = { caption_cta: 'Підпис (CTA)', dedicated_video: 'Ролик під клієнта' };
+  const MODE_NOTE = {
+    caption_cta: 'Заклик і посилання додаються в підпис кожного N-го ролика. Озвучка й кадри ролика не змінюються.',
+    dedicated_video: 'Новий ролик будується за брифом клієнта і йде лише на цей канал.'
+  };
+
   function campaignForm(p, c, close) {
     const v = c || {}, tz = p.timezone;
+    let mode = v.mode === 'dedicated_video' ? 'dedicated_video' : 'caption_cta';
     const name = FW.input('client_name', v.client_name || '', { required: true, maxlength: 80, autocomplete: 'off', placeholder: 'Напр. Acme · весна' });
     const every = FW.input('every_n_videos', v.every_n_videos || 1, { type: 'number', min: 1, max: 20, step: 1, required: true, inputmode: 'numeric' });
     const target = FW.input('target_videos', v.target_videos ?? '', { type: 'number', min: Math.max(1, v.delivered_videos || 0), max: 500, step: 1,
       inputmode: 'numeric', placeholder: 'Без ліміту' });
     const ends = FW.input('ends_at', v.ends_at ? zoned(v.ends_at, tz) : '', { type: 'date', min: zoned(new Date().toISOString(), tz) });
+    const brief = FW.area('brief', v.brief || '', 3, { maxlength: 600, placeholder: 'Що показати й сказати в ролику' });
+    const shotTags = FW.input('shot_tags', v.shot_tags || '', { maxlength: 240, autocomplete: 'off', placeholder: 'neon, gadget, desk' });
     const cta = FW.area('cta_text', v.cta_text || '', 2, { maxlength: 280, placeholder: 'Що сказати глядачу' });
     const url = FW.input('offer_url', v.offer_url || '', { type: 'url', placeholder: 'https://…', autocomplete: 'off' });
+    const everyField = FW.field('Кожне N-те відео', every, 'Від 1 до 20');
+    const dedicatedBox = box('pp-dedicated', FW.field('Бриф клієнта', brief), FW.field('Теги кадрів', shotTags, 'Через кому, необов’язково'));
+    const scopeNote = el('small', { class: 'pp-hint' }, MODE_NOTE[mode]);
+    const modeBtns = Object.entries(MODE_LABEL).map(([id, label]) =>
+      el('button', { type: 'button', 'data-mode': id, 'aria-pressed': String(id === mode), onclick: () => setMode(id) }, label));
+    const modeSeg = el('div', { class: 'pp-seg pp-mode-seg', role: 'group', 'aria-label': 'Режим кампанії' }, modeBtns);
+    const setMode = next => {
+      mode = next === 'dedicated_video' ? 'dedicated_video' : 'caption_cta';
+      modeBtns.forEach(b => b.setAttribute('aria-pressed', String(b.dataset.mode === mode)));
+      dedicatedBox.hidden = mode !== 'dedicated_video';
+      brief.required = mode === 'dedicated_video';
+      everyField.hidden = mode === 'dedicated_video';
+      scopeNote.textContent = MODE_NOTE[mode];
+    };
+    setMode(mode);
     const note = el('small', { class: 'pp-hint', role: 'status' }, 'Потрібні ліміт відео або кінцева дата і заклик або посилання.');
     const submit = el('button', { type: 'submit', class: 'btn primary' }, c ? 'Зберегти зміни' : 'Почати кампанію');
     const form = el('form', { class: 'pp-form', 'aria-label': 'Кампанія клієнта' },
       FW.field('Назва фірми або кампанії', name),
-      box('pp-pair', FW.field('Кожне N-те відео', every, 'Від 1 до 20'), FW.field('Ліміт відео', target, 'Від 1 до 500')),
+      box('pp-prio', el('span', { class: 'pp-label' }, 'Режим'), modeSeg),
+      dedicatedBox,
+      box('pp-pair', everyField, FW.field('Ліміт відео', target, 'Від 1 до 500')),
       FW.field('Кінцева дата', ends, 'Кінець дня в часовому поясі бренду'),
       FW.field('Текст заклику', cta), FW.field('Посилання клієнта', url, 'Лише https://'),
-      // Honest scope: the client's CTA goes into the caption of every N-th video, not into the video itself.
-      el('small', { class: 'pp-hint' }, 'Заклик і посилання додаються в підпис кожного N-го ролика. Озвучка й кадри ролика не змінюються.'),
+      scopeNote,
       note, box('pp-actions', FW.btn('Скасувати', () => close(false), null, 'ghost'), submit));
     form.addEventListener('submit', e => {
       e.preventDefault();
       const n = target.value.trim();
-      const body = { client_name: name.value.trim(), cta_text: cta.value.trim(), offer_url: url.value.trim(),
-        every_n_videos: Number(every.value) || 1, target_videos: n ? Number(n) : null, ends_at: ends.value };
+      const body = { client_name: name.value.trim(), mode, brief: brief.value.trim(), shot_tags: shotTags.value.trim(),
+        cta_text: cta.value.trim(), offer_url: url.value.trim(),
+        every_n_videos: mode === 'dedicated_video' ? 1 : (Number(every.value) || 1),
+        target_videos: n ? Number(n) : null, ends_at: ends.value };
       const err = !body.client_name ? 'Вкажіть назву фірми або кампанії'
-        : !body.target_videos && !body.ends_at ? 'Задайте ліміт відео або кінцеву дату'
-          : !body.cta_text && !body.offer_url ? 'Потрібен текст заклику або посилання'
-            : body.offer_url && !/^https:\/\/\S+$/i.test(body.offer_url) ? 'Посилання має починатися з https://' : '';
+        : body.mode === 'dedicated_video' && !body.brief ? 'Заповніть бриф клієнта'
+          : !body.target_videos && !body.ends_at ? 'Задайте ліміт відео або кінцеву дату'
+            : !body.cta_text && !body.offer_url ? 'Потрібен текст заклику або посилання'
+              : body.offer_url && !/^https:\/\/\S+$/i.test(body.offer_url) ? 'Посилання має починатися з https://' : '';
       note.classList.toggle('bad', Boolean(err));
       if (err) { note.textContent = err; return; }
       FW.busy(submit, async () => {
@@ -116,11 +144,16 @@
       await FW.send('channels/' + enc(p.channel_id) + '/campaign', undefined, 'Кампанію завершено', 'DELETE');
       M.changed(p.channel_id);
     };
+    const isDed = c.mode === 'dedicated_video';
+    const modeTag = el('span', { class: 'pp-mode-badge' + (isDed ? ' dedicated' : '') }, MODE_LABEL[c.mode] || MODE_LABEL.caption_cta);
     const link = c.offer_url && (FW.link(c.offer_url, (() => { try { return new URL(c.offer_url).hostname; } catch { return c.offer_url; } })()) || muted(c.offer_url));
     return group('Кампанія клієнта',
       box('pp-camp-head', el('strong', { class: 'ellipsis', title: c.client_name }, c.client_name), M.badge(1, 'client_order')),
       M.campaignBar(c, true),
-      rows([c.cta_text && ['Заклик', el('span', { class: 'pp-wrap' }, c.cta_text)], link && ['Посилання', link], ['Частота', everyText(c.every_n_videos)],
+      rows([['Режим', modeTag], isDed && c.brief && ['Бриф', el('span', { class: 'pp-wrap' }, c.brief)],
+        isDed && c.shot_tags && ['Теги', el('span', { class: 'pp-wrap' }, c.shot_tags)],
+        c.cta_text && ['Заклик', el('span', { class: 'pp-wrap' }, c.cta_text)], link && ['Посилання', link],
+        !isDed && ['Частота', everyText(c.every_n_videos)],
         ['Ліміт', c.target_videos ? FW.count(c.target_videos, 'відео', 'відео', 'відео') : 'Без ліміту'],
         c.ends_at && ['До', zoned(c.ends_at, p.timezone, { day: 'numeric', month: 'long', year: 'numeric' })]]),
       el('small', { class: 'pp-return' }, 'Після завершення → повернеться в «' + M.label(c.return_mission) + '»'),

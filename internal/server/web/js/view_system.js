@@ -341,6 +341,9 @@
     const wdNote = wdOn ? (m.watchdog.last_ok_utc ? 'Працює · ' + FW.when(m.watchdog.last_ok_utc) : 'Працює') : 'Вимкнено';
     const sbNote = sbOn ? (m.singbox.routes ? 'Запущено · ' + num(m.singbox.routes) + ' маршр.' : 'Запущено')
       : m.singbox?.binary_installed ? 'Встановлено · Вимкнено' : 'Вимкнено';
+    const as = m.autostart || {}, asOn = as.mode && as.mode !== 'none', asLabel = as.label || 'Не налаштовано';
+    const asBadge = as.warning ? FW.badge('WARN', 'Конфлікт') : as.headless ? FW.badge('SKIP', 'Без GUI') : asOn ? FW.badge('OK', 'З сесією') : FW.badge('SKIP', 'Немає');
+    const asNote = el('small', { class: 'ellipsis', title: as.warning || as.detail || asLabel }, as.warning ? asLabel + ' · конфлікт автозапусків' : asLabel);
     return box('system-service',
       FW.section(head('Диск', 'folder', btn('Очистити', FW.clean)),
         el('progress', { class: m.blocked ? 'bad' : free < m.min_free_gb * 1.5 ? 'warn' : 'ok', max: 100, value: total ? 100 * free / total : 0, 'aria-label': 'Вільне місце' }),
@@ -351,6 +354,7 @@
         m.backups?.length ? FW.lines(m.backups.map(b => FW.line(null, FW.when(b.at), bytes(b.bytes),
           b.name && btn('Відновити', () => restoreBackup(b), 'reset', 'small')))) : FW.none()),
       FW.section(head('Служби', 'settings'), FW.lines(
+        FW.line(el('i', { class: 'dot' + (as.warning ? ' warn' : asOn ? ' ok' : '') }), 'Автозапуск', asNote, asBadge),
         FW.line(dot(wdOn), 'Watchdog', wdNote, btn(wdOn ? 'Зупинити' : 'Запустити', () => toggleService('watchdog', wdOn ? 'stop' : 'start'), wdOn ? 'pause' : 'play', 'small')),
         FW.line(dot(sbOn), 'sing-box', sbNote, btn(sbOn ? 'Зупинити' : 'Запустити', () => toggleService('singbox', sbOn ? 'stop' : 'start'), sbOn ? 'pause' : 'play', 'small')))),
       FW.section(head('Telegram', 'send', FW.badge(m.telegram || 'вимкнено'),

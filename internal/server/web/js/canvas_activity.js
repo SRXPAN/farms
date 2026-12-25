@@ -209,6 +209,7 @@
     const failed = !running && Boolean(run?.error);
     const q = activitySnap?.queued;
     const total = q ? q.total : 0;
+    const review = Number(activitySnap?.review_count ?? missionSnap?.queue?.review_count ?? 0);
     const entries = consoleEntries();
 
     const stateDot = consoleHost.querySelector('.schema-console-dot');
@@ -219,13 +220,20 @@
     const queueEl = consoleHost.querySelector('.schema-console-queue');
     queueEl.textContent = q ? `Черга: ${total}` : 'Черга: —';
     const parts = q ? `Джерела ${q.sources} · Виробництво ${q.produce} · Публікація ${q.publish}` : '';
+    queueEl.title = parts ? `${parts}\nP1–P4: ${total}` : '';
     const breakEl = consoleHost.querySelector('.schema-console-breakdown');
     breakEl.textContent = parts;
+    breakEl.title = parts;
     breakEl.hidden = !parts;
+    const reviewEl = consoleHost.querySelector('.schema-console-review');
+    reviewEl.textContent = review > 0 ? `На перевірці: ${review}` : '';
+    reviewEl.title = review > 0 ? 'Чекають рішення: кадрування, QC або ручна дія' : '';
+    reviewEl.hidden = review <= 0;
+    const prioSnap = missionSnap || (activitySnap?.priority_counts ? { queue: { counts: activitySnap.priority_counts } } : null);
     const prio = consoleHost.querySelector('.schema-console-prio');
-    prio.replaceChildren(...(FW.missionNodes?.queueCounts(missionSnap) || []));
+    prio.replaceChildren(...(FW.missionNodes?.queueCounts(prioSnap) || []));
     prio.hidden = !prio.childElementCount;
-    prio.title = missionSnap?.queue ? 'Задачі ПК за пріоритетом: відео у виробництві й публікації за розкладом' : '';
+    prio.title = prioSnap?.queue ? `Задачі ПК за пріоритетом P1–P4: ${total}` : '';
 
     const toggle = consoleHost.querySelector('.schema-console-toggle');
     toggle.setAttribute('aria-expanded', String(open));
@@ -269,7 +277,8 @@
           FW.el('span', { class: 'schema-console-sep', 'aria-hidden': 'true' }, '·'),
           FW.el('span', { class: 'schema-console-queue' }, 'Черга: —'),
           FW.el('span', { class: 'schema-console-prio', hidden: true }),
-          FW.el('small', { class: 'schema-console-breakdown ellipsis', hidden: true })),
+          FW.el('small', { class: 'schema-console-breakdown ellipsis', hidden: true }),
+          FW.el('small', { class: 'schema-console-review ellipsis', hidden: true })),
         toggle);
       const column = (cls, title) => FW.box('schema-console-col ' + cls,
         FW.el('small', { class: 'schema-console-head' }, title), FW.box('schema-console-list'));

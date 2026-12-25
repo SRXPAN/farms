@@ -144,6 +144,7 @@ func calculate(plan *db.AllocationPlan) {
 		}
 	}
 	reserve(destinations, split(total).replicas, day)
+	plan.ShareReport = computeShareReport(plan, work)
 }
 
 // guardNote explains why GeoROI leaves a mission-guarded channel as it is.

@@ -1,43 +1,84 @@
 ﻿#Requires -Version 5.1
 <#
 .SYNOPSIS
-    Видаляє автозапуск Farm Workbench з Планувальника завдань Windows.
+    Видаляє автозапуск Farm Workbench (завдання Планувальника та/або службу Windows).
 .DESCRIPTION
-    За замовчуванням уже запущений Workbench продовжує працювати до виходу з Windows.
-    Параметр -Stop також зупиняє фоновий Workbench цього проєкту. Перервані задачі
-    повернуться в чергу після наступного запуску.
+    За замовчуванням уже запущений Workbench або демон продовжує працювати.
+    Параметр -Stop зупиняє завдання/службу та фоновий процес factory.exe цього проєкту.
 .EXAMPLE
     powershell -ExecutionPolicy Bypass -File scripts\uninstall_autostart.ps1 -Stop
+    powershell -ExecutionPolicy Bypass -File scripts\uninstall_autostart.ps1 -Mode Service -Stop
 #>
 [CmdletBinding(SupportsShouldProcess)]
 param(
+    [ValidateSet('All', 'AtLogOn', 'HeadlessS4U', 'Service')]
+    [string]$Mode = 'All',
     [ValidateNotNullOrEmpty()]
     [string]$TaskName = 'Farm Workbench',
+    [ValidateNotNullOrEmpty()]
+    [string]$ServiceName = 'FarmWorkbench',
     [switch]$Stop
 )
 
 Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
 
-$exe = Join-Path (Split-Path -Parent $PSScriptRoot) 'bin\factory.exe'
-$task = Get-ScheduledTask -TaskName $TaskName -ErrorAction SilentlyContinue
-if ($null -eq $task) {
-    Write-Output "Завдання '$TaskName' не знайдено."
+function Test-IsAdministrator {
+    $identity = [Security.Principal.WindowsIdentity]::GetCurrent()
+    $principal = New-Object Security.Principal.WindowsPrincipal($identity)
+    return $principal.IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)
 }
-elseif ($PSCmdlet.ShouldProcess($TaskName, 'Видалити завдання Планувальника')) {
-    if ($Stop) {
-        Stop-ScheduledTask -TaskName $TaskName
+
+$exe = Join-Path (Split-Path -Parent $PSScriptRoot) 'bin\factory.exe'
+
+if ($Mode -in @('All', 'AtLogOn', 'HeadlessS4U')) {
+    $task = Get-ScheduledTask -TaskName $TaskName -ErrorAction SilentlyContinue
+    if ($null -eq $task) {
+        Write-Output "Завдання '$TaskName' не знайдено."
+    } elseif ($PSCmdlet.ShouldProcess($TaskName, 'Видалити завдання Планувальника')) {
+        if ($Stop) {
+            Stop-ScheduledTask -TaskName $TaskName -ErrorAction SilentlyContinue
+        }
+        Unregister-ScheduledTask -TaskName $TaskName -Confirm:$false
+        Write-Output "Автозапуск '$TaskName' видалено."
     }
-    Unregister-ScheduledTask -TaskName $TaskName -Confirm:$false
-    Write-Output "Автозапуск '$TaskName' видалено."
+}
+
+if ($Mode -in @('All', 'Service')) {
+    $null = & sc.exe query $ServiceName 2>&1
+    if ($LASTEXITCODE -ne 0) {
+        if ($Mode -eq 'Service') {
+            Write-Output "Службу '$ServiceName' не знайдено."
+        }
+    } elseif (-not (Test-IsAdministrator)) {
+        $msg = "Видалення служби '$ServiceName' потребує прав адміністратора."
+        if ($Mode -eq 'Service' -and -not $WhatIfPreference) {
+            throw $msg
+        }
+        Write-Warning $msg
+    } elseif ($PSCmdlet.ShouldProcess($ServiceName, 'Видалити службу Windows')) {
+        if ($Stop) {
+            & sc.exe stop $ServiceName | Out-Host
+        }
+        & sc.exe delete $ServiceName | Out-Host
+        if ($LASTEXITCODE -ne 0) {
+            throw "Не вдалося видалити службу '$ServiceName' (код sc.exe: $LASTEXITCODE)."
+        }
+        Write-Output "Службу '$ServiceName' видалено."
+    }
 }
 
 if ($Stop) {
-    # Лише фоновий екземпляр цього проєкту. Вікно start_factory.bat не має --no-browser.
+    # Лише фонові екземпляри цього проєкту (ui --no-browser або daemon --root).
     $background = @(Get-CimInstance -ClassName Win32_Process -Filter "Name='factory.exe'" |
-            Where-Object { $_.ExecutablePath -eq $exe -and $_.CommandLine -like '*ui --no-browser*' })
+            Where-Object {
+                $_.ExecutablePath -eq $exe -and (
+                    $_.CommandLine -like '*ui --no-browser*' -or
+                    $_.CommandLine -like '*daemon --root*'
+                )
+            })
     foreach ($process in $background) {
-        if ($PSCmdlet.ShouldProcess("factory.exe PID $($process.ProcessId)", 'Зупинити фоновий Workbench')) {
+        if ($PSCmdlet.ShouldProcess("factory.exe PID $($process.ProcessId)", 'Зупинити фоновий процес Farm Workbench')) {
             Stop-Process -Id $process.ProcessId -Force
         }
     }

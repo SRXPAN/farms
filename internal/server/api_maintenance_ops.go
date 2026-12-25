@@ -215,34 +215,10 @@ func (s *Server) handleBackupRestore(w http.ResponseWriter, r *http.Request) {
 
 func (s *Server) handleActivity(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
-	sources, _ := s.opts.Store.ListSources(ctx)
-	variants, _ := s.opts.Store.ListVariantViews(ctx, 120)
-	var srcQueued, prodQueued int
-	for _, src := range sources {
-		if src.OriginPlatform != db.TopicOrigin && (src.Status == "QUEUED" || src.Status == "DOWNLOADING" || src.Status == "RETRY_WAIT") {
-			srcQueued++
-		}
-	}
-	for _, v := range variants {
-		if v.Status != "READY" && v.Status != "REJECTED" && v.Status != "FAILED" {
-			prodQueued++
-		}
-	}
-	pubs, _ := s.opts.Store.ListOutboxPublications(ctx, "")
-	if b, err := s.opts.Store.ListBrowserPublications(ctx, ""); err == nil {
-		pubs = append(pubs, b...)
-	}
-	if a, err := s.opts.Store.ListAndroidPublications(ctx, ""); err == nil {
-		pubs = append(pubs, a...)
-	}
-	if m, err := s.opts.Store.ListMetaPublications(ctx, ""); err == nil {
-		pubs = append(pubs, m...)
-	}
-	pubQueued := 0
-	for _, p := range pubs {
-		if p.Status == "SCHEDULED" || p.Status == "PUBLISHING" || p.Status == "RETRY_WAIT" || p.Status == "ACTION_REQUIRED" {
-			pubQueued++
-		}
+	q, err := s.opts.Store.PriorityQueue(ctx, 30)
+	if err != nil {
+		writeErr(w, http.StatusInternalServerError, err)
+		return
 	}
 	logs, _ := s.feed.after(0)
 	if len(logs) > 15 {
@@ -256,9 +232,16 @@ func (s *Server) handleActivity(w http.ResponseWriter, r *http.Request) {
 		evRows = []db.EventRow{}
 	}
 	writeJSON(w, http.StatusOK, map[string]any{
-		"run":    s.run.snapshot(),
-		"queued": map[string]int{"sources": srcQueued, "produce": prodQueued, "publish": pubQueued, "total": srcQueued + prodQueued + pubQueued},
-		"logs":   logs,
-		"events": evRows,
+		"run": s.run.snapshot(),
+		"queued": map[string]int{
+			"sources": q.Breakdown["sources"],
+			"produce": q.Breakdown["produce"],
+			"publish": q.Breakdown["publish"],
+			"total":   q.Total,
+		},
+		"review_count":    q.ReviewCount,
+		"priority_counts": q.Counts,
+		"logs":            logs,
+		"events":          evRows,
 	})
 }

@@ -81,6 +81,30 @@
     return el('details', { class: 'geo-region', 'data-region': code }, summary, editor(reg, plan.regions, save));
   }
 
+  function shareRow(label, count, actualPct, targetPct) {
+    const pct = Math.max(0, Math.min(100, Number(actualPct) || 0));
+    const bar = el('span', { class: 'mission-bar', role: 'progressbar', 'aria-label': label,
+      'aria-valuemin': 0, 'aria-valuemax': 100, 'aria-valuenow': Math.round(pct) });
+    const fill = el('i');
+    fill.style.width = pct.toFixed(1) + '%';
+    bar.append(fill);
+    return box('geo-row',
+      el('small', {}, label),
+      bar,
+      el('small', { class: 'num' }, `${pct.toFixed(1)}% / ${targetPct}% · ${count}`));
+  }
+
+  function shareTelemetry(report) {
+    if (!report) return null;
+    const rows = box('geo-decision',
+      box('geo-row', el('b', {}, 'Частка 70/20/10'), FW.small(`${report.total || 0} публ. · ${report.window_days || 14} дн.`)),
+      shareRow('Лідери', report.leaders || 0, report.leaders_pct, report.target_leaders_pct || 70),
+      shareRow('Репліки', report.replicas || 0, report.replicas_pct, report.target_replicas_pct || 20),
+      shareRow('Пульс', report.pulse || 0, report.pulse_pct, report.target_pulse_pct || 10),
+      report.drift_warning ? K.note(report.drift_warning, 'warn') : null);
+    return rows;
+  }
+
   function decisions(plan, history = false) {
     const rows = history ? plan.history : plan.decisions;
     const name = new Map(plan.channels.map(a => [a.account_id, a.handle]));
@@ -150,6 +174,7 @@
           { 'data-geo-preview': '', title: 'Без запису в базу' }),
         btn(plan.mode === 'manual' ? 'Записати' : 'Застосувати', apply, 'check', 'small primary', { 'data-geo-apply': '' })),
         matrix, FW.small('Квота → порада за добу · базовий формат'),
+        shareTelemetry(plan.share_report),
         box('geo-folds', decisions(plan), decisions(plan, true),
           el('details', { class: 'geo-more' }, el('summary', {}, 'Заплановані регіони',
             el('small', {}, plan.planned.map(p => p.region_code).join(' · '))),

@@ -25,6 +25,7 @@ func (s *Server) f2Routes() {
 	s.mux.HandleFunc("POST /api/brands/{id}/offers", s.handleBrandOfferCreate)
 	s.mux.HandleFunc("DELETE /api/brands/{id}/offers/{offer_id}", s.handleBrandOfferDelete)
 	s.mux.HandleFunc("POST /api/brands/{id}/biopage/build", s.handleBrandBioPageBuild)
+	s.mux.HandleFunc("POST /api/channels/{id}/biopage/build", s.handleChannelBioPageBuild)
 	s.mux.HandleFunc("POST /api/devices/{id}/proxy", s.handleDeviceProxy)
 }
 
@@ -201,11 +202,31 @@ func (s *Server) handleBrandBioPageBuild(w http.ResponseWriter, r *http.Request)
 	}
 	s.feed.add("info", "Зібрано Bio-сторінку для "+res.BrandSlug)
 	writeJSON(w, http.StatusOK, map[string]any{
-		"brand_id":     res.BrandID,
-		"brand_slug":   res.BrandSlug,
-		"path":         res.Path,
-		"offers_count": res.OffersCount,
+		"brand_id":       res.BrandID,
+		"brand_slug":     res.BrandSlug,
+		"path":           res.Path,
+		"offers_count":   res.OffersCount,
+		"channels_built": res.ChannelsBuilt,
 	})
+}
+
+func (s *Server) handleChannelBioPageBuild(w http.ResponseWriter, r *http.Request) {
+	id := r.PathValue("id")
+	if !models.IsValidSafeID(id) {
+		writeErr(w, http.StatusBadRequest, errors.New("некоректний account_id"))
+		return
+	}
+	res, err := biopage.BuildChannel(r.Context(), s.opts.Store, s.opts.Root, id)
+	if errors.Is(err, sql.ErrNoRows) {
+		writeErr(w, http.StatusNotFound, errors.New("канал не знайдено"))
+		return
+	}
+	if err != nil {
+		writeErr(w, http.StatusBadRequest, err)
+		return
+	}
+	s.feed.add("info", "Зібрано Bio-сторінку каналу "+res.Handle)
+	writeJSON(w, http.StatusOK, res)
 }
 
 func (s *Server) handleDeviceProxy(w http.ResponseWriter, r *http.Request) {

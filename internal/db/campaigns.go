@@ -19,6 +19,9 @@ type Campaign struct {
 	ClientName    string  `json:"client_name"`
 	CTAText       string  `json:"cta_text"`
 	OfferURL      string  `json:"offer_url"`
+	Mode          string  `json:"mode"` // caption_cta | dedicated_video
+	Brief         string  `json:"brief"`
+	ShotTags      string  `json:"shot_tags"`
 	EveryN        int     `json:"every_n_videos"`
 	Target        *int    `json:"target_videos"`
 	Delivered     int     `json:"delivered_videos"`
@@ -38,18 +41,23 @@ type CampaignInput struct {
 	ClientName string `json:"client_name"`
 	CTAText    string `json:"cta_text"`
 	OfferURL   string `json:"offer_url"`
+	Mode       string `json:"mode"`
+	Brief      string `json:"brief"`
+	ShotTags   string `json:"shot_tags"`
 	EveryN     int    `json:"every_n_videos"`
 	Target     *int   `json:"target_videos"`
 	EndsAt     string `json:"ends_at"`
 }
 
-const campaignColumns = `c.id, c.channel_id, c.client_name, c.cta_text, c.offer_url, c.every_n_videos, c.target_videos,
- c.delivered_videos, c.seen_videos, c.ends_at, c.active, c.ended_at, c.end_reason, c.created_at, c.updated_at, a.base_mission`
+const campaignColumns = `c.id, c.channel_id, c.client_name, c.cta_text, c.offer_url, c.mode, c.brief, c.shot_tags,
+ c.every_n_videos, c.target_videos, c.delivered_videos, c.seen_videos, c.ends_at, c.active, c.ended_at,
+ c.end_reason, c.created_at, c.updated_at, a.base_mission`
 
 func scanCampaign(row interface{ Scan(...any) error }) (Campaign, error) {
 	var c Campaign
 	var target sql.NullInt64
-	err := row.Scan(&c.ID, &c.ChannelID, &c.ClientName, &c.CTAText, &c.OfferURL, &c.EveryN, &target, &c.Delivered, &c.Seen,
+	err := row.Scan(&c.ID, &c.ChannelID, &c.ClientName, &c.CTAText, &c.OfferURL, &c.Mode, &c.Brief, &c.ShotTags,
+		&c.EveryN, &target, &c.Delivered, &c.Seen,
 		&c.EndsAt, &c.Active, &c.EndedAt, &c.EndReason, &c.CreatedAt, &c.UpdatedAt, &c.ReturnMission)
 	if target.Valid {
 		n := int(target.Int64)
@@ -92,6 +100,9 @@ func (in *CampaignInput) normalize(tz string, now time.Time) (endsAt any, err er
 		if in.OfferURL, err = validateOfferURL(in.OfferURL); err != nil {
 			return nil, err
 		}
+	}
+	if err = in.normalizeMode(); err != nil {
+		return nil, err
 	}
 	if in.EveryN == 0 {
 		in.EveryN = 1
@@ -165,8 +176,8 @@ func (s *Store) StartCampaign(ctx context.Context, channelID string, in Campaign
 		ts := FormatTime(now)
 		id := "camp_" + shortHashHex(fmt.Sprintf("%s:%s:%d", channelID, in.ClientName, now.UnixNano()), 10)
 		if _, err := c.ExecContext(ctx, `INSERT INTO channel_campaigns(id, channel_id, client_name, cta_text, offer_url,
- every_n_videos, target_videos, ends_at, created_at, updated_at) VALUES(?,?,?,?,?,?,?,?,?,?)`,
-			id, channelID, in.ClientName, in.CTAText, in.OfferURL, in.EveryN, in.Target, ends, ts, ts); err != nil {
+ mode, brief, shot_tags, every_n_videos, target_videos, ends_at, created_at, updated_at) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)`,
+			id, channelID, in.ClientName, in.CTAText, in.OfferURL, in.Mode, in.Brief, in.ShotTags, in.EveryN, in.Target, ends, ts, ts); err != nil {
 			return err
 		}
 		if err := recomputeMission(ctx, c, channelID, now); err != nil {
@@ -215,8 +226,9 @@ func (s *Store) UpdateCampaign(ctx context.Context, channelID string, in Campaig
 		if in.Target != nil && *in.Target <= cur.Delivered {
 			return fmt.Errorf("ліміт має бути більшим за вже виконані %d", cur.Delivered)
 		}
-		if _, err := c.ExecContext(ctx, `UPDATE channel_campaigns SET client_name=?, cta_text=?, offer_url=?, every_n_videos=?,
- target_videos=?, ends_at=?, updated_at=? WHERE id=?`, in.ClientName, in.CTAText, in.OfferURL, in.EveryN, in.Target, ends,
+		if _, err := c.ExecContext(ctx, `UPDATE channel_campaigns SET client_name=?, cta_text=?, offer_url=?, mode=?, brief=?, shot_tags=?,
+ every_n_videos=?, target_videos=?, ends_at=?, updated_at=? WHERE id=?`,
+			in.ClientName, in.CTAText, in.OfferURL, in.Mode, in.Brief, in.ShotTags, in.EveryN, in.Target, ends,
 			FormatTime(now), cur.ID); err != nil {
 			return err
 		}
@@ -290,45 +302,4 @@ func (s *Store) ExpireCampaigns(ctx context.Context, now time.Time) (int, error)
 		return nil
 	})
 	return n, err
-}
-
-// StampCampaign marks a new publication as the campaign's N-th video and appends the client's CTA
-// to its caption. Call it inside the transaction that inserts the publication. A channel in warmup
-// carries no CTA; a campaign whose target is already covered by delivered and queued videos stops stamping.
-func StampCampaign(ctx context.Context, c *sql.Conn, pubID, channelID string, now time.Time) error {
-	cur, err := activeCampaign(ctx, c, channelID)
-	if err != nil || cur == nil {
-		return err
-	}
-	if cur.EndsAt != nil && *cur.EndsAt <= FormatTime(now) {
-		return endCampaign(ctx, c, *cur, "deadline", now)
-	}
-	var mission string
-	if err := c.QueryRowContext(ctx, `SELECT mission FROM platform_accounts WHERE id=?`, channelID).Scan(&mission); err != nil ||
-		mission == MissionWarmup {
-		return err
-	}
-	seen := cur.Seen + 1
-	if _, err := c.ExecContext(ctx, `UPDATE channel_campaigns SET seen_videos=?, updated_at=? WHERE id=?`,
-		seen, FormatTime(now), cur.ID); err != nil {
-		return err
-	}
-	if seen%cur.EveryN != 0 {
-		return nil
-	}
-	if cur.Target != nil {
-		var queued int
-		if err := c.QueryRowContext(ctx, `SELECT count(*) FROM publications WHERE campaign_id=?
- AND status IN ('SCHEDULED','PUBLISHING','EXPORTED','ACTION_REQUIRED','NEEDS_HUMAN')`, cur.ID).Scan(&queued); err != nil {
-			return err
-		}
-		if cur.Delivered+queued >= *cur.Target {
-			return nil
-		}
-	}
-	line := strings.TrimSpace(cur.CTAText + " " + cur.OfferURL)
-	_, err = c.ExecContext(ctx, `UPDATE publications SET campaign_id=?1,
- caption_text=CASE WHEN trim(caption_text)='' THEN ?2 ELSE caption_text || char(10) || char(10) || ?2 END WHERE id=?3`,
-		cur.ID, line, pubID)
-	return err
 }

@@ -1,48 +1,128 @@
 ﻿#Requires -Version 5.1
 <#
 .SYNOPSIS
-    Реєструє автозапуск Farm Workbench у Планувальнику завдань Windows.
+    Реєструє автозапуск Farm Workbench у Windows (AtLogOn, HeadlessS4U або Service).
 .DESCRIPTION
-    Завдання стартує після входу поточного користувача, без прав адміністратора та без вікна.
-    Workbench працює у фоні на адресі HTTP_ADDR з .env. Після збою його перезапускає autostart_loop.ps1.
-    Повторний запуск скрипта оновлює наявне завдання.
+    Режими:
+      - AtLogOn (типово): інтерактивне завдання Планувальника з autostart_loop.ps1
+        (затримка 30 с після входу). Потрібне для Camoufox, AMD AMF та LM Studio.
+      - HeadlessS4U: завдання Планувальника -AtStartup з LogonType S4U без пароля.
+        Запускає лише headless-ядро (factory.exe daemon). Без сесії робочого столу,
+        інтерактивного браузера й GPU-енкодерів, що потребують desktop-сесії.
+      - Service: служба Windows FarmWorkbench через sc.exe (потрібні права адміністратора).
+        Також headless-only: запускає factory.exe daemon --root ... без GUI, Camoufox та AMF.
+    Жодні паролі Windows не запитуються і не зберігаються в скриптах, .env, БД чи логах.
 .EXAMPLE
-    powershell -ExecutionPolicy Bypass -File scripts\install_autostart.ps1 -WhatIf
-    Показує, що буде зроблено, без змін у системі.
+    powershell -ExecutionPolicy Bypass -File scripts\install_autostart.ps1 -Mode AtLogOn -WhatIf
+    powershell -ExecutionPolicy Bypass -File scripts\install_autostart.ps1 -Mode HeadlessS4U -WhatIf
+    powershell -ExecutionPolicy Bypass -File scripts\install_autostart.ps1 -Mode Service -WhatIf
 #>
 [CmdletBinding(SupportsShouldProcess)]
 param(
+    [ValidateSet('AtLogOn', 'HeadlessS4U', 'Service')]
+    [string]$Mode = 'AtLogOn',
     [ValidateNotNullOrEmpty()]
-    [string]$TaskName = 'Farm Workbench'
+    [string]$TaskName = 'Farm Workbench',
+    [ValidateNotNullOrEmpty()]
+    [string]$ServiceName = 'FarmWorkbench'
 )
 
 Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
 
-$root = Split-Path -Parent $PSScriptRoot
+function Test-IsAdministrator {
+    $identity = [Security.Principal.WindowsIdentity]::GetCurrent()
+    $principal = New-Object Security.Principal.WindowsPrincipal($identity)
+    return $principal.IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)
+}
+
+$root = (Resolve-Path -LiteralPath (Split-Path -Parent $PSScriptRoot)).ProviderPath
+$exe = Join-Path $root 'bin\factory.exe'
+$envFile = Join-Path $root '.env'
 $loop = Join-Path $PSScriptRoot 'autostart_loop.ps1'
-foreach ($file in @((Join-Path $root 'bin\factory.exe'), (Join-Path $root '.env'), $loop)) {
+
+$required = @($exe, $envFile)
+if ($Mode -eq 'AtLogOn') {
+    $required += $loop
+}
+foreach ($file in $required) {
     if (-not (Test-Path -LiteralPath $file -PathType Leaf)) {
         throw "Не знайдено $file. Спершу запустіть start_factory.bat та перевірте Workbench."
     }
 }
 
 $user = [Security.Principal.WindowsIdentity]::GetCurrent().Name
-$shell = Join-Path $env:SystemRoot 'System32\WindowsPowerShell\v1.0\powershell.exe'
-$arguments = '-NoProfile -NonInteractive -WindowStyle Hidden -ExecutionPolicy Bypass -File "{0}"' -f $loop
 
-$action = New-ScheduledTaskAction -Execute $shell -Argument $arguments -WorkingDirectory $root
-$trigger = New-ScheduledTaskTrigger -AtLogOn -User $user
-$trigger.Delay = 'PT30S'
-# Camoufox, відеокодер AMD та LM Studio потребують звичайного сеансу користувача, а не служби.
-$principal = New-ScheduledTaskPrincipal -UserId $user -LogonType Interactive -RunLevel Limited
-$settings = New-ScheduledTaskSettingsSet -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries `
-    -MultipleInstances IgnoreNew -ExecutionTimeLimit ([TimeSpan]::Zero) `
-    -RestartCount 3 -RestartInterval (New-TimeSpan -Minutes 1)
+switch ($Mode) {
+    'AtLogOn' {
+        $shell = Join-Path $env:SystemRoot 'System32\WindowsPowerShell\v1.0\powershell.exe'
+        $arguments = '-NoProfile -NonInteractive -WindowStyle Hidden -ExecutionPolicy Bypass -File "{0}"' -f $loop
+        $action = New-ScheduledTaskAction -Execute $shell -Argument $arguments -WorkingDirectory $root
+        $trigger = New-ScheduledTaskTrigger -AtLogOn -User $user
+        $trigger.Delay = 'PT30S'
+        # Camoufox, відеокодер AMD AMF та LM Studio потребують інтерактивного сеансу користувача.
+        $principal = New-ScheduledTaskPrincipal -UserId $user -LogonType Interactive -RunLevel Limited
+        $settings = New-ScheduledTaskSettingsSet -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries `
+            -MultipleInstances IgnoreNew -ExecutionTimeLimit ([TimeSpan]::Zero) `
+            -RestartCount 3 -RestartInterval (New-TimeSpan -Minutes 1)
 
-if ($PSCmdlet.ShouldProcess("$TaskName ($user)", 'Зареєструвати завдання Планувальника')) {
-    Register-ScheduledTask -TaskName $TaskName -Action $action -Trigger $trigger -Principal $principal -Settings $settings `
-        -Description "Farm Workbench у фоні. Проєкт $root" -Force | Out-Null
-    Write-Output "Готово. Workbench запуститься після наступного входу в Windows."
-    Write-Output "Запустити зараз: Start-ScheduledTask -TaskName '$TaskName'"
+        if ($PSCmdlet.ShouldProcess("$TaskName ($user, AtLogOn)", 'Зареєструвати інтерактивне завдання Планувальника')) {
+            Register-ScheduledTask -TaskName $TaskName -Action $action -Trigger $trigger -Principal $principal -Settings $settings `
+                -Description "Farm Workbench (AtLogOn). Проєкт $root" -Force | Out-Null
+            Write-Output "Готово (AtLogOn). Workbench запуститься через 30 с після входу в Windows."
+            Write-Output "Примітка: Camoufox та AMD AMF працюють лише в інтерактивній сесії користувача."
+            Write-Output "Запустити зараз: Start-ScheduledTask -TaskName '$TaskName'"
+        }
+    }
+    'HeadlessS4U' {
+        $daemonArgs = 'daemon --root "{0}"' -f $root
+        $action = New-ScheduledTaskAction -Execute $exe -Argument $daemonArgs -WorkingDirectory $root
+        $trigger = New-ScheduledTaskTrigger -AtStartup
+        # S4U не потребує збереження пароля Windows і працює без інтерактивного робочого столу.
+        $principal = New-ScheduledTaskPrincipal -UserId $user -LogonType S4U -RunLevel Limited
+        $settings = New-ScheduledTaskSettingsSet -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries `
+            -MultipleInstances IgnoreNew -ExecutionTimeLimit ([TimeSpan]::Zero) `
+            -RestartCount 3 -RestartInterval (New-TimeSpan -Minutes 1)
+
+        Write-Warning "Режим HeadlessS4U працює без інтерактивної сесії: Camoufox та GPU-кодери (AMD AMF), що потребують робочого столу, недоступні."
+        if ($PSCmdlet.ShouldProcess("$TaskName ($user, HeadlessS4U)", 'Зареєструвати headless-завдання Планувальника (AtStartup + S4U, без пароля)')) {
+            Register-ScheduledTask -TaskName $TaskName -Action $action -Trigger $trigger -Principal $principal -Settings $settings `
+                -Description "Farm Workbench Headless S4U (factory.exe daemon). Проєкт $root" -Force | Out-Null
+            Write-Output "Готово (HeadlessS4U). Headless-демон стартуватиме при завантаженні Windows без збереження пароля."
+            Write-Output "Запустити зараз: Start-ScheduledTask -TaskName '$TaskName'"
+        }
+    }
+    'Service' {
+        $isAdmin = Test-IsAdministrator
+        if (-not $isAdmin) {
+            $msg = "Режим Service потребує прав адміністратора (запустіть PowerShell від імені адміністратора)."
+            if ($WhatIfPreference) {
+                Write-Warning $msg
+            } else {
+                throw $msg
+            }
+        }
+        $binPath = '"{0}" daemon --root "{1}"' -f $exe, $root
+        $exists = $false
+        $null = & sc.exe query $ServiceName 2>&1
+        if ($LASTEXITCODE -eq 0) {
+            $exists = $true
+        }
+        $verb = if ($exists) { 'Оновити' } else { 'Створити' }
+        Write-Warning "Режим Service є headless-only: інтерактивний браузер Camoufox, GUI та апаратний кодер AMD AMF недоступні в Session 0."
+        Write-Warning "Примітка SCM: якщо sc.exe start поверне помилку 1053 (демон не реалізує протокол SCM напряму), обгорніть його через NSSM або WinSW."
+        if ($PSCmdlet.ShouldProcess("$ServiceName ($binPath)", "$verb службу Windows")) {
+            if ($exists) {
+                & sc.exe config $ServiceName binPath= $binPath start= auto DisplayName= "Farm Workbench (Headless)" | Out-Host
+            } else {
+                & sc.exe create $ServiceName binPath= $binPath start= auto DisplayName= "Farm Workbench (Headless)" | Out-Host
+            }
+            if ($LASTEXITCODE -ne 0) {
+                throw "Не вдалося налаштувати службу '$ServiceName' (код sc.exe: $LASTEXITCODE)."
+            }
+            & sc.exe description $ServiceName "Farm Workbench headless daemon (no GUI, Camoufox, or AMD AMF). Root: $root" | Out-Host
+            Write-Output "Готово (Service). Службу '$ServiceName' налаштовано (автоматичний запуск, headless-only)."
+            Write-Output "Керування: sc.exe start $ServiceName | sc.exe stop $ServiceName"
+        }
+    }
 }

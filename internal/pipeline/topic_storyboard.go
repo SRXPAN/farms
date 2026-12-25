@@ -88,24 +88,59 @@ func (e *Engine) generateStories(ctx context.Context, topicID string, count int,
 		if err != nil {
 			return res, err
 		}
-		pool, pinned := prepareStoryPool(pool, pins)
-		if !pinned && len(pins) > 0 {
-			res.Warnings = append(res.Warnings, "Закріплений шот недоступний або вичерпав ліміт")
-		}
 		plan, pErr := e.planVideo(ctx, brand, t.ID, monetize.Slug(t.Query))
 		if pErr != nil {
 			return res, pErr
 		}
 		var route db.GeoRoute
+		var ded *dedicatedPlan
 		if !hold {
-			route, err = e.Store.GeoRouteFor(ctx, brand.ID, t.ID, "", e.now())
+			accounts, aErr := e.Store.ListAccounts(ctx, brand.ID)
+			if aErr != nil {
+				return res, aErr
+			}
+			ded, err = activeDedicatedPlan(ctx, e.Store, brand, accounts, e.now())
 			if err != nil {
 				return res, err
 			}
-			if route.Preset != "" {
-				plan.Preset = route.Preset
-				plan.cta.Platform = route.Platform
+			if ded != nil {
+				pool = rankShotsByTags(pool, ded.Campaign.ShotTags)
+				plan.Preset = ded.Preset
+				offer := strings.TrimSpace(ded.Campaign.OfferURL)
+				if offer != "" {
+					if _, oErr := monetize.OfferURL(offer, ded.Platform, monetize.Slug(ded.Campaign.ClientName), "check"); oErr != nil {
+						offer = ""
+						plan.warning = fmt.Sprintf("кампанія %s: %v", ded.Campaign.ID, oErr)
+					}
+				}
+				plan.cta = db.VideoCTA{
+					Platform: ded.Platform,
+					Campaign: monetize.Slug(ded.Campaign.ClientName),
+					Offer:    offer,
+					Applied:  true,
+					Rotate:   false,
+				}
+				plan.text = strings.TrimSpace(ded.Campaign.CTAText)
+				plan.mode = "bio_link"
+				route = db.GeoRoute{
+					Platform: ded.Platform,
+					Preset:   ded.Preset,
+					Accounts: []string{ded.Channel},
+				}
+			} else {
+				route, err = e.Store.GeoRouteFor(ctx, brand.ID, t.ID, "", e.now())
+				if err != nil {
+					return res, err
+				}
+				if route.Preset != "" {
+					plan.Preset = route.Preset
+					plan.cta.Platform = route.Platform
+				}
 			}
+		}
+		pool, pinned := prepareStoryPool(pool, pins)
+		if !pinned && len(pins) > 0 {
+			res.Warnings = append(res.Warnings, "Закріплений шот недоступний або вичерпав ліміт")
 		}
 		preset := monetize.PresetFor(plan.Preset)
 		if len(pool) < preset.MinShots {
@@ -118,11 +153,17 @@ func (e *Engine) generateStories(ctx context.Context, topicID string, count int,
 		if aErr != nil {
 			return res, aErr
 		}
+		var briefCamp *db.Campaign
+		if ded != nil {
+			briefCamp = &ded.Campaign
+		}
+		briefVars := clientBriefVars(briefCamp)
 		vars := map[string]string{
 			"brand_name": brand.Name, "niche": brand.Niche, "persona_prompt": orDash(brand.PersonaPrompt),
 			"style": styleInstructions(studio, pinned), "angle_rule": memoryInstruction(studio.AngleStrictness),
 			"topic": t.Query, "language": t.Language, "fresh_context": freshContext(pool),
-			"used_angles": storyMemory(angles, feedback), "shots": shotMenu(pool), "min_words": fmt.Sprint(preset.MinWords),
+			"used_angles": storyMemory(angles, feedback), "client_brief": briefVars["client_brief"],
+			"shots": shotMenu(pool), "min_words": fmt.Sprint(preset.MinWords),
 			"max_words": fmt.Sprint(preset.MaxWords), "target_sec": fmt.Sprint(preset.TargetSec), "min_scenes": fmt.Sprint(preset.MinScenes),
 			"max_scenes": fmt.Sprint(min(preset.MaxScenes, len(pool))), "cta_rule": plan.rule(),
 		}
@@ -152,6 +193,11 @@ func (e *Engine) generateStories(ctx context.Context, topicID string, count int,
 			Preset: preset.ID, Route: route, Hold: hold, CTA: plan.cta, ShotIDs: sb.ShotIDs, AngleTitle: sb.AngleTitle, HookSummary: sb.HookSummary}, e.now())
 		if cErr != nil {
 			return res, cErr
+		}
+		if ded != nil {
+			if err := e.Store.SetVariantCampaign(ctx, v.ID, ded.Campaign.ID); err != nil {
+				return res, err
+			}
 		}
 		res.Created = append(res.Created, v.ID)
 	}

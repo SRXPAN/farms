@@ -20,10 +20,11 @@ import (
 
 // BuildResult summarizes a generated static bio page for one brand.
 type BuildResult struct {
-	BrandID     string
-	BrandSlug   string
-	Path        string
-	OffersCount int
+	BrandID       string
+	BrandSlug     string
+	Path          string
+	OffersCount   int
+	ChannelsBuilt int
 }
 
 // Build renders and atomically writes data/bio_pages/<slug>/index.html for one brand.
@@ -74,7 +75,25 @@ func Build(ctx context.Context, store *db.Store, root, brandID string) (BuildRes
 	if err := writeFileAtomic(outPath, buf.Bytes()); err != nil {
 		return BuildResult{}, fmt.Errorf("write bio page %s: %w", outPath, err)
 	}
-	return BuildResult{BrandID: brand.ID, BrandSlug: brand.Slug, Path: outPath, OffersCount: len(views)}, nil
+	channelsBuilt := 0
+	if accounts, err := store.ListAccounts(ctx, brand.ID); err == nil {
+		for _, a := range accounts {
+			if a.AccountStatus != "ACTIVE" || !models.IsValidSafeID(a.ID) {
+				continue
+			}
+			if _, err := BuildChannel(ctx, store, root, a.ID); err != nil {
+				return BuildResult{}, err
+			}
+			channelsBuilt++
+		}
+	}
+	return BuildResult{
+		BrandID:       brand.ID,
+		BrandSlug:     brand.Slug,
+		Path:          outPath,
+		OffersCount:   len(views),
+		ChannelsBuilt: channelsBuilt,
+	}, nil
 }
 
 // BuildAll builds static bio pages for all ACTIVE brands that have active offers or a fallback OfferURL.

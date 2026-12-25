@@ -343,7 +343,17 @@
     const addBtn = FW.btn('+ Додати офер', () => { form.hidden = !form.hidden; if (!form.hidden) titleIn.focus(); }, null, 'small');
     const buildBtn = FW.btn('Оновити Bio', () => FW.send('brands/' + enc(brandId) + '/biopage/build', {},
       r => 'Bio-сторінку оновлено (' + (r?.offers_count ?? 0) + ')'), 'refresh', 'small ghost');
-    return box('stack', list, box('u3-deliv-row', addBtn, buildBtn), form);
+    const accId = ctx.data.account?.id || '';
+    const attrLabels = { tracking_url: 'трекер', variant_id: 'UTM ролика', brand_offer: 'UTM оферу' };
+    const chStatus = el('small', { class: 'sd-bio-status', role: 'status' }, '');
+    const chBuildBtn = accId && FW.btn('BioPage каналу', () => FW.send('channels/' + enc(accId) + '/biopage/build', {},
+      r => {
+        const msg = 'Оферів: ' + (r?.offers_count ?? 0) + ' · ' + (attrLabels[r?.attr_source] || 'UTM');
+        chStatus.textContent = msg;
+        return 'BioPage каналу: ' + msg;
+      }), 'refresh', 'small ghost');
+    return box('stack', list, box('u3-deliv-row', addBtn, buildBtn),
+      chBuildBtn && box('sd-bio-attr', chBuildBtn, chStatus), form);
   }
 
   const testResult = ctx => {
