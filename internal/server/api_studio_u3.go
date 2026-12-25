@@ -4,7 +4,6 @@ import (
 	"encoding/json"
 	"errors"
 	"io"
-	"net"
 	"net/http"
 	"net/url"
 	"os"
@@ -289,43 +288,4 @@ func (s *Server) handleVariantReject(w http.ResponseWriter, r *http.Request) {
 	}
 	s.feed.add("info", "Відео відправлено на переробку: "+r.PathValue("id"))
 	writeJSON(w, http.StatusOK, map[string]string{"status": "QUARANTINE"})
-}
-
-func (s *Server) handleChannelTestProxy(w http.ResponseWriter, r *http.Request) {
-	accounts, err := s.opts.Store.PublisherAccounts(r.Context(), "")
-	if err != nil {
-		writeErr(w, http.StatusInternalServerError, err)
-		return
-	}
-	idx := slices.IndexFunc(accounts, func(a db.PublisherAccount) bool { return a.ID == r.PathValue("id") })
-	if idx < 0 {
-		writeErr(w, http.StatusNotFound, errors.New("канал не знайдено"))
-		return
-	}
-	a := accounts[idx]
-	key := strings.TrimSpace(a.ProxyKey)
-	if key == "" {
-		writeJSON(w, http.StatusOK, map[string]any{"ok": false, "detail": "Проксі не задано для каналу"})
-		return
-	}
-	cfg, _ := s.loadConfig()
-	raw, ok := cfg.LookupSecret(key)
-	if !ok || strings.TrimSpace(raw) == "" {
-		writeJSON(w, http.StatusOK, map[string]any{"ok": false, "detail": "Ключ " + key + " порожній у .env"})
-		return
-	}
-	u, err := url.Parse(strings.TrimSpace(raw))
-	if err != nil || u.Host == "" {
-		writeJSON(w, http.StatusOK, map[string]any{"ok": false, "detail": "Некоректний формат проксі URL"})
-		return
-	}
-	start := time.Now()
-	conn, err := net.DialTimeout("tcp", u.Host, 4*time.Second)
-	ms := time.Since(start).Milliseconds()
-	if err != nil {
-		writeJSON(w, http.StatusOK, map[string]any{"ok": false, "host": u.Hostname(), "detail": "Збій з’єднання з " + u.Hostname()})
-		return
-	}
-	_ = conn.Close()
-	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "host": u.Hostname(), "latency_ms": ms, "detail": "OK · " + u.Hostname()})
 }
