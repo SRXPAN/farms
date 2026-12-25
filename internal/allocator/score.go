@@ -23,7 +23,7 @@ func active(a db.AllocationChannel) bool {
 func (m *sample) include(a db.AllocationChannel) {
 	s := a.Signals
 	m.views += float64(s.Views)
-	m.netMicro += float64(s.TrackerMicro) + float64(s.PlatformMicro) - float64(s.LLMMicro) - float64(s.ProxyMicro)
+	m.netMicro += float64(s.TrackerMicro) + float64(s.PlatformMicro) - float64(s.LLMMicro) - float64(s.ProxyMicro) - float64(s.FixedMicro)
 	m.unknown = m.unknown || s.UnknownCosts
 	m.lag = m.lag || s.TrackerIncomplete
 	m.cohort = append(m.cohort, s.Views72...)

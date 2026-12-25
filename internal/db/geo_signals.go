@@ -18,6 +18,7 @@ type AllocationSignals struct {
 	PlatformMicro     int64   `json:"platform_micro"`
 	LLMMicro          int64   `json:"llm_micro"`
 	ProxyMicro        int64   `json:"proxy_micro"`
+	FixedMicro        int64   `json:"fixed_micro"` // monthly fixed costs of the channel (account_rates.fixed_cents)
 	UnknownCosts      bool    `json:"unknown_costs"`
 	TrackerIncomplete bool    `json:"tracker_incomplete"`
 }
@@ -160,7 +161,8 @@ func addCohorts(ctx context.Context, q sqlQueryer, index map[string]*AllocationS
 func addGeoBookings(ctx context.Context, q sqlQueryer, index map[string]*AllocationSignals, month string, overlap, total time.Duration) error {
 	rows, err := q.QueryContext(ctx, `SELECT a.id,(a.proxy_env_key<>'' OR a.proxy_id IS NOT NULL),
  (SELECT sum(cents) FROM platform_revenue r WHERE r.account_id=a.id AND r.month=?1),
- (SELECT proxy_cents FROM account_rates r WHERE r.account_id=a.id AND r.month<=?1 ORDER BY month DESC LIMIT 1)
+ (SELECT proxy_cents FROM account_rates r WHERE r.account_id=a.id AND r.month<=?1 ORDER BY month DESC LIMIT 1),
+ (SELECT fixed_cents FROM account_rates r WHERE r.account_id=a.id AND r.month<=?1 ORDER BY month DESC LIMIT 1)
  FROM platform_accounts a WHERE region_code IS NOT NULL`, month)
 	if err != nil {
 		return err
@@ -168,9 +170,9 @@ func addGeoBookings(ctx context.Context, q sqlQueryer, index map[string]*Allocat
 	defer rows.Close()
 	for rows.Next() {
 		var id string
-		var revenue, proxy *int64
+		var revenue, proxy, fixed *int64
 		var usesProxy bool
-		if err := rows.Scan(&id, &usesProxy, &revenue, &proxy); err != nil {
+		if err := rows.Scan(&id, &usesProxy, &revenue, &proxy, &fixed); err != nil {
 			return err
 		}
 		m := index[id]
@@ -182,6 +184,7 @@ func addGeoBookings(ctx context.Context, q sqlQueryer, index map[string]*Allocat
 		}
 		m.PlatformMicro += monthlyShare(revenue, overlap, total)
 		m.ProxyMicro += monthlyShare(proxy, overlap, total)
+		m.FixedMicro += monthlyShare(fixed, overlap, total)
 	}
 	return rows.Err()
 }
