@@ -18,7 +18,7 @@ from uuid import uuid4
 
 from ass_builder import HOOK_DURATION_MS, build_ass
 from overlays import apply_cover_sticker, prepare_overlay
-from smart_crop import detect_focus_x
+from smart_crop import PATH_POINTS, detect_focus_path
 
 LOUDNORM = "loudnorm=I=-14:TP=-1.0:LRA=11"
 
@@ -43,9 +43,25 @@ def motion_index(i: int, motion: str) -> int:
     return i % 4
 
 
-def scene_filter(i: int, frames: int, focus_x: float = 0.5, motion: str = "mix") -> str:
-    """One frame in, one out. Smoothstep movement eases in/out around subject focus_x."""
-    fx = min(0.85, max(0.15, float(focus_x)))
+def focus_expr(focus: Any, frames: int) -> str:
+    """Horizontal subject center as an FFmpeg expression of the frame number n: a constant for a
+    still subject, otherwise a piecewise-linear path through PATH_POINTS (the crop follows it)."""
+    points = [focus] if isinstance(focus, (int, float)) else list(focus or [0.5])
+    xs = [min(0.85, max(0.15, float(x))) for x in points]
+    if len(xs) != len(PATH_POINTS):
+        return f"{xs[len(xs) // 2]:.3f}"
+    p = f"(n/{max(1, frames - 1)})"
+    expr = f"{xs[-1]:.3f}"
+    for k in range(len(xs) - 2, -1, -1):
+        a, b = PATH_POINTS[k], PATH_POINTS[k + 1]
+        seg = f"{xs[k]:.3f}+({xs[k + 1]:.3f}-{xs[k]:.3f})*({p}-{a})/{b - a:.3f}"
+        expr = f"if(lt({p},{b}),{seg},{expr})"
+    return f"if(lt({p},{PATH_POINTS[0]}),{xs[0]:.3f},{expr})"
+
+
+def scene_filter(i: int, frames: int, focus_x: Any = 0.5, motion: str = "mix") -> str:
+    """One frame in, one out. Smoothstep movement eases in/out around the subject's focus path."""
+    fx = focus_expr(focus_x, frames)
     progress = f"(on/{max(1, frames - 1)})"
     ease = f"({progress}*{progress}*(3-2*{progress}))"
     modes = [
@@ -56,7 +72,7 @@ def scene_filter(i: int, frames: int, focus_x: float = 0.5, motion: str = "mix")
     ]
     zoom, x, y = modes[motion_index(i, motion)]
     return (f"[{i}:v]fps=30,trim=end_frame={frames},setpts=PTS-STARTPTS,"
-            f"crop=w='min(iw,ih*9/16)':h='min(ih,iw*16/9)':x='max(0,min(iw-ow,iw*{fx:.3f}-ow/2))',"
+            f"crop=w='min(iw,ih*9/16)':h='min(ih,iw*16/9)':x='max(0,min(iw-ow,iw*({fx})-ow/2))',"
             "scale=2160:3840,setsar=1,format=yuv420p,"
             f"zoompan=z='{zoom}':x='(iw-iw/zoom)*{x}':y='(ih-ih/zoom)*{y}':d=1:s=1080x1920:fps=30[v{i}]")
 
@@ -125,7 +141,7 @@ def _music_volume(p: dict[str, Any]) -> float:
 
 def build_command(scenes: list[dict[str, Any]], audio: str, music: str | None, rel_ass: str,
                   enc: str, out: Path, sfx: str | None = None, meme: str | None = None,
-                  focus_xs: list[float] | None = None, has_hook: bool = False,
+                  focus_xs: list[Any] | None = None, has_hook: bool = False,
                   overlay: str | Path | None = None, music_volume: float = 0.22,
                   ducking: bool = True, placed: dict[str, list[int]] | None = None,
                   motion: str = "mix", duck_db: Any = None, sfx_pct: Any = None,
@@ -255,8 +271,9 @@ def _montage(req: Any, workdir: Path, project_root: Path, encoders: list[str], h
     h.emit_step(req, "RUNNING", 30, f"монтаж {len(scenes)} сцен під голос + караоке-субтитри")
     part = workdir / "video.part.mp4"
     used, last_err = "", ""
-    focus_xs = [
-        detect_focus_x(Path(str(s["shot_path"])), project_root=project_root) for s in scenes
+    focus_xs: list[Any] = [
+        detect_focus_path(Path(str(s["shot_path"])), used_frames=int(s.get("frames") or 0) or None,
+                          project_root=project_root) for s in scenes
     ] if p.get("smart_crop", True) else [0.5] * len(scenes)
     overlay_png: Path | None = None
     with tempfile.TemporaryDirectory(dir=workdir) as stage:
