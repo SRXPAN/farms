@@ -11,7 +11,22 @@ import shots
 
 Box = list[int]  # [left, top, right, bottom] in thousandths of the source frame
 SIZE = (384, 224)
+SENSITIVE_SIZE = (640, 384)
 LIMIT = 12
+
+
+def _letterbox(img: Any, target_w: int, target_h: int) -> tuple[Any, float, int, int]:
+    import cv2 as cv
+    import numpy as np
+
+    h, w = img.shape[:2]
+    scale = min(target_w / max(1, w), target_h / max(1, h))
+    nw, nh = max(1, round(w * scale)), max(1, round(h * scale))
+    resized = cv.resize(img, (nw, nh))
+    canvas = np.zeros((target_h, target_w, 3), dtype=img.dtype)
+    dx, dy = (target_w - nw) // 2, (target_h - nh) // 2
+    canvas[dy:dy + nh, dx:dx + nw] = resized
+    return canvas, scale, dx, dy
 
 
 def summarize(views: list[list[Box]], middle: list[Box]) -> dict[str, Any]:
@@ -60,6 +75,18 @@ class Detector:
         det.setInputScale(1.0 / 255.0 / np.array([0.229, 0.224, 0.225]))
         self.model = det
 
+        net_hi = cv.dnn.readNetFromONNX(np.frombuffer(blob, np.uint8))
+        det_hi = cv.dnn_TextDetectionModel_DB(net_hi)
+        det_hi.setPreferableBackend(cv.dnn.DNN_BACKEND_OPENCV)
+        det_hi.setBinaryThreshold(0.22)
+        det_hi.setPolygonThreshold(0.38)
+        det_hi.setUnclipRatio(2.2)
+        det_hi.setMaxCandidates(200)
+        det_hi.setInputSize(SENSITIVE_SIZE)
+        det_hi.setInputMean((123.675, 116.28, 103.53))
+        det_hi.setInputScale(1.0 / 255.0 / np.array([0.229, 0.224, 0.225]))
+        self.sensitive_model = det_hi
+
     def detect(self, path: Path) -> list[Box]:
         import cv2 as cv
         import numpy as np
@@ -74,6 +101,21 @@ class Detector:
         for region in regions[:LIMIT]:
             points = np.clip(np.rint(np.asarray(region).reshape(-1, 2) * 1000 / SIZE), 0, 1000).astype(int)
             rect = points.min(axis=0).tolist() + points.max(axis=0).tolist()
+            if rect[0] < rect[2] and rect[1] < rect[3]:
+                out.append(rect)
+        if out:
+            return out
+
+        # Second pass preserves aspect ratio and lowers DB threshold to catch large centered titles.
+        ih, iw = img.shape[:2]
+        padded, scale, dx, dy = _letterbox(img, SENSITIVE_SIZE[0], SENSITIVE_SIZE[1])
+        regions_hi, _ = self.sensitive_model.detect(padded)
+        for region in regions_hi[:LIMIT]:
+            pts = np.asarray(region, dtype=float).reshape(-1, 2)
+            pts[:, 0] = np.clip((pts[:, 0] - dx) / max(1e-6, iw * scale) * 1000.0, 0.0, 1000.0)
+            pts[:, 1] = np.clip((pts[:, 1] - dy) / max(1e-6, ih * scale) * 1000.0, 0.0, 1000.0)
+            ip = np.rint(pts).astype(int)
+            rect = ip.min(axis=0).tolist() + ip.max(axis=0).tolist()
             if rect[0] < rect[2] and rect[1] < rect[3]:
                 out.append(rect)
         return out

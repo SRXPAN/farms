@@ -10,43 +10,92 @@
   const verdict = status => ({ PASSED, FAILED })[status] || ['Не перевірено', ''];
   const num = (v, digits = 1) => Number(v).toLocaleString('uk-UA', { minimumFractionDigits: digits, maximumFractionDigits: digits }).replace('-', '−');
   const known = v => v != null && Number.isFinite(v);
-  // Check lines with short Ukrainian names: stored reports use `name`, node tests use `label`.
   const named = list => (list || []).map(c => ({
-    label: NAMES[c.name || c.label] || c.label || FW.human(c.name), ok: c.ok,
-    detail: c.detail
+    label: NAMES[c.name || c.label] || c.label || FW.human(c.name), ok: c.ok, detail: c.detail
   }));
 
+  const THRESHOLDS = [
+    ['qc_black_start_sec', 'Чорний старт', 0.1, 2.0, 0.05, v => num(v, 2) + ' с'],
+    ['qc_freeze_sec', 'Поріг фризів', 0.5, 3.0, 0.1, v => num(v, 1) + ' с'],
+    ['qc_lufs_min', 'LUFS мін', -36, -12, 0.5, v => num(v, 1)],
+    ['qc_lufs_max', 'LUFS макс', -18, -3, 0.5, v => num(v, 1)],
+    ['qc_av_sync_ms', 'A/V синхрон', 40, 400, 5, v => Math.round(v) + ' мс'],
+    ['qc_dur_min_sec', 'Тривалість мін', 5, 60, 1, v => Math.round(v) + ' с'],
+    ['qc_dur_max_sec', 'Тривалість макс', 20, 180, 1, v => Math.round(v) + ' с']
+  ];
+  const THRESHOLD_KEYS = THRESHOLDS.map(([k]) => k);
   const u3 = { brand: '', base: null, draft: null, loading: false, saving: false, err: '' };
+  const isU3Dirty = () => Boolean(u3.base && u3.draft && THRESHOLD_KEYS.some(k => Math.abs(Number(u3.draft[k]) - Number(u3.base[k])) > 1e-6));
+  const thresholdError = () => !u3.draft ? ''
+    : Number(u3.draft.qc_lufs_max) <= Number(u3.draft.qc_lufs_min) ? 'LUFS макс має бути > мін'
+      : Number(u3.draft.qc_dur_max_sec) <= Number(u3.draft.qc_dur_min_sec) ? 'Тривалість макс має бути > мін' : '';
 
   async function actVariant(ctx, id, action, body, msg) {
     await FW.send(`variants/${encodeURIComponent(id)}/${action}`, body, msg);
+    FW.refresh?.().catch(() => {});
     await ctx.reload();
   }
 
+  async function checkVideo(ctx, variantId) {
+    const targetId = variantId || ctx.data.selected?.variant_id || (ctx.data.items || [])[0]?.variant_id || '';
+    const ticket = ctx.version;
+    const res = await FW.send('studio/qc-check', { variant_id: targetId, brand_id: ctx.node.brand_id }, 'Новий замір QC');
+    if (!ctx.panel.dialog.open || ticket !== ctx.version) return;
+    if (res.variant_id !== ctx.data.selected?.variant_id) {
+      await ctx.reload({ variant: res.variant_id });
+    }
+    ctx.test = { data: res, ok: res.report.checks.every(c => c.ok), checks: res.report.checks };
+    ctx.redraw('output');
+  }
+
   function queueActions(ctx, item) {
-    if (item.status !== 'REVIEW_BUFFER' && item.status !== 'READY') return null;
+    if (item.status !== 'REVIEW_BUFFER') return null;
     const mk = (label, action, body, msg, cls = '') =>
       FW.btn(label, () => actVariant(ctx, item.variant_id, action, body, msg), null, ('small ' + cls).trim());
-    return box('u3-q-actions',
-      item.status === 'REVIEW_BUFFER' && item.qc_status === 'PASSED' && mk('Схвалити', 'approve', {}, 'Відео схвалено', 'primary'),
-      item.status === 'REVIEW_BUFFER' && item.qc_status === 'FAILED' && mk('Примусово', 'approve', { force: true }, 'Схвалено примусово'),
-      mk('На переробку', 'reject', {}, 'Відправлено на переробку', 'danger'));
+    if (item.qc_status === 'PASSED') return box('u3-q-actions', mk('Схвалити', 'approve', {}, 'Відео схвалено', 'primary'), mk('На переробку', 'reject', {}, 'Відправлено на переробку', 'danger'));
+    if (item.qc_status === 'FAILED') return box('u3-q-actions', mk('Примусово', 'approve', { force: true }, 'Схвалено примусово'), mk('На переробку', 'reject', {}, 'Відправлено на переробку', 'danger'));
+    return box('u3-q-actions', FW.btn('Перевірити знову', () => checkVideo(ctx, item.variant_id), 'refresh', 'small'));
+  }
+
+  function summaryCard(ctx, items) {
+    const checked = items.filter(i => i.qc_status === 'PASSED' || i.qc_status === 'FAILED').length;
+    const good = items.filter(i => i.qc_status === 'PASSED').length, bad = items.filter(i => i.qc_status === 'FAILED').length;
+    const byId = new Map((FW.data.variants || []).map(v => [v.id, v])), sel = ctx.data.selected, counts = new Map();
+    for (const item of items) {
+      if (item.qc_status !== 'FAILED') continue;
+      const rep = (item.variant_id === sel?.variant_id ? sel.report : null) || FW.json(byId.get(item.variant_id)?.qc_report, {}) || {};
+      const failedChecks = (rep.checks || []).filter(c => c.ok === false);
+      const list = failedChecks.length ? failedChecks.map(c => NAMES[c.name] || FW.human(c.name) || 'Помилка') : (rep.reasons || []).map(r => FW.human(r));
+      for (const reason of list) if (reason) counts.set(reason, (counts.get(reason) || 0) + 1);
+    }
+    const top = [...counts.entries()].sort((a, b) => b[1] - a[1]).slice(0, 4);
+    return K.group('Історія й причини', box('u3-qc-summary',
+      K.stats(K.stat('Перевірено', checked), K.stat('Придатне', good, good ? 'ok' : ''), K.stat('Брак', bad, bad ? 'bad' : '')),
+      top.length ? el('ul', { class: 'u3-qc-reasons' }, top.map(([reason, n]) =>
+        el('li', {}, el('span', { class: 'ellipsis', title: reason }, reason), el('b', {}, '×' + n))))
+        : K.note('Збоїв якості не виявлено', good ? 'ok' : '')));
   }
 
   function input(ctx) {
     const items = ctx.data.items || [];
     if (!items.length) return K.empty('Ще немає перевірок');
     const current = ctx.data.selected?.variant_id;
-    return K.group('Останні відео', el('ul', { class: 'sm-qlist' }, items.map(item => {
-      const [label, tone] = verdict(item.qc_status);
-      const v = (FW.data.variants || []).find(x => x.id === item.variant_id);
-      const name = v && FW.videoName ? FW.videoName(v) : 'Відео';
-      return el('li', {}, el('button', { type: 'button', class: 'sm-qitem', 'aria-current': item.variant_id === current ? 'true' : null, title: name,
-        onclick: () => pick(ctx, item.variant_id) },
-      box('sm-mini', item.cover ? el('img', { src: item.cover, alt: '', loading: 'lazy', decoding: 'async' }) : icon('film', 16)),
-      box('sm-qtext', el('span', { class: 'ellipsis' }, name), box('sm-qmeta', FW.pill(label, tone), el('small', {}, FW.when(item.updated_at))))),
-      queueActions(ctx, item));
-    })));
+    const byId = new Map((FW.data.variants || []).map(v => [v.id, v]));
+    return [
+      summaryCard(ctx, items),
+      K.group('Останні відео', el('ul', { class: 'sm-qlist' }, items.map(item => {
+        const [label, tone] = verdict(item.qc_status);
+        const v = byId.get(item.variant_id);
+        const name = v && FW.videoName ? FW.videoName(v) : 'Відео';
+        const stateText = item.status !== 'REVIEW_BUFFER' ? FW.label(item.status, '') : '';
+        const metaText = [stateText, FW.when(item.updated_at)].filter(Boolean).join(' · ');
+        return el('li', {}, el('button', { type: 'button', class: 'sm-qitem', 'aria-current': item.variant_id === current ? 'true' : null, title: name,
+          onclick: () => pick(ctx, item.variant_id) },
+        box('sm-mini', item.cover ? el('img', { src: item.cover, alt: '', loading: 'lazy', decoding: 'async' }) : icon('film', 16)),
+        box('sm-qtext', el('span', { class: 'ellipsis' }, name), box('sm-qmeta', FW.pill(label, tone), el('small', { class: 'ellipsis' }, metaText)))),
+        queueActions(ctx, item));
+      })))
+    ];
   }
 
   // Another video keeps an unsaved approval rule on screen.
@@ -74,6 +123,7 @@
       u3.base = { ...res };
       u3.draft = { ...res };
       u3.loading = false;
+      ctx.markExtraDirty?.(false);
       ctx.redraw('settings');
       ctx.redraw('output');
     } catch (err) {
@@ -85,7 +135,9 @@
   }
 
   async function saveU3(ctx, brandId) {
-    if (!u3.base || !u3.draft || u3.saving) return;
+    if (!u3.base || !u3.draft || u3.saving || !isU3Dirty()) return;
+    const errText = thresholdError();
+    if (errText) throw Error(errText);
     const d = u3.draft;
     const merged = {
       ...u3.base,
@@ -97,46 +149,47 @@
       qc_dur_min_sec: Math.round(Number(d.qc_dur_min_sec)),
       qc_dur_max_sec: Math.round(Number(d.qc_dur_max_sec))
     };
-    if (merged.qc_lufs_max <= merged.qc_lufs_min) { FW.toast('LUFS макс має бути > мін', 'bad'); return; }
-    if (merged.qc_dur_max_sec <= merged.qc_dur_min_sec) { FW.toast('Тривалість макс має бути > мін', 'bad'); return; }
     u3.saving = true;
-    ctx.redraw('settings');
     try {
-      const saved = await FW.send('studio/u3', { brand_id: brandId, settings: merged }, 'Пороги QC збережено', 'PUT');
+      const saved = await FW.send('studio/u3', { brand_id: brandId, settings: merged }, null, 'PUT');
       if (u3.brand !== brandId) return;
       ctx.test = null;
       u3.base = { ...merged, ...(saved || {}) };
       u3.draft = { ...u3.base };
-    } catch (err) {
-      FW.toast(FW.errorText(err), 'bad');
     } finally {
       u3.saving = false;
-      if (ctx.panel.dialog.open) { ctx.redraw('settings'); ctx.redraw('output'); }
-      else Object.assign(u3, { brand: '', base: null, draft: null, loading: false, err: '' });
     }
   }
-
-  const THRESHOLDS = [
-    ['qc_black_start_sec', 'Чорний старт', 0.1, 2.0, 0.05, v => num(v, 2) + ' с'],
-    ['qc_freeze_sec', 'Поріг фризів', 0.5, 3.0, 0.1, v => num(v, 1) + ' с'],
-    ['qc_lufs_min', 'LUFS мін', -36, -12, 0.5, v => num(v, 1)],
-    ['qc_lufs_max', 'LUFS макс', -18, -3, 0.5, v => num(v, 1)],
-    ['qc_av_sync_ms', 'A/V синхрон', 40, 400, 5, v => Math.round(v) + ' мс'],
-    ['qc_dur_min_sec', 'Тривалість мін', 5, 60, 1, v => Math.round(v) + ' с'],
-    ['qc_dur_max_sec', 'Тривалість макс', 20, 180, 1, v => Math.round(v) + ' с']
-  ];
 
   function thresholdGroup(ctx) {
     const brandId = ctx.node?.brand_id || '';
     if (!brandId) return null;
+    if (!ctx._u3Save) {
+      ctx._u3Save = () => saveU3(ctx, ctx.node?.brand_id || '');
+      ctx._u3Reset = () => {
+        if (u3.base) u3.draft = { ...u3.base };
+      };
+    }
+    ctx.onExtraSave?.(ctx._u3Save);
+    ctx.onExtraReset?.(ctx._u3Reset);
     if (u3.brand !== brandId && !u3.saving) loadU3(ctx, brandId);
     if (u3.loading) return K.group('Пороги QC', K.note('Завантаження…'));
     if (u3.err) return K.group('Пороги QC', K.note(u3.err, 'bad'), FW.btn('Спробувати знову', () => loadU3(ctx, brandId), 'refresh', 'small'));
     if (!u3.draft) return null;
+    const errNote = K.note('', 'bad');
+    const syncErr = () => {
+      const msg = thresholdError();
+      errNote.textContent = msg;
+      errNote.hidden = !msg;
+    };
+    syncErr();
     const sliders = THRESHOLDS.map(([key, label, min, max, step, format]) =>
-      K.slider({ label, value: u3.draft[key], min, max, step, format, disabled: u3.saving, onInput: v => { u3.draft[key] = v; } }));
-    const saveBtn = FW.btn(u3.saving ? 'Збереження…' : 'Зберегти пороги QC', () => saveU3(ctx, brandId), 'check', 'primary small', { disabled: u3.saving });
-    return K.group('Пороги QC', ...sliders, saveBtn);
+      K.slider({ label, value: u3.draft[key], min, max, step, format, disabled: u3.saving, onInput: v => {
+        u3.draft[key] = v;
+        syncErr();
+        ctx.markExtraDirty?.(isU3Dirty());
+      } }));
+    return K.group('Пороги QC', ...sliders, errNote);
   }
 
   // Keep the control (and any pending request) when threshold sliders redraw.
@@ -185,14 +238,12 @@
     thresholdGroup(ctx)];
   }
 
-  // K.meter with ticks at their true positions.
   const meter = (opts, marks) => {
     const node = K.meter(opts);
     node.append(FW.studioMedia.ticks(marks, opts.min, opts.max));
     return node;
   };
 
-  // An A/V gap against its limit: the bar is full at twice the limit, the tick marks the limit.
   const gap = (label, ms, limit) => {
     const fill = el('i');
     if (known(ms)) fill.style.width = Math.min(100, Math.abs(ms) / (limit * 2) * 100) + '%';
@@ -216,15 +267,6 @@
     [[lo, lo + ' с'], [hi, hi + ' с']]);
     node.title = report.limits;
     return node;
-  }
-
-  async function checkLatest(ctx, sel) {
-    const variant_id = sel?.variant_id || (ctx.data.items || [])[0]?.variant_id || '';
-    const ticket = ctx.version;
-    const res = await FW.send('studio/qc-check', { variant_id, brand_id: ctx.node.brand_id }, 'Новий замір QC');
-    if (!ctx.panel.dialog.open || ticket !== ctx.version || res.variant_id !== sel?.variant_id) return;
-    ctx.test = { data: res, ok: res.report.checks.every(c => c.ok), checks: res.report.checks };
-    ctx.redraw('output');
   }
 
   function trafficLights(m, audio, av, check, syncLimit, blackLimit) {
@@ -251,17 +293,33 @@
     }));
   }
 
+  function verdictActions(ctx, sel, failedList, reasonsList) {
+    const canApprove = sel.status === 'REVIEW_BUFFER' && Boolean(sel.video) && (sel.qc_status === 'PASSED' || sel.qc_status === 'FAILED');
+    const canReject = sel.status === 'REVIEW_BUFFER' || sel.status === 'READY';
+    const approveBtn = FW.btn('Схвалити в публікацію', async () => {
+      const force = sel.qc_status === 'FAILED';
+      if (force) {
+        const details = (failedList.length ? failedList.map(c => NAMES[c.name] || FW.human(c.name))
+          : (reasonsList || []).map(r => r.label)).filter(Boolean).join(' · ');
+        if (!await FW.confirm('Схвалити брак?', details, 'Схвалити', true)) return;
+      }
+      await actVariant(ctx, sel.variant_id, 'approve', force ? { force: true } : {}, 'Відео схвалено в публікацію');
+    }, 'check', 'primary', { disabled: !canApprove, title: canApprove ? 'Перевести відео в чергу публікації' : 'Доступно для перевіреного відео на перевірці' });
+    const rejectBtn = FW.btn('Перезібрати відео', () => actVariant(ctx, sel.variant_id, 'reject', {}, 'Відправлено на переробку'),
+      'refresh', 'danger', { disabled: !canReject, title: canReject ? 'Відхилити поточний варіант на перезбірку' : 'Доступно лише до планування публікації' });
+    return box('u3-qc-verdict-actions', approveBtn, rejectBtn, !canApprove && !canReject ? K.note(FW.label(sel.status, '')) : null);
+  }
+
   function output(ctx) {
     const sel = ctx.data.selected;
     const t = ctx.test && !ctx.test.running ? ctx.test : null;
     const result = K.testResult({ test: t ? { ...t, checks: named(t.checks) } : ctx.test });
-    const recheckBtn = FW.btn('Перевірити останнє відео', () => checkLatest(ctx, sel), 'refresh', 'small');
     if (!sel) return [result, K.empty('Немає відео', FW.btn('До монтажу', () => FW.openNodeStudio({ type: 'render', brand: ctx.node.brand_id }), 'film'))];
+    const recheckBtn = FW.btn('Перевірити останнє відео', () => checkVideo(ctx, sel.variant_id), 'refresh', 'small');
     const fresh = t?.data?.report && t.data.variant_id === sel.variant_id ? t.data.report : null;
     const other = t?.data?.variant_id && t.data.variant_id !== sel.variant_id
       && box('sm-other', K.note('Тест іншого відео'), FW.btn('Показати', () => pick(ctx, t.data.variant_id), null, 'small'));
     const report = fresh || sel.report || {};
-    // An unreadable file can return a struct of zeroes before the picture and sound probes ran.
     const m = report.measure?.width === 0 && !report.measure?.video_sec ? null : report.measure;
     const audio = m?.has_audio === false ? null : m;
     const av = audio?.audio_sec === 0 || audio?.video_sec === 0 ? null : audio;
@@ -275,7 +333,6 @@
 
     const head = box('sm-qc-head', FW.pill(label, tone), fresh ? FW.pill('Перевірено зараз', 'blue') : el('small', {}, FW.when(report.checked_at)),
       fresh && el('small', {}, 'Без зміни черги'));
-
     const black = m?.opening_black_sec;
     const blackOk = check('opening')?.ok ?? (known(black) ? black < blackLimit : null);
     const frame = box('sm-cover', sel.first_frame
@@ -309,8 +366,10 @@
         pill('Чорний екран ' + (known(blackSec) ? num(blackSec, 2) + ' с' : '—'), pictureOk, check('picture')?.detail)),
       duration(report),
       m ? (failed.length > 0 || reasons?.length > 0) && K.group('Причини', K.checks(failed.length ? named(failed) : reasons))
-        : checks.length > 0 && K.group('Перевірки', K.checks(named(checks))))];
+        : checks.length > 0 && K.group('Перевірки', K.checks(named(checks))),
+      verdictActions(ctx, sel, failed, reasons))];
   }
 
-  FW.registerNodeStudio('qc', { title: 'Контроль якості', icon: 'quality', input, settings, output, update: () => {} });
+  FW.registerNodeStudio('qc', { title: 'Контроль якості', icon: 'quality', input, settings, output, update: () => {},
+    valid: () => !thresholdError() });
 })();

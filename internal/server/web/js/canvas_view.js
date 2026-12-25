@@ -31,6 +31,7 @@
 
   function wireState(edge) {
     if (graph.active.get(edge.to)?.from.includes(edge.from)) return 'flow';
+    if (FW.isNodeTriggering?.(edge.from) && edge.kind !== 'ghost') return 'flow';
     const from = graph.nodes.find(n => n.id === edge.from), to = graph.nodes.find(n => n.id === edge.to);
     const bad = node => node.trouble?.tone === 'bad';
     if (edge.kind) return 'idle';
@@ -290,6 +291,7 @@
   FW.on('event', soon);
   FW.on('run', run => { soon(); if (run.running) setTimeout(() => refresh().catch(() => {}), 900); });
   FW.on('health', soon);
+  FW.on('trigger', repaintWires);
   let beats = 0;
   FW.on('tick', () => {
     const busy = FW.run?.running || D.autopilot?.running || graph?.active.size;

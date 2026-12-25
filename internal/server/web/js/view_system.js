@@ -151,15 +151,32 @@
   const hints = name => (D.doctor?.env_hints?.[name] || []).filter(key => /^[A-Z][A-Z0-9_]*$/.test(key));
   const result = c => c.status === 'SKIP' && c.required ? 'Пропущено' : STATUS[c.status][0];
 
-  async function recheck(name) {
-    const { check } = await get('doctor?check=' + encodeURIComponent(name));
+  function applyCheck(check) {
     const doctor = D.doctor;
-    if (check?.name !== name || !doctor.checks.some(c => c.name === name)) throw Error('Оновіть діагностику');
-    const checks = doctor.checks.map(c => c.name === name ? check : c);
-    const tts = doctor.tts?.map(row => row.kokoro?.name === name ? { ...row, kokoro: check } : row);
+    if (!check?.name || !doctor?.checks?.some(c => c.name === check.name)) return check;
+    const checks = doctor.checks.map(c => c.name === check.name ? check : c);
+    const tts = doctor.tts?.map(row => row.kokoro?.name === check.name ? { ...row, kokoro: check } : row);
     D.doctor = { ...doctor, checks, tts, has_failures: checks.some(c => c.status === 'FAIL') };
     FW.emit('health');
     return check;
+  }
+
+  async function recheck(name) {
+    const { check } = await get('doctor?check=' + encodeURIComponent(name));
+    if (check?.name !== name || !D.doctor?.checks?.some(c => c.name === name)) throw Error('Оновіть діагностику');
+    return applyCheck(check);
+  }
+
+  function openConfig(c) {
+    FW.integrationsForm.open({
+      checkName: c.name,
+      title: 'Налаштувати · ' + checkLabel(c.name),
+      subtitle: c.detail ? FW.human(String(c.detail)) : '',
+      onSaved: res => {
+        if (res?.result?.name === c.name) applyCheck(res.result);
+        else recheck(c.name).catch(() => {});
+      }
+    });
   }
 
   function details(c) {
@@ -175,24 +192,42 @@
     panel.body.append(summary);
     const keys = hints(c.name);
     if (!keys.length) return;
-    panel.body.append(FW.section('Параметри .env', keys.map(key =>
-      btn(key, () => FW.copy(key), 'copy', 'env-key', { title: 'Скопіювати назву' }))),
-      small('Збережіть зміни в .env і перевірте модуль ще раз.'));
-    panel.cleanup(() => document.querySelector('#view-system [data-check="' + CSS.escape(c.name) + '"]')?.focus({ preventScroll: true }));
-    panel.foot.append(btn('Перевірити модуль', async () => {
-      const check = await recheck(c.name);
-      describe(check);
-      FW.toast(checkLabel(c.name) + ' · ' + result(check), FW.tone(check.status) || 'warn');
-    }, 'refresh', 'primary module-recheck'));
+    const formHost = box('int-inline-host');
+    panel.body.append(FW.section('Налаштувати', formHost));
+    panel.cleanup(() => {
+      const target = document.querySelector('#view-system [data-check="' + CSS.escape(c.name) + '"]');
+      (target?.matches('button') ? target : target?.querySelector('button'))?.focus({ preventScroll: true });
+    });
+    FW.integrationsForm.mount({
+      checkName: c.name,
+      title: checkLabel(c.name),
+      bodyHost: formHost,
+      footHost: panel.foot,
+      cancelLabel: 'Закрити',
+      showStatus: false,
+      panel,
+      onSaved: async res => {
+        const check = res?.result?.name === c.name ? applyCheck(res.result) : await recheck(c.name);
+        describe(check);
+      }
+    });
   }
 
   function checkButton(c, voice = false) {
     const label = checkLabel(c.name), hint = label + ' · ' + result(c);
-    const attrs = { type: 'button', class: (voice ? 'voice-check ' : 'check-row ') + FW.tone(c.status), 'data-check': c.name,
-      'data-status': c.status, title: hint, 'aria-label': hint, 'aria-haspopup': 'dialog', onclick: () => details(c) };
     const mark = el('span', { class: 'check-mark' }, FW.icon(STATUS[c.status][1], 14));
-    return voice ? el('button', attrs, mark) : el('button', attrs, mark, el('span', {}, label),
-      c.status !== 'OK' && hints(c.name).length > 0 ? small('.env') : FW.icon('right', 14));
+    if (voice) {
+      return el('button', { type: 'button', class: 'voice-check ' + FW.tone(c.status), 'data-check': c.name,
+        'data-status': c.status, title: hint, 'aria-label': hint, 'aria-haspopup': 'dialog', onclick: () => details(c) }, mark);
+    }
+    const configurable = hints(c.name).length > 0;
+    const main = el('button', { type: 'button', class: 'check-main', 'aria-label': hint, 'aria-haspopup': 'dialog',
+      onclick: () => details(c) }, mark, el('span', {}, label), !configurable && FW.icon('right', 14));
+    const envBtn = configurable && el('button', { type: 'button', class: 'btn small ghost check-env',
+      title: 'Налаштувати', 'aria-label': 'Налаштувати · ' + label, 'aria-haspopup': 'dialog',
+      onclick: () => openConfig(c) }, '.env');
+    return el('div', { class: 'check-row ' + FW.tone(c.status), 'data-check': c.name, 'data-status': c.status, title: hint },
+      main, envBtn);
   }
 
   function voiceMatrix() {

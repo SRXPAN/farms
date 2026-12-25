@@ -92,6 +92,7 @@ func (s *Server) routes() error {
 	s.mux.HandleFunc("GET /api/info", s.handleInfo)
 	s.healthRoutes()
 	s.mux.HandleFunc("GET /api/doctor", s.handleDoctor)
+	s.integrationRoutes()
 	s.mux.HandleFunc("POST /api/llm/test", s.handleLLMTest)
 
 	s.mux.HandleFunc("GET /api/brands", s.handleBrands)

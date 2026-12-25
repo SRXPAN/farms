@@ -2,6 +2,8 @@
 // Living workstation cards on the canvas: header strip with Run action + dedicated telemetry body.
 (() => {
   const { el, box, icon, svg } = FW;
+  const busyNodes = new Set();
+  FW.isNodeTriggering = id => busyNodes.has(id);
 
   // The battery fills the phone itself: the charge is readable without reading.
   function phoneGlyph(node) {
@@ -96,8 +98,16 @@
     }
     if (p.kind === 'import') {
       const queueLabel = p.pending ? p.pending + ' черга' : p.total + ' всього';
+      const sourcesChip = el('button', {
+        type: 'button',
+        class: 'btn small node-studio-chip',
+        title: 'Відкрити студію «Джерела»',
+        onclick: e => { e.stopPropagation(); FW.openNodeStudio(node); }
+      }, icon('rss', 12), el('span', { class: 'ellipsis' }, 'Стрічки · Імпорт'));
+      sourcesChip.dataset.ui = '';
+      sourcesChip.addEventListener('pointerdown', e => e.stopPropagation());
       return box('node-body', box('node-stack',
-        el('div', { class: 'node-quote ellipsis' }, p.snippet || 'Немає джерел у черзі'),
+        sourcesChip,
         ratioBar(p.done, 0, p.pending + p.active, [queueLabel, p.done ? p.done + ' готово' : ''])));
     }
     if (p.kind === 'script') {
@@ -139,16 +149,14 @@
         chip(p.limit + '/день')));
     }
     if (p.kind === 'outbox') {
-      return box('node-body',
-        el('span', { class: 'node-kpi-sm' }, String(p.ready)),
-        el('div', { class: 'node-quote clamp' }, p.snippet || 'Немає готових пакетів'));
+      return box('node-body', box('node-stack',
+        el('div', { class: 'node-kpi ellipsis' }, 'Пакети · ' + p.ready),
+        el('div', { class: 'node-quote ellipsis' }, p.snippet || 'Немає готових пакетів')));
     }
     if (p.kind === 'analytics') {
-      return box('node-body',
-        el('div', { class: 'node-kpi' }, p.views),
-        box('node-stack',
-          chip(p.modeLabel, p.known ? 'ok' : ''),
-          el('div', { class: 'node-sub ellipsis' }, 'Кліки ' + p.clicks + ' · Хіти ' + p.hits)));
+      return box('node-body', box('node-stack',
+        el('div', { class: 'node-kpi ellipsis' }, 'Перегляди · ' + p.views),
+        el('div', { class: 'node-sub ellipsis' }, 'Кліки · ' + p.clicks + ' · Хіти · ' + p.hits)));
     }
     return null;
   }
@@ -195,8 +203,33 @@
     const spec = runSpec(node);
     if (!spec) return null;
     const [title, glyphName, fn] = spec;
-    const button = FW.ib(title, glyphName, fn, 'small node-run');
+    const triggering = busyNodes.has(node.id);
+    const wrapped = async button => {
+      busyNodes.add(node.id);
+      const card = button.closest('.node');
+      card?.classList.add('is-triggering');
+      const dot = card?.querySelector('.node-head-end .dot');
+      if (dot) dot.className = 'dot flow pulse';
+      FW.emit('trigger', node.id);
+      try {
+        return await fn(button);
+      } finally {
+        busyNodes.delete(node.id);
+        const current = document.querySelector(`.node[data-node="${CSS.escape(node.id)}"]`);
+        if (current) {
+          current.classList.remove('is-triggering');
+          current.key = '';
+          if (current.info) FW.drawNode(current.info, current);
+        }
+        FW.emit('trigger', node.id);
+      }
+    };
+    const button = FW.ib(title, glyphName, wrapped, 'small node-run');
     button.dataset.ui = '';
+    if (triggering) {
+      button.disabled = true;
+      button.setAttribute('aria-busy', 'true');
+    }
     button.addEventListener('pointerdown', e => e.stopPropagation());
     button.addEventListener('click', e => e.stopPropagation());
     return button;
@@ -215,7 +248,7 @@
   const signature = n => JSON.stringify([
     n.title, n.line, n.tone, n.state, n.icon, n.battery, n.preview,
     tooltip(n), n.live?.pct != null && Math.round(n.live.pct), Boolean(n.live), n.trouble?.tone,
-    n.data?.proxy_env_key, n.data?.auto_draft, n.data?.publish_mode, n.data?.session_status
+    busyNodes.has(n.id), n.data?.proxy_env_key, n.data?.auto_draft, n.data?.publish_mode, n.data?.session_status
   ]);
 
   FW.drawNode = (node, previous) => {
@@ -229,9 +262,10 @@
     const key = signature(node);
     if (host.key === key) return host;
     host.key = key;
+    const triggering = busyNodes.has(node.id);
     const kept = ['selected', 'dragging', 'fresh', 'guide-focus', 'is-hovered', 'is-active'].filter(c => host.classList.contains(c));
-    host.className = ['node', node.type, node.trouble?.tone === 'bad' && 'failed', node.live && 'working', ...kept].filter(Boolean).join(' ');
-    host.dataset.tone = node.live ? 'blue' : (node.tone || '');
+    host.className = ['node', node.type, node.trouble?.tone === 'bad' && 'failed', node.live && 'working', triggering && 'is-triggering', ...kept].filter(Boolean).join(' ');
+    host.dataset.tone = node.live || triggering ? 'blue' : (node.tone || '');
     host.title = tooltip(node);
     host.setAttribute('aria-label', tooltip(node).replace(/\n/g, '. '));
 
@@ -250,7 +284,7 @@
     const glyph = node.type === 'phone' ? phoneGlyph(node)
       : el('span', { class: 'node-icon' }, icon(node.icon, node.type === 'stage' ? 18 : 16));
     const headEnd = box('node-head-end',
-      el('i', { class: 'dot ' + (node.live ? 'flow pulse' : node.tone) }),
+      el('i', { class: 'dot ' + (node.live || triggering ? 'flow pulse' : node.tone) }),
       runButton(node));
     const head = box('node-head', glyph,
       box('node-text', el('strong', { class: 'ellipsis' }, node.title), secondLine(node)),

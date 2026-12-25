@@ -144,9 +144,9 @@
   }
 
   // Speaks the sample with the settings on screen and the engine/voice of one card.
-  async function listen(ctx, engine, voiceId = ctx.draft.voice_id) {
+  async function listen(ctx, engine, voiceId = ctx.draft.voice_id, textOverride = null, sceneIndex = null) {
     const d = ctx.draft, brand = ctx.node.brand_id;
-    const sampleText = (ctx.customSample ?? ctx.data.sample ?? '').trim().slice(0, 280);
+    const sampleText = String(textOverride ?? (ctx.customSample ?? ctx.data.sample ?? '')).trim().slice(0, 280);
     const request = ctx.smWait = { node: ctx.node, version: ctx.version };
     const current = () => ctx.smWait === request && ctx.version === request.version && ctx.node === request.node && ctx.panel.dialog.open;
     ctx.redraw('output');
@@ -156,7 +156,7 @@
         vad_pause_ms: d.vad_pause_ms, vad_keep_pause_ms: d.vad_keep_pause_ms || 120,
         voice_lufs: d.voice_lufs || -14, vad_trim: d.vad_trim, sample_text: sampleText
       });
-      if (current()) Object.assign(ctx, { preview: reply, smBrand: brand, smPlay: true });
+      if (current()) Object.assign(ctx, { preview: reply, smBrand: brand, smPlay: true, smScene: sceneIndex });
     } catch (error) {
       if (current()) throw error;
     } finally {
@@ -168,16 +168,40 @@
     }
   }
 
+  function sceneList(ctx, activeScene) {
+    const lines = ctx.data.script?.lines || [];
+    if (!lines.length) return null;
+    const rateMul = Math.max(0.5, 1 + (Number(ctx.draft.voice_rate_pct) || 0) / 100);
+    const cards = lines.map((sceneText, idx) => {
+      const words = String(sceneText || '').split(/\s+/).filter(Boolean).length;
+      const estSec = Math.max(1, Math.round(words / (2.5 * rateMul)));
+      const isCurrent = activeScene === idx;
+      const playBtn = FW.btn('Прослухати', () => listen(ctx, ctx.draft.tts_engine, ctx.draft.voice_id, sceneText, idx),
+        'play', 'small', { title: 'Прослухати сцену' });
+      const regenBtn = FW.btn('Перегенерувати', () => listen(ctx, ctx.draft.tts_engine, ctx.draft.voice_id, sceneText, idx),
+        'refresh', 'small', { title: 'Перегенерувати сцену' });
+      return box('sm-scene-card' + (isCurrent ? ' active' : ''),
+        box('sm-scene-head',
+          el('strong', {}, 'Сцена ' + (idx + 1)),
+          box('sm-scene-meta',
+            el('span', {}, FW.count(words, 'слово', 'слова', 'слів')),
+            el('span', { class: 'sm-scene-dur' }, '~' + estSec + ' с'))),
+        el('p', { class: 'sm-scene-text' }, sceneText),
+        box('sm-scene-actions', playBtn, regenBtn));
+    });
+    return K.group('Сцени сценарію · ' + lines.length, box('sm-scenes', cards));
+  }
+
   function output(ctx) {
     ctx.smStop?.();
     if (ctx.smWait?.node !== ctx.node || ctx.smWait?.version !== ctx.version) ctx.smWait = null;
     const t = ctx.test?.data;
-    if (t?.audio && t !== ctx.smSeen) Object.assign(ctx, { smSeen: t, preview: t, smBrand: ctx.node.brand_id });
-    if (ctx.preview && ctx.smBrand !== ctx.node.brand_id) ctx.preview = null;
+    if (t?.audio && t !== ctx.smSeen) Object.assign(ctx, { smSeen: t, preview: t, smBrand: ctx.node.brand_id, smScene: null });
+    if (ctx.preview && ctx.smBrand !== ctx.node.brand_id) { ctx.preview = null; ctx.smScene = null; }
     const cur = ctx.preview || ctx.data.last;
     const wait = ctx.smWait && box('ns-test running', el('i', { class: 'dot blue pulse' }), el('span', {}, 'Синтез семпла'));
     if (wait) return [K.testResult(ctx), wait];
-    if (!cur) return [K.testResult(ctx), K.empty('Ще немає озвучки', FW.btn('Прослухати', () => listen(ctx, ctx.draft.tts_engine), 'play'))];
+    if (!cur) return [K.testResult(ctx), K.empty('Ще немає озвучки', FW.btn('Прослухати', () => listen(ctx, ctx.draft.tts_engine), 'play')), sceneList(ctx, null)];
     return [K.testResult(ctx), view(ctx, cur, cur === ctx.preview)];
   }
 
@@ -185,12 +209,20 @@
     const ms = cur.duration_ms || 0;
     const mix = cur.kind === 'mix';
     const measured = sample || cur.vad_known;
-    const stats = K.stats(K.stat('Довжина', ms > 0 ? M.sec(ms) : null),
-      K.stat('Вирізано', !measured ? null : cur.trimmed_ms > 0 && cur.trimmed_ms < 1000 ? cur.trimmed_ms + ' мс' : M.sec(cur.trimmed_ms)),
-      K.stat('Пауз', measured ? cur.vad_cuts?.length : null));
-    const diff = measured && cur.trimmed_ms > 0 && ms > 0 && el('span', { class: 'u2-vad-diff', title: 'До → після обрізання пауз VAD' }, M.sec(ms + cur.trimmed_ms) + ' → ' + M.sec(ms));
+    const trimmed = cur.trimmed_ms || 0;
+    const trimmedText = !measured ? null : trimmed === 0 ? '0 мс' : trimmed < 1000 ? trimmed + ' мс' : M.sec(trimmed);
+    const hasAudio = Boolean((cur.audio && ms > 0) || cur.lufs != null);
+    const lufsText = hasAudio ? (cur.lufs != null ? Number(cur.lufs) : Number(ctx.draft.voice_lufs || -14)).toFixed(1).replace('-', '−') : null;
+    const stats = K.stats(
+      K.stat('Довжина', ms > 0 ? M.sec(ms) : null),
+      K.stat('Вирізано', trimmedText),
+      K.stat('Пауз', measured ? (cur.vad_cuts?.length ?? 0) : null),
+      K.stat('LUFS', lufsText)
+    );
+    const scenes = sceneList(ctx, sample ? ctx.smScene : null);
+    const diff = measured && trimmed > 0 && ms > 0 && el('span', { class: 'u2-vad-diff', title: 'До → після обрізання пауз VAD' }, M.sec(ms + trimmed) + ' → ' + M.sec(ms));
     if (!cur.audio || ms <= 0) return box('sm-voice-out', diff, stats, K.empty('Аудіофайл недоступний',
-      FW.btn('Прослухати семпл', () => listen(ctx, ctx.draft.tts_engine, ctx.draft.voice_id), 'play')));
+      FW.btn('Прослухати семпл', () => listen(ctx, ctx.draft.tts_engine, ctx.draft.voice_id), 'play')), scenes);
     const cuts = (cur.vad_cuts || []).filter(([at, cut]) => at >= 0 && at <= ms && cut > 0).sort((a, b) => a[0] - b[0]);
     const player = wave(ctx, cur, ms, sample, cuts);
     const engine = cur.engine === 'edge-tts' ? 'Edge' : ENGINES.find(([key]) => cur.engine === key)?.[1] || FW.human(cur.engine);
@@ -200,7 +232,7 @@
       box('sm-wave-head', FW.pill(sample ? 'Семпл' : mix ? 'Звук відео' : 'Озвучка', sample ? 'blue' : ''),
         el('small', { class: 'ellipsis', title: cur.voice || null }, [engine, cur.voice].filter(Boolean).join(' · ')), diff, player.transport),
       stats,
-      player.node, spare);
+      player.node, spare, scenes);
   }
 
   // Mirrored bars from the centre line; the played part turns teal through a clip rectangle that

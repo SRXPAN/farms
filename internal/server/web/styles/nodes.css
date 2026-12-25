@@ -9,8 +9,8 @@
   align-items: stretch;
   justify-content: space-between;
   gap: 6px;
-  width: 224px;
-  height: 104px;
+  width: 216px;
+  height: 96px;
   padding: 10px 12px;
   border: 1px solid var(--stroke);
   border-radius: 10px;
@@ -26,10 +26,10 @@
 #view-canvas .world .node[data-node="render"] { --node-accent: var(--amber); }
 #view-canvas .world .node:is([data-node="qc"], .channel, .phone, .outbox, .analytics) { --node-accent: var(--green); }
 #view-canvas .world .node:is(.stage, .analytics) {
-  width: 216px;
-  height: 112px;
-  padding: 10px 12px;
-  gap: 8px;
+  width: 200px;
+  height: 104px;
+  padding: 9px 11px;
+  gap: 5px;
 }
 #view-canvas .world .node:hover,
 #view-canvas .world .node.is-hovered {
@@ -39,9 +39,10 @@
 }
 #view-canvas .world .node:focus-within { z-index: 1; }
 #view-canvas .world .node:focus-visible { outline-offset: 2px; }
-#view-canvas .world .node.working {
+#view-canvas .world .node.working,
+#view-canvas .world .node.is-triggering {
   border-color: var(--flow);
-  box-shadow: 0 0 0 1px color-mix(in srgb, var(--flow) 32%, transparent), 0 4px 16px color-mix(in srgb, var(--flow) 18%, transparent);
+  box-shadow: 0 0 0 1px color-mix(in srgb, var(--flow) 36%, transparent), 0 4px 16px color-mix(in srgb, var(--flow) 22%, transparent);
 }
 #view-canvas .world .node.working progress { --tone: var(--flow); }
 #view-canvas .world .node.working progress:indeterminate {
@@ -115,6 +116,18 @@
   color: #fff;
 }
 .node-run.btn.small:hover:not(:disabled) .icon { color: #fff; }
+.node-run.btn.small[aria-busy],
+.node.is-triggering .node-run.btn.small {
+  border-color: var(--flow);
+  background: var(--flow-soft);
+  color: var(--flow);
+}
+.node-run.btn.small[aria-busy] .icon,
+.node.is-triggering .node-run.btn.small .icon {
+  color: var(--flow);
+  animation: spin 1s linear infinite;
+}
+@keyframes spin { to { transform: rotate(360deg); } }
 .node.selected .node-run.btn.small { border-color: color-mix(in srgb, var(--accent) 45%, var(--line)); }
 /* Ghost invitation cards */
 #view-canvas .world .node.ghost {
@@ -134,7 +147,7 @@
 #view-canvas .world .node.ghost:is(:hover, :focus-visible) strong { color: var(--ink); }
 /* Dedicated living body */
 .node-body { display: flex; align-items: center; gap: 8px; flex: 1; min-width: 0; min-height: 0; overflow: hidden; }
-.node-stack { display: grid; gap: 3px; flex: 1; min-width: 0; overflow: hidden; }
+.node-stack { display: grid; gap: 2px; flex: 1; min-width: 0; overflow: hidden; }
 .node-thumbs { display: flex; align-items: center; gap: 3px; flex: none; }
 .node-thumb {
   width: 19px;
@@ -146,13 +159,13 @@
   flex: none;
 }
 .node-thumb img { width: 100%; height: 100%; object-fit: cover; }
-.node-meter { display: grid; gap: 4px; flex: 1; min-width: 0; overflow: hidden; }
+.node-meter { display: grid; gap: 2px; flex: 1; min-width: 0; overflow: hidden; }
 .node-bar { display: flex; gap: 1px; height: 5px; border-radius: 3px; overflow: hidden; background: var(--soft); }
 .node-bar-ok { background: var(--green); }
 .node-bar-warn { background: var(--amber); }
 .node-bar-bad { background: var(--red); }
 .node-bar-idle { background: var(--line); }
-.node-stat-row { display: flex; align-items: center; justify-content: space-between; gap: 4px; font-size: 10.5px; line-height: 14px; color: var(--muted); min-width: 0; overflow: hidden; }
+.node-stat-row { display: flex; align-items: center; justify-content: space-between; gap: 4px; font-size: 10.5px; line-height: 12px; color: var(--muted); min-width: 0; overflow: hidden; }
 .node-stat-end { flex: none; color: var(--body); font-weight: 500; }
 .node-quote { flex: 1; min-width: 0; font-size: 11.5px; line-height: 15px; color: var(--body); overflow: hidden; }
 .node-meta { font-size: 12px; line-height: 16px; font-weight: 600; color: var(--ink); overflow: hidden; }
@@ -237,8 +250,26 @@
   color: var(--red);
 }
 .node-check.bad .node-check-dot { background: var(--red); }
-.node-kpi { flex: none; font-size: 20px; line-height: 24px; font-weight: 700; color: var(--ink); letter-spacing: -0.02em; }
-.node-kpi-sm { flex: none; font-size: 18px; line-height: 22px; font-weight: 700; color: var(--ink); padding-right: 4px; }
+.node-kpi { font-size: 12px; line-height: 16px; font-weight: 600; color: var(--ink); font-variant-numeric: tabular-nums; }
+.node-studio-chip.btn.small {
+  width: 100%;
+  justify-content: flex-start;
+  gap: 5px;
+  padding: 0 7px;
+  border-color: var(--line);
+  background: var(--soft);
+  color: var(--ink);
+  font-size: 11px;
+  font-weight: 500;
+  box-shadow: none;
+}
+.node-studio-chip.btn.small .icon { color: var(--teal); }
+.node-studio-chip.btn.small:hover:not(:disabled) {
+  border-color: var(--accent);
+  background: var(--accent-soft);
+  color: var(--accent-ink);
+}
+.node-studio-chip.btn.small:hover:not(:disabled) .icon { color: var(--accent-ink); }
 /* Hover studio action & tracker badge */
 .node-quick-actions { position: absolute; top: -13px; right: 16px; z-index: 4; display: none; align-items: center; gap: 4px; }
 .node-qbtn.btn { border-color: var(--stroke); background: var(--surface); color: var(--ink); box-shadow: var(--popup); }
@@ -259,7 +290,8 @@
 .port.out { right: -7px; }
 .port.down { left: calc(50% - 6px); bottom: -7px; }
 .selected .port { border-color: var(--accent); }
-.working .port { border-color: var(--flow); }
+.working .port,
+.is-triggering .port.out { border-color: var(--flow); }
 .failed .port.in { border-color: var(--wire-bad); }
 /* Compact mobile canvas */
 #view-canvas .world.compact .node { width: 176px; height: 96px; padding: 8px 10px; gap: 4px; }

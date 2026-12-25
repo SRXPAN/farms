@@ -28,7 +28,7 @@
 .ns-output .ns-col-body { background: color-mix(in srgb, var(--canvas) 34%, var(--surface)); }
 .ns-col-body :is(input[type=range], input[type=radio]) { border: 0; padding: 0; }
 .ns-col-body input[type=radio] { width: 1px; height: 1px; margin: 0; }
-.ns-col-foot { display: flex; align-items: center; justify-content: flex-end; gap: 8px; flex: none; min-height: 56px; padding: 12px 16px; border-top: 1px solid var(--line); }
+.ns-col-foot { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 8px; flex: none; min-height: 56px; padding: 12px 16px; border-top: 1px solid var(--line); }
 .ns-col-foot:empty { display: none; }
 .ns-col-foot > :first-child { margin-right: auto; }
 .ns-dirty { display: inline-flex; align-items: center; gap: 8px; color: var(--amber); }

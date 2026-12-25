@@ -99,6 +99,7 @@ func localMidnight(tz string) string {
 
 type studioShot struct {
 	TextHint   *db.ShotTextHint `json:"text_hint,omitempty"`
+	OCRStatus  string           `json:"ocr_status"`
 	ID         string           `json:"id"`
 	TopicID    string           `json:"topic_id"`
 	DurationMs int64            `json:"duration_ms"`
@@ -187,7 +188,15 @@ func (s *Server) studioShots(ctx context.Context, topicID string) ([]studioShot,
 	}
 	out := make([]studioShot, len(list))
 	for i, sh := range list {
-		row := studioShot{TextHint: sh.TextHint, ID: sh.ID, TopicID: sh.TopicID, DurationMs: sh.DurationMs, IsClean: sh.IsClean, Manual: sh.Manual,
+		ocrStatus := "unscanned"
+		if sh.TextHint != nil {
+			if sh.TextHint.Hits > 0 {
+				ocrStatus = "text_detected"
+			} else {
+				ocrStatus = "clean"
+			}
+		}
+		row := studioShot{TextHint: sh.TextHint, OCRStatus: ocrStatus, ID: sh.ID, TopicID: sh.TopicID, DurationMs: sh.DurationMs, IsClean: sh.IsClean, Manual: sh.Manual,
 			PinHook: pins[sh.ID], VisualTags: sh.VisualTags,
 			UsageCount: sh.UsageCount, Source: shotSource(sh.SourceURL), Distance: -1, CreatedAt: sh.CreatedAt}
 		if s.available(sh.ThumbPath) {

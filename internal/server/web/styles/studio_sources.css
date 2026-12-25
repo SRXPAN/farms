@@ -23,6 +23,9 @@
 .st-today b { color: var(--ink); font-size: 20px; line-height: 24px; font-variant-numeric: tabular-nums; }
 .st-today small { color: var(--muted); font-size: 11px; line-height: 16px; }
 .st-pair { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+.st-int-card { cursor: pointer; transition: border-color var(--ease), background-color var(--ease); }
+.st-int-card.off { opacity: 1; }
+.st-int-card:hover { border-color: var(--accent); }
 
 /* sources: headlines and test samples */
 .st-item { transition: opacity var(--ease); }

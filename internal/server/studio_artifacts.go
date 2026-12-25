@@ -165,6 +165,16 @@ func (s *Server) narration(ctx context.Context, v db.VariantView) voiceView {
 			view.Peaks, view.DurationMs = peaks, ms
 		}
 	}
+	if v.QCReport != "" && v.QCReport != "{}" {
+		var rep struct {
+			Measure struct {
+				LUFS *float64 `json:"lufs"`
+			} `json:"measure"`
+		}
+		if json.Unmarshal([]byte(v.QCReport), &rep) == nil && rep.Measure.LUFS != nil {
+			view.LUFS = rep.Measure.LUFS
+		}
+	}
 	return view
 }
 

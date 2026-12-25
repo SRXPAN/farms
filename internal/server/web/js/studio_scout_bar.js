@@ -10,6 +10,14 @@
   let filterTopic = '';
   let searchQuery = '';
 
+  const ocrState = s => {
+    if (s.ocr_status === 'unscanned' || s.ocr_status === 'clean' || s.ocr_status === 'text_detected') {
+      return s.ocr_status;
+    }
+    if (!s.text_hint) return 'unscanned';
+    return Number(s.text_hint.hits) > 0 ? 'text_detected' : 'clean';
+  };
+
   const readStocksStatus = ctx => {
     if (stocksCache) return stocksCache;
     if (!ctx.caps.stocks) return { pexels: false, pixabay: false };
@@ -130,10 +138,10 @@
       const title = s.title || s.url || FW.label(s.origin_platform, 'Джерело');
       const tone = FW.tone(s.status);
       const state = FW.label(s.status, 'У черзі');
-      return box('u2-source-item',
+      return box('u2-source-item u2-src-row',
         el('i', { class: 'dot' + (tone ? ' ' + tone : ''), title: state, 'aria-hidden': 'true' }),
         el('span', { class: 'ellipsis u2-source-title', title }, title),
-        el('small', { class: 'u2-source-status' }, state));
+        el('small', { class: 'u2-source-status' + (tone ? ' ' + tone : '') }, state));
     });
     return K.group('Останні завантаження', box('u2-scout-card', rows));
   };
@@ -199,15 +207,17 @@
       const total = shots.length;
       const cleanCount = shots.filter(s => s.is_clean === true).length;
       const rejectedCount = shots.filter(s => s.is_clean === false).length;
-      const textCount = shots.filter(s => Boolean(s.text_hint?.hits)).length;
+      const unscannedCount = shots.filter(s => ocrState(s) === 'unscanned').length;
+      const textCount = shots.filter(s => ocrState(s) === 'text_detected').length;
       const pinnedCount = shots.filter(s => Boolean(s.pin_hook)).length;
-      const checkedCount = shots.filter(s => Boolean(s.text_hint)).length;
-      const missingCount = shots.filter(s => !s.text_hint && s.thumb).length;
+      const checkedCount = total - unscannedCount;
+      const missingCount = shots.filter(s => ocrState(s) === 'unscanned' && s.thumb).length;
 
       const match = s => {
         if (filterKey === 'clean' && s.is_clean !== true) return false;
         if (filterKey === 'rejected' && s.is_clean !== false) return false;
-        if (filterKey === 'text' && !s.text_hint?.hits) return false;
+        if (filterKey === 'unscanned' && ocrState(s) !== 'unscanned') return false;
+        if (filterKey === 'text' && ocrState(s) !== 'text_detected') return false;
         if (filterKey === 'pinned' && !s.pin_hook) return false;
         if (searchQuery) {
           const hay = [...(s.visual_tags || []), s.source || ''].join(' ').toLowerCase();
@@ -234,6 +244,7 @@
         ['all', 'Усі · ' + total],
         ['clean', 'Чисті · ' + cleanCount],
         ['rejected', 'Брак · ' + rejectedCount],
+        ['unscanned', 'Не перевірені · ' + unscannedCount],
         ['text', 'З текстом · ' + textCount],
         ['pinned', 'Закріплені · ' + pinnedCount]
       ];
@@ -295,6 +306,91 @@
 
       queueMicrotask(applyFilter);
       return [box('u2-gallery-bar', tabHost, box('u2-gallery-tools', searchInput), batchRow), emptyNote];
+    },
+
+    openShotModal({ ctx, shot, topic, verdict, ocrState: state, hintLabel, sec }) {
+      const d = FW.drawer('Кадр · ' + sec(shot.duration_ms), 'u2-shot-modal');
+      const stage = box('u2-shot-stage');
+      const video = el('video', {
+        class: 'u2-shot-video', controls: true, autoplay: true, muted: true, playsinline: true, loop: true,
+        poster: shot.thumb || '', src: '/media/shot/' + encodeURIComponent(shot.id) + '/video'
+      });
+      video.muted = true;
+      const poster = shot.thumb ? el('img', { class: 'u2-shot-poster', src: shot.thumb, alt: 'Кадр', hidden: true }) : null;
+      video.addEventListener('error', () => {
+        video.hidden = true;
+        if (poster) poster.hidden = false;
+      });
+      stage.append(video, poster || '');
+      const h = shot.text_hint || {};
+      if (state === 'unscanned') {
+        stage.append(el('span', { class: 'st-text-tag unverified' }, 'Не перевірено'));
+      } else if (state === 'clean') {
+        stage.append(el('span', { class: 'st-text-tag clean' }, 'Чистий 0/' + (h.frames ?? 3)));
+      } else {
+        const labels = { captions: 'Титри?', hud: 'HUD?', text: 'Текст' };
+        stage.append(el('span', { class: 'st-text-tag flagged' }, labels[h.label] || 'Текст',
+          el('small', {}, (h.hits ?? 0) + '/' + (h.frames ?? 3))));
+        if (h.boxes?.length) {
+          const drawBoxes = (w, ht) => {
+            if (!w || !ht || stage.querySelector('.u2-modal-regions')) return;
+            const rects = h.boxes.map(([x, y, x2, y2]) => FW.svg('rect', {
+              x: x * w / 1000, y: y * ht / 1000, width: (x2 - x) * w / 1000, height: (y2 - y) * ht / 1000,
+              rx: 2, 'vector-effect': 'non-scaling-stroke'
+            }));
+            stage.append(FW.svg('svg', {
+              class: 'u2-modal-regions', 'aria-hidden': 'true',
+              viewBox: '0 0 ' + w + ' ' + ht, preserveAspectRatio: 'xMidYMid meet'
+            }, ...rects));
+          };
+          video.addEventListener('loadedmetadata', () => drawBoxes(video.videoWidth, video.videoHeight), { once: true });
+          if (poster) {
+            if (poster.complete) drawBoxes(poster.naturalWidth, poster.naturalHeight);
+            else poster.addEventListener('load', () => drawBoxes(poster.naturalWidth, poster.naturalHeight), { once: true });
+          }
+        }
+      }
+      d.cleanup(() => {
+        video.pause();
+        video.removeAttribute('src');
+        video.load();
+      });
+
+      const statusTone = shot.is_clean === true ? 'ok' : shot.is_clean === false ? 'bad' : 'warn';
+      const sourceText = shot.source === 'pexels' ? 'Pexels' : shot.source === 'pixabay' ? 'Pixabay' : shot.source || 'Локальний';
+      const meta = [
+        FW.pill(verdict || 'Без оцінки', statusTone),
+        el('span', {}, hintLabel),
+        el('span', {}, 'Джерело: ' + sourceText),
+        Number.isInteger(shot.hash_distance) && shot.hash_distance >= 0 && el('span', {}, 'dhash ' + shot.hash_distance),
+        shot.usage_count > 0 && el('span', {}, 'Використано ×' + shot.usage_count)
+      ].filter(Boolean);
+      const tags = Array.isArray(shot.visual_tags) && shot.visual_tags.length > 0
+        && box('u2-shot-tags-list', shot.visual_tags.map(t => el('span', { class: 'u2-shot-tag' }, t)));
+      d.body.append(stage, box('u2-shot-info', box('u2-shot-info-row', meta), tags || null), FW.ids(shot.id));
+
+      const markShot = async clean => {
+        await FW.send('shots/' + encodeURIComponent(shot.id) + '/mark', { clean },
+          clean ? 'Кадр позначено чистим' : 'Кадр відправлено у брак');
+        d.close();
+        await ctx.reload();
+      };
+      const pinShot = async () => {
+        const next = !shot.pin_hook;
+        await FW.send('shots/' + encodeURIComponent(shot.id) + '/pin', { pinned: next },
+          next ? 'Кадр закріплено на старт' : 'Закріплення знято');
+        d.close();
+        await ctx.reload();
+      };
+      d.foot.append(
+        btn('Позначити чистим', () => markShot(true), 'check', shot.is_clean === true ? 'small primary' : 'small', { disabled: shot.is_clean === true }),
+        btn('У брак', () => markShot(false), 'close', shot.is_clean === false ? 'small danger solid' : 'small danger', { disabled: shot.is_clean === false }),
+        btn(shot.pin_hook ? 'Зняти хук' : 'Закріпити хук', pinShot, 'pin', shot.pin_hook ? 'small primary' : 'small', {
+          'aria-pressed': String(Boolean(shot.pin_hook)),
+          disabled: !shot.pin_hook && (shot.is_clean !== true || shot.usage_count >= 3)
+        }),
+        topic && btn('Відкрити галерею', () => { d.close(); FW.openGallery(topic, shot.id); }, 'external', 'small ghost')
+      );
     }
   };
 })();

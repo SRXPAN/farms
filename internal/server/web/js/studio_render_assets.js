@@ -16,6 +16,8 @@
     qc_black_start_sec: 0.45, qc_freeze_sec: 1.0, qc_lufs_min: -24.0, qc_lufs_max: -9.0,
     qc_av_sync_ms: 120, qc_dur_min_sec: 15, qc_dur_max_sec: 90, shield_min_views: 50
   };
+  const RENDER_KEYS = ['sub_font', 'sub_size', 'sub_color', 'sub_outline', 'sub_pos_pct',
+    'camera_motion', 'yunet_crop', 'duck_db', 'sfx_freq_pct', 'render_encoder'];
   const FONTS = ['Montserrat-Bold', 'Inter-ExtraBold', 'Arial-Bold', 'Impact'];
   const MOTIONS = [['mix', 'Мікс'], ['zoom_in', 'Наїзд'], ['zoom_out', 'Від’їзд'], ['pan', 'Панорама']];
   const ENCODERS = [['auto', 'Авто'], ['h264_amf', 'AMD AMF'], ['libx264', 'x264']];
@@ -46,6 +48,7 @@
     let active = TABS.some(t => t[0] === opts.kind) ? opts.kind : 'music';
     let loadTicket = 0;
     let uploading = false;
+    let flashTimer = 0;
 
     const tabs = box('u3-tabs', TABS.map(([id, label]) => el('button', {
       type: 'button', class: 'btn ghost small', 'data-kind': id,
@@ -95,6 +98,16 @@
       load();
     }
 
+    function focusTab(kind) {
+      if (TABS.some(t => t[0] === kind) && kind !== active) switchTab(kind);
+      drop.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+      drop.focus({ preventScroll: true });
+      drop.classList.add('u3-drop-flash');
+      clearTimeout(flashTimer);
+      flashTimer = setTimeout(() => drop.classList.remove('u3-drop-flash'), 1400);
+    }
+    if (opts.ctx) opts.ctx.smFocusAssetTab = focusTab;
+
     async function upload(file) {
       if (file.size > MAX_BYTES) {
         FW.toast('Файл завеликий (макс. 50 МБ)', 'bad');
@@ -114,7 +127,7 @@
         try { data = text ? JSON.parse(text) : null; } catch { /* noop */ }
         if (!res.ok) throw Error(data?.error || 'Не вдалося завантажити файл');
         FW.toast('Завантажено: ' + (data?.name || file.name));
-        await load(kind);
+        await load(kind, true);
       } catch (err) {
         FW.toast(FW.errorText(err), 'bad');
       } finally {
@@ -143,7 +156,7 @@
       stopMedia(list);
       await FW.send('assets/' + encodeURIComponent(kind) + '/' + encodeURIComponent(item.name),
         undefined, 'Файл видалено', 'DELETE');
-      await load(kind);
+      await load(kind, true);
     }
 
     function renderRow(kind, item) {
@@ -167,7 +180,7 @@
       return row;
     }
 
-    async function load(expectedKind = active) {
+    async function load(expectedKind = active, mutated = false) {
       const ticket = ++loadTicket;
       list.replaceChildren(K.note('Завантаження...'));
       try {
@@ -179,14 +192,14 @@
         } else {
           list.replaceChildren(...files.map(item => renderRow(expectedKind, item)));
         }
-        opts.onChange?.(expectedKind, files);
+        opts.onChange?.(expectedKind, files, mutated);
       } catch (err) {
         if (ticket !== loadTicket || expectedKind !== active) return;
         list.replaceChildren(K.note(FW.errorText(err), 'bad'));
       }
     }
 
-    opts.cleanup?.(() => stopMedia(list));
+    opts.cleanup?.(() => { clearTimeout(flashTimer); stopMedia(list); });
     load();
     if (opts.container) opts.container.replaceChildren(root);
     return root;
@@ -206,102 +219,130 @@
     const input = node?.querySelector('input[type=range]');
     if (!input) return;
     input.value = String(value);
-    input.dispatchEvent(new Event('input'));
+    const min = Number(input.min || 0), max = Number(input.max || 100);
+    input.style.setProperty('--fill', ((Number(value) - min) / (max - min) * 100) + '%');
+    const out = node.querySelector('output');
+    if (out) {
+      const unit = input.getAttribute('aria-label') === 'Позиція знизу' ? '%' : ' px';
+      out.textContent = input.getAttribute('aria-label') === 'Дакінг' ? value + ' дБ'
+        : input.getAttribute('aria-label') === 'Частота SFX' ? value + '%'
+          : value + unit;
+    }
   }
 
-  // Extended subtitle, camera, audio ducking & encoder controls stored via /api/studio/u3.
+  // Extended subtitle, camera, audio ducking & encoder controls saved via the unified studio footer.
   FW.renderU3Controls = function (ctx) {
     const brandId = ctx.node?.brand_id || '';
-    const state = { ...U3_DEFAULTS };
-    const fontField = selectField('Шрифт', FONTS, state.sub_font, v => { state.sub_font = v; });
-    const motionField = selectField('Рух камери', MOTIONS, state.camera_motion, v => { state.camera_motion = v; });
-    const encoderField = selectField('Кодер', ENCODERS, state.render_encoder, v => { state.render_encoder = v; });
+    const currentNode = ctx.node;
+    if (!ctx.u3 || ctx.u3.node !== currentNode) {
+      ctx.u3 = { node: currentNode, brandId, loaded: false, fetching: false, base: { ...U3_DEFAULTS }, state: { ...U3_DEFAULTS } };
+    }
+    const u3 = ctx.u3;
+    const isDirty = () => u3.loaded && RENDER_KEYS.some(k => u3.state[k] !== u3.base[k]);
+    const touch = (sub = false) => {
+      ctx.markExtraDirty?.(isDirty());
+      if (sub) ctx.smSubtitleSync?.();
+    };
 
+    if (!u3.saveFn) {
+      u3.saveFn = async () => {
+        if (!brandId || !u3.loaded || !isDirty()) return;
+        const payload = { ...u3.base, ...u3.state };
+        const saved = await FW.send('studio/u3', { brand_id: brandId, settings: payload }, null, 'PUT');
+        if (saved && typeof saved === 'object') {
+          Object.assign(u3.base, U3_DEFAULTS, saved);
+          Object.assign(u3.state, u3.base);
+        } else {
+          u3.base = { ...u3.state };
+        }
+        ctx.smSubtitleSync?.();
+      };
+      u3.resetFn = () => {
+        u3.state = { ...u3.base };
+        ctx.smSubtitleSync?.();
+      };
+    }
+    ctx.onExtraSave?.(u3.saveFn);
+    ctx.onExtraReset?.(u3.resetFn);
+
+    const s = u3.state;
+    const fontField = selectField('Шрифт', FONTS, s.sub_font, v => { s.sub_font = v; touch(true); });
+    const motionField = selectField('Рух камери', MOTIONS, s.camera_motion, v => { s.camera_motion = v; touch(); });
+    const encoderField = selectField('Кодер', ENCODERS, s.render_encoder, v => { s.render_encoder = v; touch(); });
+
+    const colorHex = el('small', { class: 'ns-value' }, s.sub_color);
     const colorInput = el('input', {
-      type: 'color', value: state.sub_color, 'aria-label': 'Колір субтитрів',
+      type: 'color', value: s.sub_color, 'aria-label': 'Колір субтитрів',
       oninput: e => {
         const val = String(e.target.value || '').toUpperCase();
         if (/^#[0-9A-F]{6}$/.test(val)) {
-          state.sub_color = val;
+          s.sub_color = val;
           colorHex.textContent = val;
+          touch(true);
         }
       }
     });
-    const colorHex = el('small', { class: 'ns-value' }, state.sub_color);
     const colorRow = box('u3-color-row', el('span', { class: 'ns-label' }, 'Колір'), box('row', colorHex, colorInput));
 
-    const sizeSlider = K.slider({
-      label: 'Розмір', value: state.sub_size, min: 36, max: 96, format: v => v + ' px',
-      onInput: v => { state.sub_size = v; }
-    });
-    const outlineSlider = K.slider({
-      label: 'Обводка', value: state.sub_outline, min: 0, max: 8, format: v => v + ' px',
-      onInput: v => { state.sub_outline = v; }
-    });
-    const posSlider = K.slider({
-      label: 'Позиція знизу', value: state.sub_pos_pct, min: 15, max: 50, format: v => v + '%',
-      onInput: v => { state.sub_pos_pct = v; }
-    });
-    const duckSlider = K.slider({
-      label: 'Дакінг', value: state.duck_db, min: -24, max: -4, format: v => v + ' дБ',
-      onInput: v => { state.duck_db = v; }
-    });
-    const sfxSlider = K.slider({
-      label: 'Частота SFX', value: state.sfx_freq_pct, min: 0, max: 100, format: v => v + '%',
-      onInput: v => { state.sfx_freq_pct = v; }
-    });
-    const yunetToggle = K.toggle('YuNet кроп облич', state.yunet_crop, on => { state.yunet_crop = on; });
-
-    const saveBtn = FW.btn('Зберегти параметри рендеру', async () => {
-      if (!brandId) {
-        FW.toast('Оберіть бренд для збереження параметрів', 'bad');
-        return;
-      }
-      const saved = await FW.send('studio/u3', { brand_id: brandId, settings: state },
-        'Параметри рендеру збережено', 'PUT');
-      if (saved && typeof saved === 'object') Object.assign(state, saved);
-    }, 'check', 'primary small', { disabled: true });
-
+    const sizeSlider = K.slider({ label: 'Розмір', value: s.sub_size, min: 36, max: 96, format: v => v + ' px',
+      onInput: v => { s.sub_size = v; touch(true); } });
+    const outlineSlider = K.slider({ label: 'Обводка', value: s.sub_outline, min: 0, max: 8, format: v => v + ' px',
+      onInput: v => { s.sub_outline = v; touch(true); } });
+    const posSlider = K.slider({ label: 'Позиція знизу', value: s.sub_pos_pct, min: 15, max: 50, format: v => v + '%',
+      onInput: v => { s.sub_pos_pct = v; touch(true); } });
+    const duckSlider = K.slider({ label: 'Дакінг', value: s.duck_db, min: -24, max: -4, format: v => v + ' дБ',
+      onInput: v => { s.duck_db = v; touch(); } });
+    const sfxSlider = K.slider({ label: 'Частота SFX', value: s.sfx_freq_pct, min: 0, max: 100, format: v => v + '%',
+      onInput: v => { s.sfx_freq_pct = v; touch(); } });
+    const yunetToggle = K.toggle('YuNet кроп облич', s.yunet_crop, on => { s.yunet_crop = on; touch(); });
     const status = brandId ? null : K.note('Оберіть бренд', 'warn');
 
     function syncUI() {
       const setSel = (field, val) => {
-        const s = field.querySelector('select');
-        if (!s) return;
-        if (val && ![...s.options].some(o => o.value === val)) s.append(el('option', { value: val }, val));
-        s.value = val;
+        const sel = field.querySelector('select');
+        if (!sel) return;
+        if (val && ![...sel.options].some(o => o.value === val)) sel.append(el('option', { value: val }, val));
+        sel.value = val;
       };
-      setSel(fontField, state.sub_font);
-      setSel(motionField, state.camera_motion);
-      setSel(encoderField, state.render_encoder);
-      const col = /^#[0-9a-f]{6}$/i.test(state.sub_color) ? state.sub_color.toUpperCase() : U3_DEFAULTS.sub_color;
-      state.sub_color = col;
+      setSel(fontField, u3.state.sub_font);
+      setSel(motionField, u3.state.camera_motion);
+      setSel(encoderField, u3.state.render_encoder);
+      const col = /^#[0-9a-f]{6}$/i.test(u3.state.sub_color) ? u3.state.sub_color.toUpperCase() : U3_DEFAULTS.sub_color;
+      u3.state.sub_color = col;
       colorInput.value = col;
       colorHex.textContent = col;
-      setSliderValue(sizeSlider, state.sub_size);
-      setSliderValue(outlineSlider, state.sub_outline);
-      setSliderValue(posSlider, state.sub_pos_pct);
-      setSliderValue(duckSlider, state.duck_db);
-      setSliderValue(sfxSlider, state.sfx_freq_pct);
-      yunetToggle.querySelector('.switch')?.setAttribute('aria-checked', String(Boolean(state.yunet_crop)));
+      setSliderValue(sizeSlider, u3.state.sub_size);
+      setSliderValue(outlineSlider, u3.state.sub_outline);
+      setSliderValue(posSlider, u3.state.sub_pos_pct);
+      setSliderValue(duckSlider, u3.state.duck_db);
+      setSliderValue(sfxSlider, u3.state.sfx_freq_pct);
+      yunetToggle.querySelector('.switch')?.setAttribute('aria-checked', String(Boolean(u3.state.yunet_crop)));
     }
 
     let alive = true;
     ctx.cleanup?.(() => { alive = false; });
-    if (brandId) {
+    if (brandId && !u3.loaded && !u3.fetching) {
+      u3.fetching = true;
       FW.get('studio/u3?brand=' + encodeURIComponent(brandId)).then(data => {
-        if (!alive) return;
-        if (data && typeof data === 'object') Object.assign(state, U3_DEFAULTS, data);
+        u3.fetching = false;
+        if (!alive || ctx.u3 !== u3) return;
+        if (data && typeof data === 'object') {
+          Object.assign(u3.base, U3_DEFAULTS, data);
+          if (!isDirty()) Object.assign(u3.state, u3.base);
+        }
+        u3.loaded = true;
         syncUI();
-        saveBtn.disabled = false;
+        ctx.smSubtitleSync?.();
+        ctx.markExtraDirty?.(isDirty());
       }).catch(err => {
+        u3.fetching = false;
         if (alive) FW.toast(FW.errorText(err), 'bad');
       });
     }
 
     return [
       K.group('Субтитри', box('u3-sub-grid', fontField, colorRow), sizeSlider, outlineSlider, posSlider),
-      K.group('Камера і звук', box('u3-sub-grid', motionField, encoderField), yunetToggle, duckSlider, sfxSlider, saveBtn, status)
+      K.group('Камера і звук', box('u3-sub-grid', motionField, encoderField), yunetToggle, duckSlider, sfxSlider, status)
     ];
   };
 })();

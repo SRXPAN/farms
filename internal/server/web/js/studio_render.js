@@ -24,13 +24,32 @@
     const mix = ctx.data.audio_kind === 'mix', audio = ctx.data.audio_ms || voiceMs(m);
     const problem = a.problem && K.note('Перевірте права на аудіо', 'bad');
     if (problem) problem.title = a.problem;
+    const stats = {
+      music: K.stat('Музика', a.music ?? '—'),
+      sfx: K.stat('SFX', a.sfx ?? '—'),
+      memes: K.stat('Меми', a.memes ?? '—'),
+      overlays: K.stat('Накладки', a.overlays ?? '—')
+    };
     return [
       K.group('Матеріал', last ? K.stats(K.stat(mix ? 'Звук відео' : 'Голос', audio ? M().sec(audio) : null), K.stat('Плани', cuts.length || null), K.stat('Повтори', cuts.length ? cuts.filter(c => c.loop).length : null))
         : K.empty('Немає матеріалу', FW.btn('До сценарію', () => FW.openNodeStudio({ type: 'script', brand: ctx.node.brand_id }), 'script')), ctx.data.narration && narration(ctx)),
       last?.hook && K.group('Хук', el('p', { class: 'sm-hook', title: last.hook }, last.hook)),
       K.group(m.encoder ? 'Кодер' : 'Вибраний кодер', box('sm-chips', M().chip(encoderName(encoder), 'Кодер'), encoder !== 'auto' && ctx.caps.encoder === 'auto' && M().chip('Автовибір'))),
-      K.group('Файли', K.stats(K.stat('Музика', a.music ?? '—'), K.stat('SFX', a.sfx ?? '—'), K.stat('Меми', a.memes ?? '—'), K.stat('Накладки', a.overlays ?? '—')), problem),
-      FW.renderAssetsManager && K.group('Керування файлами', FW.renderAssetsManager({ cleanup: ctx.cleanup }))
+      K.group('Файли', K.stats(stats.music, stats.sfx, stats.memes, stats.overlays), problem),
+      FW.renderAssetsManager && K.group('Керування файлами', FW.renderAssetsManager({
+        cleanup: ctx.cleanup,
+        ctx,
+        onChange: (kind, files, mutated) => {
+          const assets = ctx.caps.assets || (ctx.caps.assets = {});
+          const prev = assets[kind];
+          const next = files.length;
+          if (!mutated && !(prev === 0 && next > 0)) return;
+          assets[kind] = next;
+          const numNode = stats[kind]?.querySelector('b');
+          if (numNode) numNode.textContent = String(next);
+          if ((prev === 0) !== (next === 0)) ctx.redraw('settings');
+        }
+      }))
     ];
   }
 
@@ -54,16 +73,20 @@
     const d = ctx.draft, a = ctx.caps.assets || {};
     const refs = ctx.smRefs = {};
     const row = (key, label, count, title, disabled = false) => {
-      const t = K.toggle(label, d[key], on => apply(ctx, { [key]: on }), { disabled });
-      if (count === 0) t.insertBefore(K.note('немає файлів', 'warn'), t.lastChild);
+      const empty = count === 0;
+      const t = K.toggle(label, empty ? false : d[key], on => apply(ctx, { [key]: on }), { disabled: disabled || empty });
       if (title) t.title = title;
-      return (refs[key] = t);
+      refs[key] = t;
+      if (!empty) return t;
+      const addLink = FW.btn('Додати файли →', () => ctx.smFocusAssetTab?.(key), null, 'link small');
+      return box('u3-toggle-row', t, addLink);
     };
-    refs.volume = K.slider({ label: 'Гучність музики', value: d.music_volume_pct, min: 0, max: 60, format: v => v + '%', disabled: !d.music,
+    const musicOn = Boolean(d.music) && a.music !== 0;
+    refs.volume = K.slider({ label: 'Гучність музики', value: d.music_volume_pct, min: 0, max: 60, format: v => v + '%', disabled: !musicOn,
       onInput: v => ctx.set('music_volume_pct', v), marks: ['0', '30%', '60%'] });
     const out = [
       K.group('Для наступного монтажу', row('music', 'Музика', a.music), refs.volume,
-        row('ducking', 'Тихіше під голосом', null, 'Автоматичне приглушення музики', !d.music)),
+        row('ducking', 'Тихіше під голосом', null, 'Автоматичне приглушення музики', !musicOn)),
       K.group('Поверх відео', row('memes', 'Меми', a.memes), row('overlays', 'Накладки', a.overlays, 'Зображення без фону')),
       ...(FW.renderU3Controls ? FW.renderU3Controls(ctx) : [])
     ];
@@ -78,15 +101,26 @@
   }
 
   function sync(ctx) {
-    const d = ctx.draft, r = ctx.smRefs || {};
-    for (const key of ['music', 'ducking', 'memes', 'overlays']) r[key]?.querySelector('.switch')?.setAttribute('aria-checked', String(Boolean(d[key])));
+    const d = ctx.draft, r = ctx.smRefs || {}, a = ctx.caps.assets || {};
+    const musicOn = Boolean(d.music) && a.music !== 0;
+    for (const key of ['music', 'ducking', 'memes', 'overlays']) {
+      const empty = a[key] === 0;
+      const sw = r[key]?.querySelector('.switch');
+      if (!sw) continue;
+      const on = key === 'ducking' ? (musicOn && Boolean(d[key])) : (!empty && Boolean(d[key]));
+      sw.setAttribute('aria-checked', String(on));
+      if (empty) {
+        sw.disabled = true;
+        r[key].classList.add('off');
+      }
+    }
     if (r.ducking) {
-      r.ducking.classList.toggle('off', !d.music);
-      r.ducking.querySelector('.switch').disabled = !d.music;
+      r.ducking.classList.toggle('off', !musicOn);
+      r.ducking.querySelector('.switch').disabled = !musicOn;
     }
     if (r.volume) {
-      r.volume.querySelector('input').disabled = !d.music;
-      r.volume.classList.toggle('sm-off', !d.music);
+      r.volume.querySelector('input').disabled = !musicOn;
+      r.volume.classList.toggle('sm-off', !musicOn);
     }
   }
 
@@ -99,7 +133,8 @@
       await ctx.close();
       if (!ctx.panel.dialog.open) FW.go('videos');
     }, 'film'))];
-    ctx.smTL = box('sm-tl-host', timeline(ctx, last));
+    ctx.smPickerHost = box('u3-shot-host');
+    ctx.smTL = box('sm-tl-host', timeline(ctx, last), ctx.smPickerHost);
     return [K.testResult(ctx), box('sm-stage', ctx.smTL, phone(ctx, last))];
   }
 
@@ -110,7 +145,7 @@
     if (key === 'music_volume_pct') ctx.smMusic.style.setProperty('--vol', String((ctx.draft.music_volume_pct || 0) / 60));
     else if (key !== 'safe_zone') {
       const focused = ctx.smTL.querySelector('.sm-eye:focus')?.dataset.track;
-      ctx.smTL.replaceChildren(timeline(ctx, ctx.data.last));
+      ctx.smTL.replaceChildren(timeline(ctx, ctx.data.last), ctx.smPickerHost || box('u3-shot-host'));
       if (focused) ctx.smTL.querySelector('[data-track="' + focused + '"]')?.focus({ preventScroll: true });
     }
     ctx.smMonitor?.sync();
@@ -125,6 +160,10 @@
       const r = e.currentTarget.getBoundingClientRect();
       if (r.width && total) ctx.smMonitor?.seek((e.clientX - r.left) / r.width);
     };
+    const seekClientX = (laneEl, clientX) => {
+      const r = laneEl.getBoundingClientRect();
+      if (r.width && total) ctx.smMonitor?.seek((clientX - r.left) / r.width);
+    };
     const lane = (cls, ...kids) => {
       const cursor = el('span', { class: 'sm-cursor', 'aria-hidden': 'true' });
       ctx.smCursors.push(cursor);
@@ -134,17 +173,41 @@
       return body;
     };
 
-    const video = lane('video', cuts.filter(c => c.start_ms >= 0 && c.start_ms < total && c.end_ms > c.start_ms).map(c => place(el('span', { class: 'sm-clip', title: `Сцена ${(c.scene ?? 0) + 1} · ${K.time(c.start_ms)}–${K.time(c.end_ms)}${c.loop ? ' · повтор' : ''}` },
+    const editable = Boolean(last.topic_id && last.story_revision);
+    const video = lane('video', cuts.filter(c => c.start_ms >= 0 && c.start_ms < total && c.end_ms > c.start_ms).map(c => {
+      const tip = `Сцена ${(c.scene ?? 0) + 1} · ${K.time(c.start_ms)}–${K.time(c.end_ms)}${c.loop ? ' · повтор' : ''}${editable ? ' · натисніть для заміни кадру' : ''}`;
+      const clip = place(el('span', {
+        class: 'sm-clip u3-clip-btn', role: 'button', tabindex: 0, 'data-scene': String(c.scene ?? 0), title: tip,
+        onclick: e => {
+          e.stopPropagation();
+          seekClientX(video, e.clientX);
+          FW.renderPreview?.pickShot?.(ctx, last, c, ctx.smPickerHost);
+        },
+        onkeydown: e => {
+          if (e.key !== 'Enter' && e.key !== ' ') return;
+          e.preventDefault();
+          if (total) ctx.smMonitor?.seek(((c.start_ms + c.end_ms) / 2) / total);
+          FW.renderPreview?.pickShot?.(ctx, last, c, ctx.smPickerHost);
+        }
+      },
       c.thumb && el('img', { src: c.thumb, alt: '', loading: 'lazy', decoding: 'async' }),
-      c.loop && el('b', { class: 'sm-loop', 'aria-label': 'повтор' }, '↻')), c.start_ms, c.end_ms, total)));
+      c.loop && el('b', { class: 'sm-loop', 'aria-label': 'повтор' }, '↻')), c.start_ms, c.end_ms, total);
+      return clip;
+    }));
     // Older Outbox packages have a file and duration but no edit decision list.
     if (!cuts.length && total > 0) {
       const thumbs = ctx.data.story_thumbs || [];
       const cover = last.cover || ctx.data.first_frame;
       const title = thumbs.length ? 'Кадри сценарію' : 'Готовий файл';
       video.classList.remove('sm-blank');
-      video.insertBefore(place(el('span', { class: 'sm-clip sm-strip', title: title + ' · ' + M().sec(total) },
-        (thumbs.length ? thumbs : [cover]).filter(Boolean).map(src => el('img', { src, alt: '' }))), 0, total, total), video.firstChild);
+      video.insertBefore(place(el('span', {
+        class: 'sm-clip sm-strip u3-clip-btn', title: title + ' · ' + M().sec(total),
+        onclick: e => {
+          e.stopPropagation();
+          seekClientX(video, e.clientX);
+          FW.renderPreview?.pickShot?.(ctx, last, null, ctx.smPickerHost);
+        }
+      }, (thumbs.length ? thumbs : [cover]).filter(Boolean).map(src => el('img', { src, alt: '' }))), 0, total, total), video.firstChild);
       video.addEventListener('click', seek);
     }
     const extras = d.memes || d.overlays;
@@ -192,6 +255,23 @@
       box('sm-social', ['heart', 'comment', 'share'].map(name => icon(name, 22))), box('sm-caption', el('i'), el('i')));
     const video = el('video', { playsinline: true, poster: last.cover || ctx.data.first_frame || null, 'aria-label': 'Останній монтаж' });
     const label = K.note('Монітор');
+    const canRerender = ['REVIEW_BUFFER', 'READY'].includes(last.status);
+    const rerenderBtn = FW.btn('Перерендерити відео', async () => {
+      if (ctx.dirty) {
+        if (!await FW.confirm('Зберегти й перерендерити?', 'Змінені параметри монтажу буде збережено перед новим рендером.', 'Зберегти й запустити')) return;
+        await ctx.save();
+        if (ctx.dirty) return;
+      } else if (!await FW.confirm('Перерендерити відео?', 'Поточний варіант перейде на переробку, і конвеєр збере нове відео.', 'Перерендерити')) {
+        return;
+      }
+      await FW.send('variants/' + encodeURIComponent(last.variant_id) + '/reject', {}, null, 'POST');
+      await FW.send('run', { dry_run: false }, 'Рендер запущено', 'POST');
+      await ctx.reload();
+    }, 'refresh', 'small', {
+      disabled: !canRerender,
+      title: canRerender ? 'Відхилити поточний варіант і запустити новий рендер' : 'Доступно лише до планування публікації'
+    });
+
     const button = FW.ib('Відтворити', 'play', toggle, 'small');
     button.disabled = !last.video;
     const play = el('button', { type: 'button', class: 'sm-play-over', title: 'Відтворити відео', 'aria-label': 'Відтворити відео',
@@ -200,7 +280,9 @@
     const scrub = el('input', { type: 'range', value: 0, min: 0, max: 1000, 'aria-label': 'Позиція відео',
       oninput: e => seek(Number(e.target.value) / 1000) });
     play.hidden = scrub.disabled = !last.video;
-    frame.append(video, play, safe);
+    frame.append(video);
+    FW.renderPreview?.mountSubtitles?.(ctx, frame, last.hook);
+    frame.append(play, safe);
     const controller = new AbortController();
     const { signal } = controller;
     let url = '', loading, pending = null, playback = 0;
@@ -289,7 +371,7 @@
       if (url) URL.revokeObjectURL(url);
     };
     sync();
-    return box('sm-phone-box', label, frame, box('sm-transport', button, scrub, clock),
+    return box('sm-phone-box', box('sm-phone-head', label, rerenderBtn), frame, box('sm-transport', button, scrub, clock),
       K.segmented('Безпечна зона', [['', 'Без сітки'], ['tiktok', 'TikTok', 'tiktok'], ['shorts', 'Shorts', 'youtube']],
         ctx.draft.safe_zone || '', v => ctx.set('safe_zone', v)));
   }

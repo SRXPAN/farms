@@ -93,6 +93,15 @@ body { display: grid; grid-template-rows: var(--bar) auto minmax(0, 1fr); height
 #pilot.on .dot { background: var(--green); }
 #pilot.on b { color: var(--green); }
 #pilot.on.running .dot { animation: pulse 1.4s ease-in-out infinite alternate; }
+#tick.is-ready {
+  border-color: color-mix(in srgb, var(--accent) 55%, var(--stroke));
+  background: var(--accent-soft);
+  color: var(--accent-ink);
+}
+#tick.is-ready .icon { color: var(--accent-ink); }
+#tick.is-ready:hover:not(:disabled) { border-color: var(--accent); background: var(--accent); color: #fff; }
+#tick.is-ready:hover:not(:disabled) .icon { color: #fff; }
+#run-pass { padding: 0 12px; gap: 6px; font-weight: 600; }
 .menu-host { position: relative; }
 .menu {
   position: absolute;
@@ -176,6 +185,7 @@ main:focus { outline: none; }
   #pilot-area { gap: 6px; padding-left: 8px; }
   #pilot { padding: 0 8px; gap: 6px; }
   #tick { padding: 0 9px; gap: 6px; }
+  #run-pass { padding: 0 10px; gap: 5px; }
   .cockpit-pill.btn.small { padding: 0 6px; gap: 4px; }
 }
 @media (max-width: 1360px) {
@@ -186,6 +196,8 @@ main:focus { outline: none; }
   #find span { display: none; }
   #brand-filter { width: 108px; }
   #pilot-area { gap: 5px; padding-left: 6px; }
+  #tick { padding: 0 8px; gap: 4px; }
+  #run-pass { padding: 0 10px; gap: 5px; }
   .cockpit-pill.btn.small { padding: 0 5px; }
 }
 @media (max-width: 1100px) {
@@ -193,6 +205,7 @@ main:focus { outline: none; }
   #pilot-area { padding-left: 8px; }
   #nav a { padding: 0 8px; }
   #nav a span, #tick span, #cockpit-ready, #pilot-status { display: none; }
+  #tick { width: var(--control); padding: 0; }
   .pair { grid-template-columns: 1fr; gap: 24px; }
 }
 @media (max-width: 720px) {
@@ -201,6 +214,7 @@ main:focus { outline: none; }
   #pilot-area { padding-left: 6px; }
   #add { width: var(--control); padding: 0; }
   #add span, #pilot span, #brand-settings, #tick { display: none; }
+  #run-pass { padding: 0 9px; gap: 4px; }
   #scope { margin-inline: 0; flex: 1; min-width: 0; }
   #brand-filter { width: 100%; }
   .menu { position: fixed; inset: var(--bar) 8px auto; }
@@ -210,7 +224,11 @@ main:focus { outline: none; }
 @media (max-width: 480px) {
   #toolbar { gap: 6px; }
   #nav { gap: 2px; padding-right: 4px; }
-  #nav a { padding: 0 6px; }
+  #nav a { padding: 0 5px; }
+  #scope { gap: 4px; }
+  #find { display: none; }
   #pilot-area { gap: 4px; padding-left: 4px; }
-  #pilot { padding: 0 8px; gap: 6px; }
+  #pilot { padding: 0 6px; gap: 4px; }
+  #run-pass { width: var(--control); padding: 0; }
+  #run-pass span { display: none; }
 }

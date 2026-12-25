@@ -27,8 +27,8 @@
 .sm-wave-box { display: grid; gap: 4px; }
 .sm-wave { display: block; width: 100%; height: 96px; border-radius: var(--radius); background: var(--soft); cursor: pointer; }
 .sm-wave:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
-.sm-bars { fill: var(--accent); }
-.sm-bars.played { fill: var(--flow); }
+.sm-bars { fill: color-mix(in srgb, var(--accent) 32%, var(--stroke)); }
+.sm-bars.played { fill: var(--accent); }
 .sm-cut { fill: var(--red); fill-opacity: .22; }
 .sm-mid { stroke: var(--line); stroke-width: 1; vector-effect: non-scaling-stroke; }
 .sm-head { stroke: var(--ink); stroke-width: 1.5; vector-effect: non-scaling-stroke; }
@@ -115,3 +115,20 @@
 .sm-gap.ok .sm-gap-bar > i { background: var(--green); }
 .sm-gap.bad .sm-gap-bar > i { background: var(--red); }
 .sm-gap-bar > .sm-gap-limit { position: absolute; top: -3px; left: 50%; width: 2px; height: 10px; margin-left: -1px; border-radius: 1px; background: var(--ink); }
+
+/* voice metrics strip and scene-by-scene breakdown */
+.sm-voice-out .ns-stats { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+.sm-voice-out input[type=range] { accent-color: var(--accent); }
+.sm-scenes { display: grid; gap: 8px; }
+.sm-scene-card { display: grid; gap: 8px; padding: 10px 12px; border: 1px solid var(--stroke); border-radius: var(--card); background: var(--surface); box-shadow: inset 0 1px 0 var(--edge); transition: border-color var(--ease), background-color var(--ease); }
+.sm-scene-card:hover { border-color: var(--muted); }
+.sm-scene-card.active { border-color: var(--accent); background: var(--accent-soft); }
+.sm-scene-head { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; min-width: 0; }
+.sm-scene-head strong { font-size: 12px; color: var(--ink); }
+.sm-scene-meta { display: inline-flex; align-items: center; gap: 6px; margin-left: auto; font-size: 11px; color: var(--muted); font-variant-numeric: tabular-nums; }
+.sm-scene-dur { padding: 1px 6px; border: 1px solid var(--line); border-radius: 4px; background: var(--soft); color: var(--ink); font-weight: 500; }
+.sm-scene-text { color: var(--body); font-size: 12px; line-height: 18px; overflow-wrap: anywhere; }
+.sm-scene-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+@media (max-width: 760px) {
+  .sm-voice-out .ns-stats { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}

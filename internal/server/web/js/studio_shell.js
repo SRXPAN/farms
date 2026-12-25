@@ -78,7 +78,8 @@
 
   function makeContext(panel, r, target) {
     const ctx = {
-      panel, renderer: r, target, node: null, draft: {}, saved: {}, test: null, dirty: false, cleanups: [], kit: FW.studioKit,
+      panel, renderer: r, target, node: null, draft: {}, saved: {}, test: null, dirty: false, dirtyExtra: false,
+      saveHandlers: [], resetHandlers: [], cleanups: [], kit: FW.studioKit,
       data: {}, version: 0, saving: false,
       get caps() { return ctx.node?.capabilities || {}; },
       get input() { return ctx.node?.input || {}; },
@@ -86,6 +87,13 @@
       get output() { return ctx.node?.output || {}; },
       get brand() { return (ctx.node?.brands || []).find(b => b.id === ctx.node.brand_id) || null; },
       cleanup: fn => ctx.cleanups.push(fn),
+      onExtraSave: fn => { if (typeof fn === 'function' && !ctx.saveHandlers.includes(fn)) ctx.saveHandlers.push(fn); },
+      onExtraReset: fn => { if (typeof fn === 'function' && !ctx.resetHandlers.includes(fn)) ctx.resetHandlers.push(fn); },
+      markExtraDirty(dirty = true) {
+        ctx.dirtyExtra = Boolean(dirty);
+        ctx.dirty = ctx.dirtyExtra || JSON.stringify(ctx.draft) !== JSON.stringify(ctx.saved);
+        paintFoot(ctx);
+      },
       // Draft change: the result column redraws (or the renderer patches it in place).
       set(key, value) {
         if (ctx.saving) return;
@@ -93,7 +101,7 @@
         const oldTest = ctx.test;
         ctx.test = null;
         ctx.draft[key] = value;
-        ctx.dirty = JSON.stringify(ctx.draft) !== JSON.stringify(ctx.saved);
+        ctx.dirty = ctx.dirtyExtra || JSON.stringify(ctx.draft) !== JSON.stringify(ctx.saved);
         if (r.update) r.update(ctx, key);
         if (!r.update || oldTest) drawColumn(ctx, 'output');
         paintFoot(ctx);
@@ -121,7 +129,7 @@
       },
       async save() {
         const settings = ctx.changes();
-        if (!Object.keys(settings).length || ctx.saving || !ctx.valid) return;
+        if ((!Object.keys(settings).length && !ctx.dirtyExtra) || ctx.saving || !ctx.valid) return;
         if (ctx.test?.running) {
           ctx.test = null;
           drawColumn(ctx, 'output');
@@ -133,12 +141,20 @@
         const header = panel.dialog.querySelector('.drawer-head');
         header.inert = true;
         try {
-          const body = { type: ctx.target.type, id: ctx.target.id || '', brand_id: ctx.node.brand_id, settings,
-            topic: ctx.data.topic_id || '', variant: ctx.data.selected?.variant_id || '' };
-          const reply = await FW.send('studio/node/settings', body, 'Збережено', 'PUT');
-          if (panel.dialog.open) {
-            accept(ctx, reply);
-            draw(ctx);
+          for (const fn of ctx.saveHandlers) await fn();
+          if (Object.keys(settings).length) {
+            const body = { type: ctx.target.type, id: ctx.target.id || '', brand_id: ctx.node.brand_id, settings,
+              topic: ctx.data.topic_id || '', variant: ctx.data.selected?.variant_id || '' };
+            const reply = await FW.send('studio/node/settings', body, 'Збережено', 'PUT');
+            if (panel.dialog.open) {
+              accept(ctx, reply);
+              draw(ctx);
+            }
+          } else {
+            FW.toast('Збережено');
+            ctx.dirtyExtra = false;
+            ctx.dirty = false;
+            if (panel.dialog.open) draw(ctx);
           }
           FW.refresh?.().catch(() => {});
         } finally {
@@ -180,6 +196,9 @@
     ctx.saved = structuredClone(node.settings || {});
     ctx.draft = structuredClone(node.settings || {});
     ctx.dirty = false;
+    ctx.dirtyExtra = false;
+    ctx.saveHandlers = [];
+    ctx.resetHandlers = [];
     if (ctx.target.type !== 'channel' && ctx.target.type !== 'phone') ctx.target.brand = node.brand_id;
   }
 
@@ -237,6 +256,8 @@
         ctx.preview = null;
         ctx.draft = structuredClone(ctx.saved);
         ctx.dirty = false;
+        ctx.dirtyExtra = false;
+        for (const fn of ctx.resetHandlers) fn();
         draw(ctx);
       },
         'reset', 'ghost', { disabled: !ctx.dirty });

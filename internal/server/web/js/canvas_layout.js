@@ -4,7 +4,7 @@
   const KEY = 'fastcore.canvas.v2';
   const SNAP_KEY = 'fastcore.canvas.snap';
   const GRID = 8, SNAP = 16, MIN = 16, MAX = 99999;
-  const GAP = { column: 48, stage: 32, row: 16, turn: 32, wrap: 24 };
+  const GAP = { column: 40, stage: 24, row: 12, turn: 24, wrap: 16 };
   const SCREEN = { w: 1360, h: 720 };
   const ORIGIN = { x: 400, y: 1200 };
   const snap8 = v => Math.round(v / GRID) * GRID;
@@ -71,7 +71,11 @@
 
   function auto(nodes, size) {
     let best = null;
-    const parts = col => Math.min(col === 'channel' ? 4 : 3, nodes.filter(n => n.col === col).length);
+    const parts = col => {
+      const count = nodes.filter(n => n.col === col).length;
+      if (count < 4) return 1;
+      return Math.min(col === 'channel' ? 4 : 3, Math.max(2, Math.ceil(count / 4)));
+    };
     for (let s = 1; s <= parts('source'); s++) {
       for (let c = 1; c <= parts('channel'); c++) {
         const next = arrange(nodes, size, s, c);
@@ -135,8 +139,8 @@
   function defaultMeasure(node) {
     const el = document.querySelector(`.node[data-node="${CSS.escape(node.id)}"]`);
     if (el?.offsetWidth && el?.offsetHeight) return { w: el.offsetWidth, h: el.offsetHeight };
-    if (node.type === 'stage' || node.type === 'analytics') return { w: 216, h: 112 };
-    return { w: 224, h: 104 };
+    if (node.type === 'stage' || node.type === 'analytics') return { w: 200, h: 104 };
+    return { w: 216, h: 96 };
   }
 
   // Balances nodes into 16px-aligned columns without altering snap preference.

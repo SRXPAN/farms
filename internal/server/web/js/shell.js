@@ -130,7 +130,10 @@
     const tick = by('tick');
     const canTick = on && Boolean(a?.next_tick) && !a.running;
     if (!tick.hasAttribute('aria-busy')) tick.disabled = !canTick;
-    tick.classList.toggle('primary', canTick);
+    tick.classList.toggle('is-ready', canTick);
+
+    const runPass = by('run-pass');
+    if (runPass && !runPass.hasAttribute('aria-busy')) runPass.disabled = Boolean(FW.run?.running);
 
     const issue = m?.blocked || doctor?.has_failures || D.info?.config_errors?.length;
     const warning = FW.backupDue() || D.doctorFailed || doctor?.checks?.some(c => ['WARN', 'FAIL'].includes(c.status));
@@ -267,9 +270,12 @@
       el('span', { id: 'pilot-status', class: 'cockpit-status' })
     );
     wire('pilot', () => pilot(FW.pilotOn() ? 'off' : 'on').finally(status));
-    by('tick').append(icon('bolt', 16), el('span', {}, 'Запустити'));
-    by('tick').title = 'Запустити цикл зараз';
+    by('tick').append(icon('bolt', 16), el('span', {}, 'Тік'));
+    by('tick').title = 'Запустити цикл автопілоту зараз';
     wire('tick', () => pilot('tick').finally(status));
+    const runPass = FW.btn(el('span', {}, 'Пуск'), () => FW.act('run', { dry_run: false }, 'Обробку запущено').finally(status),
+      'play', 'primary', { id: 'run-pass', title: 'Запустити обробку черги' });
+    area.insertBefore(runPass, by('theme'));
     by('add').append(icon('plus', 16), el('span', {}, 'Додати'));
     FW.menu(by('add'), by('add-menu'), FW.addItems());
     const gear = by('brand-settings');

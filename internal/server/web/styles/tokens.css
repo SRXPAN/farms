@@ -1,4 +1,4 @@
-/* Cohesive design tokens: 4 surface depths, high-contrast ink, distinct CTA vs semantic status, tabular numerals. */
+/* Cohesive design tokens: 4 surface depths, high-contrast ink, unified blue-teal accent, distinct semantic status colors. */
 :root {
   color-scheme: light;
   --canvas: #ECEFF5;
@@ -12,13 +12,13 @@
   --ink: #0F172A;
   --body: #334155;
   --muted: #526075;
-  --accent: #0969DA;
-  --accent-hover: #0550AE;
-  --accent-soft: #E5F0FF;
-  --accent-ink: #0969DA;
-  --flow: #0284C7;
-  --flow-soft: #E0F2FE;
-  --teal: #0F766E;
+  --accent: #0D8FA3;
+  --accent-hover: #0B7788;
+  --accent-soft: #E0F4F7;
+  --accent-ink: #0A7B8D;
+  --flow: #0D8FA3;
+  --flow-soft: #E0F4F7;
+  --teal: #0D8FA3;
   --indigo: #4338CA;
   --violet: #6D28D9;
   --gold: #B45309;
@@ -30,7 +30,7 @@
   --dots: #CBD4E1;
   --wire: #94A3B8;
   --wire-bad: #DC2626;
-  --focus: #0969DA;
+  --focus: #0D8FA3;
   --shade: rgb(15 23 42 / 28%);
   --popup: 0 12px 28px rgb(15 23 42 / 14%), 0 2px 6px rgb(15 23 42 / 8%);
   --bar: 56px;
@@ -40,7 +40,7 @@
   --ease: 150ms cubic-bezier(0.22, 1, 0.36, 1);
 }
 :root[data-theme="dark"] {
-  /* 4 distinct depth tiers: obsidian canvas -> lane -> lifted node card -> recessed preview slot. */
+  /* 4 distinct depth tiers + signature blue-teal interactive accent across all controls & schema. */
   color-scheme: dark;
   --canvas: #0B0E14;
   --lane: #111622;
@@ -53,13 +53,13 @@
   --ink: #F3F6FB;
   --body: #C9D2E2;
   --muted: #8B97AD;
-  --accent: #2F81F7;
-  --accent-hover: #4493F8;
-  --accent-soft: #132846;
-  --accent-ink: #6CB6FF;
-  --flow: #38BDF8;
-  --flow-soft: #112A3E;
-  --teal: #2DD4BF;
+  --accent: #149DB2;
+  --accent-hover: #1AB2C9;
+  --accent-soft: #112D38;
+  --accent-ink: #46D2E6;
+  --flow: #25BDCF;
+  --flow-soft: #112D38;
+  --teal: #25BDCF;
   --indigo: #818CF8;
   --violet: #A78BFA;
   --gold: #E3A03B;
@@ -71,7 +71,7 @@
   --dots: #1D2536;
   --wire: #43516B;
   --wire-bad: #E05D57;
-  --focus: #58A6FF;
+  --focus: #46D2E6;
   --shade: rgb(4 6 10 / 72%);
   --popup: 0 14px 36px rgb(0 0 0 / 56%), 0 2px 8px rgb(0 0 0 / 28%);
 }

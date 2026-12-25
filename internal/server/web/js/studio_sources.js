@@ -9,6 +9,7 @@
   const name = p => FW.label(p, ({ pexels: 'Pexels', pixabay: 'Pixabay', bgutil: 'PO-token bgutil' })[p] || SHORT[p] || 'Стрічка');
   const ACTIVE_SRC = new Set(['DOWNLOADING', 'TRANSCRIBING', 'CUTTING', 'RUNNING']);
   const FAILED_SRC = new Set(['FAILED', 'QUARANTINE']);
+  const isFailedSource = s => FAILED_SRC.has(s.status) || Boolean(s.error_reason || s.error_code || s.next_retry_at);
   const mono = p => el('span', { class: 'st-mono', title: name(p) }, MONO[p] || icon('rss', 14));
   const feedsOf = ctx => ctx.data.feeds || [];
   // The switches of a feed as the draft holds them, the stored state as a fallback.
@@ -150,18 +151,34 @@
     return card;
   };
 
-  const intCard = (id, title, envKey, checkName, has) => {
+  const intCard = (ctx, id, title, checkName, has) => {
     const dot = el('i', { class: 'dot' + (has ? ' ok' : ''), 'aria-hidden': 'true' });
-    const state = el('small', {}, has ? 'Налаштовано' : 'Немає в .env');
+    const state = el('small', {}, has ? 'Налаштовано' : 'Не налаштовано');
     const detail = el('small', { class: 'ns-note', hidden: true });
-    const card = el('div', { class: 'u2-int-card' + (has ? '' : ' off') });
+    const openConfig = () => FW.integrationsForm.open({
+      checkName,
+      title,
+      subtitle: has ? 'Оновити або перевірити параметри' : 'Вкажіть параметри підключення',
+      onSaved: async res => {
+        if (res?.result && D.doctor?.checks) {
+          D.doctor = {
+            ...D.doctor,
+            checks: D.doctor.checks.map(c => c.name === checkName ? res.result : c)
+          };
+          FW.emit('health');
+        } else {
+          FW.diagnose?.();
+        }
+        if (ctx.panel.dialog.open) await ctx.reload();
+      }
+    });
     const probe = async () => {
       const res = await FW.get('doctor?check=' + encodeURIComponent(checkName));
       const c = res?.check || {};
       const ok = c.status === 'OK';
       const tone = ok ? 'ok' : c.status === 'FAIL' ? 'bad' : (c.status === 'WARN' || c.status === 'SKIP') ? 'warn' : '';
       const statusText = FW.label(c.status, c.status || '—');
-      const txt = c.detail ? (ok ? c.detail : FW.errorText(c.detail)) : '';
+      const txt = c.detail ? (ok ? FW.human(c.detail) : FW.errorText(c.detail)) : '';
       dot.className = 'dot' + (tone ? ' ' + tone : '');
       state.textContent = statusText;
       detail.textContent = txt;
@@ -170,10 +187,14 @@
       card.classList.toggle('off', !ok);
       FW.toast([title, statusText, txt].filter(Boolean).join(' · '), ok ? 'ok' : 'bad');
     };
-    card.append(
-      box('st-card-head', mono(id), box('st-grow', el('strong', {}, title), state), dot,
-        FW.btn('Перевірити', probe, 'refresh', 'small')),
-      el('code', { class: 'u2-int-env' }, envKey),
+    const card = el('div', {
+      class: 'u2-int-card st-int-card' + (has ? '' : ' off'),
+      onclick: e => { if (!e.target.closest('button')) openConfig(); }
+    },
+      box('st-card-head', mono(id), box('st-grow', el('strong', {}, title), state), dot),
+      box('u2-actions',
+        FW.btn('Налаштувати', openConfig, 'sliders', 'small'),
+        FW.btn('Перевірити', probe, 'refresh', 'small ghost')),
       detail);
     return card;
   };
@@ -186,9 +207,9 @@
       K.group('Стрічки · ' + feeds.length, feeds.length ? feeds.map(f => feedCard(ctx, f)) : K.empty('Немає стрічок', FW.btn('Додати стрічку', () => FW.studioAdd(ctx, 'feed'), 'plus'))),
       K.group('Інтеграції', K.toggle('Пошук на стоках', ctx.draft.stock_search, v => ctx.set('stock_search', v),
         { disabled: !any, hint: any ? '' : 'Потрібен ключ' }),
-        intCard('pexels', 'Pexels', 'PEXELS_API_KEY', 'stocks:pexels', keys.pexels),
-        intCard('pixabay', 'Pixabay', 'PIXABAY_API_KEY', 'stocks:pixabay', keys.pixabay),
-        intCard('bgutil', 'PO-token bgutil', 'YTDLP_POT_PROVIDER_URL', 'bgutil:pot', keys.bgutil))
+        intCard(ctx, 'pexels', 'Pexels', 'stocks:pexels', keys.pexels),
+        intCard(ctx, 'pixabay', 'Pixabay', 'stocks:pixabay', keys.pixabay),
+        intCard(ctx, 'bgutil', 'PO-token bgutil', 'bgutil:pot', keys.bgutil))
     ];
   };
 
@@ -223,18 +244,30 @@
     return [code, text && text !== code ? text : ''].filter(Boolean).join(' · ');
   };
 
-  const sourceRow = s => {
+  const sourceRow = (ctx, s) => {
     const origin = ['youtube', 'tiktok'].includes(s.origin_platform) ? s.origin_platform : 'film';
     const href = safeHref(s.url);
     const title = s.title || s.url || FW.label(s.origin_platform, 'Відео');
     const err = sourceErr(s);
-    const statusBadge = ACTIVE_SRC.has(s.status)
-      ? el('span', { class: 'badge blue' }, el('i', { class: 'dot blue pulse' }), FW.label(s.status, s.status))
-      : FW.badge(s.status);
+    const failed = isFailedSource(s);
+    const statusBadge = failed
+      ? FW.badge(s.next_retry_at && !FAILED_SRC.has(s.status) ? 'WARN' : 'FAILED', s.next_retry_at ? 'Тимчас. збій' : 'Помилка')
+      : ACTIVE_SRC.has(s.status)
+        ? el('span', { class: 'badge blue' }, el('i', { class: 'dot blue pulse' }), FW.label(s.status, s.status))
+        : FW.badge(s.status);
     const meta = [
       s.duration_sec > 0 && FW.duration(s.duration_sec),
       s.next_retry_at && 'Повтор ' + FW.when(s.next_retry_at)
     ].filter(Boolean).join(' · ');
+    const retryOne = async () => {
+      if (FAILED_SRC.has(s.status) || s.status === 'NEEDS_HUMAN') {
+        await FW.send('retry', { entity: 'source', id: s.id }, 'Повернуто в чергу');
+      } else {
+        const res = await FW.send('sources/retry-failed', {});
+        FW.toast('Повернуто в чергу: ' + (res?.retried ?? 0));
+      }
+      await ctx.reload();
+    };
     return el('div', { class: 'st-card' },
       box('st-row', icon(origin, 16),
         box('st-grow',
@@ -242,14 +275,15 @@
             : el('span', { class: 'ellipsis', title }, title),
           meta && el('small', {}, meta)),
         statusBadge),
-      err && K.note(err, 'bad'));
+      err && K.note(err, 'bad'),
+      failed && box('u2-actions', FW.btn('Повторити', retryOne, 'refresh', 'small')));
   };
 
   const imported = ctx => {
     const list = ctx.data.sources || [];
-    const failed = list.filter(s => FAILED_SRC.has(s.status)).length;
-    const queued = list.filter(s => s.status === 'PENDING').length;
-    const active = list.filter(s => ACTIVE_SRC.has(s.status)).length;
+    const failed = list.filter(isFailedSource).length;
+    const queued = list.filter(s => !isFailedSource(s) && s.status === 'PENDING').length;
+    const active = list.filter(s => !isFailedSource(s) && ACTIVE_SRC.has(s.status)).length;
     const input = el('input', { type: 'url', required: true, placeholder: 'https://www.youtube.com/watch?v=…',
       'aria-label': 'YouTube URL' });
     const add = async () => {
@@ -279,7 +313,7 @@
       box('u2-actions',
         FW.btn('Повторити збійні', retryFailed, 'refresh', 'small', { disabled: !failed }),
         FW.btn('Прибрати помилки', clearFailed, 'trash', 'small', { disabled: !failed })),
-      list.length ? list.map(sourceRow) : K.note('Черга імпорту порожня'));
+      list.length ? list.map(s => sourceRow(ctx, s)) : K.note('Черга імпорту порожня'));
   };
 
   const output = ctx => {

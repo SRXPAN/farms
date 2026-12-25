@@ -34,6 +34,7 @@ type voiceView struct {
 	Audio      string     `json:"audio"`
 	Kind       string     `json:"kind"` // narration, mix, or metadata
 	VADKnown   bool       `json:"vad_known"`
+	LUFS       *float64   `json:"lufs,omitempty"`
 }
 
 func (s *Server) studioVoice(ctx context.Context, sc studioScope, out *studioNode) error {
@@ -128,6 +129,7 @@ type ttsPreview struct {
 	VADCuts    [][2]int64 `json:"vad_cuts"`
 	Peaks      []float64  `json:"peaks"`
 	Fallbacks  []string   `json:"fallbacks,omitempty"`
+	LUFS       *float64   `json:"lufs,omitempty"`
 }
 
 // handleTTSPreview speaks a short sample with unsaved settings. It never touches a variant.
@@ -189,8 +191,9 @@ func (s *Server) speakSample(ctx context.Context, req ttsPreviewRequest) (ttsPre
 	if sample.Cuts == nil {
 		sample.Cuts = [][2]int64{}
 	}
+	lufsVal := opts.VoiceLUFS
 	return ttsPreview{ID: sample.ID, Audio: "/media/studio/sample/" + sample.ID, Engine: sample.Engine, Voice: sample.Voice, DurationMs: ms,
-		TrimmedMs: sample.TrimmedMs, VADCuts: sample.Cuts, Peaks: peaks, Fallbacks: sample.Fallbacks}, nil
+		TrimmedMs: sample.TrimmedMs, VADCuts: sample.Cuts, Peaks: peaks, Fallbacks: sample.Fallbacks, LUFS: &lufsVal}, nil
 }
 
 // wavPeaks reads a PCM WAV and returns the loudest absolute sample of each bucket, 0..1.

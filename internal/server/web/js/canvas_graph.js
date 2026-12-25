@@ -189,13 +189,16 @@
     const qc = stage('qc', 'quality', checked, review, FW.plural(review, 'чекає', 'чекають', 'чекають'), qcPreview(vars));
     if (review) qc.tone = 'warn';
 
+    const importStage = stage('import', 'download', srcList.length + ' відео', pendingSrc, 'у черзі', {
+      kind: 'import', snippet: srcSnippet, total: srcList.length, pending: pendingSrc, active: activeSrc, done: doneSrc
+    });
+    importStage.title = 'Джерела';
+
     return [
       stage('scout', 'search', shots(cleanShots), 0, '', {
         kind: 'scout', thumbs: scoutThumbs, clean: cleanShots, rejected: rejShots
       }),
-      stage('import', 'download', srcList.length + ' відео', pendingSrc, 'у черзі', {
-        kind: 'import', snippet: srcSnippet, total: srcList.length, pending: pendingSrc, active: activeSrc, done: doneSrc
-      }),
+      importStage,
       stage('script', 'script', count(v => FW.json(v.script_json).hook_text) + ' готово', drafts,
         FW.plural(drafts, 'чернетка', 'чернетки', 'чернеток'), {
           kind: 'script', hook: hookText, lang: scriptLang

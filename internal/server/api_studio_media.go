@@ -15,6 +15,7 @@ import (
 	"farms/internal/audioassets"
 	"farms/internal/db"
 	"farms/internal/models"
+	"farms/internal/pipeline"
 	"farms/internal/toolchain"
 )
 
@@ -91,10 +92,15 @@ func (s *Server) studioRender(ctx context.Context, sc studioScope, out *studioNo
 			m.Cuts[i].Thumb = s.studioThumb(ctx, cut.Shot)
 		}
 		var hook struct {
+			TopicID string   `json:"topic_id"`
 			Hook    string   `json:"hook_text"`
 			ShotIDs []string `json:"shot_ids"`
 		}
 		_ = json.Unmarshal([]byte(v.ScriptJSON), &hook)
+		topicID := hook.TopicID
+		if topicID == "" && strings.HasPrefix(v.SourceID, "src_top_") {
+			topicID = strings.TrimPrefix(v.SourceID, "src_")
+		}
 		if len(m.Cuts) == 0 && len(hook.ShotIDs) > 0 {
 			// A storyboard supplies real images, never inferred edit positions.
 			thumbs := []string{}
@@ -105,7 +111,8 @@ func (s *Server) studioRender(ctx context.Context, sc studioScope, out *studioNo
 			}
 			out.Input["story_thumbs"] = thumbs
 		}
-		data["last"] = map[string]any{"variant_id": v.ID, "status": v.Status, "duration_sec": v.DurationSec, "manifest": m, "hook": hook.Hook,
+		data["last"] = map[string]any{"variant_id": v.ID, "topic_id": topicID, "story_revision": pipeline.StoryRevision(v),
+			"status": v.Status, "duration_sec": v.DurationSec, "manifest": m, "hook": hook.Hook,
 			"video": "/media/variant/" + v.ID + "/video", "cover": s.coverURL(v), "has_subs": s.preview(v).Subs}
 	}
 	out.Output = data

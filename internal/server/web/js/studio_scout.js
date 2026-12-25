@@ -134,7 +134,7 @@
       const [key, verdict] = judge(s, ctx.draft);
       counts[key]++;
       const source = stock(s) ? (s.source === 'pexels' ? 'Pexels' : 'Pixabay') : '';
-      const tip = [source, verdict, hintTitle(s.text_hint)].filter(Boolean).join(' · ');
+      const tip = [source, verdict, hintTitle(s)].filter(Boolean).join(' · ');
       fig.className = 'ns-thumb st-shot ' + buckets[key][0];
       fig.title = tip;
       fig.setAttribute('aria-label', sec(s.duration_ms) + ' · ' + tip);
@@ -144,6 +144,16 @@
 
   const open = (ctx, shot) => {
     const topic = topicOf(ctx);
+    if (FW.scoutBar?.openShotModal) {
+      const [, verdict] = judge(shot, ctx.draft);
+      FW.scoutBar.openShotModal({
+        ctx, shot, topic, verdict,
+        ocrState: ocrState(shot),
+        hintLabel: hintTitle(shot),
+        sec
+      });
+      return;
+    }
     if (topic) FW.openGallery(topic, shot.id);
   };
 
@@ -220,24 +230,35 @@
     return parts.join(' · ') || '—';
   };
 
-  const hints = { captions: 'Титри?', hud: 'HUD?', text: 'Текст', clear: 'OCR' };
-  const hintTitle = h => {
-    if (!h) return 'PP-OCR · не перевірено';
-    if (h.label === 'clear') return 'PP-OCR · боксів ' + (h.hits ?? 0) + '/' + (h.frames ?? 0);
-    return 'PP-OCR · ' + (hints[h.label] || 'Текст') + ' · кадрів із текстом ' + h.hits + '/' + h.frames;
+  const ocrState = s => {
+    if (s.ocr_status === 'unscanned' || s.ocr_status === 'clean' || s.ocr_status === 'text_detected') {
+      return s.ocr_status;
+    }
+    if (!s.text_hint) return 'unscanned';
+    return Number(s.text_hint.hits) > 0 ? 'text_detected' : 'clean';
   };
-  const drawHint = (fig, h) => {
-    if (!h) {
+
+  const hints = { captions: 'Титри?', hud: 'HUD?', text: 'Текст' };
+  const hintTitle = s => {
+    const state = ocrState(s);
+    const h = s.text_hint || {};
+    if (state === 'unscanned') return 'PP-OCR · не перевірено';
+    if (state === 'clean') return 'PP-OCR · чистий 0/' + (h.frames ?? 3);
+    return 'PP-OCR · ' + (hints[h.label] || 'Текст') + ' · кадрів із текстом ' + (h.hits ?? 0) + '/' + (h.frames ?? 3);
+  };
+  const drawHint = (fig, s) => {
+    const state = ocrState(s);
+    const h = s.text_hint || {};
+    if (state === 'unscanned') {
       fig.append(el('span', { class: 'st-text-tag unverified' }, 'Не перевірено'));
       return;
     }
-    if (h.label === 'clear') {
-      fig.append(el('span', { class: 'st-text-tag clear' }, 'OCR · ' + (h.hits ?? 0) + '/' + (h.frames ?? 0)));
+    if (state === 'clean') {
+      fig.append(el('span', { class: 'st-text-tag clean' }, 'Чистий 0/' + (h.frames ?? 3)));
       return;
     }
-    if (!hints[h.label]) return;
-    fig.append(el('span', { class: 'st-text-tag' + (h.hits ? ' flagged' : '') }, hints[h.label],
-      el('small', {}, h.hits + '/' + h.frames)));
+    fig.append(el('span', { class: 'st-text-tag flagged' }, hints[h.label] || 'Текст',
+      el('small', {}, (h.hits ?? 0) + '/' + (h.frames ?? 3))));
     const img = fig.querySelector('img');
     if (!img || !h.boxes?.length) return;
     // The coordinates refer to the un-cropped middle still. Match object-fit: cover.
@@ -259,7 +280,7 @@
     const go = () => open(ctx, s);
     const fig = K.thumb(s.thumb, 'Кадр', '', { role: 'button', tabindex: 0, onclick: go,
       onkeydown: e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); go(); } } });
-    drawHint(fig, s.text_hint);
+    drawHint(fig, s);
     fig.append(el('span', { class: 'st-dur' }, sec(s.duration_ms)));
     if (s.usage_count > 0) fig.append(el('span', { class: 'st-uses', title: 'Використано у відео' }, '×' + s.usage_count));
     if (s.pin_hook) fig.append(el('span', { class: 'u2-pin-badge', title: 'Закріплено на старт' }, 'ХУК'));
