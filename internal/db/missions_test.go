@@ -205,3 +205,17 @@ func TestNewChannelMissionAndBrandSells(t *testing.T) {
 		t.Fatal("a channel warming up does not sell")
 	}
 }
+
+// The analytics studio's Shield floor reaches the check: the brand value wins, the farm default
+// applies to brands that never saved studio settings.
+func TestShieldMinViewsFollowsBrandStudio(t *testing.T) {
+	s, _ := missionSetup(t)
+	ctx := context.Background()
+	if v, err := s.ShieldMinViews(ctx, "acct_uk", 50); err != nil || v != 50 {
+		t.Fatal("no studio row: farm default", v, err)
+	}
+	execSeed(t, s, `INSERT INTO studio_brand_settings(brand_id, shield_min_views, updated_at) VALUES('brand_uk', 7, '2027-01-01T00:00:00.000Z')`)
+	if v, err := s.ShieldMinViews(ctx, "acct_uk", 50); err != nil || v != 7 {
+		t.Fatal("brand studio value must win", v, err)
+	}
+}
