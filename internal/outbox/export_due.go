@@ -70,7 +70,14 @@ func ExportDueFor(
 			logWarn(logger, "пакет outbox притримано перевіркою каналу", "pub_id", pub.ID, "reason", verdict.Reason)
 			continue
 		}
-		if _, eErr := ExportPackage(rootDir, pub, dryRun); eErr != nil {
+		pkgDir, eErr := ExportPackage(rootDir, pub, dryRun)
+		if eErr == nil && !dryRun {
+			// The provenance of every shot travels with the package (OSS #7); a failure is not fatal.
+			if pErr := WritePassport(ctx, store, rootDir, pkgDir, pub.VariantID); pErr != nil {
+				logWarn(logger, "паспорт ролика не записано", "pub_id", pub.ID, "err", pErr)
+			}
+		}
+		if eErr != nil {
 			res.recordFailure(ctx, store, pub.ID, eErr, dryRun, now, logger)
 			continue
 		}
