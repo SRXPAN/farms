@@ -1,9 +1,10 @@
 ﻿#Requires -Version 5.1
 <#
 .SYNOPSIS
-    Тримає Workbench запущеним 24/7 із health-watchdog через /api/info.
+    Тримає Workbench запущеним 24/7 із health-watchdog через /api/health.
 .DESCRIPTION
-    Запускає factory.exe ui --no-browser, перевіряє здоров'я через GET /api/info раз на 30 с
+    Запускає factory.exe ui --no-browser --addr <HTTP_ADDR>, перевіряє GET /api/health раз на 30 с
+    (ok і корінь саме цієї ферми, а не будь-яка програма на порту)
     і перезапускає завислий або впалий процес із експоненційною паузою (5..300 с).
     Код виходу 0 означає штатну зупинку.
 #>
@@ -53,9 +54,16 @@ function Write-WatchdogLog {
 
 function Test-WorkbenchHealth {
     param([string]$Addr)
+    # HTTP 200 alone is not health: another farm or app may own the port. The core must report
+    # ok and its root must be this farm.
     try {
-        $resp = Invoke-WebRequest -Uri ("http://{0}/api/info" -f $Addr) -UseBasicParsing -TimeoutSec 8 -ErrorAction Stop
-        return ($resp.StatusCode -eq 200)
+        $resp = Invoke-WebRequest -Uri ("http://{0}/api/health" -f $Addr) -UseBasicParsing -TimeoutSec 8 -ErrorAction Stop
+        if ($resp.StatusCode -ne 200) { return $false }
+        $health = $resp.Content | ConvertFrom-Json
+        if (-not $health.ok) { return $false }
+        $mine = [System.IO.Path]::GetFullPath($root).TrimEnd('\')
+        $theirs = [System.IO.Path]::GetFullPath([string]$health.root).TrimEnd('\')
+        return [string]::Equals($mine, $theirs, [System.StringComparison]::OrdinalIgnoreCase)
     } catch {
         return $false
     }
@@ -82,7 +90,7 @@ New-Item -ItemType Directory -Force -Path $logs | Out-Null
 while ($true) {
     $addr = Get-HttpAddr -Path $envFile
     $started = Get-Date
-    $proc = Start-Process -FilePath $exe -ArgumentList @('ui', '--no-browser') -WorkingDirectory $root -WindowStyle Hidden -PassThru
+    $proc = Start-Process -FilePath $exe -ArgumentList @('ui', '--no-browser', '--addr', $addr) -WorkingDirectory $root -WindowStyle Hidden -PassThru
     $fails = 0
     $hung = $false
 
@@ -96,7 +104,7 @@ while ($true) {
             Write-WatchdogHeartbeat -ProcessId $proc.Id -Addr $addr -Restarts $restarts
         } else {
             $fails++
-            Write-WatchdogLog ("health-check /api/info не відповів ({0}/{1})" -f $fails, $maxHealthFails)
+            Write-WatchdogLog ("health-check /api/health не підтвердив цю ферму на {0} ({1}/{2})" -f $addr, $fails, $maxHealthFails)
             if ($fails -ge $maxHealthFails) {
                 $hung = $true
                 Write-WatchdogLog ("процес PID={0} завис, примусовий перезапуск" -f $proc.Id)
