@@ -58,5 +58,29 @@ func growthChecks(c config.Config) []Check {
 		syncCheck.Detail = "BACKUP_SYNC_CMD налаштовано (виконується після backup)"
 	}
 	out = append(out, syncCheck)
+	hcCheck := Check{Name: "healthchecks", Status: StatusSKIP, Detail: "HEALTHCHECKS_*_URL не задано (опціонально)"}
+	hcCycle, _ := c.LookupSecret("HEALTHCHECKS_CYCLE_URL")
+	hcBackup, _ := c.LookupSecret("HEALTHCHECKS_BACKUP_URL")
+	if strings.TrimSpace(hcCycle) != "" || strings.TrimSpace(hcBackup) != "" {
+		bad := (strings.TrimSpace(hcCycle) != "" && !strings.HasPrefix(strings.ToLower(strings.TrimSpace(hcCycle)), "https://")) ||
+			(strings.TrimSpace(hcBackup) != "" && !strings.HasPrefix(strings.ToLower(strings.TrimSpace(hcBackup)), "https://"))
+		if bad {
+			hcCheck.Status, hcCheck.Detail = StatusWARN, "URL Healthchecks має починатися з https:// (значення приховано)"
+		} else {
+			hcCheck.Status, hcCheck.Detail = StatusOK, "Healthchecks налаштовано (URL приховано)"
+		}
+	}
+	out = append(out, hcCheck)
+	resticCheck := Check{Name: "backup:restic", Status: StatusSKIP, Detail: "RESTIC_REPOSITORY не задано (опціонально)"}
+	repo, _ := c.LookupSecret("RESTIC_REPOSITORY")
+	pwFile, _ := c.LookupSecret("RESTIC_PASSWORD_FILE")
+	if strings.TrimSpace(repo) != "" || strings.TrimSpace(pwFile) != "" {
+		if strings.TrimSpace(repo) == "" || strings.TrimSpace(pwFile) == "" {
+			resticCheck.Status, resticCheck.Detail = StatusWARN, "задайте обидві змінні: RESTIC_REPOSITORY і RESTIC_PASSWORD_FILE"
+		} else {
+			resticCheck.Status, resticCheck.Detail = StatusOK, "restic налаштовано (пароль із файла)"
+		}
+	}
+	out = append(out, resticCheck)
 	return out
 }

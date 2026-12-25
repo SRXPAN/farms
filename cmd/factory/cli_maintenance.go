@@ -12,6 +12,7 @@ import (
 	"farms/internal/config"
 	"farms/internal/db"
 	"farms/internal/diskguard"
+	"farms/internal/healthchecks"
 	"farms/internal/telegram"
 )
 
@@ -48,6 +49,11 @@ func maintenance(command string, args []string, out, stderr io.Writer) int {
 		if err != nil {
 			bot.Notify(ctx, "backup", "Збій резервного копіювання SQLite", "")
 			return fail(err)
+		}
+		if hc := healthchecks.FromConfig(c); hc != nil {
+			if pErr := hc.PingBackup(ctx); pErr != nil {
+				fmt.Fprintln(stderr, "Healthchecks:", pErr)
+			}
 		}
 		fmt.Fprintln(out, name)
 		return 0

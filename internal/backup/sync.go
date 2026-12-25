@@ -29,10 +29,19 @@ func Sync(ctx context.Context, cfg config.Config, backupFile string) (bool, erro
 
 	cmd := shellCommand(runCtx, raw)
 	cmd.Dir = filepath.Dir(absFile)
-	cmd.Env = append(config.AdapterEnv(),
+	env := append(config.AdapterEnv(),
 		"FACTORY_BACKUP_FILE="+absFile,
 		"FACTORY_BACKUP_DIR="+filepath.Dir(absFile),
 	)
+	for _, key := range []string{"RESTIC_REPOSITORY", "RESTIC_PASSWORD_FILE"} {
+		if val, ok := cfg.LookupSecret(key); ok {
+			val = strings.TrimSpace(val)
+			if val != "" {
+				env = append(env, key+"="+val)
+			}
+		}
+	}
+	cmd.Env = env
 	if out, err := cmd.CombinedOutput(); err != nil {
 		snippet := strings.TrimSpace(string(out))
 		if len(snippet) > 240 {

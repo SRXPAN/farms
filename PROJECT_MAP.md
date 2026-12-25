@@ -34,6 +34,7 @@
 | `farms/internal/dupes` | Package dupes finds copies among finished videos and long donor sources (OSS #9). | `dupes.go`, `signature.go` | так |
 | `farms/internal/events` | Package events provides secret redaction, rotating structured logging, and the SQLite-backed PipelineEvent bus. | `bus.go`, `logger.go`, `redactor.go` | так |
 | `farms/internal/feeds` | Package feeds polls free open-source news and trend APIs using Go stdlib only ($0 cost). | `article_extract.go`, `feeds.go` | так |
+| `farms/internal/healthchecks` | Package healthchecks sends zero-payload liveness pings to external Healthchecks endpoints. | `ping.go` | так |
 | `farms/internal/llm` | Package llm renders prompts, routes text and vision requests, and manages rate limits, usage and validated response caching. | `cache.go`, `client.go`, `prompts.go`, `provider.go`, `reply.go`, `router.go`, `sanitize.go`, `transport.go`, `usage.go`, `vision.go` | так |
 | `farms/internal/mapgen` | Package mapgen scans the repository and deterministically generates the auto-managed section of PROJECT_MAP.md between AUTO markers. | `mapgen.go`, `scan.go` | так |
 | `farms/internal/meta` | Package meta provides explicit container operations. | `client.go` | так |

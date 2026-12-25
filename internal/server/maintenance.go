@@ -14,6 +14,7 @@ import (
 	"farms/internal/digest"
 	"farms/internal/diskguard"
 	"farms/internal/doctor"
+	"farms/internal/healthchecks"
 	"farms/internal/orchestrator"
 	"farms/internal/pipeline"
 	"farms/internal/telegram"
@@ -101,10 +102,17 @@ func (s *Server) maintain(ctx context.Context, cmd string) (string, error) {
 			}
 			return "", err
 		}
-		if synced, sErr := backup.Sync(ctx, c, path); sErr != nil {
+		synced, sErr := backup.Sync(ctx, c, path)
+		if sErr != nil {
 			s.bot.Notify(ctx, "backup", "Збій зовнішньої синхронізації бекапу: "+sErr.Error(), "")
 			return "", sErr
-		} else if synced {
+		}
+		if hc := healthchecks.FromConfig(c); hc != nil {
+			if pErr := hc.PingBackup(ctx); pErr != nil {
+				s.feed.add("warn", "Healthchecks · "+pErr.Error())
+			}
+		}
+		if synced {
 			return "Створено та синхронізовано " + filepath.Base(path), nil
 		}
 		return "Створено " + filepath.Base(path), nil

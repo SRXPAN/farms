@@ -12,6 +12,7 @@ import (
 	"farms/internal/db"
 	"farms/internal/devices"
 	"farms/internal/feeds"
+	"farms/internal/healthchecks"
 	"farms/internal/pipeline"
 	"farms/internal/publisher"
 )
@@ -19,6 +20,7 @@ import (
 type Loop struct {
 	Options         pipeline.PassOptions
 	Settings        config.Growth
+	Healthchecks    *healthchecks.Client
 	Warn            func(string)
 	mu              sync.Mutex
 	enabled         bool
@@ -31,7 +33,14 @@ type Loop struct {
 }
 
 func New(o pipeline.PassOptions, g config.Growth, warn func(string)) *Loop {
-	return &Loop{Options: o, Settings: g, enabled: g.Enabled, wake: make(chan struct{}, 1), Warn: warn}
+	return &Loop{
+		Options:      o,
+		Settings:     g,
+		Healthchecks: healthchecks.FromConfig(o.Config),
+		Warn:         warn,
+		enabled:      g.Enabled,
+		wake:         make(chan struct{}, 1),
+	}
 }
 
 func (l *Loop) Set(enabled bool) {
@@ -113,6 +122,11 @@ func (l *Loop) Run(ctx context.Context) {
 			l.Warn("Кампанії клієнтів · не вдалося перевірити кінцеву дату")
 		}
 		cancel()
+		if ctx.Err() == nil && l.Healthchecks != nil {
+			if err := l.Healthchecks.PingCycle(ctx); err != nil && l.Warn != nil {
+				l.Warn("Healthchecks · " + err.Error())
+			}
+		}
 		l.mu.Lock()
 		l.running = false
 		l.cancel = nil

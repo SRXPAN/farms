@@ -65,10 +65,17 @@ func probeOptionalAndroidTool(ctx context.Context, deps Deps, layout toolchain.L
 	} else {
 		p, err := deps.LookPath(name)
 		if err != nil {
+			detail := "не встановлено (опціонально, для Android)"
+			switch name {
+			case "adb":
+				detail = "не встановлено (опціонально: tools/platform-tools/adb.exe або scripts/install_android_tools.ps1 -Download)"
+			case "scrcpy":
+				detail = "не встановлено (опціонально: tools/scrcpy/scrcpy.exe або scripts/install_android_tools.ps1 -Download)"
+			}
 			return Check{
 				Name:     name,
 				Status:   StatusSKIP,
-				Detail:   "не встановлено (опціонально, для Android)",
+				Detail:   detail,
 				Required: false,
 			}
 		}

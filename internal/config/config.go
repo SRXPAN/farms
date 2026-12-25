@@ -314,6 +314,7 @@ func (c Config) SecretValues(extraRefs ...string) []string {
 
 func isSensitiveEnvKey(k string) bool {
 	return strings.HasPrefix(k, "PROXY_") ||
+		strings.HasPrefix(k, "HEALTHCHECKS_") ||
 		strings.HasSuffix(k, "_SECRET") ||
 		strings.HasSuffix(k, "_TOKEN") ||
 		strings.HasSuffix(k, "_PASSWORD") ||
