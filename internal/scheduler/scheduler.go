@@ -26,6 +26,8 @@ type Loop struct {
 	next            time.Time
 	cancel          context.CancelFunc
 	wake            chan struct{}
+	stuckSeen       map[string]bool // overdue slots already reported (scheduler_stuck.go)
+	stuckAt         time.Time
 }
 
 func New(o pipeline.PassOptions, g config.Growth, warn func(string)) *Loop {
@@ -157,6 +159,7 @@ func (l *Loop) cycle(ctx context.Context) {
 		_, pErr := svc.Run(ctx, publisher.Options{})
 		l.report(ctx, "publish", pErr)
 	}
+	l.report(ctx, "stuck", l.checkStuck(ctx, time.Now()))
 	if ctx.Err() != nil {
 		return
 	}
