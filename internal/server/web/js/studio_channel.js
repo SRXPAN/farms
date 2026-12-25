@@ -55,6 +55,11 @@
     for (const d of devs) if (d.proxy_env_key) map.set(d.proxy_env_key, d.proxy_env_key + (d.label ? ' · ' + d.label : ''));
     for (const x of (D.accounts || [])) if (x.proxy_env_key && !map.has(x.proxy_env_key)) map.set(x.proxy_env_key, x.proxy_env_key);
     if (a.proxy_env_key && !map.has(a.proxy_env_key)) map.set(a.proxy_env_key, a.proxy_env_key);
+    // Burned and disabled keys stay visible but marked: the server refuses them for another channel.
+    for (const p of (D.missions?.proxies || [])) {
+      if (p.status !== 'active') map.set(p.env_key, p.env_key + (p.status === 'burned' ? ' · спалений' : ' · вимкнено'));
+      else if (p.configured && !map.has(p.env_key)) map.set(p.env_key, p.env_key);
+    }
     return [['', 'Без проксі'], ...[...map.entries()].sort((x, y) => x[0].localeCompare(y[0])), ['__custom__', 'Інший ключ…']];
   }
 

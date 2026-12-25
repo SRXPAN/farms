@@ -67,6 +67,13 @@ func (s *Store) BeginProvision(ctx context.Context, id, region, key, host string
 	if err := ValidateDeviceProxy(DeviceMetaUpdate{ProxyEnvKey: key, WiFiProxyHost: host, WiFiProxyPort: port}); err != nil {
 		return err
 	}
+	var current string
+	if err := s.reader.QueryRowContext(ctx, `SELECT proxy_env_key FROM android_devices WHERE id=?`, id).Scan(&current); err != nil {
+		return err
+	}
+	if err := usableProxy(ctx, s.reader, key, current); err != nil {
+		return err
+	}
 	return s.changeOnboarding(ctx, `UPDATE android_devices SET onboarding_managed=1,onboarding_stage='detected',
  provision_report_json='[]',manual_login_confirmed=0,warmup_days_done=0,last_warmup_at=NULL,last_check_day='',
  cloned_profile_from='',geo_tag=?1,proxy_env_key=?2,wifi_proxy_host=?3,wifi_proxy_port=?4,updated_at=?5

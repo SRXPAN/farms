@@ -57,6 +57,13 @@ func (s *Store) UpdateDeviceWiFiProxy(ctx context.Context, id, proxyEnvKey, host
 		return AndroidDevice{}, err
 	}
 	err := s.WithWriteTx(ctx, func(conn *sql.Conn) error {
+		var current string
+		if err := conn.QueryRowContext(ctx, `SELECT proxy_env_key FROM android_devices WHERE id=?`, id).Scan(&current); err != nil {
+			return err
+		}
+		if err := usableProxy(ctx, conn, upd.ProxyEnvKey, current); err != nil {
+			return err
+		}
 		res, err := conn.ExecContext(ctx, `
 UPDATE android_devices
 SET proxy_env_key = ?, wifi_proxy_host = ?, wifi_proxy_port = ?, updated_at = ?

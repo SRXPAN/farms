@@ -145,11 +145,14 @@ func (s *Store) ConfigurePublisher(ctx context.Context, id string, p PublisherSe
 		return errors.New("invalid account ID")
 	}
 	return s.WithWriteTx(ctx, func(c *sql.Conn) error {
-		var platform string
-		if err := c.QueryRowContext(ctx, "SELECT platform FROM platform_accounts WHERE id=?", id).Scan(&platform); err != nil {
+		var platform, current string
+		if err := c.QueryRowContext(ctx, "SELECT platform, proxy_env_key FROM platform_accounts WHERE id=?", id).Scan(&platform, &current); err != nil {
 			return err
 		}
 		if err := p.Validate(platform); err != nil {
+			return err
+		}
+		if err := usableProxy(ctx, c, p.ProxyKey, current); err != nil {
 			return err
 		}
 		nowStr := FormatTime(time.Now())

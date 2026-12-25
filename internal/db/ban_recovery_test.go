@@ -103,3 +103,22 @@ func TestRecoveryRefusesBusyChannelAndManualProxy(t *testing.T) {
 		t.Fatal("manual delivery does not use a proxy")
 	}
 }
+
+// The delivery settings of a channel cannot hand out a burned key either; re-saving the key a
+// channel already has (to change its visibility) still works.
+func TestDeliverySettingsRefuseBurnedProxy(t *testing.T) {
+	s, now := missionSetup(t)
+	ctx := context.Background()
+	execSeed(t, s, `INSERT INTO platform_accounts(id,brand_id,platform,handle,execution_mode,account_status,publish_mode,created_at,updated_at)
+ VALUES('acct_new','brand_uk','tiktok','@fresh','manual_outbox','ACTIVE','camoufox',?1,?1)`, FormatTime(now))
+	if err := s.SetProxyStatus(ctx, "PROXY_UK_1", ProxyBurned, "test", now); err != nil {
+		t.Fatal(err)
+	}
+	err := s.ConfigurePublisher(ctx, "acct_new", PublisherSettings{Mode: "camoufox", ProxyKey: "PROXY_UK_1", Visibility: "private"})
+	if err == nil || !strings.Contains(err.Error(), "спалений") {
+		t.Fatal("a burned key must not be assigned to another channel", err)
+	}
+	if err := s.ConfigurePublisher(ctx, "acct_uk", PublisherSettings{Mode: "camoufox", ProxyKey: "PROXY_UK_1", Visibility: "unlisted"}); err != nil {
+		t.Fatal("re-saving the current key must work", err)
+	}
+}

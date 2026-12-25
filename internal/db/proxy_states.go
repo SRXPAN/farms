@@ -57,6 +57,21 @@ func (s *Store) ProxyStatus(ctx context.Context, key string) (string, error) {
 	return proxyStatus(ctx, s.reader, key)
 }
 
+// usableProxy refuses a burned or disabled key for a channel or phone unless it is already their
+// current key (saving other delivery settings must not fail). A burned address never goes to a
+// new account by accident, whichever form assigns it.
+func usableProxy(ctx context.Context, q studioReader, key, current string) error {
+	if key == "" || key == current {
+		return nil
+	}
+	st, err := proxyStatus(ctx, q, key)
+	if err != nil || st == ProxyActive {
+		return err
+	}
+	word := map[string]string{ProxyBurned: "спалений", ProxyDisabled: "вимкнений"}[st]
+	return errors.New("проксі " + key + " позначено як " + word + ": оберіть інший або поверніть його в роботу")
+}
+
 func setProxyStatus(ctx context.Context, c *sql.Conn, key, status, reason string, now time.Time) error {
 	if !ValidProxyKey(key) {
 		return errors.New("очікується назва PROXY_… без URL або пароля")
