@@ -3,6 +3,7 @@ package db
 import (
 	"context"
 	"database/sql"
+	"errors"
 	"io/fs"
 	"os"
 	"path/filepath"
@@ -238,5 +239,36 @@ func TestWarmupStartIsStampedAndGraduationKeepsSession(t *testing.T) {
 	if err := s.Reader().QueryRow(`SELECT account_status, session_status FROM platform_accounts WHERE id='acct_uk'`).Scan(&status, &session); err != nil ||
 		status != "ACTIVE" || session != "ACTIVE" {
 		t.Fatal("graduation keeps the session", status, session, err)
+	}
+}
+
+// A clone and its CREATED record are one transaction: a second pass for the same hit and brand
+// is rolled back instead of leaving an untracked duplicate variant.
+func TestCloneRecordedWithItsVariant(t *testing.T) {
+	s, now := missionSetup(t)
+	ctx := context.Background()
+	execSeed(t, s, `INSERT INTO brands(id,slug,name,niche,language,market_country,created_at,updated_at)
+ VALUES('brand_de','de','DE','tech','de-DE','DE',?1,?1)`, FormatTime(now))
+	topic, err := s.CreateTopic(ctx, "brand_de", "Neue Stadt", nil, now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	replica := func() *VariantReplication {
+		return &VariantReplication{SourcePublicationID: "pub_uk", SourceVariantID: "var_uk", TargetBrandID: "brand_de", TargetLanguage: "de-DE"}
+	}
+	first := replica()
+	v, err := s.CreateStoryboard(ctx, topic, Storyboard{Script: `{"scenes":[]}`, Preset: "short_40s", Replica: first}, now)
+	if err != nil || first.Status != "CREATED" || first.TargetVariantID != v.ID {
+		t.Fatal(first, err)
+	}
+	count := func() (n int) {
+		_ = s.Reader().QueryRow(`SELECT count(*) FROM variants WHERE brand_id='brand_de'`).Scan(&n)
+		return n
+	}
+	if _, err := s.CreateStoryboard(ctx, topic, Storyboard{Script: `{"scenes":[]}`, Preset: "short_40s", Replica: replica()}, now.Add(time.Minute)); !errors.Is(err, ErrReplicaTaken) {
+		t.Fatal("a second clone of the same hit must be refused", err)
+	}
+	if count() != 1 {
+		t.Fatal("the refused clone must not leave a variant behind", count())
 	}
 }

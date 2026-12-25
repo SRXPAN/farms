@@ -34,6 +34,8 @@ type Storyboard struct {
 	CTA                     VideoCTA
 	AngleTitle, HookSummary string
 	ShotIDs                 []string
+	// Replica, when set, is recorded CREATED in the same transaction (a hit cloned to another brand).
+	Replica *VariantReplication
 }
 
 func (s *Store) CreateStoryboard(ctx context.Context, t Topic, b Storyboard, now time.Time) (Variant, error) {
@@ -80,7 +82,10 @@ VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, 'MUTATED', ?, ?, ?, ?)`,
 				return err
 			}
 		}
-		return saveCTA(ctx, conn, v.ID, v.BrandID, b.CTA)
+		if err := saveCTA(ctx, conn, v.ID, v.BrandID, b.CTA); err != nil {
+			return err
+		}
+		return recordReplica(ctx, conn, b.Replica, v.ID, ts)
 	})
 	return v, err
 }

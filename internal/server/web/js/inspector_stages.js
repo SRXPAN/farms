@@ -292,7 +292,7 @@
     },
     FW.fields(FW.field('Хіти з', FW.select('source_brand_id', options, FW.brand || options[0][0], { required: true })),
       FW.field('Клон у', FW.select('target_brand_id', options, options.find(([id]) => id !== (FW.brand || options[0][0]))[0], { required: true }))),
-    FW.fields(FW.field('Переглядів за добу', FW.number('min_views_24h', 5000, 1, 1e9)), FW.field('Від 48 годин', FW.number('min_views_48h', 10000, 1, 1e9))));
+    FW.fields(FW.field('Переглядів за добу', FW.number('min_views_24h', 5000, 1, 1e9)), FW.field('Після 48 год (когорта 72 год)', FW.number('min_views_48h', 10000, 1, 1e9))));
   }
   const saveRule = (r, message) => FW.send('replication/rules', { source_brand_id: r.source_brand_id, target_brand_id: r.target_brand_id,
     min_views_24h: r.min_views_24h, min_views_48h: r.min_views_48h, enabled: r.enabled }, message);

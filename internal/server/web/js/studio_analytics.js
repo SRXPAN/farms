@@ -60,7 +60,7 @@
       box('u3-rule-head', el('strong', { class: 'ellipsis', title: pairLabel }, pairLabel), box('u3-deliv-row', toggle, remove)),
       box('sd-tags',
         tag('24г ≥ ' + fmtInt(rule.min_views_24h), 'Мінімум переглядів за 24 години'),
-        tag('48г ≥ ' + fmtInt(rule.min_views_48h), 'Мінімум переглядів за 48 годин')));
+        tag('48–72г ≥ ' + fmtInt(rule.min_views_48h), 'Мінімум переглядів після 48 годин: вимір когорти 72 год або останній після 48 год')));
   }
 
   function ruleForm(ctx, opts) {
@@ -92,7 +92,7 @@
     };
     const card = box('u3-rule-card',
       box('u3-sub-grid', FW.field('Джерело', src), FW.field('Ціль', dst)),
-      box('u3-sub-grid', FW.field('24г, мін.', v24), FW.field('48г, мін.', v48)),
+      box('u3-sub-grid', FW.field('24г, мін.', v24), FW.field('48–72г, мін.', v48, 'Вимір когорти 72 год або останній після 48 год')),
       box('u3-rule-head', el('label', { class: 'u3-deliv-row' }, en, el('span', {}, 'Активне')), FW.btn('Зберегти правило', submit, 'plus', 'small')));
     FW.enhanceSelects?.(card);
     return card;

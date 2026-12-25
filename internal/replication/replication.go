@@ -188,23 +188,18 @@ func (s *Service) clonePublication(ctx context.Context, sourcePubID, targetBrand
 	translated.ShotIDs = srcSB.ShotIDs
 	rawScript, _ := json.Marshal(translated)
 	now = s.now() // refresh the UTC budget day after the translation
+	rep := &db.VariantReplication{SourcePublicationID: sourcePubID, SourceVariantID: srcVar.ID,
+		TargetBrandID: targetBrandID, TargetLanguage: targetBrand.Language}
 	targetVar, err := s.Store.CreateStoryboard(ctx, tgtTopic, db.Storyboard{
 		VoiceID: targetBrand.VoiceID, Script: string(rawScript), Preset: preset.ID, Route: route,
 		CTA: cta, AngleTitle: translated.AngleTitle, HookSummary: translated.HookSummary, ShotIDs: translated.ShotIDs,
+		Replica: rep,
 	}, now)
+	if errors.Is(err, db.ErrReplicaTaken) {
+		return s.existingClone(ctx, sourcePubID, targetBrandID)
+	}
 	if err != nil {
 		return fail(err)
-	}
-
-	rep, err := s.Store.RecordReplication(ctx, db.VariantReplication{
-		SourcePublicationID: sourcePubID, SourceVariantID: srcVar.ID, TargetBrandID: targetBrandID,
-		TargetVariantID: targetVar.ID, TargetLanguage: targetBrand.Language, Status: "CREATED",
-	}, now)
-	if err != nil {
-		return CloneResult{}, err
-	}
-	if rep.TargetVariantID != targetVar.ID {
-		return s.existingClone(ctx, sourcePubID, targetBrandID)
 	}
 	return CloneResult{
 		ReplicationID: rep.ID, SourcePubID: sourcePubID, TargetBrandID: targetBrandID,

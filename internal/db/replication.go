@@ -249,6 +249,19 @@ func (s *Store) GetReplicationBySourceAndTarget(ctx context.Context, sourcePubID
 
 // RecordReplication inserts or updates a replication attempt keyed by (source_publication_id, target_brand_id).
 func (s *Store) RecordReplication(ctx context.Context, rep VariantReplication, now time.Time) (VariantReplication, error) {
+	if err := normalizeReplication(&rep); err != nil {
+		return VariantReplication{}, err
+	}
+	var out VariantReplication
+	err := s.WithWriteTx(ctx, func(c *sql.Conn) error {
+		var err error
+		out, err = upsertReplication(ctx, c, rep, FormatTime(now))
+		return err
+	})
+	return out, err
+}
+
+func normalizeReplication(rep *VariantReplication) error {
 	rep.SourcePublicationID = strings.TrimSpace(rep.SourcePublicationID)
 	rep.SourceVariantID = strings.TrimSpace(rep.SourceVariantID)
 	rep.TargetBrandID = strings.TrimSpace(rep.TargetBrandID)
@@ -257,32 +270,33 @@ func (s *Store) RecordReplication(ctx context.Context, rep VariantReplication, n
 	rep.Status = strings.TrimSpace(rep.Status)
 	rep.ErrorReason = strings.TrimSpace(rep.ErrorReason)
 	if !models.IsValidSafeID(rep.SourcePublicationID) || !models.IsValidSafeID(rep.SourceVariantID) || !models.IsValidSafeID(rep.TargetBrandID) {
-		return VariantReplication{}, errors.New("некоректні ID для variant_replications")
+		return errors.New("некоректні ID для variant_replications")
 	}
 	if rep.TargetVariantID != "" && !models.IsValidSafeID(rep.TargetVariantID) {
-		return VariantReplication{}, errors.New("некоректний target_variant_id")
+		return errors.New("некоректний target_variant_id")
 	}
 	if rep.TargetLanguage == "" {
-		return VariantReplication{}, errors.New("target_language обов'язковий")
+		return errors.New("target_language обов'язковий")
 	}
 	if rep.Status == "" {
 		rep.Status = "PENDING"
 	}
 	if rep.Status != "PENDING" && rep.Status != "CREATED" && rep.Status != "FAILED" {
-		return VariantReplication{}, errors.New("некоректний статус реплікації")
+		return errors.New("некоректний статус реплікації")
 	}
 	rep.ID = strings.TrimSpace(rep.ID)
 	if rep.ID == "" {
 		rep.ID = "vrep_" + shortHashHex(rep.SourcePublicationID+":"+rep.TargetBrandID, 10)
 	} else if !models.IsValidSafeID(rep.ID) {
-		return VariantReplication{}, errors.New("некоректний replication id")
+		return errors.New("некоректний replication id")
 	}
+	return nil
+}
 
-	ts := FormatTime(now)
-	var out VariantReplication
-	err := s.WithWriteTx(ctx, func(c *sql.Conn) error {
-		var sErr error
-		out, sErr = scanVariantReplication(c.QueryRowContext(ctx, `
+// upsertReplication writes the record inside the caller's transaction. A CREATED record is never
+// overwritten: a later failure or a competing retry gets the winning record back.
+func upsertReplication(ctx context.Context, c *sql.Conn, rep VariantReplication, ts string) (VariantReplication, error) {
+	out, err := scanVariantReplication(c.QueryRowContext(ctx, `
 INSERT INTO variant_replications(
     id, source_publication_id, source_variant_id, target_brand_id, target_variant_id,
     target_language, status, error_reason, created_at, updated_at
@@ -295,15 +309,36 @@ ON CONFLICT(source_publication_id, target_brand_id) DO UPDATE SET
     updated_at = excluded.updated_at
 WHERE variant_replications.status!='CREATED'
 RETURNING `+variantReplicationCols,
-			rep.ID, rep.SourcePublicationID, rep.SourceVariantID, rep.TargetBrandID, rep.TargetVariantID,
-			rep.TargetLanguage, rep.Status, rep.ErrorReason, ts, ts))
-		if errors.Is(sErr, sql.ErrNoRows) {
-			// A later failure (or a competing retry) must never erase the winning record.
-			out, sErr = scanVariantReplication(c.QueryRowContext(ctx, `SELECT `+variantReplicationCols+` FROM variant_replications WHERE source_publication_id=? AND target_brand_id=?`, rep.SourcePublicationID, rep.TargetBrandID))
-		}
-		return sErr
-	})
+		rep.ID, rep.SourcePublicationID, rep.SourceVariantID, rep.TargetBrandID, rep.TargetVariantID,
+		rep.TargetLanguage, rep.Status, rep.ErrorReason, ts, ts))
+	if errors.Is(err, sql.ErrNoRows) {
+		out, err = scanVariantReplication(c.QueryRowContext(ctx, `SELECT `+variantReplicationCols+` FROM variant_replications WHERE source_publication_id=? AND target_brand_id=?`, rep.SourcePublicationID, rep.TargetBrandID))
+	}
 	return out, err
+}
+
+// ErrReplicaTaken means another pass already created this clone; the new variant is rolled back.
+var ErrReplicaTaken = errors.New("клон уже створено іншим проходом")
+
+// recordReplica marks a clone CREATED in the transaction that inserts its variant, so a crash
+// between the two can never leave an untracked clone that the next pass would duplicate.
+func recordReplica(ctx context.Context, c *sql.Conn, rep *VariantReplication, variantID, ts string) error {
+	if rep == nil {
+		return nil
+	}
+	rep.TargetVariantID, rep.Status = variantID, "CREATED"
+	if err := normalizeReplication(rep); err != nil {
+		return err
+	}
+	out, err := upsertReplication(ctx, c, *rep, ts)
+	if err != nil {
+		return err
+	}
+	if out.TargetVariantID != variantID {
+		return ErrReplicaTaken
+	}
+	*rep = out
+	return nil
 }
 
 // ListReplications returns recent variant replication records.
