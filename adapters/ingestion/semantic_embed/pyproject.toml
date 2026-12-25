@@ -1,0 +1,19 @@
+[project]
+name = "farms-adapter-semantic-embed"
+version = "0.1.0"
+description = "CPU-only multilingual embeddings via FastEmbed (ONNX Runtime, no torch/CUDA)"
+requires-python = ">=3.11,<3.12"
+dependencies = [
+  "fastembed>=0.4",
+  "pydantic>=2.7",
+]
+
+[dependency-groups]
+dev = [
+  "pytest>=8.0",
+  "ruff>=0.8",
+]
+
+[tool.ruff]
+line-length = 120
+target-version = "py311"

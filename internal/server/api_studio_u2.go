@@ -28,7 +28,111 @@ func (s *Server) studioU2Routes() {
 	s.mux.HandleFunc("POST /api/topics/{id}/text-scan", s.handleScanText)
 	s.mux.HandleFunc("POST /api/studio/stocks/key", s.handleStocksKeySave)
 	s.mux.HandleFunc("GET /api/studio/blacklist", s.handleStudioBlacklist)
+	s.mux.HandleFunc("GET /api/studio/script/nearest", s.handleStudioScriptNearest)
 	s.mux.HandleFunc("PUT /api/studio/script/scene", s.handleScriptSceneEdit)
+}
+
+type nearestTopicView struct {
+	Title         string `json:"title"`
+	SimilarityPct int    `json:"similarity_pct"`
+	Method        string `json:"method"`
+}
+
+func (s *Server) nearestTopicForScript(r *http.Request, brandID, topicID, variantID, title, hook string) (*nearestTopicView, error) {
+	ctx := r.Context()
+	if strings.TrimSpace(title) == "" && strings.TrimSpace(hook) == "" {
+		return nil, nil
+	}
+	var used []db.TopicAngle
+	if topicID != "" {
+		angles, err := s.opts.Store.ListTopicAngles(ctx, topicID)
+		if err != nil {
+			return nil, err
+		}
+		used = angles
+	} else {
+		topics, err := s.opts.Store.ListTopics(ctx)
+		if err != nil {
+			return nil, err
+		}
+		for _, t := range topics {
+			if brandID != "" && t.BrandID != brandID {
+				continue
+			}
+			angles, err := s.opts.Store.ListTopicAngles(ctx, t.ID)
+			if err != nil {
+				return nil, err
+			}
+			used = append(used, angles...)
+		}
+	}
+	filtered := make([]db.TopicAngle, 0, len(used))
+	for _, a := range used {
+		if variantID != "" && a.VariantID == variantID {
+			continue
+		}
+		filtered = append(filtered, a)
+	}
+	var candVec []float32
+	usedVecs := map[string][]float32{}
+	if vecs, err := s.opts.Store.ListSemanticEmbeddings(ctx, brandID, "angle", ""); err == nil {
+		for _, sv := range vecs {
+			usedVecs[sv.EntityID] = sv.Vector
+		}
+	}
+	if variantID != "" {
+		if vecs, err := s.opts.Store.ListSemanticEmbeddings(ctx, brandID, "variant", ""); err == nil {
+			for _, sv := range vecs {
+				if sv.EntityID == variantID {
+					candVec = sv.Vector
+					break
+				}
+			}
+		}
+	}
+	match := pipeline.FindNearestAngle(title, hook, filtered, candVec, usedVecs, pipeline.SemanticOpts{AllowReplication: false})
+	if match == nil || match.SimilarityPct() <= 0 {
+		return nil, nil
+	}
+	return &nearestTopicView{
+		Title:         match.Title,
+		SimilarityPct: match.SimilarityPct(),
+		Method:        match.Method,
+	}, nil
+}
+
+func (s *Server) handleStudioScriptNearest(w http.ResponseWriter, r *http.Request) {
+	q := r.URL.Query()
+	brandID := strings.TrimSpace(q.Get("brand"))
+	topicID := strings.TrimSpace(q.Get("topic"))
+	variantID := strings.TrimSpace(q.Get("variant"))
+	if (brandID != "" && !models.IsValidSafeID(brandID)) ||
+		(topicID != "" && !models.IsValidSafeID(topicID)) ||
+		(variantID != "" && !models.IsValidSafeID(variantID)) {
+		invalid(w)
+		return
+	}
+	title := strings.TrimSpace(q.Get("title"))
+	hook := strings.TrimSpace(q.Get("hook"))
+	if title == "" && hook == "" && variantID != "" {
+		if v, err := s.opts.Store.GetVariantView(r.Context(), variantID); err == nil {
+			var raw struct {
+				Angle string `json:"angle_title"`
+				Hook  string `json:"hook_text"`
+			}
+			_ = json.Unmarshal([]byte(v.ScriptJSON), &raw)
+			title, hook = strings.TrimSpace(raw.Angle), strings.TrimSpace(raw.Hook)
+			if brandID == "" {
+				brandID = v.BrandID
+			}
+		}
+	}
+	nearest, err := s.nearestTopicForScript(r, brandID, topicID, variantID, title, hook)
+	if err != nil {
+		writeErr(w, http.StatusInternalServerError, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"nearest_topic": nearest})
 }
 
 // sourceIDs reads the IDs the studio shows; bulk actions never reach rows outside the list.

@@ -15,7 +15,17 @@
       return s.ocr_status;
     }
     if (!s.text_hint) return 'unscanned';
+    if (s.text_hint.label === 'duplicate') return 'duplicate';
     return Number(s.text_hint.hits) > 0 ? 'text_detected' : 'clean';
+  };
+  const isDupShot = (s, thr) =>
+    s.text_hint?.label === 'duplicate' || (Number.isInteger(s.hash_distance) && s.hash_distance >= 0 && s.hash_distance <= thr);
+  const shotLabel = (s, thr) => {
+    if (isDupShot(s, thr)) return 'duplicate';
+    const st = ocrState(s);
+    if (st === 'clean') return 'clear';
+    if (st === 'text_detected') return s.text_hint?.label || 'text';
+    return 'unscanned';
   };
 
   const readStocksStatus = ctx => {
@@ -204,11 +214,16 @@
         filterKey = 'all';
         searchQuery = '';
       }
+      const thr = () => ctx.draft?.hash_distance ?? 6;
       const match = s => {
-        if (filterKey === 'clean' && s.is_clean !== true) return false;
+        const lbl = shotLabel(s, thr());
+        if (filterKey === 'clear' && lbl !== 'clear') return false;
+        if (filterKey === 'text' && lbl !== 'text') return false;
+        if (filterKey === 'hud' && lbl !== 'hud') return false;
+        if (filterKey === 'captions' && lbl !== 'captions') return false;
+        if (filterKey === 'duplicate' && lbl !== 'duplicate') return false;
         if (filterKey === 'rejected' && s.is_clean !== false) return false;
-        if (filterKey === 'unscanned' && ocrState(s) !== 'unscanned') return false;
-        if (filterKey === 'text' && ocrState(s) !== 'text_detected') return false;
+        if (filterKey === 'unscanned' && lbl !== 'unscanned') return false;
         if (filterKey === 'pinned' && !s.pin_hook) return false;
         if (searchQuery) {
           const hay = [...(s.visual_tags || []), s.source || ''].join(' ').toLowerCase();
@@ -262,21 +277,31 @@
       };
 
       const syncBar = () => {
+        const t = thr();
         const total = shots.length;
-        const cleanCount = shots.filter(s => s.is_clean === true).length;
-        const rejectedCount = shots.filter(s => s.is_clean === false).length;
-        const unscannedCount = shots.filter(s => ocrState(s) === 'unscanned').length;
-        const textCount = shots.filter(s => ocrState(s) === 'text_detected').length;
-        const pinnedCount = shots.filter(s => Boolean(s.pin_hook)).length;
-        const checkedCount = total - unscannedCount;
-        const missingCount = shots.filter(s => ocrState(s) === 'unscanned' && s.thumb).length;
+        const cnt = { clear: 0, text: 0, hud: 0, captions: 0, duplicate: 0, unscanned: 0 };
+        let rejectedCount = 0, pinnedCount = 0, rawUnscanned = 0, missingCount = 0;
+        for (const s of shots) {
+          const lbl = shotLabel(s, t);
+          if (lbl in cnt) cnt[lbl]++;
+          if (s.is_clean === false) rejectedCount++;
+          if (s.pin_hook) pinnedCount++;
+          if (ocrState(s) === 'unscanned') {
+            rawUnscanned++;
+            if (s.thumb) missingCount++;
+          }
+        }
+        const checkedCount = total - rawUnscanned;
 
         const tabs = [
           ['all', 'Усі · ' + total],
-          ['clean', 'Чисті · ' + cleanCount],
+          ['clear', 'Чистий · ' + cnt.clear],
+          ['text', 'Текст · ' + cnt.text],
+          ['hud', 'HUD · ' + cnt.hud],
+          ['captions', 'Субтитри · ' + cnt.captions],
+          ['duplicate', 'Дубль · ' + cnt.duplicate],
           ['rejected', 'Брак · ' + rejectedCount],
-          ['unscanned', 'Не перевірені · ' + unscannedCount],
-          ['text', 'З текстом · ' + textCount],
+          ['unscanned', 'Не перевірено · ' + cnt.unscanned],
           ['pinned', 'Закріплені · ' + pinnedCount]
         ];
         tabButtons.length = 0;

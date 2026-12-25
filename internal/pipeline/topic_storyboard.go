@@ -158,10 +158,14 @@ func (e *Engine) generateStories(ctx context.Context, topicID string, count int,
 			briefCamp = &ded.Campaign
 		}
 		briefVars := clientBriefVars(briefCamp)
+		fc := freshContext(pool)
+		if fact, fErr := e.Store.GetArticleFactByTopic(ctx, t.ID); fErr == nil && fact != nil {
+			fc = strings.TrimSpace(fc + "\n\n" + FormatFactsForPrompt(fact, t.Query))
+		}
 		vars := map[string]string{
 			"brand_name": brand.Name, "niche": brand.Niche, "persona_prompt": orDash(brand.PersonaPrompt),
 			"style": styleInstructions(studio, pinned), "angle_rule": memoryInstruction(studio.AngleStrictness),
-			"topic": t.Query, "language": t.Language, "fresh_context": freshContext(pool),
+			"topic": t.Query, "language": t.Language, "fresh_context": fc,
 			"used_angles": storyMemory(angles, feedback), "client_brief": briefVars["client_brief"],
 			"shots": shotMenu(pool), "min_words": fmt.Sprint(preset.MinWords),
 			"max_words": fmt.Sprint(preset.MaxWords), "target_sec": fmt.Sprint(preset.TargetSec), "min_scenes": fmt.Sprint(preset.MinScenes),

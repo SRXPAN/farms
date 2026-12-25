@@ -70,18 +70,17 @@ func terms(s string) []string {
 	return nonStop
 }
 
-// Token Dice/Jaccard catches reordered wording; bigrams catch small edits in a longer thesis.
-// Deliberately skip tiny generic hook summaries after stopword removal, e.g. "why".
-func similarAngle(a, b string, minWords int) bool {
+// tokenSetScore computes unigram and bigram Jaccard/Dice overlap for two angle strings.
+func tokenSetScore(a, b string, minWords int) (j1, d1, j2, d2 float64, exact bool) {
 	x, y := terms(a), terms(b)
 	if min(len(x), len(y)) < minWords {
-		return false
+		return 0, 0, 0, 0, false
 	}
 	if strings.Join(x, " ") == strings.Join(y, " ") {
-		return true
+		return 1, 1, 1, 1, true
 	}
 	if min(len(x), len(y)) < 2 {
-		return false
+		return 0, 0, 0, 0, false
 	}
 	setScore := func(n int) (jaccard, dice float64) {
 		aGrams := map[string]struct{}{}
@@ -104,9 +103,36 @@ func similarAngle(a, b string, minWords int) bool {
 		union := len(aGrams) + len(bGrams) - both
 		return float64(both) / float64(union), float64(2*both) / float64(len(aGrams)+len(bGrams))
 	}
-	j1, d1 := setScore(1)
-	j2, d2 := setScore(2)
+	j1, d1 = setScore(1)
+	j2, d2 = setScore(2)
+	return j1, d1, j2, d2, false
+}
+
+// Token Dice/Jaccard catches reordered wording; bigrams catch small edits in a longer thesis.
+// Deliberately skip tiny generic hook summaries after stopword removal, e.g. "why".
+func similarAngle(a, b string, minWords int) bool {
+	j1, d1, j2, d2, exact := tokenSetScore(a, b, minWords)
+	if exact {
+		return true
+	}
 	return j1 >= 0.58 || d1 >= 0.72 || j2 >= 0.45 || d2 >= 0.60
+}
+
+// angleLexicalScore returns the strongest Dice/Jaccard overlap across title, hook, and combined text.
+func angleLexicalScore(used db.TopicAngle, candTitle, candHook string) float64 {
+	best := func(a, b string, minWords int) float64 {
+		j1, d1, j2, d2, exact := tokenSetScore(a, b, minWords)
+		if exact {
+			return 1
+		}
+		return max(j1, max(d1, max(j2, d2)))
+	}
+	usedCombined := strings.TrimSpace(used.AngleTitle + " " + used.HookSummary)
+	candCombined := strings.TrimSpace(candTitle + " " + candHook)
+	return max(
+		best(used.AngleTitle, candTitle, 1),
+		max(best(used.HookSummary, candHook, 3), best(usedCombined, candCombined, 4)),
+	)
 }
 
 // isDuplicateAngle checks title-vs-title, hook-vs-hook, and combined title+hook similarity

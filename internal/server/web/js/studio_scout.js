@@ -11,19 +11,22 @@
 
   // Match testScout: duration failures count as short/long even if Vision also rejected the shot.
   const buckets = {
-    accepted: ['ok', 'Прийнято', 'прийнято'], duplicate: ['muted', 'Дублі', 'дублів'],
+    accepted: ['ok', 'Прийнято', 'прийнято'], duplicate: ['muted', 'Дубль', 'дублів'],
     rejected: ['bad', 'Відкинуто Vision', 'браку'], pending: ['warn', 'Без оцінки', 'без оцінки'],
     short: ['bad', 'Надто короткі', 'коротких'], long: ['bad', 'Надто довгі', 'довгих'],
     excluded: ['muted', 'Без стоків', 'без стоків']
   };
+  const isDupShot = (s, thr = 6) =>
+    s.text_hint?.label === 'duplicate' || (Number.isInteger(s.hash_distance) && s.hash_distance >= 0 && s.hash_distance <= thr);
   const stock = s => s.source === 'pexels' || s.source === 'pixabay';
   const judge = (s, d) => {
     if (s.duration_ms < d.shot_min_ms) return ['short', 'Коротший за ' + sec(d.shot_min_ms)];
     if (s.duration_ms > d.shot_max_ms) return ['long', 'Довший за ' + sec(d.shot_max_ms)];
     if (s.is_clean === false) return ['rejected', 'Відхилено' + (s.manual ? ' вручну' : ' Vision')];
     if (!d.stock_search && stock(s)) return ['excluded', 'Стоки вимкнено'];
-    if (Number.isInteger(s.hash_distance) && s.hash_distance >= 0 && s.hash_distance <= d.hash_distance) {
-      return ['duplicate', 'Дубль · відстань ' + s.hash_distance];
+    if (isDupShot(s, d.hash_distance)) {
+      const dist = Number.isInteger(s.hash_distance) && s.hash_distance >= 0 ? ' · відстань ' + s.hash_distance : '';
+      return ['duplicate', 'Дубль' + dist];
     }
     if (s.is_clean == null) return ['pending', 'Ще не перевірено'];
     return ['accepted', s.manual ? 'Прийнято вручну' : 'Прийнято'];
@@ -128,29 +131,34 @@
 
   // ---------- Результат ----------
   const reclass = ctx => {
-    const { thumbs = [], countsUI = {} } = refs.get(ctx) || {};
+    const { thumbs = [], countsUI = {}, wall } = refs.get(ctx) || {};
+    const thr = ctx.draft.hash_distance ?? 6;
     const counts = Object.fromEntries(Object.keys(buckets).map(key => [key, 0]));
     for (const [fig, s] of thumbs) {
       const [key, verdict] = judge(s, ctx.draft);
       counts[key]++;
       const source = stock(s) ? (s.source === 'pexels' ? 'Pexels' : 'Pixabay') : '';
-      const tip = [source, verdict, hintTitle(s)].filter(Boolean).join(' · ');
+      const tip = [source, verdict, hintTitle(s, thr)].filter(Boolean).join(' · ');
       fig.className = 'ns-thumb st-shot ' + buckets[key][0];
       fig.title = tip;
       fig.setAttribute('aria-label', sec(s.duration_ms) + ' · ' + tip);
+      updateTag(fig, s, thr);
     }
     for (const [k, num] of Object.entries(countsUI)) num.textContent = counts[k];
+    wall?._refreshFilter?.();
   };
 
   const open = (ctx, shot) => {
     const topic = topicOf(ctx);
     const modalFn = FW.scoutModal?.openShotModal || FW.scoutBar?.openShotModal;
     if (modalFn) {
+      const thr = ctx.draft.hash_distance ?? 6;
       const [, verdict] = judge(shot, ctx.draft);
       modalFn({
         ctx, shot, topic, verdict,
         ocrState: ocrState(shot),
-        hintLabel: hintTitle(shot),
+        isDuplicate: isDupShot(shot, thr),
+        hintLabel: hintTitle(shot, thr),
         sec
       });
       return;
@@ -260,30 +268,37 @@
       return s.ocr_status;
     }
     if (!s.text_hint) return 'unscanned';
+    if (s.text_hint.label === 'duplicate') return 'duplicate';
     return Number(s.text_hint.hits) > 0 ? 'text_detected' : 'clean';
   };
 
-  const hints = { captions: 'Титри?', hud: 'HUD?', text: 'Текст' };
-  const hintTitle = s => {
+  const hints = { clear: 'Чистий', text: 'Текст', hud: 'HUD', captions: 'Субтитри', duplicate: 'Дубль' };
+  const hintTitle = (s, thr = 6) => {
+    if (isDupShot(s, thr)) return 'Дубль' + (Number.isInteger(s.hash_distance) && s.hash_distance >= 0 ? ' · dhash ' + s.hash_distance : '');
     const state = ocrState(s);
     const h = s.text_hint || {};
     if (state === 'unscanned') return 'PP-OCR · не перевірено';
-    if (state === 'clean') return 'PP-OCR · чистий 0/' + (h.frames ?? 3);
-    return 'PP-OCR · ' + (hints[h.label] || 'Текст') + ' · кадрів із текстом ' + (h.hits ?? 0) + '/' + (h.frames ?? 3);
+    if (state === 'clean') return 'PP-OCR · Чистий 0/' + (h.frames ?? 3);
+    return 'PP-OCR · ' + (hints[h.label] || 'Текст') + ' · ' + (h.hits ?? 0) + '/' + (h.frames ?? 3);
   };
-  const drawHint = (fig, s) => {
+  const makeTag = (s, thr) => {
+    if (isDupShot(s, thr)) return el('span', { class: 'st-text-tag unverified' }, hints.duplicate);
     const state = ocrState(s);
     const h = s.text_hint || {};
-    if (state === 'unscanned') {
-      fig.append(el('span', { class: 'st-text-tag unverified' }, 'Не перевірено'));
-      return;
-    }
-    if (state === 'clean') {
-      fig.append(el('span', { class: 'st-text-tag clean' }, 'Чистий 0/' + (h.frames ?? 3)));
-      return;
-    }
-    fig.append(el('span', { class: 'st-text-tag flagged' }, hints[h.label] || 'Текст',
-      el('small', {}, (h.hits ?? 0) + '/' + (h.frames ?? 3))));
+    if (state === 'unscanned') return el('span', { class: 'st-text-tag unverified' }, 'Не перевірено');
+    if (state === 'clean') return el('span', { class: 'st-text-tag clean' }, hints.clear, el('small', {}, '0/' + (h.frames ?? 3)));
+    return el('span', { class: 'st-text-tag flagged' }, hints[h.label] || 'Текст', el('small', {}, (h.hits ?? 0) + '/' + (h.frames ?? 3)));
+  };
+  const updateTag = (fig, s, thr) => {
+    const prev = fig.querySelector('.st-text-tag');
+    const next = makeTag(s, thr);
+    if (prev) prev.replaceWith(next);
+    else fig.append(next);
+  };
+  const drawHint = (fig, s, thr) => {
+    fig.append(makeTag(s, thr));
+    const h = s.text_hint || {};
+    if (ocrState(s) !== 'text_detected') return;
     const img = fig.querySelector('img');
     if (!img || !h.boxes?.length) return;
     // The coordinates refer to the un-cropped middle still. Match object-fit: cover.
@@ -305,7 +320,7 @@
     const go = () => open(ctx, s);
     const fig = K.thumb(s.thumb, 'Кадр', '', { role: 'button', tabindex: 0, onclick: go,
       onkeydown: e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); go(); } } });
-    drawHint(fig, s);
+    drawHint(fig, s, ctx.draft.hash_distance ?? 6);
     fig.append(el('span', { class: 'st-dur' }, sec(s.duration_ms)));
     if (s.usage_count > 0) fig.append(el('span', { class: 'st-uses', title: 'Використано у відео' }, '×' + s.usage_count));
     if (s.pin_hook) fig.append(el('span', { class: 'u2-pin-badge', title: 'Закріплено на старт' }, 'ХУК'));
@@ -343,9 +358,9 @@
     const shots = ctx.data.shots || [];
     const topic = topicOf(ctx);
     const cards = shots.map(s => shotCard(ctx, s));
-    refs.set(ctx, { ...refs.get(ctx), thumbs: cards.map(([fig, s]) => [fig, s]) });
-    reclass(ctx);
     const wall = shots.length ? box('u2-wall', cards.map(([, , wrap]) => wrap)) : null;
+    refs.set(ctx, { ...refs.get(ctx), thumbs: cards.map(([fig, s]) => [fig, s]), wall });
+    reclass(ctx);
     const barNodes = (shots.length || topic) && FW.scoutBar?.galleryBar
       ? FW.scoutBar.galleryBar({ ctx, topic, shots, cards, wall })
       : [];

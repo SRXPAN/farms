@@ -1,0 +1,18 @@
+{
+  "name": "article-extract",
+  "stage": "ingestion",
+  "runtime": "uv-python",
+  "gpu_required": false,
+  "entry_command": [
+    "uv",
+    "run",
+    "--python",
+    "3.11",
+    "main.py"
+  ],
+  "schema_version": "1.0",
+  "min_tool_version": "1.0.0",
+  "timeout_sec": 30,
+  "idle_timeout_sec": 30,
+  "supports_batch": false
+}

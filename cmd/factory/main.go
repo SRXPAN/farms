@@ -40,6 +40,8 @@ func run(args []string, stdout, stderr io.Writer, logger *slog.Logger) int {
 		return replicationCLI(args[1:], stdout, stderr)
 	case "report":
 		return runReport(args[1:], stdout, stderr)
+	case "media":
+		return runMedia(args[1:], stdout, stderr)
 	case "backup", "cleanup":
 		return maintenance(args[0], args[1:], stdout, stderr)
 	case "doctor":

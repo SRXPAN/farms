@@ -1,0 +1,18 @@
+{
+  "name": "semantic-embed",
+  "stage": "ingestion",
+  "runtime": "uv-python",
+  "gpu_required": false,
+  "entry_command": [
+    "uv",
+    "run",
+    "--python",
+    "3.11",
+    "main.py"
+  ],
+  "schema_version": "1.0",
+  "min_tool_version": "0.1.0",
+  "timeout_sec": 300,
+  "idle_timeout_sec": 120,
+  "supports_batch": false
+}

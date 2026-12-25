@@ -27,7 +27,7 @@
     }
   }
 
-  function openShotModal({ ctx, shot, topic, verdict, ocrState, hintLabel, sec }) {
+  function openShotModal({ ctx, shot, topic, verdict, ocrState, isDuplicate, hintLabel, sec }) {
     const d = FW.drawer('Кадр · ' + sec(shot.duration_ms), 'u2-shot-modal');
     const stage = box('u2-shot-stage');
     const video = el('video', {
@@ -43,14 +43,19 @@
     stage.append(video, poster || '');
 
     const h = shot.text_hint || {};
-    if (ocrState === 'unscanned') {
+    const labels = { clear: 'Чистий', text: 'Текст', hud: 'HUD', captions: 'Субтитри', duplicate: 'Дубль' };
+    if (isDuplicate || h.label === 'duplicate') {
+      stage.append(el('span', { class: 'st-text-tag unverified' }, labels.duplicate));
+    } else if (ocrState === 'unscanned') {
       stage.append(el('span', { class: 'st-text-tag unverified' }, 'Не перевірено'));
     } else if (ocrState === 'clean') {
-      stage.append(el('span', { class: 'st-text-tag clean' }, 'Чистий 0/' + (h.frames ?? 3)));
+      stage.append(el('span', { class: 'st-text-tag clean' }, labels.clear,
+        el('small', {}, '0/' + (h.frames ?? 3))));
     } else {
-      const labels = { captions: 'Титри?', hud: 'HUD?', text: 'Текст' };
-      stage.append(el('span', { class: 'st-text-tag flagged' }, labels[h.label] || 'Текст',
+      stage.append(el('span', { class: 'st-text-tag flagged' }, labels[h.label] || labels.text,
         el('small', {}, (h.hits ?? 0) + '/' + (h.frames ?? 3))));
+    }
+    if (ocrState === 'text_detected') {
       renderModalRegions(stage, video, poster, h.boxes);
     }
 

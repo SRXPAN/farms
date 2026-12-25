@@ -33,6 +33,10 @@ func (h *ShotTextHint) Valid() bool {
 		if h.Hits < 1 {
 			return false
 		}
+	case "duplicate":
+		if h.Hits < 0 {
+			return false
+		}
 	default:
 		return false
 	}

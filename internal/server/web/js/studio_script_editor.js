@@ -268,5 +268,48 @@
     return box('st-board', cards.map((card, i) => box('st-step', i > 0 && el('i', { class: 'st-arrow', 'aria-hidden': 'true' }), card)));
   }
 
-  FW.scriptEditor = { inputQueue, makeEditor, board, storyPath, fetchEdit };
+  function nearestHint(ctx, story) {
+    const key = [ctx.node.brand_id || '', story?.variant_id || '', story?.angle || '', story?.hook || ''].join('|');
+    const inline = ctx.data.nearest_topic || story?.nearest_topic || null;
+    if (inline && inline.title && Number(inline.similarity_pct) > 0) {
+      return box('u2-strip',
+        el('span', { class: 'ns-note' }, 'Найближча тема:'),
+        el('strong', { class: 'st-grow ellipsis', title: inline.title }, inline.title),
+        el('span', { class: 'ns-note', title: inline.method === 'semantic' ? 'Семантика' : 'Лексика' },
+          String(inline.similarity_pct) + '%'));
+    }
+    const host = el('div', { class: 'st-grow' });
+    if (!story || (!story.angle && !story.hook)) return null;
+    if (ctx._nearestKey === key) {
+      const cached = ctx._nearestMatch;
+      if (!cached || !cached.title || !(cached.similarity_pct > 0)) return null;
+      return box('u2-strip',
+        el('span', { class: 'ns-note' }, 'Найближча тема:'),
+        el('strong', { class: 'st-grow ellipsis', title: cached.title }, cached.title),
+        el('span', { class: 'ns-note', title: cached.method === 'semantic' ? 'Семантика' : 'Лексика' },
+          String(cached.similarity_pct) + '%'));
+    }
+    ctx._nearestKey = key;
+    ctx._nearestMatch = null;
+    const qs = new URLSearchParams({
+      brand: ctx.node.brand_id || '',
+      variant: story.variant_id || '',
+      title: story.angle || '',
+      hook: story.hook || ''
+    });
+    FW.get('studio/script/nearest?' + qs.toString()).then(res => {
+      if (ctx._nearestKey !== key || !ctx.panel.dialog.open) return;
+      ctx._nearestMatch = res?.nearest_topic || null;
+      if (ctx._nearestMatch && ctx._nearestMatch.title && ctx._nearestMatch.similarity_pct > 0) {
+        host.replaceChildren(box('u2-strip',
+          el('span', { class: 'ns-note' }, 'Найближча тема:'),
+          el('strong', { class: 'st-grow ellipsis', title: ctx._nearestMatch.title }, ctx._nearestMatch.title),
+          el('span', { class: 'ns-note', title: ctx._nearestMatch.method === 'semantic' ? 'Семантика' : 'Лексика' },
+            String(ctx._nearestMatch.similarity_pct) + '%')));
+      }
+    }).catch(() => {});
+    return host;
+  }
+
+  FW.scriptEditor = { inputQueue, makeEditor, board, storyPath, fetchEdit, nearestHint };
 })();

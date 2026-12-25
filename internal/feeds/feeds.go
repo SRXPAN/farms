@@ -138,6 +138,7 @@ func (p *Poller) PollAll(ctx context.Context, store *db.Store, manual, autoDraft
 		if f.AutoAutopilot {
 			for _, it := range added {
 				if it.TopicID != "" {
+					p.recordPromotedFact(ctx, store, it, now)
 					rep.Promoted++
 				}
 			}
@@ -151,12 +152,45 @@ func (p *Poller) PollAll(ctx context.Context, store *db.Store, manual, autoDraft
 					break
 				}
 				if _, pErr := store.PromoteFeedItemToTopic(ctx, it.ID, now); pErr == nil {
+					p.recordPromotedFact(ctx, store, it, now)
 					rep.Promoted++
 				}
 			}
 		}
 	}
 	return rep, nil
+}
+
+// recordPromotedFact stores sanitized article facts for a promoted feed item when its URL passes
+// public allowlist checks; otherwise it persists a headline_only record so storyboard generation
+// applies the anti-hallucination rule without failing the poll.
+func (p *Poller) recordPromotedFact(ctx context.Context, store *db.Store, it db.FeedItem, now time.Time) {
+	if strings.TrimSpace(it.URL) == "" {
+		return
+	}
+	u, err := url.Parse(strings.TrimSpace(it.URL))
+	if err != nil || u.Hostname() == "" {
+		return
+	}
+	domain := strings.ToLower(u.Hostname())
+	fact := db.ArticleFact{
+		FeedItemID:   it.ID,
+		SourceURL:    strings.TrimSpace(it.URL),
+		Domain:       domain,
+		Title:        strings.TrimSpace(it.Title),
+		HeadlineOnly: true,
+	}
+	if _, vErr := ValidateArticleURL(it.URL, []string{domain}); vErr == nil {
+		if rawHTML, finalURL, fErr := FetchArticleHTML(ctx, it.URL, []string{domain}, p.Client); fErr == nil {
+			clean := SanitizeArticleText(rawHTML)
+			if !IsHeadlineOnly(clean) {
+				fact.SourceURL = finalURL
+				fact.ExtractedText = clean
+				fact.HeadlineOnly = false
+			}
+		}
+	}
+	_ = store.UpsertArticleFact(ctx, fact, now)
 }
 
 func (p *Poller) fetchGamerPower(ctx context.Context, platform string) ([]db.FeedItem, error) {

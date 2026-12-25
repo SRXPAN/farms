@@ -1,0 +1,131 @@
+{
+  "schema_version": 1,
+  "models": [
+    {
+      "id": "ppocr-v3-en-det",
+      "path": "tools/models/opencv/text_detection_en_ppocrv3_2023may.onnx",
+      "size_bytes": 2423490,
+      "sha256": "03f550c6b406fda8bf54bd8327815f6c7e2edd98cea02348c93d879254366587",
+      "license": "Apache-2.0",
+      "source": "opencv/opencv_zoo",
+      "required": false
+    },
+    {
+      "id": "yunet-2023mar",
+      "path": "tools/models/opencv/face_detection_yunet_2023mar.onnx",
+      "size_bytes": 232589,
+      "sha256": "8f2383e4dd3cfbb4553ea8718107fc0423210dc964f9f4280604804ed2552fa4",
+      "license": "MIT",
+      "source": "opencv/opencv_zoo",
+      "required": false
+    },
+    {
+      "id": "silero-vad",
+      "path": "tools/models/silero/silero_vad.onnx",
+      "size_bytes": 2204103,
+      "sha256": "f6f4407b41e05e277e7f5cfd9b9ae957b1dfe763c6076a934734c0b448e09b31",
+      "license": "MIT",
+      "source": "snakers4/silero-vad",
+      "required": false
+    },
+    {
+      "id": "u2netp",
+      "path": "tools/models/u2net/u2netp.onnx",
+      "size_bytes": 4574861,
+      "sha256": "309c8469258dda742793dce0ebea8e6dd393174f89934733ecc8b14c76f4ddd8",
+      "license": "Apache-2.0",
+      "source": "danielgatis/rembg",
+      "required": false
+    },
+    {
+      "id": "kokoro-v1.0",
+      "path": "tools/models/kokoro/kokoro-v1.0.onnx",
+      "size_bytes": 325532387,
+      "sha256": "7d5df8ecf7d4b1878015a32686053fd0eebe2bc377234608764cc0ef3636a6c5",
+      "license": "Apache-2.0",
+      "source": "hexgrad/Kokoro-82M",
+      "required": false
+    },
+    {
+      "id": "kokoro-voices-v1.0",
+      "path": "tools/models/kokoro/voices-v1.0.bin",
+      "size_bytes": 28214398,
+      "sha256": "bca610b8308e8d99f32e6fe4197e7ec01679264efed0cac9140fe9c29f1fbf7d",
+      "license": "Apache-2.0",
+      "source": "hexgrad/Kokoro-82M",
+      "required": false
+    },
+    {
+      "id": "piper-de-thorsten-medium",
+      "path": "tools/models/piper/de_DE-thorsten-medium.onnx",
+      "size_bytes": 63221984,
+      "sha256": "fd270eb3d1ebf91d763f8a0f949b1b1bebdfefaea18c3aaf8577dd34536e064f",
+      "license": "CC0-1.0",
+      "source": "rhasspy/piper-voices",
+      "required": false
+    },
+    {
+      "id": "piper-en-gb-cori-medium",
+      "path": "tools/models/piper/en_GB-cori-medium.onnx",
+      "size_bytes": 63221984,
+      "sha256": "2e0a55e140de672aa19b182602b407607bd2e6c35fc6020c0b1516053c02e995",
+      "license": "CC-BY-4.0 / verify MODEL_CARD",
+      "source": "rhasspy/piper-voices",
+      "required": false
+    },
+    {
+      "id": "piper-en-us-lessac-medium",
+      "path": "tools/models/piper/en_US-lessac-medium.onnx",
+      "size_bytes": 63201294,
+      "sha256": "5efe09e69902187827af646e1a6e9d269dee769f9877d17b16b1b46eeaaf019f",
+      "license": "verify MODEL_CARD before monetization",
+      "source": "rhasspy/piper-voices",
+      "required": false
+    },
+    {
+      "id": "piper-es-sharvard-medium",
+      "path": "tools/models/piper/es_ES-sharvard-medium.onnx",
+      "size_bytes": 76753841,
+      "sha256": "234dc4cf0fdb53ccb76b9b2c4d7ef1330364762674c1b78c1b62d8608c528a54",
+      "license": "verify MODEL_CARD before monetization",
+      "source": "rhasspy/piper-voices",
+      "required": false
+    },
+    {
+      "id": "piper-fr-siwis-medium",
+      "path": "tools/models/piper/fr_FR-siwis-medium.onnx",
+      "size_bytes": 63221984,
+      "sha256": "b1d946fd68d0347155fa59bce0a018924abbef3c1561181db45ca463d83963ef",
+      "license": "CC-BY-4.0",
+      "source": "rhasspy/piper-voices",
+      "required": false
+    },
+    {
+      "id": "piper-pl-darkman-medium",
+      "path": "tools/models/piper/pl_PL-darkman-medium.onnx",
+      "size_bytes": 63221984,
+      "sha256": "cf757ee307e3a7c23d5d8f69934deab51683d01c1c6be376d3e13146020f1530",
+      "license": "verify MODEL_CARD before monetization",
+      "source": "rhasspy/piper-voices",
+      "required": false
+    },
+    {
+      "id": "piper-uk-ukrainian-tts-medium",
+      "path": "tools/models/piper/uk_UA-ukrainian_tts-medium.onnx",
+      "size_bytes": 76735663,
+      "sha256": "7920419ac5f6fd8b6450520f24b52ed5a319cb53dd018fbcd71c9e079cbac84f",
+      "license": "verify MODEL_CARD before monetization",
+      "source": "rhasspy/piper-voices",
+      "required": false
+    },
+    {
+      "id": "fastembed-multilingual-minilm-l12-v2",
+      "path": "tools/models/fastembed/models--Qdrant--paraphrase-multilingual-MiniLM-L12-v2-onnx-Q/snapshots/faf4aa4225822f3bc6376869cb1164e8e3feedd0/model_optimized.onnx",
+      "size_bytes": 235052644,
+      "sha256": "634d0f66c29dc934c8fa72b8a4fe91dd4d420a22f1d82a241058d4316e659a99",
+      "license": "Apache-2.0",
+      "source": "qdrant/fastembed",
+      "required": false
+    }
+  ]
+}

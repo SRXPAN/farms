@@ -1,0 +1,19 @@
+[project]
+name = "farms-adapter-article-extract"
+version = "0.1.0"
+description = "Primary-source article extraction with trafilatura, strict SSRF protection, and prompt-injection sanitization"
+requires-python = ">=3.11,<3.12"
+dependencies = [
+  "pydantic>=2",
+  "pytest>=8.0",
+  "trafilatura>=2.0",
+]
+
+[dependency-groups]
+dev = [
+  "ruff>=0.8",
+]
+
+[tool.ruff]
+line-length = 120
+target-version = "py311"
