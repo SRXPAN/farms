@@ -50,3 +50,13 @@ func hourSlot(day time.Time, hours []int, used, maxPosts int, shift time.Duratio
 	}
 	return time.Time{}, false
 }
+
+// OpenHour reports whether the local hour of at is open in a 168-character weekly mask, the same
+// grid the scheduler plans with. Publishing checks it again right before sending.
+func OpenHour(mask string, at time.Time) bool {
+	if len(mask) != 168 {
+		return false
+	}
+	weekday := (int(at.Weekday()) + 6) % 7
+	return mask[weekday*24+at.Hour()] == '1'
+}

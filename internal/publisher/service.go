@@ -367,9 +367,8 @@ func (s Service) allowedWithCache(ctx context.Context, a db.PublisherAccount, p 
 	if isMetaPolling {
 		return nil // Finish already-created container even if posting window just closed.
 	}
-	clock := now.Format("15:04")
-	if clock < a.PostingWindowStart || clock >= a.PostingWindowEnd {
-		return errors.New("поза вікном публікації")
+	if err := s.inWindow(ctx, a, now); err != nil {
+		return err
 	}
 	dayStart := time.Date(now.Year(), now.Month(), now.Day(), 0, 0, 0, 0, loc)
 	dayEnd := dayStart.AddDate(0, 0, 1)
