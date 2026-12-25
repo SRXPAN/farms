@@ -166,6 +166,7 @@ func Run(ctx context.Context, deps Deps, root, envPath string) []Check {
 	var checks []Check
 	checks = append(checks, checkBinaries(ctx, deps, layout)...)
 	checks = append(checks, checkEnvAndSystem(ctx, deps, root, envPath)...)
+	checks = append(checks, checkAutostart(ctx, deps))
 	return checks
 }
 
