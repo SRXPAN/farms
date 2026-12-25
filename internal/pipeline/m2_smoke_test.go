@@ -148,7 +148,18 @@ func TestM2OfflineRender(t *testing.T) {
 	if err != nil || !strings.Contains(string(ass), "Watch") || !strings.Contains(string(ass), "Now") {
 		t.Fatalf("missing captions: %v", err)
 	}
-	checkM2Frames(t, ctx, command, video, m.VideoSec, min(2.0, float64(total)/4000))
+	// The renderer blends three frames at every third cut (tmix): their borders are mixed with the
+	// background by design, so the crop check skips exactly those frames.
+	blend, cum := map[int]bool{}, 0
+	for j := 0; j+1 < len(scenes); j++ {
+		cum += int(scenes[j]["duration_ms"].(int64))
+		if j%3 == 0 {
+			for f := cum * 30 / 1000; f <= cum*30/1000+3; f++ {
+				blend[f] = true
+			}
+		}
+	}
+	checkM2Frames(t, ctx, command, video, m.VideoSec, min(2.0, float64(total)/4000), blend)
 	t.Logf("%v/%v, %d words, %d ms, %s %dx%d, audio %.3fs video %.3fs mean %.1f dB",
 		voice["engine"], voice["voice"], len(words), total, result["encoder_used"], m.Width, m.Height, m.AudioSec, m.VideoSec, *m.MeanDB)
 	// go test -artifacts retains just the preview, subtitles and timings.
@@ -186,7 +197,7 @@ func TestM2OfflineRender(t *testing.T) {
 
 // Decode thin strips of the rendered file to check every frame without
 // keeping hundreds of MB of uncompressed 1080x1920 video in memory.
-func checkM2Frames(t *testing.T, ctx context.Context, run validator.RunFunc, video string, seconds, overlayStart float64) {
+func checkM2Frames(t *testing.T, ctx context.Context, run validator.RunFunc, video string, seconds, overlayStart float64, blend map[int]bool) {
 	t.Helper()
 	frames := int(math.Round(seconds * 30))
 	scan := func(filter string, width, height int, inspect func(frame int, rgb string)) {
@@ -204,6 +215,9 @@ func checkM2Frames(t *testing.T, ctx context.Context, run validator.RunFunc, vid
 	// Both moving targets are outside a centered crop. A single visible
 	// white border indicates that part of the subject has been cut off.
 	scan("crop=1080:2:0:950", 1080, 2, func(frame int, pixels string) {
+		if blend[frame] {
+			return
+		}
 		left, right := 1080, -1
 		for i := 0; i < 1080*3; i += 3 {
 			if min(pixels[i], pixels[i+1], pixels[i+2]) > 200 {

@@ -95,7 +95,6 @@ powershell -ExecutionPolicy Bypass -File scripts/build_desktop.ps1   # dist/desk
 - **PowerShell 5.1:** перенаправлений stderr нативних програм (npx) стає помилкою. `scripts/update_graph.ps1` запускай через `powershell -File`.
 - **Порт 8080** часто зайнятий іншим екземпляром. Для ручної перевірки студій: `tests/workbench_studio_farm.py bin/factory.exe 8091` (окрема засіяна ферма).
 - **Зупиняй лише свої процеси** (за PID). Фільтр за командним рядком легко зачіпає сам PowerShell.
-- **Відомий збій:** `TestM2OfflineRender` (`FARMS_MEDIA_SMOKE=1`) падає «cropped subject in frame 74» і на HEAD — не наслідок твоїх змін, якщо не чіпав кроп.
 - **Race-детектор** потребує CGO і MinGW-w64 GCC, якого на цій машині немає.
 
 ### 1.4. Інструменти агента
