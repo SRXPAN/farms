@@ -75,6 +75,7 @@ func checkEnvAndSystem(ctx context.Context, deps Deps, root, envPath string) []C
 	checks = append(checks, checkAndroidTools(ctx, deps, layout, cfg)...)
 	checks = append(checks, checkGPU(ctx, deps, cfg))
 	checks = append(checks, checkCTranslate2(ctx, deps, layout, cfg))
+	checks = append(checks, checkWhisperVulkan(root, cfg))
 	checks = append(checks, checkTTS(ctx, deps, root, cfg.TTSProvider)...)
 	checks = append(checks, checkKokoro(ctx, deps, root, cfg.TTSProvider))
 	for _, lang := range []string{"en-GB", "fr-FR"} {

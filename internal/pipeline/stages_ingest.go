@@ -188,7 +188,8 @@ func (e *Engine) ensureTranscript(ctx context.Context, manifest models.AdapterMa
 		audioInput = *src.MediaPath
 	}
 
-	out, execErr := e.Runner.ExecuteWithCPUFallback(ctx, runner.Call{
+	whisperCfg, _ := e.Config.Whisper()
+	out, execErr := e.Runner.ExecuteWhisper(ctx, runner.Call{
 		Manifest:   manifest,
 		AdapterDir: filepath.Join(e.Root, "adapters", "ingestion", "faster_whisper"),
 		Request: models.AdapterRequest{
@@ -201,7 +202,13 @@ func (e *Engine) ensureTranscript(ctx context.Context, manifest models.AdapterMa
 				{ItemID: src.ID, Payload: map[string]any{"source_id": src.ID, "audio_path": audioInput, "output_path": txPath}},
 			},
 		},
-	}, e.Hardware.EffectiveDevice == "cuda")
+	}, runner.WhisperOptions{
+		Backend:     whisperCfg.Backend,
+		AllowCUDA:   e.Hardware.EffectiveDevice == "cuda",
+		BinaryPath:  whisperCfg.Binary,
+		ModelPath:   whisperCfg.ModelPath,
+		ProjectRoot: e.Root,
+	})
 	if execErr != nil {
 		return tx, "", errWithReason("faster-whisper", execErr, out.ErrorReason)
 	}

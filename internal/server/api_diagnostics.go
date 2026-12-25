@@ -23,6 +23,7 @@ var configurableIntegrationKeys = map[string][]string{
 	"backup:restic":  {"RESTIC_REPOSITORY", "RESTIC_PASSWORD_FILE"},
 	"healthchecks":   {"HEALTHCHECKS_CYCLE_URL", "HEALTHCHECKS_BACKUP_URL"},
 	"adb":            {"ADB_PATH"},
+	"whisper:vulkan": {"WHISPER_BACKEND", "WHISPER_CPP_PATH", "WHISPER_CPP_MODEL"},
 	"scrcpy":         {"SCRCPY_PATH"},
 	"singbox":        {"SINGBOX_PATH"},
 }
@@ -40,6 +41,7 @@ var integrationKeys = map[string][]string{
 	"backup:restic":    {"RESTIC_REPOSITORY", "RESTIC_PASSWORD_FILE"},
 	"healthchecks":     {"HEALTHCHECKS_CYCLE_URL", "HEALTHCHECKS_BACKUP_URL"},
 	"adb":              {"ADB_PATH"},
+	"whisper:vulkan":   {"WHISPER_BACKEND", "WHISPER_CPP_PATH", "WHISPER_CPP_MODEL"},
 	"scrcpy":           {"SCRCPY_PATH"},
 	"singbox":          {"SINGBOX_PATH"},
 	"gpu":              {"HARDWARE_DEVICE"},

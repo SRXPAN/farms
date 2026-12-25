@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import json
 import os
+import subprocess
 import sys
 import threading
 from datetime import UTC, datetime
@@ -139,6 +140,44 @@ def process_request(req: AdapterRequest) -> AdapterResult:
             ))
             dry_results.append(AdapterItemResult(item_id=it.item_id, ok=True, data={"dry_run": True, "transcript_path": str(out_path)}))
         return AdapterResult(ok=True, items=dry_results)
+
+    if req.payload.get("backend") == "whisper_cpp_vulkan":
+        import whisper_cpp
+
+        project_root = Path(str(req.payload.get("project_root") or Path(__file__).resolve().parents[3]))
+        try:
+            binary = whisper_cpp.resolve_binary(req.payload, project_root)
+            model_path = whisper_cpp.resolve_model(req.payload, project_root)
+        except (FileNotFoundError, ValueError, OSError) as exc:
+            return AdapterResult(ok=False, error_code="TRANSIENT_ERROR", error_reason=str(exc))
+
+        vk_results: list[AdapterItemResult] = []
+        for idx, it in enumerate(items, start=1):
+            pct = round(idx * 100.0 / total, 1)
+            audio_path = str(it.payload.get("audio_path") or req.payload.get("audio_path") or "").strip()
+            out_path = Path(str(it.payload.get("output_path") or workdir / f"{it.item_id}.transcript.json"))
+            entity_id = str(it.payload.get("source_id") or it.item_id)
+            lang_hint = it.payload.get("language") or req.payload.get("language")
+            if not audio_path or not Path(audio_path).is_file():
+                reason = f"відсутній або порожній аудіофайл: {audio_path}"
+                vk_results.append(AdapterItemResult(item_id=it.item_id, ok=False, error_code="INVALID_MEDIA", error_reason=reason))
+                continue
+            try:
+                transcript = whisper_cpp.transcribe_file(binary, model_path, Path(audio_path), workdir, it.item_id, lang_hint)
+            except (OSError, ValueError, RuntimeError, subprocess.SubprocessError) as exc:
+                return AdapterResult(ok=False, error_code="TRANSIENT_ERROR", error_reason=str(exc))
+            final_path = atomic_write_json(out_path, transcript)
+            emit(PipelineEvent(
+                job_id=req.job_id, item_id=it.item_id, entity_type="source", entity_id=entity_id,
+                brand_id=req.brand_id, status="DONE", progress_pct=pct,
+                step_label="транскрипцію завершено (vulkan)", artifact_path=str(final_path),
+            ))
+            vk_results.append(AdapterItemResult(
+                item_id=it.item_id, ok=True,
+                data={"transcript_path": str(final_path), "language": transcript["language"],
+                      "duration_sec": transcript["duration_sec"], "segment_count": len(transcript["segments"])},
+            ))
+        return AdapterResult(ok=True, items=vk_results)
 
     model_name = str(req.payload.get("model") or "small")
     device, compute_type = resolve_device_and_compute(req.payload)
