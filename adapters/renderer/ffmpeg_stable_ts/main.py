@@ -14,6 +14,7 @@ from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
 import multi_scene
 from ass_builder import build_ass
+from sub_export import export_editor_subs
 from timeline import compute_render_window
 
 AdapterErrorCode = Literal[
@@ -233,6 +234,11 @@ def process_request(req: AdapterRequest) -> AdapterResult:
     )
     subs_path = workdir / "subs.ass"
     subs_path.write_text(ass_content, encoding="utf-8")
+    exported_subs: dict[str, str] = {}
+    try:
+        exported_subs = export_editor_subs(subs_path)
+    except Exception:  # noqa: BLE001 — best-effort editor export must never fail render
+        exported_subs = {}
 
     staged_ass: Path | None = None
     try:
@@ -284,6 +290,7 @@ def process_request(req: AdapterRequest) -> AdapterResult:
             "video_path": str(video_mp4),
             "cover_path": cover_jpg,
             "subs_path": str(subs_path),
+            **({"srt_path": exported_subs["srt"], "vtt_path": exported_subs["vtt"]} if exported_subs else {}),
             "encoder_used": used_enc,
             "duration_sec": round(out_dur, 3) if not out_err and out_dur > 0 else round(clip_dur, 3),
         },

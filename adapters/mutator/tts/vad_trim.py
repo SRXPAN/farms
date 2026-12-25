@@ -165,21 +165,54 @@ def _write_atomic(audio_path: Path, samples: np.ndarray, sr: int) -> None:
         raise
 
 
-def _shift_words(words: list[dict[str, Any]], cuts: list[tuple[int, int]], sr: int, new_duration_ms: int) -> list[dict[str, Any]]:
-    offsets = [(c0 * 1000.0 / sr, (c1 - c0) * 1000.0 / sr) for c0, c1 in cuts]
+def shift_words_by_cuts(
+    words: list[dict[str, Any]],
+    cuts_out: list[list[int]] | list[tuple[int, int]],
+    new_duration_ms: int | None = None,
+) -> list[dict[str, Any]]:
+    """Recalculate monotone non-negative word timestamps from [out_pos_ms, removed_ms] VAD cuts."""
+    if not words:
+        return []
+    cum_removed = 0
+    offsets: list[tuple[float, float]] = []
+    for entry in cuts_out:
+        if len(entry) < 2:
+            continue
+        pos_out, dur = float(entry[0]), float(entry[1])
+        if dur <= 0:
+            continue
+        offsets.append((pos_out + cum_removed, dur))
+        cum_removed += dur
+
+    def _shift_point(t: float) -> float:
+        return t - sum(max(0.0, min(t, at + dur) - at) for at, dur in offsets)
+
     out: list[dict[str, Any]] = []
     last_end = 0
     for w in words:
         item = dict(w)
-        orig_len = max(1, int(w["end_ms"]) - int(w["start_ms"]))
-        s = max(last_end, round(int(w["start_ms"]) - sum(d for at, d in offsets if at <= int(w["start_ms"]))))
-        e = max(s + 1, round(int(w["end_ms"]) - sum(d for at, d in offsets if at <= int(w["end_ms"]))))
-        if e > new_duration_ms:
+        orig_s = max(0, int(w["start_ms"]))
+        orig_e = max(orig_s + 1, int(w["end_ms"]))
+        orig_len = orig_e - orig_s
+        s = max(last_end, round(_shift_point(orig_s)))
+        e = max(s + 1, round(_shift_point(orig_e)))
+        if new_duration_ms is not None and new_duration_ms > 0 and e > new_duration_ms:
             e = new_duration_ms
-            s = max(0, e - 1) if s >= min(e, max(last_end, e - min(orig_len, e - last_end))) else min(s, max(last_end, e - min(orig_len, e - last_end)))
+            if s >= e:
+                s = max(last_end, e - min(orig_len, max(1, e - last_end)))
+                s = max(0, min(s, e - 1))
         item["start_ms"], item["end_ms"], last_end = s, e, e
         out.append(item)
     return out
+
+
+def _shift_words(words: list[dict[str, Any]], cuts: list[tuple[int, int]], sr: int, new_duration_ms: int) -> list[dict[str, Any]]:
+    cuts_out: list[list[int]] = []
+    removed = 0
+    for c0, c1 in sorted(cuts):
+        cuts_out.append([round((c0 - removed) * 1000.0 / sr), round((c1 - c0) * 1000.0 / sr)])
+        removed += c1 - c0
+    return shift_words_by_cuts(words, cuts_out, new_duration_ms=new_duration_ms)
 
 
 def trim_long_pauses(

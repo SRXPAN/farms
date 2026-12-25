@@ -18,7 +18,7 @@ from uuid import uuid4
 
 from ass_builder import HOOK_DURATION_MS, build_ass
 from overlays import apply_cover_sticker, prepare_overlay
-from smart_crop import PATH_POINTS, detect_focus_path
+from smart_crop import PATH_POINTS, PATH_POINTS_SHORT, detect_framing
 
 LOUDNORM = "loudnorm=I=-14:TP=-1.0:LRA=11"
 
@@ -45,22 +45,34 @@ def motion_index(i: int, motion: str) -> int:
 
 def focus_expr(focus: Any, frames: int) -> str:
     """Horizontal subject center as an FFmpeg expression of the frame number n: a constant for a
-    still subject, otherwise a piecewise-linear path through PATH_POINTS (the crop follows it)."""
+    still subject, otherwise a piecewise-linear path through PATH_POINTS (or PATH_POINTS_SHORT)."""
     points = [focus] if isinstance(focus, (int, float)) else list(focus or [0.5])
     xs = [min(0.85, max(0.15, float(x))) for x in points]
-    if len(xs) != len(PATH_POINTS):
+    if len(xs) == len(PATH_POINTS):
+        anchors = PATH_POINTS
+    elif len(xs) == len(PATH_POINTS_SHORT):
+        anchors = PATH_POINTS_SHORT
+    else:
         return f"{xs[len(xs) // 2]:.3f}"
     p = f"(n/{max(1, frames - 1)})"
     expr = f"{xs[-1]:.3f}"
     for k in range(len(xs) - 2, -1, -1):
-        a, b = PATH_POINTS[k], PATH_POINTS[k + 1]
+        a, b = anchors[k], anchors[k + 1]
         seg = f"{xs[k]:.3f}+({xs[k + 1]:.3f}-{xs[k]:.3f})*({p}-{a})/{b - a:.3f}"
         expr = f"if(lt({p},{b}),{seg},{expr})"
-    return f"if(lt({p},{PATH_POINTS[0]}),{xs[0]:.3f},{expr})"
+    return f"if(lt({p},{anchors[0]}),{xs[0]:.3f},{expr})"
 
 
-def scene_filter(i: int, frames: int, focus_x: Any = 0.5, motion: str = "mix") -> str:
-    """One frame in, one out. Smoothstep movement eases in/out around the subject's focus path."""
+def scene_filter(i: int, frames: int, focus_x: Any = 0.5, motion: str = "mix",
+                 mode: str = "crop") -> str:
+    """One frame in, one out. Smoothstep crop or blurred 9:16 fill when two faces are wide."""
+    if mode == "blur_fill":
+        return (f"[{i}:v]fps=30,trim=end_frame={frames},setpts=PTS-STARTPTS,"
+                f"split[bg{i}][fg{i}];"
+                f"[bg{i}]scale=1080:1920:force_original_aspect_ratio=increase,"
+                f"crop=1080:1920,boxblur=20:5[b{i}];"
+                f"[fg{i}]scale=1080:-2[f{i}];"
+                f"[b{i}][f{i}]overlay=(W-w)/2:(H-h)/2,setsar=1,format=yuv420p[v{i}]")
     fx = focus_expr(focus_x, frames)
     progress = f"(on/{max(1, frames - 1)})"
     ease = f"({progress}*{progress}*(3-2*{progress}))"
@@ -145,7 +157,7 @@ def build_command(scenes: list[dict[str, Any]], audio: str, music: str | None, r
                   overlay: str | Path | None = None, music_volume: float = 0.22,
                   ducking: bool = True, placed: dict[str, list[int]] | None = None,
                   motion: str = "mix", duck_db: Any = None, sfx_pct: Any = None,
-                  lufs: Any = None) -> list[str]:
+                  lufs: Any = None, framings: list[dict[str, Any]] | None = None) -> list[str]:
     n = len(scenes)
     cmd = ["ffmpeg", "-y", "-hide_banner", "-loglevel", "error"]
     durs = [max(0.4, int(s["duration_ms"]) / 1000.0) for s in scenes]
@@ -153,7 +165,15 @@ def build_command(scenes: list[dict[str, Any]], audio: str, music: str | None, r
         cmd += ["-stream_loop", "-1", "-t", f"{d + 0.25:.3f}", "-i", str(s["shot_path"])]
     cmd += ["-i", audio]
     fxs = focus_xs if focus_xs and len(focus_xs) == n else [0.5] * n
-    graph = [scene_filter(i, int(scenes[i].get("frames", round(d * 30))), fxs[i], motion) for i, d in enumerate(durs)]
+    if framings and len(framings) == n:
+        graph = [
+            scene_filter(i, int(scenes[i].get("frames", round(d * 30))),
+                         framings[i].get("path", 0.5), motion, str(framings[i].get("mode") or "crop"))
+            for i, d in enumerate(durs)
+        ]
+    else:
+        graph = [scene_filter(i, int(scenes[i].get("frames", round(d * 30))), fxs[i], motion)
+                 for i, d in enumerate(durs)]
     graph.append("".join(f"[v{i}]" for i in range(n)) + f"concat=n={n}:v=1:a=0[vcat]")
     cuts = [sum(int(s["duration_ms"]) for s in scenes[:j]) / 1000 for j in range(1, n)]
     # Only blend around selected boundaries. No overlap, black fade or change in timeline length.
@@ -271,10 +291,13 @@ def _montage(req: Any, workdir: Path, project_root: Path, encoders: list[str], h
     h.emit_step(req, "RUNNING", 30, f"монтаж {len(scenes)} сцен під голос + караоке-субтитри")
     part = workdir / "video.part.mp4"
     used, last_err = "", ""
-    focus_xs: list[Any] = [
-        detect_focus_path(Path(str(s["shot_path"])), used_frames=int(s.get("frames") or 0) or None,
-                          project_root=project_root) for s in scenes
-    ] if p.get("smart_crop", True) else [0.5] * len(scenes)
+    framings: list[dict[str, Any]] = [
+        detect_framing(Path(str(s["shot_path"])), used_frames=int(s.get("frames") or 0) or None,
+                       project_root=project_root) for s in scenes
+    ] if p.get("smart_crop", True) else [
+        {"mode": "crop", "path": [0.5], "two_face_ambiguous": False}
+    ] * len(scenes)
+    focus_xs: list[Any] = [fr["path"] for fr in framings]
     overlay_png: Path | None = None
     with tempfile.TemporaryDirectory(dir=workdir) as stage:
         try:
@@ -292,7 +315,8 @@ def _montage(req: Any, workdir: Path, project_root: Path, encoders: list[str], h
                                 overlay=overlay_png, music_volume=_music_volume(p),
                                 ducking=bool(p.get("ducking", True)), placed=placed,
                                 motion=str(p.get("camera_motion") or "mix"), duck_db=p.get("duck_db"),
-                                sfx_pct=p.get("sfx_freq_pct"), lufs=p.get("voice_lufs"))
+                                sfx_pct=p.get("sfx_freq_pct"), lufs=p.get("voice_lufs"),
+                                framings=framings)
             proc = subprocess.run(cmd, cwd=str(project_root), capture_output=True, text=True,
                                   encoding="utf-8", errors="replace", check=False)
             if proc.returncode == 0 and part.exists() and part.stat().st_size > 0:

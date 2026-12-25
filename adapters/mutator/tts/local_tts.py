@@ -12,6 +12,7 @@ import wave
 from pathlib import Path
 from typing import Any
 
+import piper_align
 from speech_locale import lang_key
 from text_clean import spoken_tokens
 
@@ -66,11 +67,7 @@ def distribute_words(sentence: str, start_ms: float, dur_ms: float) -> list[dict
 
 
 def _load_voice(path: Path):
-    try:
-        from piper_tts import PiperVoice
-    except ImportError:  # piper-tts < 1.9 package name
-        from piper import PiperVoice
-    return PiperVoice.load(str(path), use_cuda=False)
+    return piper_align.load_aligned_voice(path)
 
 
 def rate_percent(rate: str) -> int:
@@ -141,13 +138,17 @@ def _speak(voice, sentences: list[str], scale: float, on_sentence) -> tuple[byte
     rate = 22050
     for i, sent in enumerate(sentences):
         audio = bytearray()
-        for chunk in voice.synthesize(sent, tempo):
+        chunks = piper_align.synthesize_sentence(voice, sent, tempo)
+        for chunk in chunks:
             rate = chunk.sample_rate
             audio += chunk.audio_int16_bytes
         if not audio or not any(audio):
             raise RuntimeError(f"Piper: empty sentence {i + 1}")
         start_ms = len(pcm) / 2 / rate * 1000
-        phrase = distribute_words(sent, start_ms, len(audio) / 2 / rate * 1000)
+        dur_ms = len(audio) / 2 / rate * 1000
+        phrase = piper_align.align_chunks(sent, chunks, start_ms, dur_ms)
+        if not phrase:
+            phrase = distribute_words(sent, start_ms, dur_ms)
         # Anchor scene cuts to the exact PCM offset rather than the estimated lead silence.
         phrase[0]["start_ms"] = round(start_ms)
         words += phrase

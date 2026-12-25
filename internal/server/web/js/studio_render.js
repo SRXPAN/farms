@@ -124,6 +124,14 @@
     }
   }
 
+  function subExportLinks(last) {
+    if (!last?.variant_id || (!last.has_subs && !last.video)) return null;
+    const base = '/media/variant/' + encodeURIComponent(last.variant_id) + '/';
+    return box('sm-chips',
+      el('a', { class: 'btn small', href: base + 'srt', download: 'subs.srt', title: 'Завантажити субтитри SRT' }, 'SRT'),
+      el('a', { class: 'btn small', href: base + 'vtt', download: 'subs.vtt', title: 'Завантажити субтитри VTT' }, 'VTT'));
+  }
+
   function output(ctx) {
     ctx.smStopVideo?.();
     ctx.smVoice?.pause();
@@ -135,7 +143,14 @@
     }, 'film'))];
     ctx.smPickerHost = box('u3-shot-host');
     ctx.smTL = box('sm-tl-host', timeline(ctx, last), ctx.smPickerHost);
-    return [K.testResult(ctx), box('sm-stage', ctx.smTL, FW.renderPreview.phone(ctx, last, lengthMs))];
+    const phone = FW.renderPreview.phone(ctx, last, lengthMs);
+    const links = subExportLinks(last);
+    if (links) {
+      const toggle = phone.querySelector('.u3-sub-toggle');
+      if (toggle) toggle.after(links);
+      else phone.append(links);
+    }
+    return [K.testResult(ctx), box('sm-stage', ctx.smTL, phone)];
   }
 
   // Only the timeline follows the draft: the phone keeps playing. The volume slider moves the
