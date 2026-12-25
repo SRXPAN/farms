@@ -157,14 +157,6 @@ func (r *Runner) Execute(ctx context.Context, call Call) (Outcome, error) {
 		return out, err
 	}
 
-	if err := writeRequestStdin(proc.Stdin(), reqBytes); err != nil {
-		_ = proc.KillTree()
-		_, _ = proc.Wait()
-		out.CoreErr = models.CoreErrTransient
-		out.ErrorReason = r.redactor.Redact(err.Error())
-		return out, err
-	}
-
 	var stderrBuf strings.Builder
 	var stderrWG sync.WaitGroup
 	stderrWG.Add(1)
@@ -175,30 +167,35 @@ func (r *Runner) Execute(ctx context.Context, call Call) (Outcome, error) {
 		stderrBuf.WriteString(r.redactor.Redact(string(raw)))
 	}()
 
-	var lastActivity atomic.Int64
-	lastActivity.Store(time.Now().UnixNano())
-	var timedOut atomic.Bool
-
+	// The watchdog covers the whole life of the process: writing the request (an adapter that never
+	// reads stdin blocks the write), reading events, and the exit after stdout closes.
+	var w watch
+	w.activity.Store(time.Now().UnixNano())
 	watchDone := make(chan struct{})
 	var watchWG sync.WaitGroup
 	watchWG.Add(1)
 	go func() {
 		defer watchWG.Done()
-		r.runWatchdog(ctx, proc, call.Manifest, &lastActivity, &timedOut, watchDone)
+		r.runWatchdog(ctx, proc, call.Manifest, &w, watchDone)
 	}()
+	stdinErr := make(chan error, 1)
+	go func() { stdinErr <- writeRequestStdin(proc.Stdin(), reqBytes) }()
 
-	scanErr := r.readStdout(ctx, proc.Stdout(), call, &lastActivity, &out)
+	scanErr := r.readStdout(ctx, proc.Stdout(), call, &w.activity, &out)
 	_ = proc.Stdout().Close()
+	w.eof.Store(time.Now().UnixNano())
 
+	stderrWG.Wait()
+	exitCode, waitErr := proc.Wait()
 	close(watchDone)
 	watchWG.Wait()
-	stderrWG.Wait()
-
-	exitCode, waitErr := proc.Wait()
+	if err := <-stdinErr; err != nil && out.Result == nil && scanErr == nil {
+		scanErr = fmt.Errorf("запит адаптеру не передано: %w", err)
+	}
 	out.ExitCode = exitCode
 	out.Stderr = strings.TrimSpace(stderrBuf.String())
 
-	return r.finalizeOutcome(ctx, out, timedOut.Load(), scanErr, waitErr)
+	return r.finalizeOutcome(ctx, out, w.timedOut.Load(), w.lingered.Load(), scanErr, waitErr)
 }
 
 func writeRequestStdin(w io.WriteCloser, payload []byte) error {
@@ -208,44 +205,6 @@ func writeRequestStdin(w io.WriteCloser, payload []byte) error {
 		return writeErr
 	}
 	return closeErr
-}
-
-func (r *Runner) runWatchdog(
-	ctx context.Context,
-	proc *managedProc,
-	m models.AdapterManifest,
-	lastActivity *atomic.Int64,
-	timedOut *atomic.Bool,
-	done <-chan struct{},
-) {
-	started := time.Now()
-	totalLimit := time.Duration(m.TimeoutSec) * time.Second
-	idleLimit := time.Duration(m.IdleTimeoutSec) * time.Second
-
-	tickEvery := 250 * time.Millisecond
-	if idleLimit < tickEvery {
-		tickEvery = idleLimit / 2
-	}
-	ticker := time.NewTicker(tickEvery)
-	defer ticker.Stop()
-
-	for {
-		select {
-		case <-done:
-			return
-		case <-ctx.Done():
-			timedOut.Store(true)
-			_ = proc.KillTree()
-			return
-		case now := <-ticker.C:
-			last := time.Unix(0, lastActivity.Load())
-			if now.Sub(started) >= totalLimit || now.Sub(last) >= idleLimit {
-				timedOut.Store(true)
-				_ = proc.KillTree()
-				return
-			}
-		}
-	}
 }
 
 func (r *Runner) readStdout(
@@ -337,7 +296,7 @@ func (r *Runner) handleEvent(ctx context.Context, call Call, ev models.PipelineE
 func (r *Runner) finalizeOutcome(
 	ctx context.Context,
 	out Outcome,
-	timedOut bool,
+	timedOut, lingered bool,
 	scanErr, waitErr error,
 ) (Outcome, error) {
 	if timedOut || ctx.Err() != nil {
@@ -363,6 +322,11 @@ func (r *Runner) finalizeOutcome(
 		out.CoreErr = models.CoreErrorCode(out.Result.ErrorCode)
 		out.ErrorReason = out.Result.ErrorReason
 		return out, fmt.Errorf("%s: %s", out.CoreErr, out.ErrorReason)
+	}
+	if lingered {
+		// The adapter delivered its result and finalized its files, then failed to exit in time.
+		r.logger.Warn("адаптер не завершився після результату, зупинено")
+		return out, nil
 	}
 	if waitErr != nil || out.ExitCode != 0 {
 		out.CoreErr = models.CoreErrTransient
