@@ -57,7 +57,7 @@ func PackageDir(rootDir string, pub db.PublicationDetail) (pkgDir, dateStr, loca
 	return pkgDir, dateStr, localAt, nil
 }
 
-// ExportPackage atomically exports video.mp4, optional cover.jpg, caption.txt, and meta.json.
+// ExportPackage atomically exports video.mp4, optional cover.jpg, caption.txt, subs.srt/subs.vtt and meta.json.
 func ExportPackage(rootDir string, pub db.PublicationDetail, dryRun bool) (string, error) {
 	pkgDir, _, localAt, err := PackageDir(rootDir, pub)
 	if err != nil {
@@ -89,6 +89,17 @@ func ExportPackage(rootDir string, pub db.PublicationDetail, dryRun bool) (strin
 
 	if err := writeBytesAtomic(filepath.Join(pkgDir, "caption.txt"), []byte(pub.CaptionText+"\n")); err != nil {
 		return "", err
+	}
+	// Speech captions next to the video for platforms and editors that take SRT/VTT.
+	if raw, err := os.ReadFile(filepath.Join(filepath.Dir(pub.VideoPath), "subs.ass")); err == nil {
+		if srt := SRT(string(raw)); srt != "" {
+			if err := writeBytesAtomic(filepath.Join(pkgDir, "subs.srt"), []byte(srt)); err != nil {
+				return "", err
+			}
+			if err := writeBytesAtomic(filepath.Join(pkgDir, "subs.vtt"), []byte(VTT(string(raw)))); err != nil {
+				return "", err
+			}
+		}
 	}
 
 	meta := PackageMeta{

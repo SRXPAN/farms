@@ -238,7 +238,7 @@ func (r *Report) removePackage(root, dir string) error {
 	var files []fs.FileInfo
 	for _, entry := range entries {
 		switch entry.Name() {
-		case "video.mp4", "cover.jpg", "meta.json", "caption.txt":
+		case "video.mp4", "cover.jpg", "meta.json", "caption.txt", "subs.srt", "subs.vtt":
 		default:
 			return nil
 		}
