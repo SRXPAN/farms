@@ -1,46 +1,11 @@
-/* Splash of the desktop shell: always the graphite dark theme of the Workbench; --canvas matches the window background. */
-:root {
-  color-scheme: dark;
-  --canvas: #111318;
-  --surface: #1B1F27;
-  --soft: #232833;
-  --hover: #2C3240;
-  --line: #29303B;
-  --stroke: #394352;
-  --edge: rgb(255 255 255 / 6%);
-  --ink: #EDF0F5;
-  --body: #C1C8D3;
-  --muted: #98A3B3;
-  --accent: #18859A;
-  --accent-hover: #1D97AE;
-  --accent-soft: #142F38;
-  --accent-ink: #5ED3DF;
-  --flow: #2CC8C8;
-  --green: #58B991;
-  --red: #E47A75;
-  --red-soft: #351E21;
-  --focus: #4EC6D8;
-  --radius: 6px;
-  --card: 8px;
-  --control: 32px;
-  --ease: 150ms cubic-bezier(0.22, 1, 0.36, 1);
-  --font: Inter, "Segoe UI Variable", "Segoe UI", system-ui, sans-serif;
-  --mono: "Cascadia Mono", Consolas, ui-monospace, monospace;
-}
+/* Splash of the desktop shell: launch steps, progress and the error card on top of base.css. */
+@import url("base.css");
 
-*, *::before, *::after { box-sizing: border-box; }
-[hidden] { display: none !important; }
-
-html, body { margin: 0; min-height: 100%; background: var(--canvas); }
 body {
   min-height: 100vh;
   display: grid;
   place-items: center;
   padding: 24px;
-  color: var(--body);
-  font: 13px/20px var(--font);
-  font-variant-numeric: tabular-nums;
-  -webkit-font-smoothing: antialiased;
   user-select: none;
 }
 
@@ -51,11 +16,6 @@ body {
   align-items: center;
   gap: 16px;
 }
-
-.mark { width: 48px; height: 48px; flex: none; }
-.mark-box { fill: var(--surface); stroke: var(--stroke); stroke-width: 1.5; }
-.mark-f { fill: none; stroke: var(--accent); stroke-width: 4; stroke-linecap: round; stroke-linejoin: round; }
-.mark-stitch { fill: none; stroke: var(--ink); stroke-width: 1.5; stroke-linecap: round; opacity: 0.85; }
 
 .title {
   margin: 0;
@@ -91,53 +51,6 @@ body {
 .splash.is-error .progress-track { display: none; }
 .splash.is-stopping .progress-bar { animation-play-state: paused; opacity: 0.5; }
 
-.steps {
-  width: 100%;
-  margin: 0;
-  padding: 8px;
-  list-style: none;
-  background: var(--surface);
-  border: 1px solid var(--line);
-  border-radius: 12px;
-  box-shadow: inset 0 1px var(--edge);
-  transition: opacity var(--ease);
-}
-.step {
-  display: flex;
-  align-items: center;
-  gap: 12px;
-  height: var(--control);
-  padding: 0 8px;
-  color: var(--muted);
-  transition: color var(--ease);
-}
-.step-label { flex: 1; min-width: 0; font-weight: 500; }
-.step-icon {
-  width: 18px;
-  height: 18px;
-  flex: none;
-  display: grid;
-  place-items: center;
-  border: 2px solid var(--stroke);
-  border-radius: 50%;
-  transition: background-color var(--ease), border-color var(--ease);
-}
-.step-icon svg { width: 12px; height: 12px; fill: none; stroke-width: 2.4; stroke-linecap: round; stroke-linejoin: round; }
-.step-icon path { display: none; }
-
-.step.is-active { color: var(--ink); }
-.step.is-active .step-icon {
-  border-color: var(--accent-ink);
-  border-top-color: transparent;
-  animation: spin 0.9s linear infinite;
-}
-.step.is-done { color: var(--body); }
-.step.is-done .step-icon { border-color: var(--green); background: var(--green); }
-.step.is-done .i-check { display: inline; stroke: var(--canvas); }
-.step.is-failed { color: var(--ink); }
-.step.is-failed .step-icon { border-color: var(--red); background: var(--red-soft); }
-.step.is-failed .i-cross { display: inline; stroke: var(--red); }
-
 .splash.is-stopping .steps { opacity: 0.45; }
 .splash.is-stopping .step-icon { animation-play-state: paused; }
 
@@ -165,68 +78,11 @@ body {
   border-radius: 999px;
 }
 .error-message { margin: 0; color: var(--body); overflow-wrap: anywhere; user-select: text; }
-.log {
-  max-height: 180px;
-  margin: 0;
-  padding: 8px 12px;
-  overflow: auto;
-  color: var(--body);
-  background: var(--canvas);
-  border: 1px solid var(--line);
-  border-radius: var(--radius);
-  font: 12px/1.5 var(--mono);
-  white-space: pre-wrap;
-  overflow-wrap: anywhere;
-  user-select: text;
-}
-
-.actions { display: flex; justify-content: flex-end; gap: 8px; }
-.btn {
-  height: var(--control);
-  padding: 0 14px;
-  border: 1px solid var(--stroke);
-  border-radius: var(--radius);
-  background: var(--surface);
-  color: var(--ink);
-  font: 500 13px/1 var(--font);
-  cursor: pointer;
-  transition: background-color var(--ease), border-color var(--ease), color var(--ease), transform var(--ease);
-}
-.btn.primary { color: #FFFFFF; background: var(--accent); border-color: transparent; }
-.btn.primary:hover:not(:disabled) { background: var(--accent-hover); }
-.btn.secondary:hover:not(:disabled) { background: var(--soft); border-color: var(--muted); }
-.btn:active:not(:disabled) { transform: translateY(1px); }
-.btn:disabled { opacity: 0.5; cursor: not-allowed; }
-.btn:focus-visible, .log:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
-
-.sr-only {
-  position: absolute;
-  width: 1px;
-  height: 1px;
-  margin: -1px;
-  padding: 0;
-  overflow: hidden;
-  clip: rect(0 0 0 0);
-  white-space: nowrap;
-  border: 0;
-}
-
-@keyframes spin { to { transform: rotate(360deg); } }
 @keyframes loading-slide {
   0% { transform: translateX(-110%); }
   100% { transform: translateX(260%); }
 }
 
 @media (prefers-reduced-motion: reduce) {
-  *, *::before, *::after { animation-duration: .001ms !important; transition-duration: .001ms !important; }
   .progress-bar { width: 100%; opacity: 0.65; }
-  .step.is-active .step-icon { border-top-color: var(--accent-ink); }
-  .step.is-active .step-icon svg { display: none; }
-  .step.is-active .step-icon::after {
-    content: "";
-    width: 6px;
-    height: 6px;
-    border-radius: 50%;
-    background: var(--accent-ink);
-  }
 }

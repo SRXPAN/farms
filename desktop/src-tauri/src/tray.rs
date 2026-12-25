@@ -11,7 +11,8 @@ use tauri_plugin_autostart::ManagerExt as _;
 use tauri_plugin_notification::NotificationExt as _;
 use tauri_plugin_opener::OpenerExt as _;
 
-use crate::backend::{self, Backend};
+use crate::backend::Backend;
+use crate::nav;
 
 const TRAY_ID: &str = "farm";
 
@@ -33,6 +34,7 @@ pub fn build(app: &AppHandle) -> tauri::Result<()> {
             &MenuItem::with_id(app, "open", "Відкрити панель", true, None::<&str>)?,
             &MenuItem::with_id(app, "browser", "Відкрити у браузері", true, None::<&str>)?,
             &MenuItem::with_id(app, "folder", "Відкрити папку даних", true, None::<&str>)?,
+            &MenuItem::with_id(app, "settings", "Налаштування й оновлення", true, None::<&str>)?,
             &PredefinedMenuItem::separator(app)?,
             &MenuItem::with_id(app, "restart", "Перезапустити ядро", true, None::<&str>)?,
             &autostart,
@@ -84,25 +86,32 @@ fn on_menu(app: &AppHandle, event: MenuEvent) {
                 notify(app, "Ядро запущене поза програмою. Перезапустіть його там, де запускали.");
             }
         }
-        "autostart" => toggle_autostart(app),
+        "settings" => {
+            show_main(app);
+            nav::show_settings(app);
+        }
+        "autostart" => {
+            let on = !app.autolaunch().is_enabled().unwrap_or(false);
+            if set_autostart(app, on) != on {
+                notify(app, "Не вдалося змінити автозапуск");
+            }
+        }
         "quit" => quit(app),
         _ => {}
     }
 }
 
-fn toggle_autostart(app: &AppHandle) {
+/// Turn the per-user Run entry on or off; returns the resulting state and syncs the tray checkbox.
+pub fn set_autostart(app: &AppHandle, on: bool) -> bool {
     let manager = app.autolaunch();
-    let want = !manager.is_enabled().unwrap_or(false);
-    let changed = if want { manager.enable() } else { manager.disable() };
+    let _ = if on { manager.enable() } else { manager.disable() };
     let now = manager.is_enabled().unwrap_or(false);
     if let Some(shell) = app.try_state::<Shell>() {
         if let Some(item) = shell.autostart.lock().unwrap_or_else(|e| e.into_inner()).as_ref() {
             let _ = item.set_checked(now);
         }
     }
-    if changed.is_err() {
-        notify(app, "Не вдалося змінити автозапуск");
-    }
+    now
 }
 
 pub fn quitting(app: &AppHandle) -> bool {
@@ -117,7 +126,7 @@ pub fn quit(app: &AppHandle) {
     }
     set_tooltip(app, "Frankenstein · зупинка ферми…");
     if app.get_webview_window("main").is_some_and(|w| w.is_visible().unwrap_or(false)) {
-        backend::show_splash(app);
+        nav::show_splash(app);
     }
     let backend = backend_of(app);
     let app = app.clone();
@@ -144,7 +153,7 @@ pub fn notify_background(app: &AppHandle) {
     }
 }
 
-fn notify(app: &AppHandle, body: &str) {
+pub fn notify(app: &AppHandle, body: &str) {
     let _ = app.notification().builder().title("Frankenstein").body(body).show();
 }
 

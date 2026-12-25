@@ -1,0 +1,88 @@
+<!DOCTYPE html>
+<html lang="uk">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="dark">
+  <title>Налаштування · Frankenstein Content Factory</title>
+  <link rel="stylesheet" href="settings.css">
+  <script src="settings.js" defer></script>
+</head>
+<body>
+  <main class="page">
+    <header class="head">
+      <svg class="mark" viewBox="0 0 48 48" width="32" height="32" aria-hidden="true" focusable="false">
+        <rect class="mark-box" x="1" y="1" width="46" height="46" rx="11"/>
+        <path class="mark-f" d="M17 35V13h15M17 24h10"/>
+        <path class="mark-stitch" d="M13 18h8M13 30h8M27 9.5v7M23.5 20.5v7"/>
+      </svg>
+      <h1>Налаштування програми</h1>
+      <button type="button" class="btn secondary" id="back">До панелі</button>
+    </header>
+
+    <p class="callout bad" id="offline" hidden>Відкрийте цю сторінку через Frankenstein.exe</p>
+
+    <section class="card" aria-labelledby="update-title">
+      <div class="card-head">
+        <h2 id="update-title">Оновлення</h2>
+        <span class="badge" id="state">Перевірка…</span>
+      </div>
+      <p class="callout" id="reason" hidden></p>
+      <dl class="kv">
+        <dt>Запущене ядро</dt><dd id="core">—</dd>
+        <dt>Код</dt><dd id="code">—</dd>
+        <dt>Остання зміна</dt><dd id="changed">—</dd>
+      </dl>
+      <div class="opts">
+        <label><input type="checkbox" id="opt-tests"> Перевірити тестами (кілька хвилин)</label>
+        <label><input type="checkbox" id="opt-adapters"> <span id="opt-adapters-label">Оновити середовища адаптерів</span></label>
+      </div>
+      <div class="actions">
+        <button type="button" class="btn secondary" id="rollback" hidden>Повернути попередню</button>
+        <button type="button" class="btn primary" id="update" disabled>Оновити програму</button>
+      </div>
+    </section>
+
+    <section class="card" id="job" aria-labelledby="job-title" hidden>
+      <div class="card-head">
+        <h2 id="job-title">Хід оновлення</h2>
+        <span class="badge" id="job-state"></span>
+      </div>
+      <ol class="steps" id="job-steps" aria-label="Кроки"></ol>
+      <p class="result" id="job-result" role="status" aria-live="polite"></p>
+      <pre class="log" id="job-log" tabindex="0" aria-label="Журнал оновлення"></pre>
+    </section>
+
+    <section class="card" aria-labelledby="shell-title">
+      <div class="card-head">
+        <h2 id="shell-title">Оболонка Frankenstein.exe</h2>
+        <span class="badge" id="shell-state"></span>
+      </div>
+      <dl class="kv">
+        <dt>Версія</dt><dd id="shell-version">—</dd>
+        <dt>Зміни</dt><dd id="shell-changed">—</dd>
+        <dt>Інсталятор</dt><dd id="installer-info">—</dd>
+      </dl>
+      <div class="actions">
+        <button type="button" class="btn secondary" id="installer" hidden>Встановити оновлення</button>
+        <button type="button" class="btn secondary" id="shell-build" disabled>Зібрати інсталятор</button>
+      </div>
+    </section>
+
+    <section class="card" aria-labelledby="app-title">
+      <div class="card-head"><h2 id="app-title">Програма</h2></div>
+      <dl class="kv">
+        <dt>Папка ферми</dt><dd id="root">—</dd>
+        <dt>Збірка ядра</dt><dd id="core-path">—</dd>
+      </dl>
+      <div class="opts">
+        <label><input type="checkbox" id="autostart"> Запускати разом із Windows (одразу в трей)</label>
+      </div>
+      <div class="actions">
+        <button type="button" class="btn secondary" id="open-logs">Відкрити логи</button>
+        <button type="button" class="btn secondary" id="open-root">Відкрити папку ферми</button>
+      </div>
+    </section>
+  </main>
+</body>
+</html>

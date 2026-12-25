@@ -12,8 +12,11 @@ use std::thread;
 use std::time::{Duration, Instant};
 
 use serde::Serialize;
-use tauri::{AppHandle, Manager, Url};
+use tauri::AppHandle;
 
+use crate::corebin;
+use crate::freshness;
+use crate::nav;
 use crate::paths::{self, Layout};
 use crate::probe::{self, Slot};
 use crate::winproc::{self, Job};
@@ -33,6 +36,9 @@ pub struct Status {
     pub log_dir: String,
     pub url: Option<String>,
     pub attempt: u32,
+    /// The build this core was started from (bin\factory.exe or the bundled one) and its time.
+    pub core_path: Option<String>,
+    pub core_built: Option<u64>,
 }
 
 struct Proc {
@@ -66,6 +72,8 @@ impl Backend {
             log_dir: layout.log_dir().to_string_lossy().into_owned(),
             url: None,
             attempt: 0,
+            core_path: None,
+            core_built: None,
         };
         Backend {
             layout,
@@ -83,6 +91,27 @@ impl Backend {
 
     pub fn root(&self) -> &Path {
         &self.layout.root
+    }
+
+    pub fn layout(&self) -> &Layout {
+        &self.layout
+    }
+
+    pub fn port(&self) -> Option<u16> {
+        lock(&self.proc).as_ref().map(|p| p.port)
+    }
+
+    /// Wait until a (re)start settles: "ready", "error" or "timeout".
+    pub fn wait_settled(&self, timeout: Duration) -> String {
+        let deadline = Instant::now() + timeout;
+        while Instant::now() < deadline {
+            let phase = lock(&self.status).phase.clone();
+            if phase == "ready" || phase == "error" {
+                return phase;
+            }
+            thread::sleep(Duration::from_millis(300));
+        }
+        "timeout".into()
     }
 
     pub fn log_dir(&self) -> std::path::PathBuf {
@@ -128,7 +157,7 @@ impl Backend {
     pub fn restart(self: &Arc<Self>, app: AppHandle) {
         let me = Arc::clone(self);
         thread::spawn(move || {
-            show_splash(&app);
+            nav::show_splash(&app);
             me.stop();
             me.crashes.store(0, SeqCst);
             me.start(app);
@@ -167,16 +196,21 @@ impl Backend {
         let url = format!("http://127.0.0.1:{port}/");
         self.set("ready", "Готово");
         lock(&self.status).url = Some(url.clone());
-        if let (Some(w), Ok(target)) = (app.get_webview_window("main"), Url::parse(&url)) {
-            let _ = w.navigate(target);
-        }
+        nav::show_workbench(app, Some(url));
         crate::tray::set_tooltip(app, &format!("Frankenstein · ферма працює на порту {port}"));
         self.watch(app.clone(), generation);
         Ok(())
     }
 
     fn spawn(&self, port: u16) -> Result<Proc, String> {
-        let exe = self.layout.factory().ok_or("Не знайдено factory.exe поруч із програмою або в bin\\")?;
+        let source = self.layout.factory().ok_or("Не знайдено factory.exe поруч із програмою або в bin\\")?;
+        // Run a private copy: bin\factory.exe stays free for «Оновити програму» and for agents' builds.
+        let exe = corebin::stage(&source, &self.layout.core_dir).unwrap_or_else(|_| source.clone());
+        {
+            let mut s = lock(&self.status);
+            s.core_path = Some(source.to_string_lossy().into_owned());
+            s.core_built = freshness::unix(freshness::mtime(&source));
+        }
         let log_path = self.layout.log_file();
         let _ = paths::rotate(&log_path, paths::LOG_LIMIT);
         let mut log = OpenOptions::new()
@@ -184,7 +218,7 @@ impl Backend {
             .append(true)
             .open(&log_path)
             .map_err(|e| format!("Не вдалося відкрити {}: {e}", log_path.display()))?;
-        let _ = writeln!(log, "\n{} {} ui --addr 127.0.0.1:{port} ---", paths::RUN_MARK, exe.display());
+        let _ = writeln!(log, "\n{} {} ui --addr 127.0.0.1:{port} ---", paths::RUN_MARK, source.display());
         let token = winproc::random_token().map_err(|e| format!("Не вдалося створити токен: {e}"))?;
         let job = Job::new().map_err(|e| format!("Не вдалося створити Job Object: {e}"))?;
         let err_log = log.try_clone().map_err(|e| e.to_string())?;
@@ -273,7 +307,7 @@ impl Backend {
                 }
                 if managed && me.crashes.fetch_add(1, SeqCst) < MAX_AUTO_RESTARTS {
                     me.set("starting", "Ядро зупинилося, перезапуск…");
-                    show_splash(&app);
+                    nav::show_splash(&app);
                     thread::sleep(Duration::from_secs(2));
                     me.start(app);
                 } else {
@@ -288,7 +322,7 @@ impl Backend {
         self.set("error", message);
         lock(&self.status).log_tail = paths::last_run(&self.layout.log_file(), 30);
         crate::tray::set_tooltip(app, "Frankenstein · ядро не працює");
-        show_splash(app);
+        nav::show_splash(app);
     }
 
     /// Kill whatever is left of our core without waiting (crash cleanup, failed start).
@@ -331,23 +365,5 @@ impl Backend {
     pub fn kill_now(&self) {
         self.generation.fetch_add(1, SeqCst);
         self.release();
-    }
-}
-
-fn splash_url() -> Url {
-    let raw = if cfg!(windows) { "http://tauri.localhost/splash.html" } else { "tauri://localhost/splash.html" };
-    Url::parse(raw).expect("static splash URL")
-}
-
-pub fn is_local_shell(url: &Url) -> bool {
-    url.scheme() == "tauri" || url.host_str() == Some("tauri.localhost")
-}
-
-/// Bring the splash back (crash, restart, stop) unless it is already shown.
-pub fn show_splash(app: &AppHandle) {
-    if let Some(w) = app.get_webview_window("main") {
-        if !w.url().is_ok_and(|u| is_local_shell(&u)) {
-            let _ = w.navigate(splash_url());
-        }
     }
 }

@@ -164,11 +164,21 @@ function Copy-Artifacts {
     if ($setups.Count -ne 1) {
         throw "Очікувався один *-setup.exe у $nsisDir, знайдено: $($setups.Count)."
     }
-    Reset-Directory $distDir
+    if (-not (Test-Path -LiteralPath $distDir -PathType Container)) {
+        New-Item -ItemType Directory -Path $distDir | Out-Null
+    }
     $distApp = Join-Path $distDir 'Frankenstein.exe'
     $distSetup = Join-Path $distDir 'Frankenstein-Setup.exe'
-    Copy-Item -LiteralPath $appExe -Destination $distApp
-    Copy-Item -LiteralPath $setups[0].FullName -Destination $distSetup
+    # Запущений exe не можна перезаписати, але можна перейменувати: старі файли відсуваються вбік.
+    foreach ($pair in @(@($appExe, $distApp), @($setups[0].FullName, $distSetup))) {
+        if (Test-Path -LiteralPath $pair[1]) {
+            Rename-Item -LiteralPath $pair[1] -NewName ('{0}.old-{1}' -f (Split-Path -Leaf $pair[1]), [DateTime]::UtcNow.Ticks)
+        }
+        Copy-Item -LiteralPath $pair[0] -Destination $pair[1]
+    }
+    Get-ChildItem -LiteralPath $distDir -Filter '*.old-*' -File | ForEach-Object {
+        try { Remove-Item -LiteralPath $_.FullName -Force -ErrorAction Stop } catch { Write-Verbose "Зайнятий файл лишається: $($_.Exception.Message)" }
+    }
     $table = foreach ($file in @($distApp, $distSetup)) {
         $item = Get-Item -LiteralPath $file
         [pscustomobject]@{ 'Файл' = $item.FullName; 'Розмір, МБ' = [math]::Round($item.Length / 1MB, 1) }

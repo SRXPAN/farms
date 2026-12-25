@@ -16,10 +16,12 @@ pub struct Layout {
     pub home: PathBuf,
     /// Farm data: data\, logs\, .env, config\. Equals `home` unless FRANKENSTEIN_ROOT is set.
     pub root: PathBuf,
+    /// Per-user app data folder where the running copy of factory.exe lives (never bin\).
+    pub core_dir: PathBuf,
 }
 
 impl Layout {
-    pub fn detect() -> Layout {
+    pub fn detect(core_dir: PathBuf) -> Layout {
         let exe_dir = std::env::current_exe()
             .ok()
             .and_then(|p| p.parent().map(Path::to_path_buf))
@@ -27,11 +29,11 @@ impl Layout {
         let explicit = std::env::var_os(ROOT_ENV).map(PathBuf::from);
         let home = resolve_root(&exe_dir, None);
         let root = resolve_root(&exe_dir, explicit);
-        Layout { exe_dir, home, root }
+        Layout { exe_dir, home, root, core_dir }
     }
 
     pub fn factory(&self) -> Option<PathBuf> {
-        find_factory(&self.exe_dir, &[&self.home, &self.root])
+        find_factory(&self.exe_dir, &self.root, &self.home)
     }
 
     pub fn log_dir(&self) -> PathBuf {
@@ -58,10 +60,11 @@ pub fn resolve_root(exe_dir: &Path, explicit: Option<PathBuf>) -> PathBuf {
     exe_dir.to_path_buf()
 }
 
-/// The bundled core next to Frankenstein.exe wins over a developer build in <home or root>\bin\.
-pub fn find_factory(exe_dir: &Path, roots: &[&Path]) -> Option<PathBuf> {
-    std::iter::once(exe_dir.join("factory.exe"))
-        .chain(roots.iter().map(|r| r.join("bin").join("factory.exe")))
+/// The farm's own build (<root>\bin, rebuilt by «Оновити програму» or by agents) wins, then the
+/// core bundled next to Frankenstein.exe, then the build of the checkout the app started from.
+pub fn find_factory(exe_dir: &Path, root: &Path, home: &Path) -> Option<PathBuf> {
+    [root.join("bin").join("factory.exe"), exe_dir.join("factory.exe"), home.join("bin").join("factory.exe")]
+        .into_iter()
         .find(|p| p.is_file())
 }
 
@@ -153,18 +156,21 @@ mod tests {
         let exe_dir = root.join("desktop").join("src-tauri").join("target").join("debug");
         fs::create_dir_all(&exe_dir).unwrap();
         assert_eq!(resolve_root(&exe_dir, None), root);
-        assert_eq!(find_factory(&exe_dir, &[&root]), Some(root.join("bin").join("factory.exe")));
+        assert_eq!(find_factory(&exe_dir, &root, &root), Some(root.join("bin").join("factory.exe")));
         fs::remove_dir_all(root).unwrap();
     }
 
     #[test]
-    fn installed_copy_is_its_own_root_and_bundled_core_wins() {
+    fn installed_copy_is_its_own_root_and_own_build_wins() {
         let dir = scratch("install");
         touch(&dir.join("factory.exe"));
         touch(&dir.join("bin").join("factory.exe"));
         fs::create_dir_all(dir.join("config")).unwrap();
         assert_eq!(resolve_root(&dir, None), dir);
-        assert_eq!(find_factory(&dir, &[&dir]), Some(dir.join("factory.exe")));
+        // The farm's own build beats the bundled core so updates take effect.
+        assert_eq!(find_factory(&dir, &dir, &dir), Some(dir.join("bin").join("factory.exe")));
+        fs::remove_file(dir.join("bin").join("factory.exe")).unwrap();
+        assert_eq!(find_factory(&dir, &dir, &dir), Some(dir.join("factory.exe")));
         fs::remove_dir_all(dir).unwrap();
     }
 
@@ -175,10 +181,10 @@ mod tests {
         assert_eq!(resolve_root(&exe_dir, Some(farm.clone())), farm);
         assert_eq!(resolve_root(&exe_dir, Some(farm.join("missing"))), exe_dir);
         assert_eq!(resolve_root(&exe_dir, Some(PathBuf::from("relative"))), exe_dir);
-        assert_eq!(find_factory(&exe_dir, &[&farm]), None);
+        assert_eq!(find_factory(&exe_dir, &farm, &farm), None);
         touch(&exe_dir.join("bin").join("factory.exe"));
         // A separate data folder still runs the core of the installation it was started from.
-        assert_eq!(find_factory(&exe_dir, &[&exe_dir, &farm]), Some(exe_dir.join("bin").join("factory.exe")));
+        assert_eq!(find_factory(&exe_dir, &farm, &exe_dir), Some(exe_dir.join("bin").join("factory.exe")));
         fs::remove_dir_all(exe_dir).unwrap();
         fs::remove_dir_all(farm).unwrap();
     }

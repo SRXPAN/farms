@@ -2,9 +2,15 @@
 //! Workbench. All business logic stays in factory.exe; this crate only starts, shows and stops it.
 
 mod backend;
+mod corebin;
+mod freshness;
+mod nav;
 mod paths;
 mod probe;
+mod runner;
+mod settings;
 mod tray;
+mod updater;
 mod winproc;
 
 use std::sync::Arc;
@@ -40,7 +46,7 @@ fn open_logs(app: AppHandle, backend: State<'_, Arc<Backend>>) {
 /// The window may show the local splash and the loopback Workbench; everything else
 /// (platform pages, guides, screenshots in a new tab) opens in the system browser.
 fn stays_inside(url: &Url) -> bool {
-    backend::is_local_shell(url)
+    nav::is_local_shell(url)
         || url.scheme() == "about"
         || matches!(url.host_str(), Some("127.0.0.1" | "localhost")) && url.scheme() == "http"
 }
@@ -90,15 +96,34 @@ pub fn run() {
         .plugin(tauri_plugin_autostart::init(tauri_plugin_autostart::MacosLauncher::LaunchAgent, Some(vec![MINIMIZED])))
         .plugin(tauri_plugin_notification::init())
         .plugin(tauri_plugin_opener::init())
-        .invoke_handler(tauri::generate_handler![backend_status, retry_backend, open_logs])
+        .invoke_handler(tauri::generate_handler![
+            backend_status,
+            retry_backend,
+            open_logs,
+            settings::settings_info,
+            settings::update_job,
+            settings::update_core,
+            settings::update_rollback,
+            settings::update_shell,
+            settings::open_installer,
+            settings::open_folder,
+            settings::set_autostart,
+            settings::open_workbench,
+        ])
         .setup(move |app| {
             if quit_only {
                 // A running copy would have received --quit through the single-instance plugin
                 // and this process would already be gone; reaching setup means nothing runs.
                 std::process::exit(0);
             }
-            let backend = Arc::new(Backend::new(paths::Layout::detect()));
+            let core_dir = app
+                .path()
+                .app_local_data_dir()
+                .map(|d| d.join("core"))
+                .unwrap_or_else(|_| std::env::temp_dir().join("frankenstein-core"));
+            let backend = Arc::new(Backend::new(paths::Layout::detect(core_dir)));
             app.manage(Arc::clone(&backend));
+            app.manage(Arc::new(updater::Updater::default()));
             tray::build(app.handle())?;
             build_window(app.handle(), !minimized)?;
             backend.start(app.handle().clone());

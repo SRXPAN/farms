@@ -232,7 +232,10 @@
     const build = [info.version, info.git_commit, info.vcs_modified && 'локальні зміни'].filter(Boolean).join(' · ');
     const buildInfo = box('sys-card build-info', FW.row(FW.icon('layers', 17), el('h2', {}, 'Збірка')),
       FW.values({ Версія: build || 'dev', 'База даних': info.db_migration, Модель: [info.llm_provider, info.llm_model].filter(Boolean).join(' / '),
-        'Локальна модель': info.local_llm_model, Обладнання: info.hardware_device, Кодер: info.ffmpeg_encoder }));
+        'Локальна модель': info.local_llm_model, Обладнання: info.hardware_device, Кодер: info.ffmpeg_encoder }),
+      // Inside Frankenstein.exe (?shell=1) the app's own settings page rebuilds and restarts the core.
+      new URLSearchParams(location.search).get('shell') === '1' &&
+        btn('Оновити програму', () => { location.href = 'http://tauri.localhost/settings.html'; }, 'refresh'));
     const report = box('system-report');
     report.draw = () => {
       report.doctor = D.doctor;

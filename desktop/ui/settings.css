@@ -1,0 +1,75 @@
+/* Settings page of the desktop shell: update, shell installer and program options on top of base.css. */
+@import url("base.css");
+
+body { padding: 24px; }
+
+.page {
+  width: min(760px, 100%);
+  margin: 0 auto;
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+.head { display: flex; align-items: center; gap: 12px; }
+.head .mark { width: 32px; height: 32px; }
+.head h1 { flex: 1; margin: 0; color: var(--ink); font-size: 18px; line-height: 24px; font-weight: 600; letter-spacing: -0.02em; }
+
+.card {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 16px;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  box-shadow: inset 0 1px var(--edge);
+}
+.card-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.card-head h2 { margin: 0; color: var(--ink); font-size: 15px; line-height: 20px; font-weight: 600; }
+
+.badge {
+  flex: none;
+  padding: 2px 10px;
+  color: var(--muted);
+  font-size: 12px;
+  background: var(--soft);
+  border-radius: 999px;
+}
+.badge:empty { display: none; }
+.badge.ok { color: var(--green); background: color-mix(in srgb, var(--green) 14%, transparent); }
+.badge.warn { color: var(--accent-ink); background: var(--accent-soft); }
+.badge.bad { color: var(--red); background: var(--red-soft); }
+
+.kv { display: grid; grid-template-columns: 140px 1fr; gap: 6px 16px; margin: 0; }
+.kv dt { color: var(--muted); }
+.kv dd { margin: 0; min-width: 0; color: var(--body); overflow-wrap: anywhere; user-select: text; }
+
+.opts { display: flex; flex-direction: column; gap: 6px; }
+.opts label { display: flex; align-items: center; gap: 8px; width: fit-content; cursor: pointer; }
+.opts input { width: 16px; height: 16px; margin: 0; accent-color: var(--accent); }
+.opts input:disabled + span, .opts label:has(input:disabled) { opacity: 0.55; cursor: not-allowed; }
+.opts input:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
+
+.callout {
+  margin: 0;
+  padding: 8px 12px;
+  color: var(--body);
+  background: var(--soft);
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+}
+.callout.bad { color: var(--red); background: var(--red-soft); border-color: transparent; }
+
+.steps { padding: 4px; background: var(--canvas); }
+.steps:empty { display: none; }
+
+.result { margin: 0; min-height: 20px; color: var(--muted); overflow-wrap: anywhere; user-select: text; }
+.result.ok { color: var(--green); }
+.result.bad { color: var(--red); }
+.result:empty { display: none; }
+
+.log { max-height: 260px; }
+.log:empty { display: none; }
+
+.btn.confirm { color: var(--red); border-color: var(--red); }

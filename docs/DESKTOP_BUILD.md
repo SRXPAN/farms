@@ -19,7 +19,7 @@
 if (-not (Test-Path bin\factory.exe)) { powershell -ExecutionPolicy Bypass -File scripts\build_desktop.ps1 -StageOnly }; cd desktop\src-tauri; cargo tauri dev
 ```
 
-Перша частина збирає ядро з локальними кешами `.cache\`, лише якщо `bin\factory.exe` ще немає. Замість `cargo tauri dev` можна `cargo run`. Застосунок лежить у `desktop\src-tauri\target\debug\`, найближчий предок із `config\` і `bin\factory.exe` — корінь репозиторію, тому вікно працює з робочою фермою: `data\`, `.env`, адаптери, моделі. Після змін Go перезберіть `bin\factory.exe` і виберіть у треї «Перезапустити ядро». Щоб не запускати робочу ферму, вкажіть окрему теку з `config\` і `.env`: `$env:FRANKENSTEIN_ROOT = 'D:\farm-test'`. Ядро однаково береться з `bin\` репозиторію.
+Перша частина збирає ядро з локальними кешами `.cache\`, лише якщо `bin\factory.exe` ще немає. Замість `cargo tauri dev` можна `cargo run`. Застосунок лежить у `desktop\src-tauri\target\debug\`, найближчий предок із `config\` і `bin\factory.exe` — корінь репозиторію, тому вікно працює з робочою фермою: `data\`, `.env`, адаптери, моделі. Після змін коду натисніть у програмі «Оновити програму» (розділ нижче) або перезберіть `bin\factory.exe` і виберіть у треї «Перезапустити ядро». Щоб не запускати робочу ферму, вкажіть окрему теку з `config\` і `.env`: `$env:FRANKENSTEIN_ROOT = 'D:\farm-test'`. Ядро однаково береться з `bin\` репозиторію.
 
 ## Збірка інсталятора
 
@@ -42,7 +42,7 @@ powershell -ExecutionPolicy Bypass -File scripts\build_desktop.ps1
 2. Інакше найближча тека, починаючи з теки `Frankenstein.exe` і вгору, де є `config\` і `factory.exe` або `bin\factory.exe`. У розробці це корінь репозиторію.
 3. Інакше тека самого `Frankenstein.exe`.
 
-Встановлена копія використовує як корінь `%LOCALAPPDATA%\Frankenstein`: там з'являються `data\`, `logs\` і `.env`. Якщо `.env` немає, під час першого запуску його створює копія `.env.example`. Видалення програми зберігає `data\` і `.env`. Ядро береться поруч із `Frankenstein.exe`, інакше з `bin\factory.exe` інсталяції чи репозиторію, звідки запущено програму, або з `<корінь>\bin\factory.exe`.
+Встановлена копія використовує як корінь `%LOCALAPPDATA%\Frankenstein`: там з'являються `data\`, `logs\` і `.env`. Якщо `.env` немає, під час першого запуску його створює копія `.env.example`. Видалення програми зберігає `data\` і `.env`. Ядро береться з `<корінь>\bin\factory.exe` (власна збірка ферми), інакше поруч із `Frankenstein.exe`, інакше з `bin\factory.exe` репозиторію, звідки запущено програму. Запускається не сам файл, а його копія в `%LOCALAPPDATA%\com.frankenstein.factory\core\`, тому `bin\factory.exe` не блокується: агенти й скрипти можуть перезбирати його, поки програма працює.
 
 Щоб встановлена програма працювала з наявною фермою, де вже є адаптери з `.venv`, `tools\` і моделі, задайте корінь і перезапустіть застосунок:
 
@@ -51,6 +51,15 @@ powershell -ExecutionPolicy Bypass -File scripts\build_desktop.ps1
 ```
 
 Вивід ядра пишеться в `<корінь>\logs\desktop_backend.log`. Понад 5 МБ файл переходить у `.1`. Журнал самої ферми лишається в `logs\factory.log`.
+
+## Оновлення з програми
+
+Відкрийте «Налаштування й оновлення» з меню трею або кнопкою «Оновити програму» в Workbench («Система» → картка «Збірка», видно лише всередині програми). Сторінка показує запущене ядро, коміт і кількість незакомічених файлів, останній змінений файл після збірки та адаптери з новішими залежностями.
+
+- «Оновити програму»: `go build` у `bin\factory.next.exe` з кешами `.cache\` → перевірка `factory version` → за бажанням `go vet` і `go test ./...` та `uv sync --locked` для адаптерів із новішим `uv.lock` → заміна `bin\factory.exe` і перезапуск ядра. Невдала збірка чи тест нічого не змінює. Якщо нове ядро не відповіло на `/api/health`, програма сама повертає попередню версію.
+- «Повернути попередню» міняє місцями поточну й попередню версії ядра (зберігається одна).
+- «Зібрати інсталятор» запускає `scripts\build_desktop.ps1 -SkipGo`. Після нього «Встановити оновлення» відкриває `dist\desktop\Frankenstein-Setup.exe`, інсталятор сам закриє програму. Потрібне, лише коли змінився `desktop\`: сторінка показує це окремо.
+- Журнал кроків — у `<корінь>\logs\desktop_update.log`. Оновлення доступне, коли корінь ферми або тека програми містить вихідний код (`go.mod`, `cmd\factory`). Для встановленої копії задайте `FRANKENSTEIN_ROOT` на репозиторій.
 
 ## Поведінка
 
@@ -67,4 +76,4 @@ powershell -ExecutionPolicy Bypass -File scripts\build_desktop.ps1
 - **Порт зайнятий.** Знайдіть власника: `Get-NetTCPConnection -LocalPort 8080 -State Listen | ForEach-Object { Get-Process -Id $_.OwningProcess }`. Якщо зайнято весь діапазон 8080–8099, звільніть порт або зупиніть зайвий екземпляр.
 - **Картка помилки з хвостом журналу.** Ядро не стартувало або не відповіло на `GET /api/health`. Повний текст у `<корінь>\logs\desktop_backend.log` (і `.1`) та `logs\factory.log`. Часті причини — інша збірка тримає `data\scheduler.lock` або немає `factory.exe`.
 - **Чи зупинилась ферма.** Після «Вийти» `Get-Process factory -ErrorAction SilentlyContinue` має нічого не повернути.
-- **`go build` падає з «Access is denied».** `bin\factory.exe` запущено: зупиніть Workbench або збирайте з `-SkipGo`.
+- **`go build` падає з «Access is denied».** `bin\factory.exe` запустив хтось інший (`start_factory.bat`, тести). Сама програма запускає копію ядра й файл не блокує. Зупиніть інший запуск або збирайте з `-SkipGo`.

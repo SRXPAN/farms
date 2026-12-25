@@ -22,6 +22,7 @@ pub struct Health {
     pub port: u16,
     pub root: String,
     pub version: String,
+    pub commit: String,
 }
 
 #[derive(Debug, PartialEq)]
@@ -74,6 +75,7 @@ pub fn parse_health(reply: &Reply) -> Option<Health> {
         port: v.get("port").and_then(Value::as_u64).and_then(|p| u16::try_from(p).ok()).unwrap_or(0),
         root: v.get("root").and_then(Value::as_str).unwrap_or_default().to_string(),
         version: v.get("version").and_then(Value::as_str).unwrap_or_default().to_string(),
+        commit: v.get("commit").and_then(Value::as_str).unwrap_or_default().to_string(),
     })
 }
 
@@ -84,6 +86,10 @@ pub fn info_root(reply: &Reply) -> Option<String> {
     }
     let v: Value = serde_json::from_str(&reply.body).ok()?;
     Some(v.get("root")?.as_str()?.to_string())
+}
+
+pub fn health(port: u16) -> Option<Health> {
+    parse_health(&request(port, "GET", "/api/health", &[], Duration::from_millis(1500)).ok()?)
 }
 
 pub fn serves_root(port: u16, root: &Path) -> bool {
@@ -149,9 +155,10 @@ mod tests {
 
     #[test]
     fn health_needs_200_and_ok_true() {
-        let body = r#"{"ok":true,"version":"1.0.0-rc6","root":"C:\\SRX\\farms","port":8081,"db_migration":"0024"}"#;
+        let body = r#"{"ok":true,"version":"1.0.0-rc6","commit":"5128802380e7","root":"C:\\SRX\\farms","port":8081,"db_migration":"0024"}"#;
         let h = parse_health(&reply(200, body)).unwrap();
         assert_eq!((h.port, h.root.as_str(), h.version.as_str()), (8081, r"C:\SRX\farms", "1.0.0-rc6"));
+        assert_eq!(h.commit, "5128802380e7");
         assert_eq!(parse_health(&reply(503, body)), None);
         assert_eq!(parse_health(&reply(200, r#"{"ok":false}"#)), None);
         assert_eq!(parse_health(&reply(200, "<html>")), None);
@@ -188,8 +195,7 @@ mod tests {
                 return;
             }
         });
-        let h =
-            parse_health(&request(port, "GET", "/api/health", &[], Duration::from_secs(2)).unwrap()).expect("health");
+        let h = health(port).expect("health");
         assert_eq!((h.port, h.root.as_str()), (port, r"C:\farm"));
         server.join().unwrap();
     }
