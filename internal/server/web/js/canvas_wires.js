@@ -5,29 +5,7 @@
   const LOOP = 'analytics>script', DEPTH = 40, RADIUS = 16;
   const safe = v => Math.max(4, Math.round((Number.isFinite(v) ? v : 4) * 10) / 10);
 
-  const turns = { script: { out: 'north' }, voice: { in: 'south' }, render: { out: 'south' }, qc: { in: 'north' } };
-  FW.portClass = (id, side) => ['port', side, turns[id]?.[side]].filter(Boolean).join(' ');
-
-  function vertical(a, b, side) {
-    const sign = side === 'north' ? -1 : 1;
-    const x1 = safe(a.x + a.w / 2), x2 = safe(b.x + b.w / 2);
-    const y1 = safe(a.y + (sign > 0 ? a.h : 0)), y2 = safe(b.y + (sign < 0 ? b.h : 0));
-    const gap = (y2 - y1) * sign;
-    if (gap >= 12) {
-      const bend = sign * Math.max(16, gap / 2);
-      return `M${x1} ${y1} C${x1} ${safe(y1 + bend)} ${x2} ${safe(y2 - bend)} ${x2} ${y2}`;
-    }
-    if (Math.abs(x2 - x1) >= (a.w + b.w) / 2 + 24) {
-      const cy1 = safe(y1 + 28 * sign), cy2 = safe(y2 - 28 * sign);
-      const midX = safe((x1 + x2) / 2), midY = safe((cy1 + cy2) / 2);
-      return `M${x1} ${y1} C${x1} ${cy1} ${midX} ${cy1} ${midX} ${midY} C${midX} ${cy2} ${x2} ${cy2} ${x2} ${y2}`;
-    }
-    const rightX = Math.max(a.x + a.w, b.x + b.w) + 20;
-    const leftX = Math.min(a.x, b.x) - 20;
-    const sideX = safe(leftX >= 12 && Math.abs((x1 + x2) / 2 - leftX) < Math.abs((x1 + x2) / 2 - rightX) ? leftX : rightX);
-    const start = safe(y1 + 20 * sign), end = safe(y2 - 20 * sign);
-    return `M${x1} ${y1} C${x1} ${start} ${sideX} ${start} ${sideX} ${y1} L${sideX} ${y2} C${sideX} ${end} ${x2} ${end} ${x2} ${y2}`;
-  }
+  FW.portClass = (_id, side) => 'port ' + side;
 
   const bezier = (x1, y1, x2, y2) => {
     const gap = x2 - x1;
@@ -75,7 +53,6 @@
   }
 
   function curve(a, b, cards) {
-    if (turns[a.id]?.out) return vertical(a, b, turns[a.id].out);
     const x1 = safe(a.x + a.w), y1 = safe(a.y + a.h / 2), x2 = safe(b.x), y2 = safe(b.y + b.h / 2);
     if (x2 <= x1 + 16) return reverseArc(a, b, x1, y1, x2, y2);
     const way = detour(a, b, x1, y1, x2, y2, cards);

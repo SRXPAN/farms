@@ -1,51 +1,222 @@
 'use strict';
-// Cards of the canvas. All of them share one size per column, so the layout never jumps.
+// Living workstation cards on the canvas: header strip with Run action + dedicated telemetry body.
 (() => {
-  const { el, box, icon } = FW;
+  const { el, box, icon, svg } = FW;
 
   // The battery fills the phone itself: the charge is readable without reading.
-  function phone(node) {
+  function phoneGlyph(node) {
     const level = Math.max(0, Math.min(100, node.battery ?? 0));
     const tone = level < 15 ? 'bad' : level < 30 ? 'warn' : 'ok';
-    return FW.svg('svg', { viewBox: '0 0 24 40', width: 24, height: 40, class: 'phone-glyph ' + tone, 'aria-hidden': 'true', fill: 'none' },
-      FW.svg('rect', { x: 1, y: 1, width: 22, height: 38, rx: 4, stroke: 'currentColor', 'stroke-width': 1.5 }),
-      FW.svg('rect', { x: 4, y: 6 + 28 * (1 - level / 100), width: 16, height: 28 * level / 100, rx: 1, class: 'phone-charge' }),
-      FW.svg('path', { d: 'M10 3.5h4', stroke: 'currentColor', 'stroke-width': 1.5, 'stroke-linecap': 'round' }));
+    return svg('svg', { viewBox: '0 0 24 40', width: 18, height: 30, class: 'phone-glyph ' + tone, 'aria-hidden': 'true', fill: 'none' },
+      svg('rect', { x: 1, y: 1, width: 22, height: 38, rx: 4, stroke: 'currentColor', 'stroke-width': 1.6 }),
+      svg('rect', { x: 4, y: 6 + 28 * (1 - level / 100), width: 16, height: 28 * level / 100, rx: 1, class: 'phone-charge' }),
+      svg('path', { d: 'M10 3.5h4', stroke: 'currentColor', 'stroke-width': 1.5, 'stroke-linecap': 'round' }));
   }
-  function second(node) {
+
+  function waveGlyph(active) {
+    const heights = [6, 14, 20, 10, 24, 16, 11, 22, 15, 8, 18, 12];
+    const bars = heights.map((h, i) => svg('rect', {
+      x: i * 4.5 + 1, y: Math.round((26 - h) / 2), width: 2.5, height: h, rx: 1.2
+    }));
+    return svg('svg', { viewBox: '0 0 54 26', width: 54, height: 26, class: 'node-wave' + (active ? ' active' : ''), 'aria-hidden': 'true' }, ...bars);
+  }
+
+  function ratioBar(ok, bad, pending = 0, labels = null) {
+    const total = ok + bad + pending;
+    const bar = box('node-bar');
+    if (total > 0) {
+      if (ok > 0) {
+        const seg = el('i', { class: 'node-bar-ok' });
+        seg.style.flexGrow = String(ok);
+        bar.append(seg);
+      }
+      if (pending > 0) {
+        const seg = el('i', { class: 'node-bar-warn' });
+        seg.style.flexGrow = String(pending);
+        bar.append(seg);
+      }
+      if (bad > 0) {
+        const seg = el('i', { class: 'node-bar-bad' });
+        seg.style.flexGrow = String(bad);
+        bar.append(seg);
+      }
+    } else {
+      const seg = el('i', { class: 'node-bar-idle' });
+      seg.style.flexGrow = '1';
+      bar.append(seg);
+    }
+    if (!labels) return bar;
+    return box('node-meter', bar, box('node-stat-row',
+      el('span', { class: 'ellipsis' }, labels[0]),
+      labels[1] && el('span', { class: 'node-stat-end' }, labels[1])));
+  }
+
+  function thumbStrip(urls) {
+    if (!urls.length) return null;
+    return box('node-thumbs', urls.map(src => el('span', { class: 'node-thumb' },
+      el('img', { src, alt: '', decoding: 'async', draggable: 'false', onerror: e => e.currentTarget.parentElement?.remove() }))));
+  }
+
+  function secondLine(node) {
     if (node.live) {
       const pct = node.live.pct == null ? null : Math.round(node.live.pct);
       return box('node-line', el('progress', { max: 100, value: pct, 'aria-label': 'Прогрес' }), pct != null && el('b', {}, pct + '%'));
     }
-    const text = node.trouble?.tone === 'bad' ? node.trouble.items[0].short : node.line;
-    return text && el('div', { class: 'node-line ellipsis' + (node.trouble?.tone === 'bad' ? ' bad' : '') }, text);
+    const bad = node.trouble?.tone === 'bad';
+    const text = bad ? node.trouble.items[0].short : node.line;
+    return text && el('div', { class: 'node-line ellipsis' + (bad ? ' bad' : '') }, text);
   }
+
   const tooltip = node => [node.title, node.live ? [node.live.subject, node.live.label].filter(Boolean).join(' · ')
     : node.trouble ? node.trouble.items.map(i => i.title).join('\n') : node.state].filter(Boolean).join('\n');
-  function previews(n) {
-    if (n.type !== 'topic') return [];
-    const topics = FW.data.topics, id = n.data.id;
-    const urls = topics?.thumbnails?.[id] || topics?.previews?.[id]?.map(shot => '/media/shot/' + encodeURIComponent(shot) + '/thumb');
-    return (urls || []).slice(0, 3);
-  }
 
-  function glyph(n, shots, host) {
-    if (n.type === 'phone') return phone(n);
-    const key = JSON.stringify([n.icon, shots]);
-    const old = host.querySelector(':scope > .node-icon');
-    if (old?.key === key) return old;
-    const tile = el('span', { class: 'node-icon' }, icon(n.icon, n.type === 'stage' ? 22 : 20));
-    tile.key = key;
-    if (shots.length) {
-      const images = shots.map(src => el('img', { src, alt: '', decoding: 'async', draggable: 'false',
-        onerror: e => e.currentTarget.remove() }));
-      tile.prepend(el('span', { class: 'topic-collage', 'aria-hidden': 'true' }, images));
+  const chip = (text, tone = '') => el('span', { class: ('node-chip ellipsis ' + tone).trim() }, text);
+
+  function renderBody(node) {
+    const p = node.preview;
+    if (!p || node.type === 'ghost') return null;
+
+    if (p.kind === 'topic' || p.kind === 'scout') {
+      const thumbs = thumbStrip(p.thumbs || []);
+      const summary = p.kind === 'scout'
+        ? [p.clean + ' чистих', p.rejected + ' брак']
+        : [p.clean + ' / ' + p.rejected, p.lang || ''];
+      return box('node-body', thumbs, ratioBar(p.clean, p.rejected, 0, summary));
     }
-    return tile;
+    if (p.kind === 'feed') {
+      return box('node-body',
+        el('div', { class: 'node-quote ellipsis' }, p.snippet || 'Немає нових ідей'),
+        p.geo && chip(p.geo));
+    }
+    if (p.kind === 'donor') {
+      return box('node-body',
+        chip(p.platform),
+        chip(p.interval),
+        p.failures > 0 && chip('Збоїв ' + p.failures, 'bad'));
+    }
+    if (p.kind === 'import') {
+      const queueLabel = p.pending ? p.pending + ' черга' : p.total + ' всього';
+      return box('node-body', box('node-stack',
+        el('div', { class: 'node-quote ellipsis' }, p.snippet || 'Немає джерел у черзі'),
+        ratioBar(p.done, 0, p.pending + p.active, [queueLabel, p.done ? p.done + ' готово' : ''])));
+    }
+    if (p.kind === 'script') {
+      return box('node-body',
+        el('div', { class: 'node-quote clamp' }, p.hook || 'Очікує сценарію'),
+        p.lang && el('span', { class: 'node-tag' }, p.lang));
+    }
+    if (p.kind === 'voice') {
+      const dur = p.durationSec > 0 ? p.durationSec.toFixed(1) + ' с' : '—';
+      return box('node-body',
+        box('node-stack',
+          el('div', { class: 'node-meta ellipsis' }, p.voice),
+          el('div', { class: 'node-sub' }, dur)),
+        waveGlyph(p.active));
+    }
+    if (p.kind === 'render') {
+      const cover = box('node-cover', p.cover
+        ? el('img', { src: p.cover, alt: '', decoding: 'async', draggable: 'false',
+          onerror: e => e.currentTarget.replaceWith(icon('film', 14)) })
+        : icon('film', 14));
+      return box('node-body', cover, box('node-stack',
+        el('div', { class: 'node-meta ellipsis' }, p.resolution),
+        box('node-chips', p.encoder && chip(p.encoder, 'ok'), chip('9:16'))));
+    }
+    if (p.kind === 'qc') {
+      return box('node-body', box('node-checks', p.chips.map(c =>
+        el('span', { class: 'node-check ' + c.state }, el('i', { class: 'node-check-dot' }), el('span', { class: 'ellipsis' }, c.label)))));
+    }
+    if (p.kind === 'phone') {
+      return box('node-body', box('node-chips',
+        p.geo && chip(p.geo),
+        chip(p.proxyLabel, p.proxyOk ? 'ok' : ''),
+        p.model && chip(p.model)));
+    }
+    if (p.kind === 'channel') {
+      return box('node-body', box('node-chips',
+        p.geo && chip(p.geo),
+        chip(p.proxyOk ? 'Проксі' : 'Прямий', p.proxyOk ? 'ok' : ''),
+        chip(p.limit + '/день')));
+    }
+    if (p.kind === 'outbox') {
+      return box('node-body',
+        el('span', { class: 'node-kpi-sm' }, String(p.ready)),
+        el('div', { class: 'node-quote clamp' }, p.snippet || 'Немає готових пакетів'));
+    }
+    if (p.kind === 'analytics') {
+      return box('node-body',
+        el('div', { class: 'node-kpi' }, p.views),
+        box('node-stack',
+          chip(p.modeLabel, p.known ? 'ok' : ''),
+          el('div', { class: 'node-sub ellipsis' }, 'Кліки ' + p.clicks + ' · Хіти ' + p.hits)));
+    }
+    return null;
   }
 
-  const signature = (n, shots) => JSON.stringify([shots, n.title, n.line, n.tone, n.state, n.icon, n.battery, tooltip(n),
-    n.live?.pct != null && Math.round(n.live.pct), Boolean(n.live), n.trouble?.tone, n.data?.proxy_env_key, n.data?.auto_draft]);
+  async function testChannelProxy(channel) {
+    const resp = await fetch('/api/channels/' + encodeURIComponent(channel.id) + '/test-proxy', {
+      method: 'POST', headers: { 'X-Factory-UI': '1', 'Content-Type': 'application/json' }, mode: 'same-origin', body: '{}'
+    });
+    const res = await resp.json().catch(() => null);
+    if (!resp.ok || !res) throw Error(res?.error || 'Помилка перевірки проксі');
+    FW.toast(res.detail || (res.ok ? 'Проксі OK' : 'Помилка проксі'), res.ok ? 'ok' : 'bad');
+  }
+
+  function runSpec(node) {
+    const d = node.data || {};
+    if (node.type === 'topic') return ['Скаутити', 'play', () => FW.scout(d)];
+    if (node.type === 'feed') return ['Опитати фід', 'refresh', () => FW.act('feeds/poll', { auto_draft: Boolean(d.auto_draft) }, 'Фіди опитано')];
+    if (node.type === 'donor') return ['Перевірити', 'refresh', () => FW.act('channels/poll', {}, 'Перевірку запущено')];
+    if (node.id === 'scout') return ['Скаутити', 'play', () => {
+      const t = (FW.data.topics?.topics || []).find(x => FW.inBrand(x.brand_id));
+      return t ? FW.scout(t) : FW.openNodeStudio(node);
+    }];
+    if (node.id === 'import') return ['Обробити чергу', 'play', () => FW.act('run', { dry_run: false }, 'Обробку запущено')];
+    if (node.id === 'script') return ['Нова чернетка', 'play', () => {
+      const t = (FW.data.topics?.topics || []).find(x => FW.inBrand(x.brand_id));
+      return t ? FW.generate(t, 1, true) : FW.openNodeStudio(node);
+    }];
+    if (node.id === 'voice' || node.id === 'render') return ['Запустити етап', 'play', () => FW.act('run', { dry_run: false }, 'Обробку запущено')];
+    if (node.id === 'qc') return ['Перевірити ролик', 'play', () => FW.act('studio/qc-check', { variant_id: '', brand_id: FW.brand || '' }, 'Замір QC оновлено')];
+    if (node.type === 'phone') return ['Сканувати', 'refresh', () => FW.act('devices/scan', {}, r => 'Телефонів: ' + (r.devices?.length ?? 0))];
+    if (node.type === 'channel') {
+      if (d.publish_mode === 'camoufox' && FW.needsLogin(d)) return ['Увійти', 'signIn', () => FW.login(d)];
+      if (d.proxy_env_key) return ['Тест проксі', 'chain', () => testChannelProxy(d)];
+      const next = FW.nextPost([d.id]);
+      if (next) return ['Опублікувати', 'play', () => FW.publishDrawer(next)];
+      return ['Налаштувати', 'play', () => FW.openNodeStudio(node)];
+    }
+    if (node.id === 'outbox') return ['Експорт', 'play', () => FW.exportAll()];
+    if (node.id === 'analytics') return ['Оновити метрики', 'refresh', () => FW.act('metrics/collect', {}, 'Збір метрик запущено')];
+    return null;
+  }
+
+  function runButton(node) {
+    const spec = runSpec(node);
+    if (!spec) return null;
+    const [title, glyphName, fn] = spec;
+    const button = FW.ib(title, glyphName, fn, 'small node-run');
+    button.dataset.ui = '';
+    button.addEventListener('pointerdown', e => e.stopPropagation());
+    button.addEventListener('click', e => e.stopPropagation());
+    return button;
+  }
+
+  function quickActions(host) {
+    const node = host.info;
+    if (!node || node.type === 'ghost' || !FW.hasNodeStudio?.(node)) return null;
+    const gear = FW.ib('Налаштувати', 'sliders', () => FW.openNodeStudio(node), 'small node-qbtn node-gear');
+    gear.dataset.ui = '';
+    gear.addEventListener('pointerdown', e => e.stopPropagation());
+    gear.addEventListener('click', e => e.stopPropagation());
+    return box('node-quick-actions', gear);
+  }
+
+  const signature = n => JSON.stringify([
+    n.title, n.line, n.tone, n.state, n.icon, n.battery, n.preview,
+    tooltip(n), n.live?.pct != null && Math.round(n.live.pct), Boolean(n.live), n.trouble?.tone,
+    n.data?.proxy_env_key, n.data?.auto_draft, n.data?.publish_mode, n.data?.session_status
+  ]);
 
   FW.drawNode = (node, previous) => {
     const host = previous || el('div', { class: 'node', tabindex: 0, role: 'button', 'data-node': node.id });
@@ -55,7 +226,7 @@
     }
     host.info = node;
     if (node.type !== 'ghost') host.setAttribute('aria-keyshortcuts', 'Enter Shift+Enter');
-    const shots = previews(node), key = signature(node, shots);
+    const key = signature(node);
     if (host.key === key) return host;
     host.key = key;
     const kept = ['selected', 'dragging', 'fresh', 'guide-focus', 'is-hovered', 'is-active'].filter(c => host.classList.contains(c));
@@ -63,45 +234,29 @@
     host.dataset.tone = node.live ? 'blue' : (node.tone || '');
     host.title = tooltip(node);
     host.setAttribute('aria-label', tooltip(node).replace(/\n/g, '. '));
+
     const ports = [node.col !== 'source' && 'in', node.id !== 'analytics' && 'out', ['analytics', 'script'].includes(node.id) && 'down']
       .filter(Boolean).map(side => el('i', { class: FW.portClass(node.id, side) }));
-    host.replaceChildren(...[glyph(node, shots, host),
-      box('node-text', el('strong', { class: 'ellipsis' }, node.title), second(node)),
-      node.type !== 'ghost' && el('i', { class: 'dot ' + (node.live ? 'flow pulse' : node.tone) }), quickActions(host), ...ports].filter(Boolean));
+
+    if (node.type === 'ghost') {
+      host.replaceChildren(...[
+        el('span', { class: 'node-icon' }, icon(node.icon, 18)),
+        box('node-text', el('strong', { class: 'ellipsis' }, node.title)),
+        ...ports
+      ].filter(Boolean));
+      return host;
+    }
+
+    const glyph = node.type === 'phone' ? phoneGlyph(node)
+      : el('span', { class: 'node-icon' }, icon(node.icon, node.type === 'stage' ? 18 : 16));
+    const headEnd = box('node-head-end',
+      el('i', { class: 'dot ' + (node.live ? 'flow pulse' : node.tone) }),
+      runButton(node));
+    const head = box('node-head', glyph,
+      box('node-text', el('strong', { class: 'ellipsis' }, node.title), secondLine(node)),
+      headEnd);
+
+    host.replaceChildren(...[head, renderBody(node), quickActions(host), ...ports].filter(Boolean));
     return host;
   };
-  const qbtn = (title, glyphName, fn, extra = '') => {
-    const button = FW.ib(title, glyphName, fn, ('small node-qbtn ' + extra).trim());
-    button.dataset.ui = '';
-    button.addEventListener('pointerdown', e => e.stopPropagation());
-    button.addEventListener('click', e => e.stopPropagation());
-    return button;
-  };
-  async function testChannelProxy(channel) {
-    const resp = await fetch('/api/channels/' + encodeURIComponent(channel.id) + '/test-proxy', {
-      method: 'POST', headers: { 'X-Factory-UI': '1', 'Content-Type': 'application/json' }, mode: 'same-origin', body: '{}'
-    });
-    const res = await resp.json().catch(() => null);
-    if (!resp.ok || !res) throw Error(res?.error || 'Помилка перевірки проксі');
-    FW.toast(res.detail || (res.ok ? 'Проксі OK' : 'Помилка проксі'), res.ok ? 'ok' : 'bad');
-  }
-  function quickRun(node) {
-    const d = node.data || {};
-    if (node.type === 'topic') return qbtn('Скаутити', 'search', () => FW.scout(d));
-    if (node.type === 'feed') return qbtn('Опитати фід', 'refresh', () => FW.act('feeds/poll', { auto_draft: Boolean(d.auto_draft) }, 'Фіди опитано'));
-    if (node.type === 'donor') return qbtn('Перевірити', 'refresh', () => FW.act('channels/poll', {}, 'Перевірку запущено'));
-    if (node.id === 'import') return qbtn('Обробити чергу', 'play', () => FW.act('run', { dry_run: false }, 'Обробку запущено'));
-    if (node.id === 'qc') return qbtn('Перевірити ролик', 'quality', () => FW.act('studio/qc-check', { variant_id: '', brand_id: FW.brand || '' }, 'Замір QC оновлено'));
-    if (node.type === 'phone') return qbtn('Сканувати', 'refresh', () => FW.act('devices/scan', {}, r => 'Телефонів: ' + (r.devices?.length ?? 0)));
-    if (node.id === 'analytics') return qbtn('Оновити метрики', 'refresh', () => FW.act('metrics/collect', {}, 'Збір метрик запущено'));
-    if (node.type === 'channel' && d.proxy_env_key) return qbtn('Тест проксі', 'chain', () => testChannelProxy(d));
-    return null;
-  }
-  // Quick actions float above the top-right corner on hover/focus/select so the card size never shifts.
-  function quickActions(host) {
-    const node = host.info;
-    if (!node || node.type === 'ghost') return null;
-    const items = [quickRun(node), FW.hasNodeStudio?.(node) && qbtn('Налаштувати', 'sliders', () => FW.openNodeStudio(node), 'node-gear')].filter(Boolean);
-    return items.length ? box('node-quick-actions', items) : null;
-  }
 })();

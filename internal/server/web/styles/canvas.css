@@ -17,9 +17,9 @@
 .wire { transition: opacity var(--ease); }
 .wire path { fill: none; stroke-linecap: round; transition: stroke var(--ease), stroke-width var(--ease), opacity var(--ease); }
 .wire.used .wire-base {
-  stroke: color-mix(in srgb, var(--teal) 60%, var(--focus));
+  stroke: color-mix(in srgb, var(--accent-ink) 55%, var(--stroke));
   stroke-width: 2;
-  opacity: .8;
+  opacity: .82;
 }
 .wire-base { stroke: var(--wire); stroke-width: 1.5; }
 .wire.ghost .wire-base { stroke-dasharray: 5 5; }
@@ -44,25 +44,25 @@
   top: 0;
   left: 0;
   overflow: hidden;
-  border: 1px solid var(--line);
+  border: 1px solid var(--stroke);
   border-radius: 14px;
-  background: color-mix(in srgb, var(--surface) 40%, transparent);
+  background: var(--lane);
   box-shadow: inset 0 1px var(--edge);
   transition: opacity var(--ease), border-color var(--ease), background-color var(--ease);
 }
 .swimlane.is-mixed {
   border-style: dashed;
-  background: color-mix(in srgb, var(--surface) 24%, transparent);
-  opacity: .55;
+  background: color-mix(in srgb, var(--lane) 56%, transparent);
+  opacity: .6;
 }
 .swimlane.is-mixed .swimlane-head { opacity: .35; }
 .swimlane-head {
   position: absolute;
-  top: 14px;
-  left: 22px;
+  top: 12px;
+  left: 20px;
   overflow: hidden;
-  color: var(--body);
-  font-size: 16px;
+  color: var(--ink);
+  font-size: 15px;
   font-weight: 600;
   line-height: 26px;
   letter-spacing: -0.01em;
@@ -72,22 +72,18 @@
 }
 .swimlane-head b {
   display: inline-block;
-  min-width: 26px;
+  min-width: 24px;
   margin-right: 6px;
   padding: 0 6px;
-  border: 1px solid color-mix(in srgb, var(--flow) 22%, transparent);
-  border-radius: 7px;
-  background: var(--flow-soft);
-  color: var(--flow);
-  font-size: 14px;
+  border: 1px solid var(--stroke);
+  border-radius: 6px;
+  background: var(--surface);
+  color: var(--body);
+  font-size: 13px;
   font-variant-numeric: tabular-nums;
   text-align: center;
   vertical-align: 1px;
 }
-/* The two rows share a pair of vertical ports at each turn. */
-.world .port:is(.north, .south) { left: calc(50% - 6px); right: auto; }
-.world .port.north { top: -7px; }
-.world .port.south { top: auto; bottom: -7px; }
 .world .node {
   --node-accent: var(--accent);
   width: 184px;
@@ -176,9 +172,9 @@
 .world :is(.stage, .analytics) .node-text { width: 100%; }
 .world :is(.stage, .analytics) strong { font-size: 16px; line-height: 21px; }
 .world .node.ghost { border-color: var(--wire); gap: 6px; }
-.world .node.ghost .node-icon { width: 22px; background: none; color: var(--flow); }
+.world .node.ghost .node-icon { width: 22px; background: none; color: var(--accent-ink); }
 .world .node.ghost strong { white-space: normal; color: var(--body); }
-.world .node.ghost:is(:hover, :focus-visible) { border-color: var(--flow); background: var(--flow-soft); }
+.world .node.ghost:is(:hover, :focus-visible) { border-color: var(--accent); background: var(--accent-soft); }
 .world .node-gear.btn { top: -12px; right: 16px; color: var(--ink); }
 .world .node-gear.btn:hover { background: var(--accent-soft); color: var(--focus); }
 .world .node:has(.node-gear:hover) { border-color: var(--focus); }

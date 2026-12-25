@@ -31,14 +31,42 @@ body { display: grid; grid-template-rows: var(--bar) auto minmax(0, 1fr); height
 #nav a:hover { background: var(--soft); color: var(--ink); }
 #nav a:hover .icon { color: var(--ink); }
 #nav a[aria-current] {
-  background: var(--accent-soft);
+  background: var(--soft);
   color: var(--ink);
-  box-shadow: inset 0 -2px 0 var(--accent);
+  box-shadow: inset 0 -2px 0 var(--accent), inset 0 0 0 1px var(--line);
 }
 #nav a[aria-current] .icon { color: var(--accent-ink); }
 #scope, #pilot-area { display: flex; align-items: center; gap: 8px; }
 #scope { margin-inline: auto; }
 #pilot-area { padding-left: 12px; border-left: 1px solid var(--line); }
+#cockpit-ready { display: flex; align-items: center; gap: 4px; padding-right: 4px; }
+.cockpit-pill.btn.small {
+  height: 24px;
+  padding: 0 8px;
+  gap: 5px;
+  border-color: var(--line);
+  background: var(--soft);
+  color: var(--body);
+  font-size: 12px;
+  font-weight: 500;
+  box-shadow: none;
+}
+.cockpit-pill.btn.small:hover:not(:disabled) {
+  border-color: var(--stroke);
+  background: var(--hover);
+  color: var(--ink);
+}
+.cockpit-pill .dot { width: 6px; height: 6px; }
+.cockpit-status {
+  color: var(--muted);
+  font-size: 12px;
+  font-weight: 500;
+  line-height: 16px;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+.cockpit-status[data-state="ok"] { color: var(--green); }
+.cockpit-status[data-state="warn"] { color: var(--amber); }
 #brand-filter { width: 160px; }
 #pilot {
   display: inline-flex;
@@ -136,11 +164,35 @@ main:focus { outline: none; }
   white-space: nowrap;
   transition: background-color var(--ease), border-color var(--ease);
 }
+@media (max-width: 1520px) {
+  #toolbar { gap: 8px; padding-inline: 12px; }
+  #nav { padding-right: 8px; gap: 2px; }
+  #nav a { padding: 0 8px; gap: 6px; }
+  #scope { gap: 6px; }
+  #find { padding: 0 8px; gap: 6px; }
+  #find kbd { display: none; }
+  #brand-filter { width: 120px; }
+  #add { padding: 0 9px; gap: 6px; }
+  #pilot-area { gap: 6px; padding-left: 8px; }
+  #pilot { padding: 0 8px; gap: 6px; }
+  #tick { padding: 0 9px; gap: 6px; }
+  .cockpit-pill.btn.small { padding: 0 6px; gap: 4px; }
+}
+@media (max-width: 1360px) {
+  #toolbar { gap: 6px; padding-inline: 10px; }
+  #nav { padding-right: 6px; }
+  #nav a { padding: 0 6px; gap: 5px; }
+  #find { width: var(--control); padding: 0; }
+  #find span { display: none; }
+  #brand-filter { width: 108px; }
+  #pilot-area { gap: 5px; padding-left: 6px; }
+  .cockpit-pill.btn.small { padding: 0 5px; }
+}
 @media (max-width: 1100px) {
   #nav { padding-right: 8px; }
   #pilot-area { padding-left: 8px; }
   #nav a { padding: 0 8px; }
-  #nav a span, #tick span { display: none; }
+  #nav a span, #tick span, #cockpit-ready, #pilot-status { display: none; }
   .pair { grid-template-columns: 1fr; gap: 24px; }
 }
 @media (max-width: 720px) {

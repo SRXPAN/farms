@@ -120,6 +120,28 @@
   }
   const signature = n => JSON.stringify([n.line, n.state, Boolean(n.live), n.trouble?.items.map(i => i.title), n.data?.updated_at, n.data?.status]);
 
+  function quickTrigger(node, existing) {
+    if (existing.some(a => a?.classList?.contains('primary'))) return null;
+    const key = node.type === 'stage' ? node.id : node.type;
+    const busy = Boolean(FW.run?.running);
+    if (key === 'scout') {
+      const t = (FW.data.topics?.topics || []).filter(x => FW.inBrand(x.brand_id)).sort((a, b) => a.shots_clean - b.shots_clean)[0];
+      return t && FW.primary('Запустити зараз', () => FW.scout(t), 'play');
+    }
+    if (key === 'voice' || key === 'render' || key === 'outbox') {
+      const runBtn = FW.primary('Запустити зараз', () => FW.act('run', { dry_run: false }, 'Обробку запущено'), 'play');
+      runBtn.disabled = busy;
+      return runBtn;
+    }
+    if (key === 'qc') {
+      const hasVideo = (FW.data.variants || []).some(v => FW.inBrand(v.brand_id) && v.has_video);
+      const qcBtn = FW.primary('Запустити зараз', () => FW.act('studio/qc-check', { variant_id: '', brand_id: FW.brand || '' }, 'Замір QC оновлено'), 'play');
+      qcBtn.disabled = !hasVideo;
+      return qcBtn;
+    }
+    return null;
+  }
+
   function journal(node) {
     const match = FW.entryOf(node.id);
     if (!FW.live.some(match)) return null;
@@ -134,7 +156,9 @@
       const parts = (await view.body(node)).flat().filter(Boolean);
       if (mine !== ticket) return;
       FW.stopMiniPlayer();
-      const actions = (view.actions?.(node) || []).filter(Boolean);
+      const rawActions = (view.actions?.(node) || []).filter(Boolean);
+      const trigger = quickTrigger(node, rawActions);
+      const actions = [trigger, ...rawActions].filter(Boolean);
       const ids = view.ids?.(node);
       body.replaceChildren(...[actions.length && box('inspector-actions', actions), ...parts, journal(node), ids && FW.ids(...ids)].filter(Boolean));
       for (const summary of body.querySelectorAll('details > summary')) {

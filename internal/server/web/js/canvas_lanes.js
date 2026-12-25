@@ -8,7 +8,7 @@
     ['Публікація', ['channel']],
     ['Ріст і гроші', ['analytics']]
   ];
-  const SIDE = 24, HEAD = 56, FOOT = 24, INSET = 16, GAP = 8;
+  const SIDE = 20, HEAD = 52, FOOT = 20, INSET = 16, GAP = 8;
 
   function bands(rects, nodes, floor = -Infinity) {
     if (!rects.length) return [];

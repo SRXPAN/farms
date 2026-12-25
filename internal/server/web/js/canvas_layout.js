@@ -4,7 +4,7 @@
   const KEY = 'fastcore.canvas.v2';
   const SNAP_KEY = 'fastcore.canvas.snap';
   const GRID = 8, SNAP = 16, MIN = 16, MAX = 99999;
-  const GAP = { column: 64, stage: 24, row: 16, turn: 48, wrap: 40 };
+  const GAP = { column: 48, stage: 32, row: 16, turn: 32, wrap: 24 };
   const SCREEN = { w: 1360, h: 720 };
   const ORIGIN = { x: 400, y: 1200 };
   const snap8 = v => Math.round(v / GRID) * GRID;
@@ -35,9 +35,9 @@
       let y = ORIGIN.y + snap8(-height / 2);
       for (const n of part) {
         at[n.id] = [x, y];
-        y += size(n).h + GAP.row;
+        y = snap8(y + size(n).h + GAP.row);
       }
-      x += Math.max(...part.map(n => size(n).w)) + (i + per < list.length ? GAP.wrap : 0);
+      x = snap8(x + Math.max(...part.map(n => size(n).w)) + (i + per < list.length ? GAP.wrap : 0));
     }
     return [at, x];
   }
@@ -45,23 +45,28 @@
   function arrange(nodes, size, sourceParts, channelParts) {
     const by = col => nodes.filter(n => n.col === col);
     let [at, x] = column(by('source'), size, ORIGIN.x, sourceParts);
-    x += GAP.column;
-    const place = (id, top) => {
+    x = snap8(x + GAP.column);
+    const place = (id, colX, top) => {
       const n = nodes.find(item => item.id === id);
-      at[id] = [x, ORIGIN.y + snap8(top(size(n).h))];
-      return size(n).w;
+      const rect = size(n);
+      at[id] = [colX, ORIGIN.y + snap8(top(rect.h))];
+      return rect.w;
     };
-    for (const [upper, lower] of [['scout', 'import'], ['voice', 'script'], ['render', 'qc']]) {
-      const w = Math.max(place(upper, h => -h - GAP.turn / 2), place(lower, () => GAP.turn / 2));
-      x += w + GAP.stage;
+    const upper = h => -h - GAP.turn / 2;
+    const lower = () => GAP.turn / 2;
+    const mid = h => -h / 2;
+    const w1 = Math.max(place('scout', x, upper), place('import', x, lower));
+    x = snap8(x + w1 + GAP.stage);
+    for (const [id, top] of [['script', lower], ['voice', lower], ['render', mid], ['qc', mid]]) {
+      x = snap8(x + place(id, x, top) + GAP.stage);
     }
-    const [channels, end] = column(by('channel'), size, x + GAP.column - GAP.stage, channelParts);
+    const [channels, end] = column(by('channel'), size, snap8(x + GAP.column - GAP.stage), channelParts);
     Object.assign(at, channels);
-    x = end + GAP.column;
-    const right = x + place('analytics', h => -h / 2);
+    x = snap8(end + GAP.column);
+    const right = x + place('analytics', x, mid);
     const top = Math.min(...nodes.map(n => at[n.id][1]));
     const bottom = Math.max(...nodes.map(n => at[n.id][1] + size(n).h));
-    return { at, scale: Math.min(SCREEN.w / (right - ORIGIN.x + 48), SCREEN.h / (bottom - top + 120)) };
+    return { at, scale: Math.min(SCREEN.w / (right - ORIGIN.x + 48), SCREEN.h / (bottom - top + 100)) };
   }
 
   function auto(nodes, size) {
@@ -129,7 +134,9 @@
 
   function defaultMeasure(node) {
     const el = document.querySelector(`.node[data-node="${CSS.escape(node.id)}"]`);
-    return { w: el?.offsetWidth || 184, h: el?.offsetHeight || 72 };
+    if (el?.offsetWidth && el?.offsetHeight) return { w: el.offsetWidth, h: el.offsetHeight };
+    if (node.type === 'stage' || node.type === 'analytics') return { w: 216, h: 112 };
+    return { w: 224, h: 104 };
   }
 
   // Balances nodes into 16px-aligned columns without altering snap preference.

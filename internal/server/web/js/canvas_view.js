@@ -275,6 +275,7 @@
     if (!ready) return;
     await FW.load(full ? KEYS : LIVE);
     FW.syncBrands();
+    FW.emit('health');
     if (FW.mode !== 'canvas') return;
     draw();
     await FW.refreshInspector(force);

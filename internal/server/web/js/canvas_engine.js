@@ -155,8 +155,8 @@
         if (w < 80 || h < 80) return;
         touched = false;
         if (animate) glide();
-        const pad = { x: w < 480 ? 4 : 24, top: 64, bottom: 72 };
-        view.k = clamp(Math.min((w - pad.x * 2) / b.w, (h - pad.top - pad.bottom) / b.h), MIN, 1.2);
+        const pad = { x: w < 480 ? 4 : 18, top: 44, bottom: 58 };
+        view.k = clamp(Math.min((w - pad.x * 2) / b.w, (h - pad.top - pad.bottom) / b.h, 1.32), MIN, MAX);
         // A farm wider than the minimum zoom starts at its sources, otherwise it is centred.
         view.x = b.w * view.k > w - pad.x * 2 ? pad.x - b.x * view.k : (w - b.w * view.k) / 2 - b.x * view.k;
         view.y = pad.top + Math.max(0, h - pad.top - pad.bottom - b.h * view.k) / 2 - b.y * view.k;

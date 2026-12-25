@@ -35,18 +35,103 @@
   }
   FW.setPilot = pilot;
 
+  function queuedCount() {
+    const vars = (D.variants || []).filter(v => ['MUTATED', 'RENDERING', 'VALIDATING'].includes(v.status)).length;
+    const pubs = (D.publications || []).filter(p => ['SCHEDULED', 'PUBLISHING'].includes(p.status)).length;
+    const srcs = (D.sources || []).filter(s => ['PENDING', 'DOWNLOADING', 'TRANSCRIBING'].includes(s.status)).length;
+    return vars + pubs + srcs;
+  }
+
+  function readiness() {
+    const checks = D.doctor?.checks || [];
+    const accounts = (D.accounts || []).filter(a => a.account_status !== 'BANNED');
+    const devs = D.devices?.devices || [];
+
+    const llmStates = ['llm', 'llm:local'].map(n => checks.find(c => c.name === n)?.status).filter(Boolean);
+    let llmTone = '', llmNote = 'Не налаштовано';
+    if (llmStates.length) {
+      if (llmStates.includes('OK') && !llmStates.includes('FAIL') && !llmStates.includes('WARN')) { llmTone = 'ok'; llmNote = 'Готово'; }
+      else if (llmStates.includes('OK') || llmStates.includes('WARN')) { llmTone = 'warn'; llmNote = 'Частково'; }
+      else if (llmStates.includes('FAIL')) { llmTone = 'warn'; llmNote = 'Потребує уваги'; }
+    } else if (D.info?.llm_provider && (D.info.llm_local || D.info.llm_key_set)) {
+      llmTone = D.info.config_errors?.length ? 'warn' : 'ok';
+      llmNote = 'Налаштовано';
+    }
+
+    const singbox = checks.find(c => c.name === 'singbox');
+    const camoufox = accounts.filter(a => a.publish_mode === 'camoufox');
+    const proxiedAcc = accounts.filter(a => Boolean(a.proxy_env_key));
+    const proxiedDev = devs.filter(d => Boolean(d.proxy_env_key || d.wifi_proxy_host));
+    const anyProxy = proxiedAcc.length > 0 || proxiedDev.length > 0;
+    let proxyTone = '', proxyNote = 'Вимкнено';
+    if ((singbox?.status === 'OK' || (anyProxy && singbox?.status !== 'FAIL')) && (camoufox.length === 0 || proxiedAcc.length === camoufox.length)) {
+      proxyTone = 'ok'; proxyNote = 'Готово';
+    } else if (singbox?.status === 'WARN' || singbox?.status === 'FAIL' || anyProxy || camoufox.length > 0) {
+      proxyTone = 'warn'; proxyNote = 'Частково';
+    }
+
+    const adb = checks.find(c => c.name === 'adb');
+    const online = devs.filter(d => d.status === 'ONLINE' || d.status === 'BUSY');
+    let phoneTone = '', phoneNote = 'Немає пристроїв';
+    if (devs.length > 0 && online.length === devs.length) {
+      phoneTone = 'ok'; phoneNote = online.length + ' онлайн';
+    } else if (online.length > 0 || devs.length > 0 || adb?.status === 'WARN') {
+      phoneTone = 'warn'; phoneNote = devs.length ? `${online.length}/${devs.length} онлайн` : 'Перевірте ADB';
+    }
+
+    return [
+      { id: 'llm', label: 'LLM', tone: llmTone, note: llmNote, go: () => FW.go('system') },
+      { id: 'proxy', label: 'Проксі', tone: proxyTone, note: proxyNote, go: () => FW.go('system') },
+      { id: 'phone', label: 'Тел.', tone: phoneTone, note: phoneNote, go: () => (devs.length ? FW.openNode('dev:' + devs[0].id) : FW.go('system')) }
+    ];
+  }
+
   function status() {
     const a = D.autopilot, m = D.maintenance, doctor = D.doctor;
     const on = FW.pilotOn();
+    const busy = Boolean(a?.running || FW.run?.running);
+    const queued = queuedCount();
     const switcher = by('pilot');
     switcher.setAttribute('aria-checked', String(on));
-    switcher.className = on ? a.running ? 'on running' : 'on' : '';
+    switcher.className = on ? (a.running ? 'on running' : 'on') : '';
     const z = D['zero-touch'];
     switcher.title = [FW.pilotNote(), z && `Тем: ${z.topics}, без схвалення: ${z.hands_off}`].filter(Boolean).join(' · ');
     if (!switcher.hasAttribute('aria-busy')) switcher.disabled = !a?.online;
     switcher.replaceChildren(el('i', { class: 'dot' }), el('span', {}, 'Автопілот'), el('b', {}, on ? 'ON' : 'OFF'));
+
+    const stateEl = by('pilot-status');
+    if (stateEl) {
+      let text = 'Зупинено', stateTone = 'off';
+      if (a && !a.online) { text = 'Інший процес'; stateTone = 'warn'; }
+      else if (busy || (on && queued > 0)) { text = queued > 0 ? `Працює · ${queued} в черзі` : 'Працює'; stateTone = 'ok'; }
+      else if (on) { text = 'Очікує'; stateTone = 'ok'; }
+      stateEl.textContent = text;
+      stateEl.dataset.state = stateTone;
+      stateEl.title = FW.pilotNote() || text;
+    }
+
+    const strip = by('cockpit-ready');
+    if (strip) {
+      const pills = readiness();
+      const firstDev = D.devices?.devices?.[0]?.id || '';
+      const key = firstDev + '|' + pills.map(p => `${p.id}:${p.tone}:${p.note}`).join('|');
+      if (strip.dataset.key !== key) {
+        strip.dataset.key = key;
+        strip.replaceChildren(...pills.map(p => el('button', {
+          type: 'button',
+          class: 'btn small cockpit-pill',
+          title: `${p.label} · ${p.note}`,
+          'aria-label': `${p.label} · ${p.note}`,
+          onclick: p.go
+        }, el('i', { class: 'dot ' + p.tone }), el('span', {}, p.label))));
+      }
+    }
+
     const tick = by('tick');
-    if (!tick.hasAttribute('aria-busy')) tick.disabled = !on || !a.next_tick || a.running;
+    const canTick = on && Boolean(a?.next_tick) && !a.running;
+    if (!tick.hasAttribute('aria-busy')) tick.disabled = !canTick;
+    tick.classList.toggle('primary', canTick);
+
     const issue = m?.blocked || doctor?.has_failures || D.info?.config_errors?.length;
     const warning = FW.backupDue() || D.doctorFailed || doctor?.checks?.some(c => ['WARN', 'FAIL'].includes(c.status));
     const dot = by('health');
@@ -54,6 +139,7 @@
     dot.title = issue ? 'Потрібна увага' : warning ? 'Є попередження' : doctor ? 'Усе гаразд' : 'Перевіряємо';
   }
   FW.on('health', status);
+  FW.on('run', status);
 
   // ---------- brand filter ----------
   FW.syncBrands = () => {
@@ -175,8 +261,13 @@
       try { localStorage.setItem('fastcore.theme', root.dataset.theme); } catch { /* session only */ }
       theme();
     };
+    const area = by('pilot-area');
+    area.prepend(
+      el('div', { id: 'cockpit-ready', role: 'group', 'aria-label': 'Готовність' }),
+      el('span', { id: 'pilot-status', class: 'cockpit-status' })
+    );
     wire('pilot', () => pilot(FW.pilotOn() ? 'off' : 'on').finally(status));
-    by('tick').append(icon('bolt', 16), el('span', {}, 'Тік'));
+    by('tick').append(icon('bolt', 16), el('span', {}, 'Запустити'));
     by('tick').title = 'Запустити цикл зараз';
     wire('tick', () => pilot('tick').finally(status));
     by('add').append(icon('plus', 16), el('span', {}, 'Додати'));
@@ -198,7 +289,7 @@
     FW.load('brands').then(FW.syncBrands).catch(() => {});
     navigate();
     FW.connect();
-    FW.load('info autopilot maintenance zero-touch').then(status).catch(() => FW.offline(true));
+    FW.load('info autopilot maintenance zero-touch accounts devices variants publications sources').then(status).catch(() => FW.offline(true));
     FW.diagnose();
   });
 })();

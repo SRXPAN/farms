@@ -4,7 +4,7 @@
 (() => {
   const { el, box, data: D } = FW;
   const K = FW.studioKit;
-  const refs = new WeakMap(); // ctx -> { countsUI, thumbs }
+  const refs = new WeakMap(); // ctx -> { countsUI, thumbs, listening }
   const LIMITS = { shot_min_ms: [1000, 4000], shot_max_ms: [2000, 8000], hash_distance: [0, 16], min_scene_sec: [0.5, 5.0] };
   const limit = (ctx, key) => ctx.caps.limits?.[key] || LIMITS[key];
   const sec = ms => ((Number(ms) || 0) / 1000).toFixed(1) + ' с';
@@ -32,6 +32,16 @@
   const topicOf = (ctx, id = ctx.data.topic_id) =>
     (D.topics?.topics || []).find(t => t.id === id) || (ctx.data.topics || []).find(t => t.id === id) || null;
 
+  const ensureRunListener = ctx => {
+    const prev = refs.get(ctx);
+    if (prev?.listening) return;
+    const unsub = FW.on('run', run => {
+      if (!run.running && /Scout/i.test(run.kind || '') && ctx.panel.dialog.open) ctx.reload();
+    });
+    ctx.cleanup(unsub);
+    refs.set(ctx, { ...prev, listening: true });
+  };
+
   // ---------- Вхід ----------
   const pick = (ctx, id) => async () => {
     if (id === ctx.data.topic_id) return;
@@ -47,18 +57,23 @@
     return seg;
   }));
 
-  const topicRow = (ctx, t) => el('button', { type: 'button', class: 'st-topic', 'aria-pressed': String(t.id === ctx.data.topic_id), onclick: pick(ctx, t.id) },
-    box('st-row', el('span', { class: 'st-grow' }, t.query), el('small', {}, t.clean + t.rejected + t.untagged)),
-    bar('st-seg3', [['ok', t.clean, 'Чисті'], ['bad', t.rejected, 'Відкинуті'], ['warn', t.untagged, 'Не перевірені']]));
+  const topicRow = (ctx, t) => {
+    const breakdown = t.clean + '/' + t.rejected + '/' + t.untagged;
+    return el('button', { type: 'button', class: 'st-topic', 'aria-pressed': String(t.id === ctx.data.topic_id), onclick: pick(ctx, t.id) },
+      box('st-row', el('span', { class: 'st-grow' }, t.query),
+        el('small', { title: 'Чисті / брак / без оцінки' }, breakdown)),
+      bar('st-seg3', [['ok', t.clean, 'Чисті'], ['bad', t.rejected, 'Відкинуті'], ['warn', t.untagged, 'Не перевірені']]));
+  };
 
   const input = ctx => {
+    ensureRunListener(ctx);
     const topics = ctx.data.topics || [];
-    const addTopic = () => FW.studioAdd(ctx, 'topic');
+    const active = topicOf(ctx);
     return [
-      topics.length ? K.group('Теми · ' + topics.length, box('st-topics', topics.map(t => topicRow(ctx, t))),
-        box('row', FW.btn('Додати тему', addTopic, 'plus', 'small')))
-        : K.empty('Немає тем', FW.btn('Додати тему', addTopic, 'plus')),
-      FW.pill(ctx.caps.stocks ? 'Є ключ до стоків' : 'Немає ключа до стоків', ctx.caps.stocks ? 'ok' : '')
+      topics.length
+        ? K.group('Теми · ' + topics.length, box('st-topics', topics.map(t => topicRow(ctx, t))))
+        : K.empty('Немає тем', FW.btn('Додати тему', () => FW.studioAdd(ctx, 'topic'), 'plus')),
+      ...(FW.scoutBar?.leftWidgets?.(ctx, active) || [])
     ];
   };
 
@@ -166,14 +181,14 @@
   };
 
   const dropZone = (ctx, topic) => {
-    const input = el('input', { type: 'file', accept: '.mp4,video/mp4', multiple: true, hidden: true });
+    const inputEl = el('input', { type: 'file', accept: '.mp4,video/mp4', multiple: true, hidden: true });
     const label = el('span', {}, 'Додати MP4');
     const zone = el('div', { class: 'u2-drop', role: 'button', tabindex: 0, 'aria-label': 'Завантажити MP4 кадр' },
-      FW.icon('film', 16), label, input);
-    const pick = () => { if (!zone.hasAttribute('aria-busy')) input.click(); };
-    zone.addEventListener('click', e => { if (e.target !== input) pick(); });
-    zone.addEventListener('keydown', e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); pick(); } });
-    input.addEventListener('change', () => { uploadFiles(ctx, topic, input.files, zone, label); input.value = ''; });
+      FW.icon('film', 16), label, inputEl);
+    const pickFile = () => { if (!zone.hasAttribute('aria-busy')) inputEl.click(); };
+    zone.addEventListener('click', e => { if (e.target !== inputEl) pickFile(); });
+    zone.addEventListener('keydown', e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); pickFile(); } });
+    inputEl.addEventListener('change', () => { uploadFiles(ctx, topic, inputEl.files, zone, label); inputEl.value = ''; });
     zone.addEventListener('dragover', e => { e.preventDefault(); zone.classList.add('over'); });
     zone.addEventListener('dragleave', e => { if (!zone.contains(e.relatedTarget)) zone.classList.remove('over'); });
     zone.addEventListener('drop', e => {
@@ -205,10 +220,22 @@
     return parts.join(' · ') || '—';
   };
 
-  const hints = { captions: 'Титри?', hud: 'HUD?', text: 'Текст', clear: 'Без тексту' };
-  const hintTitle = h => h ? 'PP-OCR · ' + hints[h.label] + ' · кадрів із текстом ' + h.hits + '/' + h.frames : '';
+  const hints = { captions: 'Титри?', hud: 'HUD?', text: 'Текст', clear: 'OCR' };
+  const hintTitle = h => {
+    if (!h) return 'PP-OCR · не перевірено';
+    if (h.label === 'clear') return 'PP-OCR · боксів ' + (h.hits ?? 0) + '/' + (h.frames ?? 0);
+    return 'PP-OCR · ' + (hints[h.label] || 'Текст') + ' · кадрів із текстом ' + h.hits + '/' + h.frames;
+  };
   const drawHint = (fig, h) => {
-    if (!h || !hints[h.label]) return;
+    if (!h) {
+      fig.append(el('span', { class: 'st-text-tag unverified' }, 'Не перевірено'));
+      return;
+    }
+    if (h.label === 'clear') {
+      fig.append(el('span', { class: 'st-text-tag clear' }, 'OCR · ' + (h.hits ?? 0) + '/' + (h.frames ?? 0)));
+      return;
+    }
+    if (!hints[h.label]) return;
     fig.append(el('span', { class: 'st-text-tag' + (h.hits ? ' flagged' : '') }, hints[h.label],
       el('small', {}, h.hits + '/' + h.frames)));
     const img = fig.querySelector('img');
@@ -226,26 +253,6 @@
     };
     if (img.complete) draw();
     else img.addEventListener('load', draw, { once: true });
-  };
-
-  const inspectionBar = (ctx, topic, cards) => {
-    if (!topic || !cards.length) return null;
-    const checked = cards.filter(([, s]) => s.text_hint).length;
-    const hits = cards.filter(([, s]) => s.text_hint?.hits).length;
-    const missing = cards.some(([, s]) => !s.text_hint && s.thumb);
-    if (!ctx.caps.ppocr && !checked) return K.note('PP-OCR · відсутня модель');
-    const filter = FW.btn('З написами · ' + hits, () => {
-      const next = filter.getAttribute('aria-pressed') !== 'true';
-      filter.setAttribute('aria-pressed', String(next));
-      for (const [, shot, wrap] of cards) wrap.hidden = next && !shot.text_hint?.hits;
-    }, null, 'small ghost', { 'aria-pressed': 'false', disabled: !hits });
-    const scan = async () => {
-      const { checked, skipped } = await FW.send('topics/' + encodeURIComponent(topic.id) + '/text-scan');
-      FW.toast('Перевірено · ' + checked + (skipped ? ' · пропущено ' + skipped : ''));
-      await ctx.reload();
-    };
-    return box('st-inspection', el('strong', {}, 'PP-OCR · ' + checked + '/' + cards.length), filter,
-      ctx.caps.ppocr && missing && FW.btn('Знайти написи', scan, 'search', 'small'));
   };
 
   const shotCard = (ctx, s) => {
@@ -286,12 +293,16 @@
     const cards = shots.map(s => shotCard(ctx, s));
     refs.set(ctx, { ...refs.get(ctx), thumbs: cards.map(([fig, s]) => [fig, s]) });
     reclass(ctx);
+    const wall = shots.length ? box('u2-wall', cards.map(([, , wrap]) => wrap)) : null;
+    const barNodes = (shots.length || topic) && FW.scoutBar?.galleryBar
+      ? FW.scoutBar.galleryBar({ ctx, topic, shots, cards, wall })
+      : [];
     return [
       K.testResult(ctx),
       testBar(ctx.test?.data),
       topic && dropZone(ctx, topic),
-      inspectionBar(ctx, topic, cards),
-      shots.length ? K.group((topic?.query || 'Кадри') + ' · ' + shots.length, box('u2-wall', cards.map(([, , wrap]) => wrap)))
+      ...(Array.isArray(barNodes) ? barNodes : [barNodes]),
+      wall ? K.group((topic?.query || 'Кадри') + ' · ' + shots.length, wall)
         : topic ? K.empty('Кадрів для цієї теми ще немає', FW.btn('Знайти кадри', () => FW.scout(topic), 'search'))
           : K.empty('Немає кадрів', FW.btn('Створити тему', () => FW.studioAdd(ctx, 'topic'), 'plus'))
     ];
