@@ -31,11 +31,15 @@ func (e *Engine) tagPending(ctx context.Context, t db.Topic, res *ScoutResult) e
 	if err != nil {
 		return err
 	}
+	studio, err := e.Store.GetStudioBrand(ctx, t.BrandID)
+	if err != nil {
+		return err
+	}
 	for _, sh := range sheets {
 		if err := ctx.Err(); err != nil {
 			return err
 		}
-		if err := e.tagSheet(ctx, t, sh, prompt, res); err != nil {
+		if err := e.tagSheet(ctx, t, sh, prompt, res, studio.VisionFrames); err != nil {
 			res.Warnings = append(res.Warnings, fmt.Sprintf("Vision · %d..%d · %v", sh.FirstN, sh.FirstN+sh.Count-1, err))
 		}
 		if len(sh.IDs) > 0 {
@@ -46,24 +50,32 @@ func (e *Engine) tagPending(ctx context.Context, t db.Topic, res *ScoutResult) e
 	return nil
 }
 
-func (e *Engine) tagSheet(ctx context.Context, t db.Topic, sh db.VisionSheet, prompt llm.LoadedPrompt, res *ScoutResult) error {
+func (e *Engine) tagSheet(ctx context.Context, t db.Topic, sh db.VisionSheet, prompt llm.LoadedPrompt, res *ScoutResult, frames int) error {
+	// Keep the full set in vision_queue for retries with different settings.
+	if len(sh.Paths) != 3 {
+		return fmt.Errorf("потрібні початок, середина та кінець шотів")
+	}
+	paths, views := sh.Paths, "the first, middle and last moments"
+	switch frames {
+	case 1:
+		paths, views = sh.Paths[1:2], "the middle"
+	case 2:
+		paths, views = []string{sh.Paths[0], sh.Paths[2]}, "the first and last moments"
+	}
 	var images []llm.Image
-	for _, path := range sh.Paths {
+	for _, path := range paths {
 		img, err := llm.ImageFromFile(path)
 		if err != nil {
 			return err
 		}
 		images = append(images, img)
 	}
-	if len(images) != 3 {
-		return fmt.Errorf("потрібні початок, середина та кінець шотів")
-	}
 	// Persist a valid subset before asking only about omitted numbers. No cache of partial replies.
 	for attempt := 0; attempt < 2 && len(sh.IDs) > 0; attempt++ {
 		requested := fmt.Sprint(slices.Sorted(maps.Keys(sh.IDs)))
 		reply, _, err := llm.CompleteJSON(ctx, e.LLM, llm.GenerateRequest{Brands: []string{t.BrandID},
 			Prompt: prompt, Images: images, MaxSelfCorrections: 1,
-			Vars: map[string]string{"topic": t.Query, "first_n": fmt.Sprint(sh.FirstN), "last_n": fmt.Sprint(sh.FirstN + sh.Count - 1), "requested": requested},
+			Vars: map[string]string{"topic": t.Query, "views": views, "first_n": fmt.Sprint(sh.FirstN), "last_n": fmt.Sprint(sh.FirstN + sh.Count - 1), "requested": requested},
 		}, func(r visionResult) (visionResult, error) {
 			seen := map[int]bool{}
 			if len(r.Shots) == 0 {

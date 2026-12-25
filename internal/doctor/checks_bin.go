@@ -2,7 +2,9 @@ package doctor
 
 import (
 	"context"
+	"errors"
 	"fmt"
+	"os"
 	"strings"
 	"time"
 
@@ -33,7 +35,7 @@ func checkBinaries(ctx context.Context, deps Deps, layout toolchain.Layout) []Ch
 		checks = append(checks, probeBinary(ctx, deps, layout, spec))
 	}
 
-	checks = append(checks, checkYtRuntime(ctx, deps), checkFonts(layout))
+	checks = append(checks, checkYtRuntime(ctx, deps), checkFonts(layout), checkPPOCR(layout.Root))
 	if deps.ProbeBrowser != nil {
 		detail, err := deps.ProbeBrowser(ctx)
 		c := Check{Name: "camoufox", Status: StatusOK, Required: true, Detail: detail}
@@ -44,6 +46,17 @@ func checkBinaries(ctx context.Context, deps Deps, layout toolchain.Layout) []Ch
 		checks = append(checks, c)
 	}
 	return checks
+}
+
+func checkPPOCR(root string) Check {
+	c := Check{Name: "ppocr", Status: StatusOK, Detail: "PP-OCRv3 · CPU · SHA-256"}
+	if err := toolchain.CheckPPOCR(root); err != nil {
+		c.Status, c.Detail = StatusWARN, "Перевірте модель · scripts/ensure_ppocr.py --check"
+		if errors.Is(err, os.ErrNotExist) {
+			c.Status, c.Detail = StatusSKIP, "Без підказок · scripts/ensure_ppocr.py"
+		}
+	}
+	return c
 }
 
 func probeBinary(ctx context.Context, deps Deps, layout toolchain.Layout, spec binSpec) Check {

@@ -197,6 +197,9 @@ func TestMetaMultiTickNonBlockingAndErrorAlert(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	if err := store.ConfigurePublisher(ctx, igAcc.ID, db.PublisherSettings{Mode: "official_api", Visibility: "public"}); err != nil {
+		t.Fatal(err)
+	}
 	ytAcc := newCamoufoxAccount(t, store, "acc_yt_side", brand.ID, "youtube", "@yt_side", "ACTIVE", nil, 0, 1, now)
 
 	pIG1 := seedReadyPub(t, store, brand.ID, igAcc.ID, "instagram", 20, now.Add(-3*time.Minute))

@@ -59,6 +59,7 @@ def plan_shots(
     shot_max: float,
     cap: int,
     edge_trim: float = 0.15,
+    min_scene_sec: float | None = None,
 ) -> list[tuple[float, float]]:
     """Split scenes into (start, length) shots of shot_min..shot_max seconds.
 
@@ -68,8 +69,11 @@ def plan_shots(
     lo, hi = skip_head, duration - skip_tail
     if hi - lo < shot_min:  # short clip: keep its middle instead of nothing
         lo, hi = 0.0, duration
-    spans = [(s, e) for s, e in scenes if e - s >= 1.5] if scenes else []
-    if not spans:
+    # The legacy adapter had no Studio minimum and fell back to the full clip.
+    # An explicit minimum must not turn filtered cuts back into one long scene.
+    minimum = 1.5 if min_scene_sec is None else min_scene_sec
+    spans = [(s, e) for s, e in (scenes or [(0.0, duration)]) if e - s >= minimum]
+    if not spans and min_scene_sec is None:
         spans = [(0.0, duration)]
     pieces: list[tuple[float, float]] = []
     for s, e in spans:

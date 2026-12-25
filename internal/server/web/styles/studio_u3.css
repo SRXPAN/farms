@@ -1,10 +1,10 @@
 /* Wave U3 studio enhancements (prefix .u3-): assets, subtitle/camera controls, QC queue, channel delivery, analytics funnel. */
 .u3-tabs { display: flex; flex-wrap: wrap; gap: 4px; }
 .u3-tabs .btn[aria-pressed="true"] { border-color: var(--accent); background: var(--accent-soft); color: var(--ink); }
-.u3-asset-drop { display: flex; align-items: center; justify-content: center; gap: 6px; padding: 10px; border: 1.5px dashed var(--stroke); border-radius: var(--card); background: var(--soft); color: var(--muted); font-size: 12px; cursor: pointer; }
+.u3-asset-drop { display: flex; align-items: center; justify-content: center; gap: 6px; padding: 10px; border: 1.5px dashed var(--stroke); border-radius: var(--card); background: var(--soft); color: var(--muted); font-size: 12px; cursor: pointer; transition: border-color var(--ease), background-color var(--ease), color var(--ease); }
 .u3-asset-drop:hover, .u3-asset-drop.over { border-color: var(--accent); background: var(--accent-soft); color: var(--ink); }
 .u3-asset-list { display: grid; gap: 6px; max-height: 180px; overflow: auto; }
-.u3-asset-row { display: flex; align-items: center; gap: 6px; padding: 6px 8px; border: 1px solid var(--line); border-radius: var(--radius); background: var(--surface); font-size: 12px; }
+.u3-asset-row { display: flex; align-items: center; gap: 6px; padding: 6px 8px; border: 0; border-bottom: 1px solid var(--line); border-radius: var(--radius); background: color-mix(in srgb, var(--soft) 55%, var(--surface)); font-size: 12px; }
 .u3-asset-row.off { opacity: .5; }
 .u3-asset-row .ellipsis { flex: 1; min-width: 0; }
 .u3-sub-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; align-items: end; }
@@ -18,8 +18,12 @@
 .u3-q-actions .btn { height: 24px; padding: 0 7px; font-size: 11px; }
 .u3-deliv-row { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
 .u3-offer-list { display: grid; gap: 6px; }
-.u3-offer-row { display: flex; align-items: center; gap: 6px; padding: 6px 8px; border: 1px solid var(--line); border-radius: var(--radius); background: var(--surface); font-size: 12px; }
+.u3-offer-row { display: flex; align-items: center; gap: 6px; padding: 6px 8px; border: 0; border-bottom: 1px solid var(--line); border-radius: var(--radius); background: color-mix(in srgb, var(--soft) 55%, var(--surface)); font-size: 12px; }
 .u3-offer-row .ellipsis { flex: 1; min-width: 0; }
-.u3-funnel { width: 100%; display: block; }
-.u3-rule-card { display: grid; gap: 6px; padding: 8px 10px; border: 1px solid var(--line); border-radius: var(--card); background: var(--surface); }
+.u3-funnel { width: 100%; display: block; font-variant-numeric: tabular-nums; }
+.u3-funnel .sd-hop rect { transition: fill var(--ease), stroke var(--ease); }
+.u3-funnel .sd-hop.on rect { fill: var(--flow-soft); stroke: var(--flow); }
+.u3-funnel .sd-hop .v { font-size: 13px; font-weight: 600; }
+.u3-rule-card { display: grid; gap: 8px; padding: 10px 12px; border: 0; border-bottom: 1px solid var(--line); border-radius: var(--radius); background: color-mix(in srgb, var(--soft) 55%, var(--surface)); font-variant-numeric: tabular-nums; }
 .u3-rule-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.u3-rule-head .btn[aria-pressed="true"] { border-color: color-mix(in srgb, var(--green) 42%, var(--line)); background: color-mix(in srgb, var(--green) 10%, var(--surface)); color: var(--green); }

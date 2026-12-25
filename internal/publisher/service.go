@@ -34,10 +34,14 @@ type Options struct {
 	Account, Publication, Visibility string
 	DryRun                           bool
 }
-type Report struct{ Due, Published, Drafts, Blocked int }
+type Report struct{ Due, Published, Drafts, Blocked, MetaVisibilityBlocked int }
 
 func (r Report) String() string {
-	return fmt.Sprintf("до запуску %d, опубліковано %d, чернеток %d, зупинено %d", r.Due, r.Published, r.Drafts, r.Blocked)
+	summary := fmt.Sprintf("до запуску %d, опубліковано %d, чернеток %d, зупинено %d", r.Due, r.Published, r.Drafts, r.Blocked)
+	if r.MetaVisibilityBlocked > 0 {
+		summary += fmt.Sprintf(" · Meta пропущено %d (потрібна публічна видимість)", r.MetaVisibilityBlocked)
+	}
+	return summary
 }
 
 func (s *Service) lock(ctx context.Context, dry bool) (func() error, error) {
@@ -192,6 +196,14 @@ func (s Service) Run(ctx context.Context, o Options) (Report, error) {
 	var problems []error
 	for _, item := range items {
 		p, a := item.Detail, item.Account
+		if a.Mode == "meta_api" && !metaPublic(o.Visibility, p.Visibility, a.Visibility) {
+			r.Blocked++
+			r.MetaVisibilityBlocked++
+			if o.Publication != "" || o.Account != "" || o.Visibility == "" {
+				problems = append(problems, fmt.Errorf("%s · Meta підтримує лише публічну видимість", p.ID))
+			}
+			continue
+		}
 		if p.NextRetryAt != nil {
 			retry, e := db.ParseTime(*p.NextRetryAt)
 			if e != nil || retry.After(s.now()) {

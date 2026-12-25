@@ -32,6 +32,10 @@ func runUI(args []string, stdout, stderr io.Writer, logger *slog.Logger) int {
 	if err := fs.Parse(args); err != nil || fs.NArg() != 0 {
 		return 2
 	}
+	// The desktop launcher passes a one-time stop token via the environment (never argv);
+	// unset it at once so adapters and FFmpeg never inherit it.
+	shutdownToken := strings.TrimSpace(os.Getenv("FACTORY_SHUTDOWN_TOKEN"))
+	_ = os.Unsetenv("FACTORY_SHUTDOWN_TOKEN")
 
 	if !wasFlagSet(fs, "root") {
 		if exe, e := os.Executable(); e == nil {
@@ -103,6 +107,7 @@ func runUI(args []string, stdout, stderr io.Writer, logger *slog.Logger) int {
 
 	srv, err := server.New(server.Options{
 		Owner: owner, Root: absRoot, EnvPath: resolvedEnv, Store: store, LockPath: lockPath, Logger: uiLog, Version: Version, Instance: id,
+		ShutdownToken: shutdownToken,
 	})
 	if err != nil {
 		logger.Error("не вдалося створити UI", "err", err)

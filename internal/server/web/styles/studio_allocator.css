@@ -34,10 +34,10 @@
 }
 .geo-switch .btn:hover { color: var(--ink); background: var(--hover); }
 .geo-switch .btn[aria-pressed=true] {
-  border-color: var(--line);
+  border-color: var(--stroke);
   background: var(--surface);
-  color: var(--teal);
-  box-shadow: 0 1px 2px rgb(0 0 0 / 8%);
+  color: var(--accent-ink);
+  box-shadow: inset 0 1px var(--edge), 0 1px 2px rgb(0 0 0 / 8%);
 }
 .geo-switch .btn[data-geo-mode=manual][aria-pressed=true],
 .geo-switch .btn[data-quota-mode=manual][aria-pressed=true],
@@ -46,19 +46,22 @@
   display: grid;
   grid-template-columns: minmax(64px, .75fr) repeat(2, minmax(0, 1fr)) 14px;
   align-items: center;
-  gap: 6px;
-  padding: 10px 6px;
+  gap: 8px;
+  padding: 10px 8px;
+  font-variant-numeric: tabular-nums;
 }
 .geo-header { font-size: 11px; font-weight: 600; color: var(--muted); padding-block: 4px 8px; }
 .geo-header span, .geo-market small { display: flex; align-items: center; gap: 4px; }
 .geo-region { border-top: 1px solid var(--line); }
-.geo-region summary { cursor: pointer; list-style: none; }
+.geo-region summary { cursor: pointer; list-style: none; border-radius: var(--radius); transition: background-color var(--ease); }
 .geo-region summary::-webkit-details-marker { display: none; }
 .geo-region summary:hover { background: var(--soft); }
-.geo-region[open] summary { background: var(--flow-soft); border-radius: var(--radius); }
+.geo-region[open] summary { background: var(--flow-soft); }
 .geo-region[open] summary > .icon { transform: rotate(90deg); }
 .geo-region summary > .icon { color: var(--muted); transition: transform var(--ease); }
-.geo-pair, .geo-market { display: grid; min-width: 0; gap: 2px; }
+.geo-region[open] .geo-editor { animation: geo-open 160ms cubic-bezier(0.22, 1, 0.36, 1); }
+@keyframes geo-open { from { opacity: 0; transform: translateY(-4px); } }
+.geo-pair, .geo-market { display: grid; min-width: 0; gap: 2px; font-variant-numeric: tabular-nums; }
 .geo-pair b, .geo-market b { font-size: 14px; font-weight: 600; overflow-wrap: anywhere; }
 .geo-pair small, .geo-market small { font-size: 11px; line-height: 16px; }
 .geo-market small.live { color: var(--green); }

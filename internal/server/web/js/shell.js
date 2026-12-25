@@ -64,6 +64,13 @@
       el('option', { value: b.id }, b.name + (b.status === 'ACTIVE' ? '' : ' · пауза'))));
     filter.value = FW.brand;
   };
+  // The same path as the select: the palette and chart rows narrow the screen to one brand.
+  FW.setBrand = id => {
+    const filter = by('brand-filter');
+    if (filter.value === (id || '')) return;
+    filter.value = id || '';
+    filter.dispatchEvent(new Event('change'));
+  };
   FW.inBrand = id => !FW.brand || id === FW.brand;
   // Publications carry an account, not a brand.
   FW.ofBrand = (publications = []) => {
@@ -84,6 +91,7 @@
       if (revision !== key) return;
       const top = by('main').scrollTop;
       host.replaceChildren(el('h1', { class: 'sr-only' }, TITLES[FW.mode]), FW.box('masthead', page.nav, FW.box('tools', page.tools || [])), page.body);
+      host.classList.toggle('entering', Boolean(start));
       if (!start) by('main').scrollTop = top;
     } catch (error) {
       if (revision === key) host.replaceChildren(FW.failure(error, () => renderPage(true)));

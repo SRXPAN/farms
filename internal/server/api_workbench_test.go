@@ -277,6 +277,11 @@ func TestWorkbenchStoryboard(t *testing.T) {
 		t.Fatal("rejected or missing files must not be offered as playable previews")
 	}
 	const inline = "/api/studio/script/scene"
+	same := map[string]any{"variant_id": id, "scene_idx": 0, "revision": editor.Edit.Revision,
+		"narration": " " + editor.Edit.Scenes[0].Narration + " ", "shot_id": editor.Edit.Scenes[0].ShotID}
+	if !strings.Contains(request("PUT", inline, same, 200), `"changed":false`) {
+		t.Fatal("an unchanged scene should not invalidate the current render")
+	}
 	change := map[string]any{"variant_id": id, "scene_idx": 0, "revision": editor.Edit.Revision,
 		"narration": "The city wakes up and you can feel it in every street of the map", "shot_id": shots[6].ID}
 	request("PUT", inline, change, 400)

@@ -1,0 +1,39 @@
+{
+  "$schema": "https://schema.tauri.app/config/2",
+  "productName": "Frankenstein",
+  "mainBinaryName": "Frankenstein",
+  "version": "0.1.0",
+  "identifier": "com.frankenstein.factory",
+  "build": {
+    "frontendDist": "../ui"
+  },
+  "app": {
+    "withGlobalTauri": true,
+    "windows": [],
+    "security": {
+      "csp": "default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src ipc: http://ipc.localhost"
+    }
+  },
+  "bundle": {
+    "active": true,
+    "targets": ["nsis"],
+    "publisher": "Frankenstein",
+    "category": "Productivity",
+    "shortDescription": "Frankenstein Content Factory",
+    "longDescription": "Локальна ферма вертикальних відео: Workbench у нативному вікні з роботою у фоні через системний трей.",
+    "icon": [
+      "icons/32x32.png",
+      "icons/128x128.png",
+      "icons/128x128@2x.png",
+      "icons/icon.ico"
+    ],
+    "windows": {
+      "webviewInstallMode": { "type": "downloadBootstrapper", "silent": true },
+      "nsis": {
+        "installMode": "currentUser",
+        "displayLanguageSelector": false,
+        "startMenuFolder": "Frankenstein"
+      }
+    }
+  }
+}

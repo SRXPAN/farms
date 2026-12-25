@@ -5,10 +5,10 @@
 .studio-frame > * { width: 100%; height: 100%; object-fit: contain; }
 .studio-copy { color: var(--ink); white-space: pre-wrap; overflow-wrap: anywhere; }
 .cues { display: grid; max-height: 224px; overflow: auto; list-style: none; }
-.cues li { display: grid; grid-template-columns: 40px minmax(0, 1fr); padding: 4px 8px; border-radius: 4px; cursor: pointer; }
+.cues li { display: grid; grid-template-columns: 40px minmax(0, 1fr); padding: 4px 8px; border-radius: 4px; cursor: pointer; transition: background-color var(--ease); }
 .cues li:hover { background: var(--soft); }
 .cues li.now { background: var(--accent-soft); color: var(--ink); }
-.cue-time { color: var(--muted); }
+.cue-time { color: var(--muted); font-variant-numeric: tabular-nums; }
 .story-scenes { display: grid; }
 .scene-card { display: grid; grid-template-columns: 176px minmax(0, 1fr); gap: 16px; padding: 16px 0; border-top: 1px solid var(--line); }
 .scene-preview { overflow: hidden; aspect-ratio: 16 / 9; border-radius: var(--radius); background: var(--hover); }
@@ -16,7 +16,7 @@
 [role="alert"]:empty { display: none; }
 .shot-picker-grid, .shot-gallery { display: grid; grid-template-columns: repeat(auto-fill, minmax(160px, 1fr)); gap: 16px; }
 .shot-choice { display: grid; gap: 4px; text-align: left; }
-.shot-choice > :first-child, .shot-thumb-btn { display: block; overflow: hidden; width: 100%; aspect-ratio: 16 / 9; border-radius: var(--radius); object-fit: cover; background: var(--hover); }
+.shot-choice > :first-child, .shot-thumb-btn { display: block; overflow: hidden; width: 100%; aspect-ratio: 16 / 9; border-radius: var(--radius); object-fit: cover; background: var(--hover); transition: outline-color var(--ease), opacity var(--ease); }
 .shot-thumb-btn > * { width: 100%; height: 100%; object-fit: cover; }
 .shot-choice:hover:not(:disabled) > :first-child, .shot-choice.active > :first-child { outline: 2px solid var(--accent); }
 .shot-choice:disabled { opacity: .4; }

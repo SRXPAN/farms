@@ -2,12 +2,12 @@
 .stats { display: flex; flex-wrap: wrap; gap: 16px 48px; }
 .stats.compact { gap: 16px 24px; }
 .stat { display: grid; align-content: start; }
-.stat strong { font-size: 24px; line-height: 32px; }
-.compact .stat strong { font-size: 14px; line-height: 20px; }
+.stat strong { font-size: 22px; line-height: 28px; letter-spacing: -.025em; font-variant-numeric: tabular-nums; }
+.compact .stat strong { font-size: 14px; line-height: 20px; letter-spacing: normal; }
 .table-scroll { overflow-x: auto; }
 table { width: 100%; border-collapse: collapse; white-space: nowrap; }
 th { color: var(--muted); font-size: 12px; font-weight: 500; text-align: right; }
-td { color: var(--ink); text-align: right; }
+td { color: var(--ink); text-align: right; font-variant-numeric: tabular-nums; }
 th, td { height: 40px; padding: 0 8px; border-bottom: 1px solid var(--line); }
 :is(th, td):first-child { padding-left: 0; text-align: left; }
 :is(th, td):last-child { padding-right: 0; }
@@ -18,17 +18,18 @@ td .btn { margin-left: auto; }
 .table-actions .btn { margin: 0; }
 .trend-svg { display: block; width: 100%; height: auto; overflow: visible; }
 .trend-grid { stroke: var(--line); }
-.trend-axis { fill: var(--muted); font-size: 11px; }
+.trend-axis { fill: var(--muted); font-size: 11px; font-variant-numeric: tabular-nums; }
 .trend-area { fill: var(--accent); opacity: .08; }
 .trend-line { fill: none; stroke: var(--accent); stroke-width: 2; }
-.trend-dot { fill: var(--surface); stroke: var(--accent); stroke-width: 2; pointer-events: none; }
+.trend-dot { fill: var(--surface); stroke: var(--accent); stroke-width: 2; pointer-events: none; transition: r var(--ease), fill var(--ease); }
 .trend-dot.active { fill: var(--accent); }
 .trend-hit { fill: transparent; cursor: pointer; }
 .trend-tip { pointer-events: none; }
 .trend-tip rect { fill: var(--ink); }
-.trend-tip text { fill: var(--canvas); font-size: 11px; }
+.trend-tip text { fill: var(--canvas); font-size: 11px; font-variant-numeric: tabular-nums; }
 .bar-list { display: grid; gap: 16px; }
 .bar-row { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 4px 16px; }
+.bar-row strong { font-variant-numeric: tabular-nums; }
 .bar-track { grid-column: 1 / -1; height: 4px; border-radius: 2px; background: var(--hover); }
 .bar-svg { display: block; width: 100%; height: 4px; }
 .bar-fill { fill: var(--accent); }

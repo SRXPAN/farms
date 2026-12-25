@@ -12,7 +12,8 @@
     const known = videos.filter(v => v.views != null), clicks = videos.filter(v => v.clicks_known);
     const other = FW.brand ? 0 : data.private + data.unlisted + data.drafts + data.unknown;
     return FW.kpis(FW.kpi('Публікації', num(videos.length), { glyph: 'send', note: other > 0 && 'Не публічні: ' + num(other) }),
-      FW.kpi('Перегляди', known.length ? num(FW.sum(known, 'views')) : '—', { glyph: 'play', tone: 'indigo', note: known.length < videos.length && `Виміряно ${known.length} / ${videos.length}` }),
+      FW.kpi('Перегляди', known.length ? num(FW.sum(known, 'views')) : '—', { glyph: 'play', tone: 'indigo', note: known.length < videos.length && `Виміряно ${known.length} / ${videos.length}`,
+        spark: known.length > 0 && (data.days || []).map(d => Number(d.views) || 0) }),
       FW.kpi('Середнє', known.length ? num(Math.round(FW.sum(known, 'views') / known.length)) : '—', { glyph: 'chart', tone: 'violet' }),
       FW.kpi('Кліки', clicks.length ? num(FW.sum(clicks, 'clicks')) : '—', { glyph: 'chain', tone: 'gold' }));
   }
@@ -44,13 +45,25 @@
     FW.fields(FW.field('Перегляди', optional('views')), clicks && FW.field('Кліки', clicks),
       FW.field('Утримання, %', optional('retention', 1000, { step: '0.01' })), FW.field('Підписники, ±', optional('subs', 1e10, { min: -1e10 }))));
   }
+  // Views carry a bar of their share of the best video, the number headers sort the table.
   function videosTable(videos) {
     if (!videos.length) return FW.panel({ title: 'Відео', glyph: 'videos' }, FW.empty('Публічних відео ще немає'));
     const posts = new Map((D.publications || []).map(p => [p.id, p.variant_id]));
-    return FW.panel({ title: 'Відео', glyph: 'videos', note: '14 днів' }, FW.table(['Відео', 'Перегляди', 'Лайки', 'Коментарі', 'Утримання', 'Кліки', ''], videos.map(v => [
-      box('table-name', FW.icon(v.platform, 16), el('button', { type: 'button', class: 'line-open ellipsis', onclick: () => FW.studio(posts.get(v.id), v.id) }, v.angle || v.topic || v.brand), el('small', {}, v.handle)),
-      num(v.views), num(v.likes), num(v.comments), v.retention_bp == null ? '—' : num(v.retention_bp / 100) + '%', v.clicks_known ? num(v.clicks) : '—',
-      FW.ib('Додати вимір', 'edit', () => observation(v), 'small')])));
+    const peak = Math.max(1, ...videos.map(v => Number(v.views) || 0));
+    const views = v => {
+      const bar = el('i');
+      bar.style.setProperty('--w', ((Number(v.views) || 0) / peak).toFixed(3));
+      return box('cell-bar', el('span', {}, num(v.views)), v.views != null && bar);
+    };
+    const value = key => v => v[key] ?? null;
+    return FW.panel({ title: 'Відео', glyph: 'videos', note: '14 днів' }, FW.sortTable('analytics-videos', [
+      { label: 'Відео', cell: v => box('table-name', FW.icon(v.platform, 16), el('button', { type: 'button', class: 'line-open ellipsis', onclick: () => FW.studio(posts.get(v.id), v.id) }, v.angle || v.topic || v.brand), el('small', {}, v.handle)) },
+      { label: 'Перегляди', cell: views, value: value('views') },
+      { label: 'Лайки', cell: v => num(v.likes), value: value('likes') },
+      { label: 'Коментарі', cell: v => num(v.comments), value: value('comments') },
+      { label: 'Утримання', cell: v => v.retention_bp == null ? '—' : num(v.retention_bp / 100) + '%', value: value('retention_bp') },
+      { label: 'Кліки', cell: v => v.clicks_known ? num(v.clicks) : '—', value: v => v.clicks_known ? v.clicks : null },
+      { label: '', cell: v => FW.ib('Додати вимір', 'edit', () => observation(v), 'small') }], videos, 1));
   }
 
   // One card per channel: the 24-hour threshold, the baseline and the series of drops behind the decision.
@@ -90,6 +103,6 @@
     const measured = data.videos.some(v => v.views != null);
     return { nav, tools, body: box('pg-stack', ...[totals(data),
       measured && box('pg-pair', FW.panel({ title: '14 днів', glyph: 'chart', note: FW.brand && 'уся ферма' }, FW.trend(data.days)), FW.compare(data.videos)),
-      videosTable([...data.videos].sort((a, b) => (b.views ?? -1) - (a.views ?? -1))), angles(data)].filter(Boolean)) };
+      videosTable(data.videos), angles(data)].filter(Boolean)) };
   };
 })();

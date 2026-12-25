@@ -9,9 +9,9 @@
 .sd-tag { display: inline-flex; align-items: center; gap: 4px; max-width: 100%; height: 24px; padding: 0 8px; overflow: hidden; border: 1px solid var(--line); border-radius: 12px; background: var(--surface); color: var(--body); font-size: 12px; white-space: nowrap; text-overflow: ellipsis; }
 .sd-tag .icon { flex: none; color: var(--muted); }
 .sd-chips { display: grid; gap: 8px; }
-.sd-chip { display: grid; grid-template-columns: 16px minmax(0, 1fr) minmax(0, auto); align-items: center; gap: 8px; min-height: var(--control); padding: 6px 12px; border: 1px solid var(--line); border-radius: var(--radius); background: var(--surface); color: var(--ink); text-align: left; transition: border-color var(--ease); }
+.sd-chip { display: grid; grid-template-columns: 16px minmax(0, 1fr) minmax(0, auto); align-items: center; gap: 8px; min-height: var(--control); padding: 6px 12px; border: 1px solid var(--line); border-radius: var(--radius); background: var(--surface); color: var(--ink); text-align: left; transition: border-color var(--ease), background-color var(--ease); }
 .sd-chip :is(strong,small), .sd-bio-link, .sd-bio-link em, .sd-strip-row > small, .sd-head-text > * { white-space: normal; overflow-wrap: anywhere; }
-.sd-chip:hover { border-color: var(--muted); }
+.sd-chip:hover { border-color: var(--muted); background: var(--soft); }
 .sd-chip:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
 .sd-chip small { color: var(--muted); }
 
@@ -25,7 +25,7 @@
 .sd-week { display: grid; grid-template-columns: 28px repeat(24, minmax(0, 1fr)); gap: 2px; max-width: 412px; user-select: none; touch-action: none; }
 .sd-hour { grid-column: span 6; color: var(--muted); font-size: 11px; line-height: 16px; }
 .sd-day { align-self: center; color: var(--muted); font-size: 11px; line-height: 12px; }
-.sd-cell { min-width: 0; aspect-ratio: 1; border: 1px solid var(--line); border-radius: 2px; background: var(--soft); transition: background var(--ease); }
+.sd-cell { min-width: 0; aspect-ratio: 1; border: 1px solid var(--line); border-radius: 2px; background: var(--soft); transition: background-color var(--ease), border-color var(--ease); }
 .sd-cell[aria-pressed="true"] { border-color: var(--accent); background: var(--accent); }
 .sd-cell:hover { outline: 1px solid var(--muted); outline-offset: 0; }
 .sd-cell:focus-visible { position: relative; z-index: 1; outline: 2px solid var(--focus); outline-offset: 1px; }
@@ -73,12 +73,12 @@
 
 /* phone silhouette with battery and temperature bars */
 .sd-phone-row { display: flex; align-items: stretch; gap: clamp(12px, 1.4vw, 24px); min-width: 0; }
-.sd-phone { position: relative; flex: none; height: 360px; max-height: 380px; aspect-ratio: 9 / 19.5; padding: 6px; border-radius: 28px; background: var(--stroke); }
+.sd-phone { position: relative; flex: none; height: 360px; max-height: 380px; aspect-ratio: 9 / 19.5; padding: 6px; border-radius: 28px; background: var(--stroke); box-shadow: inset 0 1px var(--edge), 0 4px 14px color-mix(in srgb, var(--shade) 20%, transparent); }
 .sd-screen { width: 100%; height: 100%; overflow: hidden; border-radius: 22px; background: var(--canvas); }
 .sd-screen img { display: block; width: 100%; height: 100%; object-fit: cover; }
 .sd-screen-empty { display: grid; place-content: center; justify-items: center; gap: 8px; height: 100%; color: var(--muted); font-size: 12px; }
 .sd-notch { position: absolute; top: 12px; left: 50%; width: 40px; height: 10px; margin-left: -20px; border-radius: 5px; background: var(--stroke); }
-.sd-gauge { display: grid; grid-template-rows: auto minmax(0, 1fr) auto; justify-items: start; gap: 8px; width: 64px; }
+.sd-gauge { display: grid; grid-template-rows: auto minmax(0, 1fr) auto; justify-items: start; gap: 8px; width: 64px; font-variant-numeric: tabular-nums; }
 .sd-gauge > b { font-size: 16px; line-height: 24px; white-space: nowrap; }
 .sd-gauge > small { color: var(--muted); font-size: 11px; white-space: nowrap; }
 .sd-gauge-track { position: relative; width: 24px; border: 1px solid var(--line); border-radius: 4px; background: var(--soft); }

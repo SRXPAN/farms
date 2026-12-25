@@ -13,16 +13,17 @@
   border-radius: var(--card);
   background: var(--surface);
   cursor: pointer;
+  transition: border-color var(--ease), box-shadow var(--ease), background-color var(--ease);
 }
 .node.stage { width: 152px; }
 .node:hover { border-color: var(--muted); z-index: 1; }
 .node:focus-within { z-index: 1; }
 .node:focus-visible { outline-offset: 2px; }
-.node.working { border-color: var(--flow); }
+.node.working { border-color: var(--flow); box-shadow: 0 0 0 1px color-mix(in srgb, var(--flow) 25%, transparent); }
 .node.working progress { --tone: var(--flow); }
 .node.working progress:indeterminate { background: linear-gradient(90deg, var(--hover) 30%, var(--flow) 50%, var(--hover) 70%) 0 0 / 200% 100%; }
 .node.failed { border-color: var(--wire-bad); }
-.node.selected { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent); z-index: 2; }
+.node.selected { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent), 0 6px 16px color-mix(in srgb, var(--accent) 16%, transparent); z-index: 2; }
 .node.dragging { z-index: 3; box-shadow: var(--popup); cursor: grabbing; }
 .node-icon { display: grid; place-items: center; flex: none; width: 32px; height: 32px; border-radius: var(--radius); background: var(--soft); color: var(--body); }
 .node-text { display: grid; flex: 1; min-width: 0; }
@@ -45,14 +46,15 @@
 .track-mark.done { background: var(--flow); color: var(--surface); }
 .track-mark.at { border: 2px solid var(--flow); background: var(--surface); animation: pulse 1.4s ease-in-out infinite alternate; }
 .phone-glyph { flex: none; margin: 0 4px; color: var(--muted); }
-.phone-charge { fill: #2FA876; }
-.phone-glyph.warn .phone-charge { fill: #DE9B2E; }
-.phone-glyph.bad .phone-charge { fill: #D64545; }
+.phone-charge { fill: var(--green); }
+.phone-glyph.warn .phone-charge { fill: var(--amber); }
+.phone-glyph.bad .phone-charge { fill: var(--red); }
 /* The 12px port sits on the card border, its centre is exactly on the edge. */
-.port { position: absolute; width: 12px; height: 12px; border: 2px solid var(--wire); border-radius: 50%; background: var(--surface); }
+.port { position: absolute; width: 12px; height: 12px; border: 2px solid var(--wire); border-radius: 50%; background: var(--surface); transition: border-color var(--ease), background-color var(--ease); }
 .port.in, .port.out { top: calc(50% - 6px); }
 .port.in { left: -7px; }
 .port.out { right: -7px; }
 .port.down { left: calc(50% - 6px); bottom: -7px; }
+.selected .port { border-color: var(--accent); }
 .working .port { border-color: var(--flow); }
 .failed .port.in { border-color: var(--wire-bad); }

@@ -5,11 +5,6 @@
   const { el, box, icon } = FW;
   const K = FW.studioKit;
   const M = () => FW.studioMedia;
-  const EYE = 'M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12Zm10 3a3 3 0 1 0 0-6 3 3 0 0 0 0 6Z';
-  const EYE_OFF = EYE + 'M4 4l16 16';
-  const NOTE = 'M9 18V5l11-2v13M9 18a3 3 0 1 1-6 0 3 3 0 0 1 6 0Zm11-2a3 3 0 1 1-6 0 3 3 0 0 1 6 0Z';
-  const SOCIAL = ['M12 20s-7-4.4-7-10a4 4 0 0 1 7-2.6A4 4 0 0 1 19 10c0 5.6-7 10-7 10Z', 'M4 5h16v11H9l-5 4Z',
-    'M14 5l7 7-7 7v-4c-5 0-8 1.5-10 5 0-6 3-10 10-11Z'];
 
   const voiceMs = m => Math.round((m.tts_seconds || 0) * 1000) || (m.voice && m.voice !== 'source' ? m.expected_ms : 0) || 0;
   const lengthMs = ({ manifest: m = {}, duration_sec: seconds }) => m.rendered_ms || Math.round(seconds * 1000)
@@ -178,7 +173,7 @@
       [icon('film', 16), 'Відео', video, ['preview_video'], d.preview_video !== false, 'на моніторі'],
       [icon('image', 16), 'Графіка', memes, ['memes', 'overlays'], extras, 'для наступного монтажу'],
       [icon('mic', 16), mix ? 'Звук' : 'Голос', voice, ['preview_voice'], d.preview_voice !== false, 'звук монітора'],
-      [M().glyph(NOTE, 16), 'Музика', music, ['music'], d.music, 'для наступного монтажу']
+      [icon('music', 16), 'Музика', music, ['music'], d.music, 'для наступного монтажу']
     ];
     const ruler = el('div', { class: 'sm-ruler', onclick: seek }, total > 0 && M().ruler(total, true));
     return box('sm-tl', box('sm-gutter', K.note('Останній монтаж')), ruler, rows.map(([glyph, label, body, keys, on, scope]) => {
@@ -186,7 +181,7 @@
       const title = label + ' · ' + (on ? 'вимкнути ' : 'увімкнути ') + scope;
       const eye = el('button', { type: 'button', class: 'btn ghost icon-only small sm-eye', 'aria-pressed': String(Boolean(on)),
         title, 'aria-label': title, 'data-track': keys[0],
-        onclick: () => apply(ctx, Object.fromEntries(keys.map(k => [k, !on]))) }, M().glyph(on ? EYE : EYE_OFF, 16));
+        onclick: () => apply(ctx, Object.fromEntries(keys.map(k => [k, !on]))) }, icon(on ? 'eye' : 'eyeOff', 16));
       return [box('sm-gutter' + (on ? '' : ' off'), glyph, el('span', { class: 'ellipsis', title: label }, label), eye), body];
     }));
   }
@@ -194,7 +189,7 @@
   function phone(ctx, last) {
     const frame = box('sm-phone');
     const safe = box('sm-safe', ['top', 'bottom', 'right'].map(z => el('i', { class: 'sm-zone ' + z })),
-      box('sm-social', SOCIAL.map(d => M().glyph(d, 22))), box('sm-caption', el('i'), el('i')));
+      box('sm-social', ['heart', 'comment', 'share'].map(name => icon(name, 22))), box('sm-caption', el('i'), el('i')));
     const video = el('video', { playsinline: true, poster: last.cover || ctx.data.first_frame || null, 'aria-label': 'Останній монтаж' });
     const label = K.note('Монітор');
     const button = FW.ib('Відтворити', 'play', toggle, 'small');

@@ -15,7 +15,7 @@ type DueAutoPublication struct {
 	Account PublisherAccount
 }
 
-// ListDueAutoPublications fetches only SCHEDULED (or explicit EXPORTED/PUBLISHING for pubID)
+// ListDueAutoPublications fetches SCHEDULED, Meta polls and explicit non-Meta EXPORTED
 // publications routed to camoufox, adb_android, or official_api (Meta) with joined account data.
 func (s *Store) ListDueAutoPublications(ctx context.Context, accountID, pubID string) ([]DueAutoPublication, error) {
 	q := `
@@ -46,7 +46,7 @@ WHERE (adb.device_id IS NOT NULL OR a.publish_mode = 'camoufox' OR (a.execution_
   AND (
     p.status = 'SCHEDULED'
     OR (a.execution_mode = 'official_api' AND p.status = 'PUBLISHING')
-    OR (?2 != '' AND p.id = ?2 AND p.status = 'EXPORTED')
+    OR (?2 != '' AND p.id = ?2 AND p.status = 'EXPORTED' AND a.execution_mode != 'official_api')
   )
   AND (p.status='PUBLISHING' OR ` + geoQueued + `)
   AND (?1 = '' OR p.account_id = ?1)

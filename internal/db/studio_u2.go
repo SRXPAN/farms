@@ -79,6 +79,13 @@ func (s *Store) PinTopicShot(ctx context.Context, shotID string, pinned bool) er
 			return err
 		}
 		if pinned {
+			var usable bool
+			if err := conn.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM editorial_pool WHERE id=? AND uses<3)`, shotID).Scan(&usable); err != nil {
+				return err
+			}
+			if !usable {
+				return errors.New("оберіть чистий шот із вільним лімітом")
+			}
 			if _, err := conn.ExecContext(ctx, `UPDATE topic_shots SET pin_hook=0 WHERE topic_id=?`, topicID); err != nil {
 				return err
 			}
@@ -112,10 +119,10 @@ func (s *Store) InsertUploadedTopicShot(ctx context.Context, sh TopicShot, now t
 			return err
 		}
 		_, err := conn.ExecContext(ctx, `INSERT INTO topic_shots(id, topic_id, source_url, source_title, file_path, thumb_path,
- duration_ms, visual_tags, is_clean, manual, usage_count, dhash, phash, pin_hook, created_at)
- VALUES(?,?,?,?,?,?,?,?,1,1,0,?,?,0,?)`,
+ duration_ms, visual_tags, is_clean, manual, usage_count, dhash, phash, pin_hook, created_at, text_hint_json)
+ VALUES(?,?,?,?,?,?,?,?,1,1,0,?,?,0,?,?)`,
 			sh.ID, sh.TopicID, sh.SourceURL, sh.SourceTitle, sh.FilePath, sh.ThumbPath,
-			sh.DurationMs, string(tagsRaw), sh.DHash, sh.PHash, ts)
+			sh.DurationMs, string(tagsRaw), sh.DHash, sh.PHash, ts, sh.TextHint.encoded())
 		return err
 	})
 	return sh, err

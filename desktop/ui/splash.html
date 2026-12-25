@@ -1,0 +1,62 @@
+<!DOCTYPE html>
+<html lang="uk">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="dark">
+  <title>Frankenstein Content Factory</title>
+  <link rel="stylesheet" href="splash.css">
+  <script src="splash.js" defer></script>
+</head>
+<body>
+  <main class="splash" id="splash" data-phase="starting" aria-busy="true">
+    <svg class="mark" viewBox="0 0 48 48" width="48" height="48" aria-hidden="true" focusable="false">
+      <rect class="mark-box" x="1" y="1" width="46" height="46" rx="11"/>
+      <path class="mark-f" d="M17 35V13h15M17 24h10"/>
+      <path class="mark-stitch" d="M13 18h8M13 30h8M27 9.5v7M23.5 20.5v7"/>
+    </svg>
+    <h1 class="title">Frankenstein Content Factory</h1>
+
+    <div class="progress-track" aria-hidden="true"><span class="progress-bar"></span></div>
+
+    <ol class="steps" aria-label="Етапи запуску">
+      <li class="step is-active" aria-current="step">
+        <span class="step-icon" aria-hidden="true">
+          <svg viewBox="0 0 16 16" focusable="false"><path class="i-check" d="M4 8.5l2.5 2.5L12 5.5"/><path class="i-cross" d="M5.5 5.5l5 5M10.5 5.5l-5 5"/></svg>
+        </span>
+        <span class="step-label">Запуск ядра</span>
+        <span class="sr-only step-state">триває</span>
+      </li>
+      <li class="step is-pending">
+        <span class="step-icon" aria-hidden="true">
+          <svg viewBox="0 0 16 16" focusable="false"><path class="i-check" d="M4 8.5l2.5 2.5L12 5.5"/><path class="i-cross" d="M5.5 5.5l5 5M10.5 5.5l-5 5"/></svg>
+        </span>
+        <span class="step-label">Перевірка бази даних</span>
+        <span class="sr-only step-state">очікує</span>
+      </li>
+      <li class="step is-pending">
+        <span class="step-icon" aria-hidden="true">
+          <svg viewBox="0 0 16 16" focusable="false"><path class="i-check" d="M4 8.5l2.5 2.5L12 5.5"/><path class="i-cross" d="M5.5 5.5l5 5M10.5 5.5l-5 5"/></svg>
+        </span>
+        <span class="step-label">Готово</span>
+        <span class="sr-only step-state">очікує</span>
+      </li>
+    </ol>
+
+    <p class="message" id="message" role="status" aria-live="polite">Запускаю ядро…</p>
+
+    <section class="error-card" id="error" aria-labelledby="error-title" hidden>
+      <div class="error-head">
+        <h2 class="error-title" id="error-title">Ядро не запустилося</h2>
+        <span class="attempt" id="attempt" hidden></span>
+      </div>
+      <p class="error-message" id="error-message"></p>
+      <pre class="log" id="log" tabindex="0" aria-label="Останні рядки журналу" hidden></pre>
+      <div class="actions">
+        <button type="button" class="btn secondary" id="logs" disabled>Відкрити логи</button>
+        <button type="button" class="btn primary" id="retry" disabled>Повторити запуск</button>
+      </div>
+    </section>
+  </main>
+</body>
+</html>

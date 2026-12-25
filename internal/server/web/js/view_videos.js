@@ -16,7 +16,7 @@
   function card(v, posts = []) {
     const title = FW.videoName(v);
     const failed = v.qc_status === 'FAILED';
-    return el('button', { type: 'button', class: 'video-card', 'data-video': v.id, onclick: () => FW.studio(v.id, posts[0]?.id || v.publication_id) },
+    return el('button', { type: 'button', class: 'video-card', 'data-video': v.id, onclick: e => FW.gallery.press(e, v) || FW.studio(v.id, posts[0]?.id || v.publication_id) },
       box('thumb', FW.preview(v, title), v.duration_sec > 0 && el('span', { class: 'thumb-duration' }, FW.duration(v.duration_sec))),
       FW.stageBar(v, posts),
       el('strong', { class: 'ellipsis', title }, title),
@@ -54,13 +54,17 @@
     const matches = v => (!filter.group || groupOf.get(v.id) === filter.group) &&
       (!filter.q || [FW.videoName(v), v.brand_name, v.script_json].join(' ').toLowerCase().includes(filter.q));
     const draw = () => {
+      FW.gallery.stop();
       const items = list.filter(matches);
-      grid.replaceChildren(...items.map(v => card(v, deliveries.get(v.id))));
+      grid.replaceChildren(...items.map(v => FW.videoTile(card(v, deliveries.get(v.id)), v, deliveries.get(v.id))));
       if (!items.length) grid.replaceChildren(FW.empty(list.length ? 'Нічого не знайдено' : 'Відео ще немає'));
+      FW.gallery.mount(grid, items);
     };
     const search = FW.search('Пошук', value => { filter.q = value.trim().toLowerCase(); draw(); }, filter.q);
     const groups = FW.segments(counts, filter.group, key => { filter.group = key; draw(); }, 'Стан відео');
+    const bar = FW.gallery.bar();
+    const choose = FW.gallery.switch(list.filter(FW.gallery.selectable).length);
     draw();
-    return { nav, tools: [search, btn('Запланувати готові', FW.exportAll, 'calendar')], body: box('pg-stack', groups, grid) };
+    return { nav, tools: [search, choose, btn('Запланувати готові', FW.exportAll, 'calendar')], body: box('pg-stack', groups, grid, bar) };
   };
 })();

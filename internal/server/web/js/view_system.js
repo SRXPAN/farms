@@ -5,7 +5,7 @@
   const NAMES = { ffmpeg: 'FFmpeg', ffprobe: 'FFprobe', exiftool: 'ExifTool', git: 'Git', node: 'Node.js', fonts: 'Шрифти', camoufox: 'Camoufox', config: 'Конфігурація',
     gpu: 'Відеокарта', ctranslate2: 'Розпізнавання мови', llm: 'Основна модель', 'llm:local': 'Локальна модель', adb: 'ADB', disk: 'Диск', telegram: 'Telegram', autopilot: 'Автопілот',
     'telegram:digest': 'Щоденний звіт', tracker: 'Трекер', 'meta:instagram': 'Instagram API', 'meta:threads': 'Threads API', 'stocks:pexels': 'Pexels', 'stocks:pixabay': 'Pixabay',
-    'backup:sync': 'Зовнішній бекап', 'tts:kokoro': 'Kokoro · US', 'yt-dlp:js': 'yt-dlp · JavaScript', 'bgutil:pot': 'PO-token (bgutil)', singbox: 'sing-box' };
+    'backup:sync': 'Зовнішній бекап', 'tts:kokoro': 'Kokoro · US', ppocr: 'Написи · PP-OCR', 'yt-dlp:js': 'yt-dlp · JavaScript', 'bgutil:pot': 'PO-token (bgutil)', singbox: 'sing-box' };
   const GROUPS = ['Медіа', 'Моделі та джерела', 'Публікація', 'Сховище', 'Система'];
   const CORE = [
     ['collect', 'Збір', 'download'], ['produce', 'Виробництво', 'film'],
@@ -114,7 +114,7 @@
     return name.startsWith('config[') ? 'Конфігурація' : name;
   }
   function categoryOf(name) {
-    if (/^(ffmpeg|ffprobe|exiftool|yt-dlp|bgutil:|fonts|gpu|ctranslate2|tts:)/.test(name)) return GROUPS[0];
+    if (/^(ffmpeg|ffprobe|exiftool|yt-dlp|ppocr|bgutil:|fonts|gpu|ctranslate2|tts:)/.test(name)) return GROUPS[0];
     if (/^(llm|stocks:)/.test(name)) return GROUPS[1];
     if (/^(camoufox|adb|scrcpy|singbox|meta:|tracker|telegram)/.test(name)) return GROUPS[2];
     return /^(disk|backup:|dir:)/.test(name) ? GROUPS[3] : GROUPS[4];

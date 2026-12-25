@@ -2,13 +2,16 @@ package server
 
 import (
 	"context"
+	"database/sql"
+	"errors"
 	"fmt"
 	"net/http"
 	"os"
 	"path/filepath"
-	"strings"
+
 	"time"
 
+	"farms/internal/db"
 	"farms/internal/models"
 	"farms/internal/pipeline"
 )
@@ -185,21 +188,29 @@ func (s *Server) handleShotMark(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]bool{"clean": body.Clean})
 }
 
-// handleShotDelete removes a shot and its files (only inside the project data directory).
+// Acquire the same process lock as Scout/render, including the post-commit prune.
 func (s *Server) handleShotDelete(w http.ResponseWriter, r *http.Request) {
-	sh, err := s.opts.Store.DeleteTopicShot(r.Context(), r.PathValue("id"))
+	lock, err := db.AcquireDaemonLock(db.StageLockPath(s.opts.LockPath, db.StageProduce))
 	if err != nil {
-		writeErr(w, http.StatusNotFound, err)
+		writeErr(w, http.StatusConflict, errors.New("триває виробництво, повторіть після завершення"))
 		return
 	}
-	files := []string{sh.FilePath, sh.ThumbPath}
-	if stem, ok := strings.CutSuffix(sh.ThumbPath, ".jpg"); ok {
-		files = append(files, stem+".first.jpg", stem+".last.jpg")
+	defer lock.Release()
+	sh, err := s.opts.Store.DeleteTopicShot(r.Context(), r.PathValue("id"))
+	if errors.Is(err, sql.ErrNoRows) {
+		writeErr(w, http.StatusNotFound, errors.New("шот не знайдено"))
+		return
 	}
-	for _, p := range files {
-		if full, pErr := s.safeProjectPath(p); pErr == nil {
-			_ = os.Remove(full)
-		}
+	if errors.Is(err, db.ErrShotInUse) {
+		writeErr(w, http.StatusConflict, err)
+		return
+	}
+	if err != nil {
+		writeErr(w, http.StatusInternalServerError, err)
+		return
+	}
+	if err := pipeline.PruneShotFiles(context.WithoutCancel(r.Context()), s.opts.Store, s.opts.Root, []db.TopicShot{sh}); err != nil {
+		s.feed.add("warn", "Шот прибрано, частину файлів залишено на диску")
 	}
 	writeJSON(w, http.StatusOK, map[string]string{"deleted": sh.ID})
 }

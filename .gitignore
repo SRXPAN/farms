@@ -53,3 +53,11 @@ graphify-out/
 .serena/.gitignore
 .serena/project.local.yml
 repomix-output.*
+/.agents/
+/skills-lock.json
+
+# Desktop shell (Tauri) build output and staged resources
+/desktop/src-tauri/target/
+/desktop/src-tauri/gen/
+/desktop/src-tauri/resources/
+/dist/

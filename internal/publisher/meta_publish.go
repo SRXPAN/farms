@@ -41,6 +41,17 @@ func (s Service) metaVideoURL(p db.PublicationDetail) (string, error) {
 	return base + "/" + p.ID + "/video.mp4", nil
 }
 
+// A private override also blocks a pending Meta poll, which can publish on this tick.
+func metaPublic(override, slot, account string) bool {
+	if slot != "" && slot != "public" {
+		return false
+	}
+	if override != "" {
+		return override == "public"
+	}
+	return account == "public"
+}
+
 // publishMeta drives the non-blocking 3-step Meta Graph API cycle (Create -> Status -> Publish)
 // across scheduler ticks without blocking other channels while Meta transcodes the container.
 func (s Service) publishMeta(ctx context.Context, a db.PublisherAccount, p db.PublicationDetail) (string, error) {
@@ -80,18 +91,17 @@ func (s Service) publishMeta(ctx context.Context, a db.PublisherAccount, p db.Pu
 
 	status, err := client.Status(ctx, mc.ContainerID)
 	if err != nil {
-		_ = s.Store.SaveMetaContainer(context.WithoutCancel(ctx), p.ID, mc.ContainerID, "IN_PROGRESS", now.Add(3*time.Minute), now)
-		return "", fmt.Errorf("Meta Status: %w", err)
+		saveErr := s.Store.SaveMetaContainer(context.WithoutCancel(ctx), p.ID, mc.ContainerID, "IN_PROGRESS", now.Add(3*time.Minute), now)
+		return "", errors.Join(fmt.Errorf("Meta Status: %w", err), saveErr)
 	}
 	switch status {
 	case "IN_PROGRESS":
-		_ = s.Store.SaveMetaContainer(context.WithoutCancel(ctx), p.ID, mc.ContainerID, "IN_PROGRESS", now.Add(2*time.Minute), now)
-		return "IN_PROGRESS", nil
+		return "IN_PROGRESS", s.Store.SaveMetaContainer(context.WithoutCancel(ctx), p.ID, mc.ContainerID, "IN_PROGRESS", now.Add(2*time.Minute), now)
 	case "ERROR", "EXPIRED":
 		reason := "Meta контейнер завершився зі статусом " + status
-		_ = s.Store.FinishMetaPublication(context.WithoutCancel(ctx), p.ID, "", status, "ACTION_REQUIRED", reason, now)
+		saveErr := s.Store.FinishMetaPublication(context.WithoutCancel(ctx), p.ID, "", status, "ACTION_REQUIRED", reason, now)
 		s.notify(ctx, "publisher:"+a.ID, "ACTION_REQUIRED · Meta "+status+" · "+a.ID+" · "+p.ID)
-		return "", errors.New(reason)
+		return "", errors.Join(errors.New(reason), saveErr)
 	case "PUBLISHED":
 		if err := s.Store.FinishMetaPublication(context.WithoutCancel(ctx), p.ID, mc.ContainerID, "PUBLISHED", "PUBLISHED", "", now); err != nil {
 			return "", err
@@ -104,9 +114,9 @@ func (s Service) publishMeta(ctx context.Context, a db.PublisherAccount, p db.Pu
 		}
 		mediaID, err := client.Publish(ctx, mc.ContainerID)
 		if err != nil {
-			_ = s.Store.FinishMetaPublication(context.WithoutCancel(ctx), p.ID, "", "ERROR", "ACTION_REQUIRED", "Meta Publish: "+err.Error(), now)
+			saveErr := s.Store.FinishMetaPublication(context.WithoutCancel(ctx), p.ID, "", "ERROR", "ACTION_REQUIRED", "Meta Publish: "+err.Error(), now)
 			s.notify(ctx, "publisher:"+a.ID, "ACTION_REQUIRED · Meta Publish · "+a.ID+" · "+p.ID)
-			return "", fmt.Errorf("Meta Publish: %w", err)
+			return "", errors.Join(fmt.Errorf("Meta Publish: %w", err), saveErr)
 		}
 		if err := s.Store.FinishMetaPublication(context.WithoutCancel(ctx), p.ID, mediaID, "PUBLISHED", "PUBLISHED", "", now); err != nil {
 			return "", err

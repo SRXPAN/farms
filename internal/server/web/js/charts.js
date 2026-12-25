@@ -123,7 +123,12 @@
         const bar = svg('svg', { viewBox: '0 0 300 8', preserveAspectRatio: 'none', class: 'bar-svg', 'aria-hidden': 'true' },
           svg('rect', { x: 0, y: 0, width: ((300 * value) / peak).toFixed(2), height: 8, rx: 4, class: 'bar-fill' })
         );
-        return el('div', { class: 'bar-row', title: label + ' · ' + num(value) + ' переглядів', tabindex: 0 },
+        // A brand row narrows every page to that brand, as the filter in the toolbar does.
+        const narrow = !byTopic && !FW.brand && key;
+        return el('div', { class: 'bar-row', title: label + ' · ' + num(value) + ' переглядів' + (narrow ? ' · показати лише цей бренд' : ''), tabindex: 0,
+          role: narrow ? 'button' : null, 'data-brand': narrow || null,
+          onclick: narrow ? () => FW.setBrand(key) : null,
+          onkeydown: narrow ? e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); FW.setBrand(key); } } : null },
           el('span', { class: 'ellipsis', title: label }, label),
           el('strong', {}, num(value)),
           box('bar-track', bar)

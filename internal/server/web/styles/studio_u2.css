@@ -4,25 +4,39 @@
 .u2-url-row input { flex: 1; min-width: 0; }
 .u2-feed-previews { display: grid; gap: 2px; padding-left: 32px; margin-top: 2px; font-size: 12px; color: var(--muted); list-style: none; }
 .u2-feed-previews li { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.u2-int-card { display: grid; gap: 6px; padding: 8px 10px; border: 1px solid var(--line); border-radius: var(--card); background: var(--surface); }
-.u2-int-card.off { opacity: .72; }
-.u2-int-env { font: 11px/15px Consolas, monospace; color: var(--indigo); }
+.u2-int-card { display: grid; gap: 6px; padding: 8px 10px; border: 0; border-bottom: 1px solid var(--line); border-radius: var(--radius); background: color-mix(in srgb, var(--soft) 55%, var(--surface)); transition: opacity var(--ease); }
+.u2-int-card.off { opacity: .65; }
+.u2-int-env { font: 11px/15px Consolas, monospace; color: var(--accent-ink); }
 
 /* Scout: compact horizontal counter strip, rich wall, drag-and-drop upload */
-.u2-strip { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 12px; padding: 8px 12px; border: 1px solid var(--line); border-radius: var(--card); background: var(--soft); font-size: 12px; color: var(--body); }
+.u2-strip { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 12px; padding: 6px 10px; border: 0; border-bottom: 1px solid var(--line); border-radius: var(--radius); background: color-mix(in srgb, var(--soft) 70%, transparent); font-size: 12px; font-variant-numeric: tabular-nums; color: var(--body); }
 .u2-strip b { font-weight: 600; color: var(--ink); }
 .u2-strip .ok b { color: var(--green); }
 .u2-strip .warn b { color: var(--amber); }
 .u2-strip .bad b { color: var(--red); }
 .u2-wall { display: grid; grid-template-columns: repeat(auto-fill, minmax(172px, 1fr)); gap: 10px; }
-.u2-shot-wrap { display: grid; gap: 4px; padding: 4px; border: 1px solid var(--line); border-radius: var(--card); background: var(--surface); }
-.u2-shot-wrap.pinned { border-color: var(--teal); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--teal) 35%, transparent); }
+.u2-shot-wrap { display: grid; gap: 6px; padding: 5px; border: 1px solid transparent; border-radius: var(--card); background: color-mix(in srgb, var(--soft) 52%, var(--surface)); transition: border-color var(--ease), background-color var(--ease); }
+.u2-shot-wrap:is(:hover, :focus-within) { border-color: var(--stroke); background: var(--surface); }
+.u2-shot-wrap[hidden] { display: none; }
+.st-inspection { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; font-size: 12px; }
+.st-inspection strong { margin-right: auto; font-size: 11px; color: var(--muted); }
+.st-inspection [aria-pressed=true] { color: var(--accent-ink); background: var(--accent-soft); }
+.st-text-tag { position: absolute; top: 4px; right: 4px; display: flex; align-items: center; gap: 4px; padding: 0 5px;
+  pointer-events: none; border-radius: 4px; background: rgb(25 32 41 / 88%); color: #e4edf5; font-size: 10px; font-weight: 600; line-height: 16px; }
+.st-text-tag.flagged { color: #ffdb8f; }
+.st-text-tag small { font-size: 10px; opacity: .85; }
+.st-regions { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; opacity: 0; transition: opacity var(--ease); }
+.st-regions rect { stroke: #ffd48a; stroke-width: 1.5; fill: #ffba351c; }
+.st-shot:is(:hover, :focus-visible) .st-regions { opacity: 1; }
+.st-shot:is(:hover, :focus-visible) .st-text-tag { opacity: 0; }
+.u2-shot-wrap, .u2-shot-meta { min-width: 0; }
+.u2-shot-wrap.pinned { border-color: var(--teal); background: color-mix(in srgb, var(--teal) 7%, var(--surface)); }
 .u2-shot-meta { display: flex; align-items: center; justify-content: space-between; gap: 4px; font-size: 11px; color: var(--muted); }
-.u2-shot-tags { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.u2-shot-btns { display: flex; align-items: center; gap: 4px; }
-.u2-shot-btns .btn { height: 24px; padding: 0 6px; font-size: 11px; }
-.u2-pin-badge { position: absolute; top: 4px; left: 4px; padding: 0 5px; border-radius: 4px; background: var(--teal); color: #081214; font-size: 10px; font-weight: 700; line-height: 16px; pointer-events: none; }
-.u2-drop { display: flex; align-items: center; justify-content: center; gap: 8px; padding: 12px; border: 1.5px dashed var(--stroke); border-radius: var(--card); background: color-mix(in srgb, var(--soft) 60%, transparent); color: var(--muted); font-size: 12px; cursor: pointer; transition: border-color var(--ease), background var(--ease); }
+.u2-shot-tags { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.u2-shot-btns { flex: none; display: flex; align-items: center; gap: 2px; }
+.u2-shot-btns .btn { width: 24px; height: 24px; padding: 0; }
+.u2-pin-badge { position: absolute; top: 4px; left: 4px; padding: 0 5px; border-radius: 4px; background: var(--accent); color: #fff; font-size: 10px; font-weight: 600; line-height: 16px; pointer-events: none; }
+.u2-drop { display: flex; align-items: center; justify-content: center; gap: 8px; padding: 12px; border: 1.5px dashed var(--stroke); border-radius: var(--card); background: color-mix(in srgb, var(--soft) 60%, transparent); color: var(--muted); font-size: 12px; cursor: pointer; transition: border-color var(--ease), background-color var(--ease), color var(--ease); }
 .u2-drop:hover, .u2-drop.over { border-color: var(--accent); background: var(--accent-soft); color: var(--ink); }
 
 /* Script: style cards, custom instruction, usage badge, inline scene editor */
@@ -36,7 +50,7 @@
 
 /* TTS: voice cards, custom phrase box, before->after pill */
 .u2-voices { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 6px; }
-.u2-voice-card { display: grid; gap: 3px; padding: 8px 10px; border: 1px solid var(--stroke); border-radius: var(--card); background: var(--surface); text-align: left; cursor: pointer; transition: border-color var(--ease), background var(--ease); }
+.u2-voice-card { display: grid; gap: 3px; padding: 8px 10px; border: 1px solid var(--stroke); border-radius: var(--card); background: var(--surface); text-align: left; cursor: pointer; transition: border-color var(--ease), background-color var(--ease); }
 .u2-voice-card:hover { border-color: var(--muted); }
 .u2-voice-card.active { border-color: var(--accent); background: var(--accent-soft); }
 .u2-voice-head { display: flex; align-items: center; justify-content: space-between; gap: 4px; }

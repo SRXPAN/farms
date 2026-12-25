@@ -33,7 +33,7 @@
     const sources = regions.filter(r => r.region_code !== reg.region_code).map(({ region_code: code }) =>
       el('label', {}, el('input', { name: 'auto_replicate_from', type: 'checkbox', value: code,
         checked: reg.auto_replicate_from.includes(code) }), code));
-    const submit = el('button', { type: 'submit', class: 'btn small primary', 'data-geo-save': reg.region_code },
+    const submit = el('button', { type: 'submit', class: 'btn small', 'data-geo-save': reg.region_code },
       icon('check', 15), 'Зберегти ' + reg.region_code);
     const form = el('form', { class: 'geo-editor', oninput: () => { form.dataset.dirty = '1'; } },
       box('geo-fields', FW.field('Стан', FW.select('enabled', [['yes', 'Активний'], ['no', 'Пауза']], reg.enabled ? 'yes' : 'no')),

@@ -35,21 +35,25 @@ func (s *Store) SaveMetaContainer(ctx context.Context, pubID, containerID, statu
 	ts := FormatTime(now)
 	next := FormatTime(pollAt)
 	return s.WithWriteTx(ctx, func(c *sql.Conn) error {
-		if _, err := c.ExecContext(ctx, `
+		container, err := c.ExecContext(ctx, `
 INSERT INTO meta_containers(publication_id, container_id, status, created_at, updated_at)
 VALUES(?, ?, ?, ?, ?)
 ON CONFLICT(publication_id) DO UPDATE SET
 	container_id=excluded.container_id,
 	status=excluded.status,
-	updated_at=excluded.updated_at`, pubID, containerID, status, ts, ts); err != nil {
+	updated_at=excluded.updated_at
+WHERE meta_containers.container_id=excluded.container_id AND meta_containers.status='IN_PROGRESS'`,
+			pubID, containerID, status, ts, ts)
+		if err = affected(container, err, "контейнер Meta вже змінено"); err != nil {
 			return err
 		}
-		_, err := c.ExecContext(ctx, `
+		res, err := c.ExecContext(ctx, `
 UPDATE publications
 SET status='PUBLISHING', commit_point_reached=1, studio_visibility='public',
     next_retry_at=?, error_code=NULL, error_reason=NULL, updated_at=?
-WHERE id=? AND status IN ('SCHEDULED','PUBLISHING')`, next, ts, pubID)
-		return err
+WHERE id=? AND status IN ('SCHEDULED','PUBLISHING')
+ AND (studio_visibility IS NULL OR studio_visibility='public')`, next, ts, pubID)
+		return affected(res, err, "слот Meta вже недоступний")
 	})
 }
 
@@ -70,26 +74,27 @@ func (s *Store) BeginMetaSubmit(ctx context.Context, pubID, containerID string, 
 func (s *Store) FinishMetaPublication(ctx context.Context, pubID, externalID, containerStatus, state, reason string, now time.Time) error {
 	ts := FormatTime(now)
 	return s.WithWriteTx(ctx, func(c *sql.Conn) error {
-		if _, err := c.ExecContext(ctx,
+		container, err := c.ExecContext(ctx,
 			`UPDATE meta_containers SET status=?, updated_at=? WHERE publication_id=?`,
-			containerStatus, ts, pubID); err != nil {
+			containerStatus, ts, pubID)
+		if err = affected(container, err, "контейнер Meta відсутній"); err != nil {
 			return err
 		}
 		switch state {
 		case "PUBLISHED":
-			_, err := c.ExecContext(ctx, `
+			res, err := c.ExecContext(ctx, `
 UPDATE publications
 SET status='PUBLISHED', studio_visibility='public', external_post_id=NULLIF(?,''), published_at=?,
     error_code=NULL, error_reason=NULL, worker_boot_id=NULL, locked_at=NULL, next_retry_at=NULL, updated_at=?
-WHERE id=? AND status IN ('SCHEDULED','PUBLISHING')`, strings.TrimSpace(externalID), ts, ts, pubID)
-			return err
+WHERE id=? AND status='PUBLISHING' AND commit_point_reached=1`, strings.TrimSpace(externalID), ts, ts, pubID)
+			return affected(res, err, "слот Meta вже недоступний")
 		case "ACTION_REQUIRED":
-			_, err := c.ExecContext(ctx, `
+			res, err := c.ExecContext(ctx, `
 UPDATE publications
 SET status='ACTION_REQUIRED', error_code='NEEDS_HUMAN', error_reason=?,
     worker_boot_id=NULL, locked_at=NULL, next_retry_at=NULL, updated_at=?
-WHERE id=? AND status IN ('SCHEDULED','PUBLISHING')`, strings.TrimSpace(reason), ts, pubID)
-			return err
+WHERE id=? AND status='PUBLISHING' AND commit_point_reached=1`, strings.TrimSpace(reason), ts, pubID)
+			return affected(res, err, "слот Meta вже недоступний")
 		default:
 			return fmt.Errorf("invalid meta outcome %q", state)
 		}

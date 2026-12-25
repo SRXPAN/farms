@@ -17,6 +17,7 @@ import hashing
 import scout
 import shots
 import stocks
+import text_hints
 from protocol import AdapterRequest, AdapterResult, emit, emit_step, force_utf8_stdio
 
 DEFAULT_MODIFIERS = ["official trailer", "gameplay no commentary", "cinematic 4k"]
@@ -64,15 +65,20 @@ def cut_video(
         _cfg(p, "shot_min_sec", 2),
         _cfg(p, "shot_max_sec", 5),
         int(_cfg(p, "max_shots_per_video", 24)),
+        min_scene_sec=max(0.5, min(5.0, _cfg(p, "min_scene_sec", 1.5))) if "min_scene_sec" in p else None,
     )
     slug = scout.safe_slug(video["id"])
     out: list[dict[str, Any]] = []
     for k, (start, length) in enumerate(plan):
         mp4 = shots_dir / f"{slug}_{k:03d}.mp4"
         thumb = thumbs_dir / f"{slug}_{k:03d}.jpg"
+        # Shared clones may still point to an earlier run of the same source.
+        if mp4.exists() or any(sample.exists() for sample in shots.samples(thumb)):
+            unique = f"{slug}_{k:03d}_{uuid4().hex[:12]}"
+            mp4, thumb = shots_dir / f"{unique}.mp4", thumbs_dir / f"{unique}.jpg"
         if not shots.cut_shot(raw, start, length, mp4, thumb):
             continue
-        if hashing.is_black_transition(shots.samples(thumb)):
+        if p.get("filter_black", True) and hashing.is_black_transition(shots.samples(thumb)):
             _cleanup_shot_files(mp4, thumb)
             continue
         dhash, phash = hashing.compute_hashes(thumb)
@@ -99,6 +105,10 @@ def cut_video(
 
 def process_request(req: AdapterRequest) -> AdapterResult:
     p = req.payload
+    if p.get("action") in ("inspect_text", "inspect_upload"):
+        from local_inspection import inspect_local
+
+        return inspect_local(req)
     query = str(p.get("query") or "").strip()
     if not query:
         return AdapterResult(ok=False, error_code="INVALID_MEDIA", error_reason="відсутня тема (payload.query)")
@@ -190,6 +200,10 @@ def process_request(req: AdapterRequest) -> AdapterResult:
             data={"videos": videos, "duplicates_skipped": dup_skipped},
         )
 
+    emit_step(req, "RUNNING", 87, "перевірка написів на кадрах")
+    warning = text_hints.analyze(project_root, all_shots)
+    if warning:
+        emit_step(req, "RUNNING", 89, warning)
     emit_step(req, "RUNNING", 90, "контактні сітки для Vision-тегування")
     size = max(4, min(16, int(_cfg(p, "sheet_size", 16))))
     font = shots.first_font(project_root)
@@ -209,7 +223,8 @@ def process_request(req: AdapterRequest) -> AdapterResult:
     emit_step(req, "DONE", 100, f"готово: {len(all_shots)} планів із {len(videos)} відео")
     return AdapterResult(
         ok=True,
-        data={"videos": videos, "shots": all_shots, "sheets": sheets, "duplicates_skipped": dup_skipped},
+        data={"videos": videos, "shots": all_shots, "sheets": sheets, "duplicates_skipped": dup_skipped,
+              "text_warning": warning},
     )
 
 

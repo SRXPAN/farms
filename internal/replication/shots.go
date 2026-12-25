@@ -73,7 +73,7 @@ func (s *Service) ensureTargetTopicAndShots(ctx context.Context, brand db.Brand,
 	for i, sh := range srcShots {
 		// Omit DHash/PHash when intentionally sharing clean shots cross-brand so InsertTopicShots does not skip them.
 		toInsert[i] = db.TopicShot{
-			SourceURL: sh.SourceURL, SourceTitle: sh.SourceTitle,
+			SharedFrom: sh.ID, SourceURL: sh.SourceURL, SourceTitle: sh.SourceTitle,
 			FilePath: sh.FilePath, ThumbPath: sh.ThumbPath, DurationMs: sh.DurationMs,
 		}
 	}

@@ -61,7 +61,7 @@
         enabled: !rule.enabled
       }, rule.enabled ? 'Правило вимкнено' : 'Правило увімкнено'),
       rule.enabled ? 'check' : 'pause',
-      'small' + (rule.enabled ? ' primary' : ''),
+      'small',
       { title: rule.enabled ? 'Вимкнути правило' : 'Увімкнути правило', 'aria-pressed': String(Boolean(rule.enabled)) }
     );
     const remove = FW.ib('Видалити правило', 'trash', () => deleteRule(ctx, rule, pairLabel), 'small');
@@ -100,7 +100,7 @@
       box('u3-sub-grid', FW.field('24г, мін.', v24), FW.field('48г, мін.', v48)),
       box('u3-rule-head',
         el('label', { class: 'u3-deliv-row' }, en, el('span', {}, 'Активне')),
-        FW.btn('Зберегти правило', submit, 'plus', 'small primary')));
+        FW.btn('Зберегти правило', submit, 'plus', 'small')));
   }
 
   function input(ctx) {
@@ -229,7 +229,7 @@
       paintShieldStatus(st, v === st.saved ? 'Актуальне значення збережено' : 'Є незбережені зміни', v === st.saved ? 'ok' : 'warn');
     });
     st.status = K.note('Перевіряю поріг…');
-    st.saveBtn = FW.btn('Зберегти поріг', () => saveShield(ctx, st), 'check', 'small primary', { disabled: st.value === st.saved });
+    st.saveBtn = FW.btn('Зберегти поріг', () => saveShield(ctx, st), 'check', 'small', { disabled: st.value === st.saved });
     if (!st.full && !st.loading) loadShield(ctx, st, sync);
     return [FW.allocatorPanel(ctx), K.group('Shadowban Shield',
       sliderWrap,
@@ -290,6 +290,6 @@
   }
 
   FW.registerNodeStudio('analytics', {
-    title: 'Аналітика', icon: 'chart', input, settings, output, test: false
+    title: 'Аналітика', icon: 'chart', input, settings, output, test: false, settingsFoot: false
   });
 })();

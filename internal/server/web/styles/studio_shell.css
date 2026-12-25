@@ -1,5 +1,5 @@
 /* Node Studio shell and its shared controls. Three equal-weight columns, one surface, no nested cards. */
-.drawer.node-studio { inset: 0; width: min(1380px, calc(100vw - 64px)); height: fit-content; max-height: calc(100dvh - 56px); margin: auto; border: 1px solid var(--line); border-radius: 12px; overflow: hidden; box-shadow: inset 0 1px var(--edge), var(--popup); animation: studio-in .16s ease-out; }
+.drawer.node-studio { inset: 0; width: min(1380px, calc(100vw - 64px)); height: fit-content; max-height: calc(100dvh - 56px); margin: auto; border: 1px solid var(--line); border-radius: 12px; overflow: hidden; box-shadow: inset 0 1px var(--edge), var(--popup); animation: studio-in 160ms cubic-bezier(0.22, 1, 0.36, 1); }
 @keyframes studio-in { from { opacity: 0; transform: scale(.985); } }
 .node-studio .drawer-head { padding: 0 12px 0 16px; flex: none; }
 .node-studio { --studio-color: var(--teal); }
@@ -17,9 +17,9 @@
 .ns-col { display: flex; flex-direction: column; min-width: 0; min-height: 0; border-right: 1px solid var(--line); }
 .ns-col:last-child { border-right: 0; }
 .ns-input { background: var(--canvas); }
-.ns-col-head { display: flex; align-items: center; gap: 8px; height: 44px; flex: none; padding: 0 20px; border-bottom: 1px solid var(--line); color: var(--muted); }
+.ns-col-head { display: flex; align-items: center; gap: 8px; height: 44px; flex: none; padding: 0 20px; border-bottom: 1px solid var(--line); background: color-mix(in srgb, var(--surface) 92%, var(--canvas)); color: var(--muted); }
 .ns-col-head h3 { margin: 0; color: var(--ink); font-size: 13px; font-weight: 600; }
-.ns-settings .ns-col-head .icon { color: var(--accent); }
+.ns-settings .ns-col-head .icon { color: var(--accent-ink); }
 .ns-output .ns-col-head .icon { color: var(--flow); }
 .ns-col-body { flex: 1 1 auto; display: grid; grid-template-columns: minmax(0, 1fr); align-content: start; gap: 20px; min-height: 0; overflow: auto; overscroll-behavior: contain; padding: 20px; }
 .ns-col-body > * { min-width: 0; }
@@ -36,7 +36,7 @@
 /* groups, notes, empty states */
 .ns-group { display: grid; grid-template-columns: minmax(0, 1fr); gap: 12px; min-width: 0; }
 .ns-settings .ns-group + .ns-group { padding-top: 20px; border-top: 1px solid var(--line); }
-.ns-group-title { color: var(--muted); font-size: 11px; font-weight: 600; line-height: 16px; letter-spacing: .04em; text-transform: uppercase; }
+.ns-group-title { color: var(--ink); font-size: 12px; font-weight: 600; line-height: 16px; }
 .ns-note { color: var(--muted); }
 .ns-note.ok { color: var(--green); }
 .ns-note.warn { color: var(--amber); }
@@ -77,13 +77,12 @@
 .ns-seg input:checked + span { background: var(--surface); color: var(--ink); box-shadow: 0 0 0 1px var(--stroke); }
 .ns-seg input:focus-visible + span, .ns-card:has(input:focus-visible) { outline: 2px solid var(--focus); outline-offset: 2px; }
 .ns-cards { display: grid; grid-template-columns: repeat(var(--cols, 3), minmax(0, 1fr)); gap: 8px; }
-.ns-card { position: relative; display: grid; align-content: start; gap: 4px; min-width: 0; padding: 12px; border: 1px solid var(--stroke); border-radius: var(--card); background: var(--surface); cursor: pointer; transition: border-color var(--ease), background var(--ease); }
+.ns-card { position: relative; display: grid; align-content: start; gap: 4px; min-width: 0; padding: 12px; border: 1px solid var(--stroke); border-radius: var(--card); background: var(--surface); cursor: pointer; transition: border-color var(--ease), background-color var(--ease); }
 .ns-card:hover { border-color: var(--muted); }
 .ns-card:has(input:checked) { border-color: var(--accent); background: var(--accent-soft); }
 .ns-card:has(.ns-card-icon, .sm-listen):has(input:checked)::after { content: ''; position: absolute; top: 12px; right: 12px; width: 8px; height: 8px; border-radius: 50%; background: var(--accent); }
 .ns-card.off { opacity: .45; cursor: not-allowed; }
-.ns-card-icon { color: var(--accent); }
-[data-theme="dark"] .ns-card-icon { color: #8CB0F8; }
+.ns-card-icon { color: var(--accent-ink); }
 
 /* numbers, scales, checks and frames */
 .ns-stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(88px, 100%), 1fr)); gap: 8px; }
@@ -92,7 +91,7 @@
 .ns-stat b { overflow-wrap: anywhere; }
 /* The input column sits on --canvas, which equals --soft in the light theme. */
 .ns-input .ns-stat, .ns-input .ns-meter-bar { background: var(--surface); box-shadow: inset 0 0 0 1px var(--line); }
-.ns-stat b { font-size: 20px; line-height: 24px; }
+.ns-stat b { font-size: 20px; line-height: 24px; font-variant-numeric: tabular-nums; }
 .ns-stat.ok b { color: var(--green); }
 .ns-stat.warn b { color: var(--amber); }
 .ns-stat.bad b { color: var(--red); }

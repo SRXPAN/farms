@@ -2,7 +2,6 @@ package server
 
 import (
 	"bytes"
-	"context"
 	"crypto/rand"
 	"encoding/hex"
 	"encoding/json"
@@ -10,7 +9,6 @@ import (
 	"io"
 	"net/http"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"strconv"
 	"strings"
@@ -19,7 +17,6 @@ import (
 	"farms/internal/db"
 	"farms/internal/models"
 	"farms/internal/pipeline"
-	"farms/internal/toolchain"
 )
 
 func (s *Server) studioU2Routes() {
@@ -27,6 +24,7 @@ func (s *Server) studioU2Routes() {
 	s.mux.HandleFunc("POST /api/sources/clear-failed", s.handleSourcesClearFailed)
 	s.mux.HandleFunc("POST /api/shots/{id}/pin", s.handleShotPin)
 	s.mux.HandleFunc("POST /api/topics/{id}/shots/upload", s.handleShotUpload)
+	s.mux.HandleFunc("POST /api/topics/{id}/text-scan", s.handleScanText)
 	s.mux.HandleFunc("GET /api/studio/blacklist", s.handleStudioBlacklist)
 	s.mux.HandleFunc("PUT /api/studio/script/scene", s.handleScriptSceneEdit)
 }
@@ -72,7 +70,8 @@ func (s *Server) handleShotUpload(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusBadRequest, errors.New("некоректний ідентифікатор теми"))
 		return
 	}
-	if _, err := s.opts.Store.GetTopic(r.Context(), topicID); err != nil {
+	topic, err := s.opts.Store.GetTopic(r.Context(), topicID)
+	if err != nil {
 		writeErr(w, http.StatusNotFound, errors.New("тему не знайдено"))
 		return
 	}
@@ -89,7 +88,7 @@ func (s *Server) handleShotUpload(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	defer file.Close()
-	if strings.ToLower(filepath.Ext(hdr.Filename)) != ".mp4" {
+	if hdr.Size > maxBytes || strings.ToLower(filepath.Ext(hdr.Filename)) != ".mp4" {
 		writeErr(w, http.StatusBadRequest, errors.New("підтримуються лише файли .mp4"))
 		return
 	}
@@ -99,8 +98,17 @@ func (s *Server) handleShotUpload(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusBadRequest, errors.New("файл не схожий на коректний MP4"))
 		return
 	}
-	buf := make([]byte, 6)
-	_, _ = rand.Read(buf)
+	lock, err := db.AcquireDaemonLock(db.StageLockPath(s.opts.LockPath, db.StageProduce))
+	if err != nil {
+		writeErr(w, http.StatusConflict, errors.New("дочекайтеся завершення виробництва"))
+		return
+	}
+	defer lock.Release()
+	buf := make([]byte, 10)
+	if _, err = rand.Read(buf); err != nil {
+		writeErr(w, http.StatusInternalServerError, err)
+		return
+	}
 	stem := "up_" + hex.EncodeToString(buf)
 	shotsDir := filepath.Join(s.opts.Root, "data", "assets", "topics", topicID, "shots")
 	if err := os.MkdirAll(shotsDir, 0o755); err != nil {
@@ -109,7 +117,7 @@ func (s *Server) handleShotUpload(w http.ResponseWriter, r *http.Request) {
 	}
 	mp4Path := filepath.Join(shotsDir, stem+".mp4")
 	thumbPath := filepath.Join(shotsDir, stem+".jpg")
-	dst, err := os.Create(mp4Path + ".part")
+	dst, err := os.OpenFile(mp4Path+".part", os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0600)
 	if err != nil {
 		writeErr(w, http.StatusInternalServerError, err)
 		return
@@ -126,79 +134,45 @@ func (s *Server) handleShotUpload(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusBadRequest, errors.New("не вдалося зберегти відео"))
 		return
 	}
-	_ = dst.Close()
-	if err := os.Rename(mp4Path+".part", mp4Path); err != nil {
+	if err = dst.Sync(); err != nil {
+		_ = dst.Close()
+	} else {
+		err = dst.Close()
+	}
+	if err == nil {
+		err = os.Rename(mp4Path+".part", mp4Path)
+	}
+	if err != nil {
 		_ = os.Remove(mp4Path + ".part")
 		writeErr(w, http.StatusInternalServerError, err)
 		return
 	}
-	durMs := s.probeUploadDuration(r.Context(), mp4Path)
-	s.extractUploadThumb(r.Context(), mp4Path, thumbPath)
-	if durMs <= 0 {
-		durMs = 3000
-	}
+
 	title := strings.TrimSpace(strings.TrimSuffix(filepath.Base(hdr.Filename), filepath.Ext(hdr.Filename)))
 	if len([]rune(title)) > 80 {
 		title = string([]rune(title)[:80])
 	}
-	if !s.available(thumbPath) {
-		thumbPath = ""
-	}
-	sh, err := s.opts.Store.InsertUploadedTopicShot(r.Context(), db.TopicShot{
-		TopicID: topicID, SourceURL: "local://upload", SourceTitle: title,
-		FilePath: mp4Path, ThumbPath: thumbPath, DurationMs: durMs, VisualTags: []string{"uploaded"},
-	}, time.Now())
+	sh, err := s.registerUpload(r.Context(), topic, mp4Path, thumbPath, title)
 	if err != nil {
-		_ = os.Remove(mp4Path)
-		if thumbPath != "" {
-			_ = os.Remove(thumbPath)
+		for _, suffix := range []string{".mp4", ".jpg", ".first.jpg", ".last.jpg", ".part.jpg", ".first.part.jpg", ".last.part.jpg"} {
+			_ = os.Remove(filepath.Join(shotsDir, stem+suffix))
 		}
-		writeErr(w, http.StatusBadRequest, err)
+		if errors.Is(err, errInvalidShot) {
+			writeErr(w, http.StatusUnprocessableEntity, err)
+		} else {
+			writeErr(w, http.StatusInternalServerError, errors.New("не вдалося перевірити MP4 у Scout"))
+		}
 		return
 	}
 	s.feed.add("info", "Завантажено власний кадр у тему "+topicID)
 	writeJSON(w, http.StatusCreated, sh)
 }
 
-func (s *Server) probeUploadDuration(ctx context.Context, path string) int64 {
-	layout := toolchain.Resolve(s.opts.Root)
-	bin, _, err := layout.LookPath("ffprobe")
-	if err != nil {
-		return 0
-	}
-	ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
-	defer cancel()
-	cmd := exec.CommandContext(ctx, bin, "-v", "error", "-show_entries", "format=duration", "-of", "default=noprint_wrappers=1:nokey=1", path)
-	cmd.Env = layout.Env(nil)
-	raw, err := cmd.Output()
-	if err != nil {
-		return 0
-	}
-	sec, err := strconv.ParseFloat(strings.TrimSpace(string(raw)), 64)
-	if err != nil || sec <= 0 {
-		return 0
-	}
-	return int64(sec * 1000)
-}
-
-func (s *Server) extractUploadThumb(ctx context.Context, mp4Path, thumbPath string) {
-	layout := toolchain.Resolve(s.opts.Root)
-	bin, _, err := layout.LookPath("ffmpeg")
-	if err != nil {
-		return
-	}
-	ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
-	defer cancel()
-	cmd := exec.CommandContext(ctx, bin, "-nostdin", "-y", "-v", "error", "-ss", "0.5", "-i", mp4Path, "-frames:v", "1", "-q:v", "4", thumbPath)
-	cmd.Env = layout.Env(nil)
-	_ = cmd.Run()
-}
-
 func (s *Server) handleStudioBlacklist(w http.ResponseWriter, r *http.Request) {
 	lang := strings.ToLower(strings.TrimSpace(r.URL.Query().Get("lang")))
 	lang = strings.SplitN(strings.ReplaceAll(lang, "_", "-"), "-", 2)[0]
 	switch lang {
-	case "en", "uk", "pl", "es", "de":
+	case "en", "uk", "pl", "es", "de", "fr":
 	default:
 		lang = "en"
 	}
@@ -261,6 +235,11 @@ func (s *Server) handleScriptSceneEdit(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	scene := &edit.Scenes[*body.SceneIdx]
+	if (body.Narration == "" || strings.TrimSpace(body.Narration) == strings.TrimSpace(scene.Narration)) &&
+		(body.ShotID == "" || body.ShotID == scene.ShotID) {
+		writeJSON(w, http.StatusOK, map[string]any{"variant_id": body.VariantID, "scene_idx": body.SceneIdx, "changed": false})
+		return
+	}
 	if body.Narration != "" {
 		scene.Narration = body.Narration
 	}
@@ -277,5 +256,5 @@ func (s *Server) handleScriptSceneEdit(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	s.feed.add("info", "Оновлено сцену у варіанті "+body.VariantID)
-	writeJSON(w, http.StatusOK, map[string]any{"variant_id": body.VariantID, "scene_idx": body.SceneIdx})
+	writeJSON(w, http.StatusOK, map[string]any{"variant_id": body.VariantID, "scene_idx": body.SceneIdx, "changed": true})
 }

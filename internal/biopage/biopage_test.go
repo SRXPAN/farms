@@ -112,17 +112,24 @@ VALUES('off_http', ?, 'Unsafe HTTP', 'Should skip', 'http://insecure.example.com
 		"insecure.example.com",
 		"fallback.example.com",
 		"onclick=",
+		"style=",
 	} {
 		if strings.Contains(strings.ToLower(html), strings.ToLower(forbidden)) {
 			t.Fatalf("HTML unexpectedly contains %q:\n%s", forbidden, html)
 		}
 	}
 
-	if !strings.Contains(html, "&lt;script&gt;alert(1)&lt;/script&gt;") {
-		t.Fatalf("expected escaped XSS payload in HTML:\n%s", html)
-	}
-	if !strings.Contains(html, "&lt;img src=x onerror=alert(1)&gt;") {
-		t.Fatalf("expected escaped img payload in HTML:\n%s", html)
+	for _, required := range []string{
+		`class="links-nav"`,
+		`target="_blank" rel="noopener noreferrer sponsored"`,
+		`<svg width="16" height="16"`,
+		`prefers-reduced-motion: reduce`,
+		"&lt;script&gt;alert(1)&lt;/script&gt;",
+		"&lt;img src=x onerror=alert(1)&gt;",
+	} {
+		if !strings.Contains(html, required) {
+			t.Fatalf("expected %q in HTML:\n%s", required, html)
+		}
 	}
 	wantURL := "https://partner.example.com/go?aff=42&amp;utm_source=biopage&amp;utm_campaign=" + brand.Slug + "&amp;utm_content=" + activeOffer.ID
 	if !strings.Contains(html, wantURL) {

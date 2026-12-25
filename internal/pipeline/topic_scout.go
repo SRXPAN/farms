@@ -4,7 +4,6 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
-	"os"
 	"path/filepath"
 	"strings"
 
@@ -24,20 +23,22 @@ type ScoutResult struct {
 }
 
 type scoutShot struct {
-	N           int    `json:"n"`
-	FilePath    string `json:"file_path"`
-	ThumbPath   string `json:"thumb_path"`
-	DurationMs  int64  `json:"duration_ms"`
-	SourceURL   string `json:"source_url"`
-	SourceTitle string `json:"source_title"`
-	DHash       string `json:"dhash"`
-	PHash       string `json:"phash"`
+	TextHint    *db.ShotTextHint `json:"text_hint"`
+	N           int              `json:"n"`
+	FilePath    string           `json:"file_path"`
+	ThumbPath   string           `json:"thumb_path"`
+	DurationMs  int64            `json:"duration_ms"`
+	SourceURL   string           `json:"source_url"`
+	SourceTitle string           `json:"source_title"`
+	DHash       string           `json:"dhash"`
+	PHash       string           `json:"phash"`
 }
 
 type scoutData struct {
-	Videos []map[string]any `json:"videos"`
-	Shots  []scoutShot      `json:"shots"`
-	Sheets []db.VisionSheet `json:"sheets"`
+	TextWarning string           `json:"text_warning"`
+	Videos      []map[string]any `json:"videos"`
+	Shots       []scoutShot      `json:"shots"`
+	Sheets      []db.VisionSheet `json:"sheets"`
 }
 
 // ScoutTopic finds clean footage for a topic, cuts silent 2–5 s shots (intro/outro dropped) and tags
@@ -93,7 +94,10 @@ func (e *Engine) scoutTopic(ctx context.Context, topicID string) (ScoutResult, e
 	for _, h := range allHashes {
 		hashesPayload = append(hashesPayload, map[string]string{"dhash": h.DHash, "phash": h.PHash})
 	}
-	studio := e.studioOf(ctx, t.BrandID)
+	studio, err := e.Store.GetStudioBrand(ctx, t.BrandID)
+	if err != nil {
+		return res, err
+	}
 	payload := map[string]any{
 		"query": t.Query, "modifiers": mods, "exclude_urls": known, "start_n": len(existing) + 1,
 		"shots_dir": filepath.Join(e.Root, "data", "assets", "topics", t.ID, "shots"), "project_root": e.Root,
@@ -150,12 +154,15 @@ func (e *Engine) scoutTopic(ctx context.Context, topicID string) (ScoutResult, e
 			byNumber[sh.FirstN+n] = sh
 		}
 	}
+	if data.TextWarning != "" {
+		res.Warnings = append(res.Warnings, data.TextWarning)
+	}
 	rows := make([]db.TopicShot, len(data.Shots))
 	for i, s := range data.Shots {
 		if byNumber[s.N] == nil {
 			return res, fmt.Errorf("немає контрольних кадрів для шоту %d", s.N)
 		}
-		rows[i] = db.TopicShot{Vision: byNumber[s.N], Number: s.N, SourceURL: s.SourceURL, SourceTitle: s.SourceTitle, FilePath: s.FilePath,
+		rows[i] = db.TopicShot{TextHint: s.TextHint, Vision: byNumber[s.N], Number: s.N, SourceURL: s.SourceURL, SourceTitle: s.SourceTitle, FilePath: s.FilePath,
 			ThumbPath: s.ThumbPath, DurationMs: s.DurationMs, DHash: s.DHash, PHash: s.PHash}
 	}
 	inserted, err := e.Store.InsertTopicShotsWithin(ctx, t.ID, rows, e.now(), studio.HashDistance)
@@ -166,10 +173,14 @@ func (e *Engine) scoutTopic(ctx context.Context, topicID string) (ScoutResult, e
 	for _, sh := range inserted {
 		kept[sh.FilePath] = struct{}{}
 	}
+	var discarded []db.TopicShot
 	for _, sh := range rows {
 		if _, ok := kept[sh.FilePath]; !ok {
-			removeOrphanedShotFiles(sh.FilePath, sh.ThumbPath)
+			discarded = append(discarded, sh)
 		}
+	}
+	if err := PruneShotFiles(ctx, e.Store, e.Root, discarded); err != nil {
+		res.Warnings = append(res.Warnings, "Деякі дублікати залишилися на диску")
 	}
 	if err := e.Store.RememberFootage(ctx, t.ID, videoURLs(data.Videos), e.now()); err != nil {
 		return res, err
@@ -182,16 +193,4 @@ func (e *Engine) scoutTopic(ctx context.Context, topicID string) (ScoutResult, e
 		}
 	}
 	return res, e.Store.SetTopicStatus(ctx, t.ID, db.TopicReady, "", e.now())
-}
-
-func removeOrphanedShotFiles(filePath, thumbPath string) {
-	if filePath != "" {
-		_ = os.Remove(filePath)
-	}
-	if thumbPath != "" {
-		_ = os.Remove(thumbPath)
-		stem := strings.TrimSuffix(thumbPath, filepath.Ext(thumbPath))
-		_ = os.Remove(stem + ".first.jpg")
-		_ = os.Remove(stem + ".last.jpg")
-	}
 }

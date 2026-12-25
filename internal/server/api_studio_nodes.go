@@ -12,6 +12,7 @@ import (
 	"farms/internal/db"
 	"farms/internal/monetize"
 	"farms/internal/pipeline"
+	"farms/internal/toolchain"
 )
 
 // ---------- sources ----------
@@ -97,20 +98,21 @@ func localMidnight(tz string) string {
 // ---------- scout ----------
 
 type studioShot struct {
-	ID         string   `json:"id"`
-	TopicID    string   `json:"topic_id"`
-	DurationMs int64    `json:"duration_ms"`
-	IsClean    *bool    `json:"is_clean"`
-	Status     string   `json:"status"`
-	Manual     bool     `json:"manual"`
-	PinHook    bool     `json:"pin_hook"`
-	VisualTags []string `json:"visual_tags,omitempty"`
-	UsageCount int      `json:"usage_count"`
-	Source     string   `json:"source"`
-	Thumb      string   `json:"thumb"`
-	Distance   int      `json:"hash_distance"` // to the closest earlier shot, -1 without hashes
-	Twin       string   `json:"twin_id,omitempty"`
-	CreatedAt  string   `json:"created_at"`
+	TextHint   *db.ShotTextHint `json:"text_hint,omitempty"`
+	ID         string           `json:"id"`
+	TopicID    string           `json:"topic_id"`
+	DurationMs int64            `json:"duration_ms"`
+	IsClean    *bool            `json:"is_clean"`
+	Status     string           `json:"status"`
+	Manual     bool             `json:"manual"`
+	PinHook    bool             `json:"pin_hook"`
+	VisualTags []string         `json:"visual_tags,omitempty"`
+	UsageCount int              `json:"usage_count"`
+	Source     string           `json:"source"`
+	Thumb      string           `json:"thumb"`
+	Distance   int              `json:"hash_distance"` // to the closest earlier shot, -1 without hashes
+	Twin       string           `json:"twin_id,omitempty"`
+	CreatedAt  string           `json:"created_at"`
 }
 
 type studioTopic struct {
@@ -129,7 +131,7 @@ func (s *Server) studioScout(ctx context.Context, sc studioScope, topicID string
 	cfg, _ := s.loadConfig()
 	out.Settings = map[string]any{"shot_min_ms": st.ShotMinMs, "shot_max_ms": st.ShotMaxMs, "hash_distance": st.HashDistance,
 		"stock_search": st.StockSearch, "min_scene_sec": st.MinSceneSec, "filter_black": st.FilterBlack, "vision_frames": st.VisionFrames}
-	out.Caps = map[string]any{"stocks": secretSet(cfg.LookupSecret("PEXELS_API_KEY")) || secretSet(cfg.LookupSecret("PIXABAY_API_KEY")),
+	out.Caps = map[string]any{"ppocr": toolchain.CheckPPOCR(s.opts.Root) == nil, "stocks": secretSet(cfg.LookupSecret("PEXELS_API_KEY")) || secretSet(cfg.LookupSecret("PIXABAY_API_KEY")),
 		"limits": map[string][2]int{"shot_min_ms": {1000, 4000}, "shot_max_ms": {2000, 8000}, "hash_distance": {0, 16}}}
 	topics, err := s.opts.Store.ListTopics(ctx)
 	if err != nil {
@@ -175,14 +177,17 @@ func (s *Server) studioShots(ctx context.Context, topicID string) ([]studioShot,
 	if err != nil {
 		return nil, err
 	}
-	pins, _ := s.opts.Store.ShotPinMap(ctx, topicID)
+	pins, err := s.opts.Store.ShotPinMap(ctx, topicID)
+	if err != nil {
+		return nil, err
+	}
 	slices.SortStableFunc(list, func(a, b db.TopicShot) int { return -cmpString(a.CreatedAt, b.CreatedAt) })
 	if len(list) > 160 {
 		list = list[:160]
 	}
 	out := make([]studioShot, len(list))
 	for i, sh := range list {
-		row := studioShot{ID: sh.ID, TopicID: sh.TopicID, DurationMs: sh.DurationMs, IsClean: sh.IsClean, Manual: sh.Manual,
+		row := studioShot{TextHint: sh.TextHint, ID: sh.ID, TopicID: sh.TopicID, DurationMs: sh.DurationMs, IsClean: sh.IsClean, Manual: sh.Manual,
 			PinHook: pins[sh.ID], VisualTags: sh.VisualTags,
 			UsageCount: sh.UsageCount, Source: shotSource(sh.SourceURL), Distance: -1, CreatedAt: sh.CreatedAt}
 		if s.available(sh.ThumbPath) {

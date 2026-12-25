@@ -11,7 +11,7 @@
 .st-grow small { color: var(--muted); }
 .st-mono { display: grid; flex: none; place-items: center; width: 24px; height: 24px; border-radius: var(--radius); background: var(--soft); color: var(--ink); font-size: 11px; font-weight: 600; line-height: 1; letter-spacing: .02em; }
 .st-plat { display: grid; flex: none; place-items: center; width: 24px; height: 24px; color: var(--muted); }
-.st-card { display: grid; gap: 4px; min-width: 0; padding: 8px 12px; border: 1px solid var(--line); border-radius: var(--card); }
+.st-card { display: grid; gap: 4px; min-width: 0; padding: 8px 12px; border: 1px solid var(--line); border-radius: var(--card); background: var(--surface); transition: border-color var(--ease), background-color var(--ease); }
 .st-card-head { display: flex; align-items: center; gap: 8px; min-width: 0; min-height: 32px; }
 .st-card .ns-toggle { min-height: 28px; }
 .st-grow, .st-beat, .st-card, .st-topic { min-width: 0; overflow-wrap: anywhere; }
@@ -19,7 +19,7 @@
 .st-card-head, .st-card .ns-label { transition: opacity var(--ease); }
 .st-off .st-card-head { opacity: .5; }
 .st-today { display: grid; justify-items: end; flex: none; }
-.st-today b { color: var(--ink); font-size: 20px; line-height: 24px; }
+.st-today b { color: var(--ink); font-size: 20px; line-height: 24px; font-variant-numeric: tabular-nums; }
 .st-today small { color: var(--muted); font-size: 11px; line-height: 16px; }
 .st-pair { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
 
@@ -35,7 +35,7 @@
 
 /* scout: topics, legend, the wall of shots */
 .st-topics { display: grid; gap: 4px; }
-.st-topic { display: grid; gap: 4px; width: 100%; padding: 4px 8px 8px; border: 1px solid transparent; border-radius: var(--radius); background: none; color: var(--body); font: inherit; text-align: left; cursor: pointer; transition: background var(--ease), border-color var(--ease); }
+.st-topic { display: grid; gap: 4px; width: 100%; padding: 4px 8px 8px; border: 1px solid transparent; border-radius: var(--radius); background: none; color: var(--body); font: inherit; text-align: left; cursor: pointer; transition: background-color var(--ease), border-color var(--ease); }
 .st-topic .st-row { min-height: 24px; }
 .st-topic:hover { background: var(--hover); }
 .st-topic[aria-pressed="true"] { border-color: var(--accent); background: var(--accent-soft); color: var(--ink); }
@@ -57,7 +57,7 @@
 /* script: CTA rotation, storyboard, fit meters */
 .st-split-host { display: grid; gap: 8px; }
 .st-split { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 4px; height: 12px; }
-.st-split i { border-radius: 2px; transition: background var(--ease); }
+.st-split i { border-radius: 2px; transition: background-color var(--ease), opacity var(--ease); }
 .st-split i.content { background: var(--accent); }
 .st-split i.offer { background: var(--flow); }
 .st-split i.void { opacity: .35; }
@@ -70,7 +70,7 @@
 .st-step { display: flex; align-items: stretch; }
 .st-step:not(:first-child) { padding-left: 4px; }
 .st-arrow { flex: none; width: 8px; height: 8px; margin: 0 8px 0 4px; border-top: 2px solid var(--stroke); border-right: 2px solid var(--stroke); transform: rotate(45deg); align-self: center; }
-.st-beat { display: grid; align-content: start; gap: 4px; width: 128px; padding: 8px; border: 1px solid var(--line); border-radius: var(--card); }
+.st-beat { display: grid; align-content: start; gap: 4px; width: 128px; padding: 8px; border: 1px solid var(--line); border-radius: var(--card); background: var(--surface); transition: border-color var(--ease); }
 .st-beat-label { color: var(--muted); font-size: 11px; line-height: 16px; }
 .st-beat small:not(.st-beat-label) { color: var(--muted); }
 .st-beat .ns-thumb { border-width: 0; }

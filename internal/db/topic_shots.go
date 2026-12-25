@@ -11,23 +11,25 @@ import (
 
 // TopicShot is one reusable clean 2–5 s plan cut from scouted footage (no audio).
 type TopicShot struct {
-	Vision      *VisionSheet `json:"-"`
-	Number      int          `json:"-"`
-	ID          string       `json:"id"`
-	TopicID     string       `json:"topic_id"`
-	SourceURL   string       `json:"source_url"`
-	SourceTitle string       `json:"source_title"`
-	FilePath    string       `json:"file_path"`
-	ThumbPath   string       `json:"thumb_path"`
-	DurationMs  int64        `json:"duration_ms"`
-	VisualTags  []string     `json:"visual_tags"`
-	IsClean     *bool        `json:"is_clean"` // nil = not tagged yet
-	Manual      bool         `json:"manual"`   // verdict set by a human in the gallery
-	LastUsedAt  string       `json:"last_used_at"`
-	UsageCount  int          `json:"usage_count"`
-	CreatedAt   string       `json:"created_at"`
-	DHash       string       `json:"dhash,omitempty"`
-	PHash       string       `json:"phash,omitempty"`
+	TextHint    *ShotTextHint `json:"text_hint,omitempty"`
+	SharedFrom  string        `json:"-"` // validate the donor inside the same transaction as the copy
+	Vision      *VisionSheet  `json:"-"`
+	Number      int           `json:"-"`
+	ID          string        `json:"id"`
+	TopicID     string        `json:"topic_id"`
+	SourceURL   string        `json:"source_url"`
+	SourceTitle string        `json:"source_title"`
+	FilePath    string        `json:"file_path"`
+	ThumbPath   string        `json:"thumb_path"`
+	DurationMs  int64         `json:"duration_ms"`
+	VisualTags  []string      `json:"visual_tags"`
+	IsClean     *bool         `json:"is_clean"` // nil = not tagged yet
+	Manual      bool          `json:"manual"`   // verdict set by a human in the gallery
+	LastUsedAt  string        `json:"last_used_at"`
+	UsageCount  int           `json:"usage_count"`
+	CreatedAt   string        `json:"created_at"`
+	DHash       string        `json:"dhash,omitempty"`
+	PHash       string        `json:"phash,omitempty"`
 }
 
 // ShotVerdict is a Vision tagging result for one shot.
@@ -57,6 +59,14 @@ func (s *Store) InsertTopicShotsWithin(ctx context.Context, topicID string, shot
 		}
 		out = make([]TopicShot, 0, len(shots))
 		for _, sh := range shots {
+			if sh.SharedFrom != "" {
+				var origin string
+				if err := conn.QueryRowContext(ctx, `SELECT coalesce(text_hint_json,'') FROM topic_shots
+ WHERE id=? AND file_path=? AND thumb_path=? AND is_clean=1`, sh.SharedFrom, sh.FilePath, sh.ThumbPath).Scan(&origin); err != nil {
+					return fmt.Errorf("джерело шоту %s недоступне: %w", sh.SharedFrom, err)
+				}
+				sh.TextHint = scanShotHint(origin)
+			}
 			if err := ownFootage(ctx, conn, topicID, sh.SourceURL); err != nil {
 				return err
 			}
@@ -71,9 +81,9 @@ func (s *Store) InsertTopicShotsWithin(ctx context.Context, topicID string, shot
 				}
 			}
 			res, err := conn.ExecContext(ctx, `
-INSERT INTO topic_shots(id, topic_id, source_url, source_title, file_path, thumb_path, duration_ms, created_at, source_key, dhash, phash)
-VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-ON CONFLICT(topic_id, file_path) DO NOTHING`, sh.ID, topicID, sh.SourceURL, sh.SourceTitle, sh.FilePath, sh.ThumbPath, sh.DurationMs, ts, footageKey(sh.SourceURL), sh.DHash, sh.PHash)
+INSERT INTO topic_shots(id, topic_id, source_url, source_title, file_path, thumb_path, duration_ms, created_at, source_key, dhash, phash, text_hint_json)
+VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+ON CONFLICT(topic_id, file_path) DO NOTHING`, sh.ID, topicID, sh.SourceURL, sh.SourceTitle, sh.FilePath, sh.ThumbPath, sh.DurationMs, ts, footageKey(sh.SourceURL), sh.DHash, sh.PHash, sh.TextHint.encoded())
 			if err != nil {
 				return err
 			}
@@ -103,19 +113,20 @@ ON CONFLICT(topic_id, file_path) DO NOTHING`, sh.ID, topicID, sh.SourceURL, sh.S
 
 const shotSelect = `
 SELECT id, topic_id, source_url, source_title, file_path, thumb_path, duration_ms, visual_tags, is_clean, manual,
-       COALESCE(last_used_at, ''), usage_count, created_at, dhash, phash
+       COALESCE(last_used_at, ''), usage_count, created_at, dhash, phash, coalesce(text_hint_json,'')
 FROM topic_shots`
 
 func scanShot(r rowScanner) (TopicShot, error) {
 	var sh TopicShot
-	var tags string
+	var tags, hint string
 	var clean sql.NullInt64
 	var manual int
 	err := r.Scan(&sh.ID, &sh.TopicID, &sh.SourceURL, &sh.SourceTitle, &sh.FilePath, &sh.ThumbPath, &sh.DurationMs,
-		&tags, &clean, &manual, &sh.LastUsedAt, &sh.UsageCount, &sh.CreatedAt, &sh.DHash, &sh.PHash)
+		&tags, &clean, &manual, &sh.LastUsedAt, &sh.UsageCount, &sh.CreatedAt, &sh.DHash, &sh.PHash, &hint)
 	if err != nil {
 		return sh, err
 	}
+	sh.TextHint = scanShotHint(hint)
 	_ = json.Unmarshal([]byte(tags), &sh.VisualTags)
 	if clean.Valid {
 		v := clean.Int64 == 1
@@ -201,7 +212,7 @@ func (s *Store) MarkTopicShot(ctx context.Context, id string, clean bool) error 
 		if _, err := conn.ExecContext(ctx, "DELETE FROM vision_queue WHERE shot_id=?", id); err != nil {
 			return err
 		}
-		res, err := conn.ExecContext(ctx, "UPDATE topic_shots SET is_clean = ?, manual = 1 WHERE id = ?", v, id)
+		res, err := conn.ExecContext(ctx, "UPDATE topic_shots SET is_clean = ?, manual = 1, pin_hook=pin_hook*? WHERE id = ?", v, v, id)
 		if err != nil {
 			return err
 		}
@@ -212,17 +223,53 @@ func (s *Store) MarkTopicShot(ctx context.Context, id string, clean bool) error 
 	})
 }
 
-// DeleteTopicShot removes a shot row and returns it so the caller can delete its files.
+// DeleteTopicShot removes only the requested row. Physical files may be shared
+// by other topics. The caller must filter the candidates after this commit.
 func (s *Store) DeleteTopicShot(ctx context.Context, id string) (TopicShot, error) {
-	sh, err := s.GetTopicShot(ctx, id)
-	if err != nil {
-		return sh, err
-	}
-	err = s.WithWriteTx(ctx, func(conn *sql.Conn) error {
-		_, dErr := conn.ExecContext(ctx, "DELETE FROM topic_shots WHERE id = ?", id)
-		return dErr
+	var sh TopicShot
+	err := s.WithWriteTx(ctx, func(conn *sql.Conn) error {
+		var err error
+		sh, err = scanShot(conn.QueryRowContext(ctx, shotSelect+" WHERE id=?", id))
+		if err != nil {
+			return err
+		}
+		// Also guard pre-reservation scripts left by earlier builds.
+		var busy int
+		err = conn.QueryRowContext(ctx, `SELECT EXISTS(
+ SELECT 1 FROM variants v WHERE v.recipe_id='topic_autopilot'
+ AND v.status IN ('MUTATED','RENDERING','RENDERED','VALIDATING')
+ AND (EXISTS(SELECT 1 FROM shot_slots ss WHERE ss.shot_id=? AND ss.variant_id=v.id)
+      OR EXISTS(SELECT 1 FROM json_each(CASE WHEN json_valid(v.script_json) THEN v.script_json END,'$.shot_ids')
+		WHERE value=?)))`, id, id).Scan(&busy)
+		if err != nil {
+			return err
+		}
+		if busy != 0 {
+			return ErrShotInUse
+		}
+		res, err := conn.ExecContext(ctx, "DELETE FROM topic_shots WHERE id=?", id)
+		return affected(res, err, "шот уже змінено")
 	})
 	return sh, err
+}
+
+var ErrShotInUse = errors.New("цей шот потрібен чернетці або монтажу")
+
+// VisitShotPaths streams references once per cleanup batch, including rejected shots.
+func (s *Store) VisitShotPaths(ctx context.Context, visit func(video, thumb string)) error {
+	rows, err := s.reader.QueryContext(ctx, "SELECT file_path, thumb_path FROM topic_shots")
+	if err != nil {
+		return err
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var file, thumb string
+		if err := rows.Scan(&file, &thumb); err != nil {
+			return err
+		}
+		visit(file, thumb)
+	}
+	return rows.Err()
 }
 
 // A failed shot update must also roll back RENDERED and the edit manifest.

@@ -103,8 +103,8 @@
         K.slider({ label: 'Мін. сцена', value: d.min_scene_sec ?? 1.5, min: scMin, max: scMax, step: 0.1,
           format: v => Number(v).toFixed(1) + ' с', onInput: v => ctx.set('min_scene_sec', Number(v.toFixed(1))) }),
         K.toggle('Фільтр чорних переходів', d.filter_black ?? true, v => ctx.set('filter_black', v)),
-        el('span', { class: 'ns-label' }, 'Кадрів на шот'),
-        K.segmented('Кадрів на шот', [['1', '1'], ['2', '2'], ['3', '3']], vFrames, v => ctx.set('vision_frames', Number(v)))),
+        el('span', { class: 'ns-label' }, 'Кадрів для Vision'),
+        K.segmented('Кадрів для Vision', [['1', '1'], ['2', '2'], ['3', '3']], vFrames, v => ctx.set('vision_frames', Number(v)))),
       K.group('Стоки', K.toggle('Pexels та Pixabay', d.stock_search, v => ctx.set('stock_search', v),
         { disabled: !ctx.caps.stocks && !canFilter }),
         !ctx.caps.stocks && K.note(canFilter ? 'Лише збережені кадри' : 'Для пошуку потрібен ключ'))
@@ -119,7 +119,7 @@
       const [key, verdict] = judge(s, ctx.draft);
       counts[key]++;
       const source = stock(s) ? (s.source === 'pexels' ? 'Pexels' : 'Pixabay') : '';
-      const tip = [source, verdict].filter(Boolean).join(' · ');
+      const tip = [source, verdict, hintTitle(s.text_hint)].filter(Boolean).join(' · ');
       fig.className = 'ns-thumb st-shot ' + buckets[key][0];
       fig.title = tip;
       fig.setAttribute('aria-label', sec(s.duration_ms) + ' · ' + tip);
@@ -167,7 +167,7 @@
 
   const dropZone = (ctx, topic) => {
     const input = el('input', { type: 'file', accept: '.mp4,video/mp4', multiple: true, hidden: true });
-    const label = el('span', {}, 'Перетягніть MP4 сюди або натисніть для завантаження');
+    const label = el('span', {}, 'Додати MP4');
     const zone = el('div', { class: 'u2-drop', role: 'button', tabindex: 0, 'aria-label': 'Завантажити MP4 кадр' },
       FW.icon('film', 16), label, input);
     const pick = () => { if (!zone.hasAttribute('aria-busy')) input.click(); };
@@ -192,7 +192,7 @@
   };
 
   const deleteShot = async (ctx, s) => {
-    if (!await FW.confirm('Видалити кадр?', 'Файл кадру буде видалено.', 'Видалити', true)) return;
+    if (!await FW.confirm('Видалити кадр?', 'Спільні файли залишаться.', 'Видалити', true)) return;
     await FW.send('shots/' + encodeURIComponent(s.id), {}, 'Кадр видалено', 'DELETE');
     await ctx.reload();
   };
@@ -205,25 +205,69 @@
     return parts.join(' · ') || '—';
   };
 
+  const hints = { captions: 'Титри?', hud: 'HUD?', text: 'Текст', clear: 'Без тексту' };
+  const hintTitle = h => h ? 'PP-OCR · ' + hints[h.label] + ' · кадрів із текстом ' + h.hits + '/' + h.frames : '';
+  const drawHint = (fig, h) => {
+    if (!h || !hints[h.label]) return;
+    fig.append(el('span', { class: 'st-text-tag' + (h.hits ? ' flagged' : '') }, hints[h.label],
+      el('small', {}, h.hits + '/' + h.frames)));
+    const img = fig.querySelector('img');
+    if (!img || !h.boxes?.length) return;
+    // The coordinates refer to the un-cropped middle still. Match object-fit: cover.
+    const draw = () => {
+      const w = img.naturalWidth, height = img.naturalHeight;
+      if (!w || !height) return;
+      const boxes = h.boxes.map(([x, y, x2, y2]) => FW.svg('rect', {
+        x: x * w / 1000, y: y * height / 1000, width: (x2 - x) * w / 1000, height: (y2 - y) * height / 1000,
+        rx: 2, 'vector-effect': 'non-scaling-stroke'
+      }));
+      fig.append(FW.svg('svg', { class: 'st-regions', 'aria-hidden': 'true', viewBox: '0 0 ' + w + ' ' + height,
+        preserveAspectRatio: 'xMidYMid slice' }, ...boxes));
+    };
+    if (img.complete) draw();
+    else img.addEventListener('load', draw, { once: true });
+  };
+
+  const inspectionBar = (ctx, topic, cards) => {
+    if (!topic || !cards.length) return null;
+    const checked = cards.filter(([, s]) => s.text_hint).length;
+    const hits = cards.filter(([, s]) => s.text_hint?.hits).length;
+    const missing = cards.some(([, s]) => !s.text_hint && s.thumb);
+    if (!ctx.caps.ppocr && !checked) return K.note('PP-OCR · відсутня модель');
+    const filter = FW.btn('З написами · ' + hits, () => {
+      const next = filter.getAttribute('aria-pressed') !== 'true';
+      filter.setAttribute('aria-pressed', String(next));
+      for (const [, shot, wrap] of cards) wrap.hidden = next && !shot.text_hint?.hits;
+    }, null, 'small ghost', { 'aria-pressed': 'false', disabled: !hits });
+    const scan = async () => {
+      const { checked, skipped } = await FW.send('topics/' + encodeURIComponent(topic.id) + '/text-scan');
+      FW.toast('Перевірено · ' + checked + (skipped ? ' · пропущено ' + skipped : ''));
+      await ctx.reload();
+    };
+    return box('st-inspection', el('strong', {}, 'PP-OCR · ' + checked + '/' + cards.length), filter,
+      ctx.caps.ppocr && missing && FW.btn('Знайти написи', scan, 'search', 'small'));
+  };
+
   const shotCard = (ctx, s) => {
     const go = () => open(ctx, s);
     const fig = K.thumb(s.thumb, 'Кадр', '', { role: 'button', tabindex: 0, onclick: go,
       onkeydown: e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); go(); } } });
+    drawHint(fig, s.text_hint);
     fig.append(el('span', { class: 'st-dur' }, sec(s.duration_ms)));
     if (s.usage_count > 0) fig.append(el('span', { class: 'st-uses', title: 'Використано у відео' }, '×' + s.usage_count));
     if (s.pin_hook) fig.append(el('span', { class: 'u2-pin-badge', title: 'Закріплено на старт' }, 'ХУК'));
     const tags = shotMetaText(s);
     const durUses = sec(s.duration_ms) + (s.usage_count > 0 ? ' · ×' + s.usage_count : '');
-    const pinBtn = FW.btn('На старт', () => togglePin(ctx, s), null, s.pin_hook ? 'small primary' : 'small', {
-      'aria-pressed': String(Boolean(s.pin_hook)),
-      title: s.pin_hook ? 'Зняти з початку відео' : 'Закріпити на початок відео'
+    const pinBtn = FW.btn(null, () => togglePin(ctx, s), 'pin', 'icon-only small ' + (s.pin_hook ? 'primary' : 'ghost'), {
+      'aria-label': 'На старт', 'aria-pressed': String(Boolean(s.pin_hook)),
+      disabled: !s.pin_hook && (s.is_clean !== true || s.usage_count >= 3),
+      title: s.pin_hook ? 'Зняти з початку відео' : 'На старт'
     });
-    const delBtn = FW.btn('Видалити', () => deleteShot(ctx, s), null, 'small danger', { title: 'Видалити кадр' });
+    const delBtn = FW.ib('Видалити', 'trash', () => deleteShot(ctx, s), 'small danger');
     const wrap = box('u2-shot-wrap' + (s.pin_hook ? ' pinned' : ''), fig,
       box('u2-shot-meta',
-        el('span', { class: 'u2-shot-tags', title: tags }, tags),
-        el('span', { title: 'Тривалість' + (s.usage_count > 0 ? ' та кількість використань' : '') }, durUses)),
-      box('u2-shot-btns', pinBtn, delBtn));
+        el('span', { class: 'u2-shot-tags', title: [tags, durUses].filter(Boolean).join(' · ') }, tags),
+        box('u2-shot-btns', pinBtn, delBtn)));
     return [fig, s, wrap];
   };
 
@@ -246,6 +290,7 @@
       K.testResult(ctx),
       testBar(ctx.test?.data),
       topic && dropZone(ctx, topic),
+      inspectionBar(ctx, topic, cards),
       shots.length ? K.group((topic?.query || 'Кадри') + ' · ' + shots.length, box('u2-wall', cards.map(([, , wrap]) => wrap)))
         : topic ? K.empty('Кадрів для цієї теми ще немає', FW.btn('Знайти кадри', () => FW.scout(topic), 'search'))
           : K.empty('Немає кадрів', FW.btn('Створити тему', () => FW.studioAdd(ctx, 'topic'), 'plus'))

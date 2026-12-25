@@ -39,6 +39,7 @@
 | Обслуговування, Telegram | `internal/diskguard/`, `internal/backup/`, `internal/telegram/`, `internal/digest/` | §5.1 | ці пакети |
 | Workbench UI | `internal/server/api_*.go`, `internal/server/web/{js,styles}/` | §5, §5.3, §5.12 | `tests/workbench_*.py`, `node --test` |
 | Doctor, конфіг | `internal/doctor/`, `internal/config/`, `.env.example` | — | `internal/doctor`, `internal/config` |
+| Нативна оболонка Windows | `desktop/src-tauri/src/`, `desktop/ui/`, `internal/server/api_health.go`, `scripts/build_desktop.ps1` | §5.14, `docs/DESKTOP_BUILD.md` | `cargo test` у `desktop/src-tauri`, `internal/server` |
 | Схема БД | `migrations/*.sql` (остання названа в `TASKS.md`) | §3 | `internal/db` |
 
 ### 0.3. Джерела правди (не дублювати їх у цьому файлі)
@@ -81,6 +82,9 @@ bin/factory.exe doctor --json                     # без FAIL
 # лише для змін Workbench:
 PY=adapters/publisher/camoufox_browser/.venv/Scripts/python.exe
 $PY -X utf8 tests/workbench_smoke.py && $PY -X utf8 tests/workbench_audit.py
+# лише для змін desktop/ (Rust stable MSVC + tauri-cli 2):
+(cd desktop/src-tauri && cargo fmt --check && cargo clippy --all-targets -- -D warnings && cargo test)
+powershell -ExecutionPolicy Bypass -File scripts/build_desktop.ps1   # dist/desktop/Frankenstein.exe і Frankenstein-Setup.exe
 ```
 Після коміту перезбери `bin/factory.exe` з чистого дерева (`go version -m bin/factory.exe`: потрібний `vcs.revision`, `vcs.modified=false`) і онови граф `scripts/update_graph.ps1`. Наприкінці: `git status`, `git branch`, `git worktree list` — лише `main`, без сміття.
 
@@ -332,6 +336,7 @@ Go виведе каталог `ARTIFACTS` з `preview.mp4`, `subs.ass` та `wo
 - Студії читають `GET /api/studio/node?type=&id=&brand=` і пишуть лише отримані ключі через `PUT /api/studio/node/settings`. Семпли `POST /api/studio/tts-preview` потрапляють у `temp/studio/tts_*`. Тест `POST /api/studio/test-node` працює без зміни станів і без `factory.lock`. Для перевірки є `tests/workbench_studio_farm.py`.
 - Монтаж і QC шукають останнє доступне відео бренду в `temp/` та експортованих пакетах Outbox. Озвучка незалежно добирає останній текст і окремий WAV/MP3. Якщо лишився тільки MP4, «Звук відео» дає до 240 с міксу з кешем однієї доріжки в пам’яті. Аудіо доступне за ID через `GET /media/studio/{voice|mix|sample}/{id}`. Відсутні дані VAD і QC залишай невідомими.
 - Сторінки «Відео», «Аналітика» й «Система» будуються зі спільних `web/js/page_kit.js` і `web/styles/pages.css`: картки (`FW.panel`), плитки показників (`FW.kpi`, зберігає контракт `.stat` → `strong`), сегментовані фільтри (`FW.segments`). Смуга етапів ролика (`FW.stageStrip`, `FW.stageBar`) і кнопки «Студія», «Налаштувати», «Розклад каналу» відкривають ті самі студії через `FW.openNodeStudio`, окремої логіки на сторінках немає.
+- Взаємодія (`web/styles/interact.css`). `palette.js` — палітра Ctrl+K або `/`: ноди схеми, бренди, відео, питання, сторінки й дії тими самими функціями, що й кнопки; Shift+Enter відкриває студію ноди, `?` — довідка клавіш, Alt+1…4 — режими. `gallery.js`: кадр під курсором (файл читається в пам'ять, як у студії), швидкі дії на обкладинці, стрілки між картками, «Вибрати» для масового схвалення чи повтору; брак схвалюється лише окремо. `FW.sortTable` сортує числові колонки, `FW.kpi({ spark })` малює ряд значень, рядок бренду в «Розподілі» звужує екран до бренду, календар фільтрує платформи й підсвічує інші слоти того ж відео.
 - У «Системі» `GET /api/maintenance/storage` рахує робочі папки. `POST /api/maintenance/cache` очищає лише кеш завершених задач під блокуванням. Матриця мов показує фактичні перевірки. `GET /api/doctor?check=…` перевіряє один модуль. Показуй лише назви змінних середовища.
 
 ### 5.13. GeoROI
@@ -342,6 +347,13 @@ Go виведе каталог `ARTIFACTS` з `preview.mp4`, `subs.ass` та `wo
 - Для пари регіон × платформа беруться 14 діб. Чистий RPM враховує конверсії мінус повернення, дохід платформи, LLM і проксі. Місячні суми розподіляються пропорційно перетину з вікном. ProfitScore дорівнює добутку RPM і медіани вимірів 72 год. Shield зменшує позитивну оцінку до 50% за підозри або 25% за охолодження. Невідомий показник в UI — «—».
 - Вага регіону масштабує рейтинг. Орієнтир розподілу — 70% лідерам, 20% реплікаціям усередині добових лімітів, 10% для підтримки інших каналів. Цілі слоти розподіляються методом найбільших остач. Замки, мінімум один пост, стеля й обмеження кроку мають пріоритет.
 - Канали TikTok за замовчуванням отримують 70 с, Shorts — 40 с. Сценарій зберігає цільові канали в `variants.geo_targets`. Неявна реплікація використовує невитрачені слоти, мову бренду й дозволені ринки джерел. Явне правило між брендами, навіть вимкнене, має пріоритет.
+
+### 5.14. Нативна оболонка Windows (`desktop/`, Tauri v2)
+
+- `Frankenstein.exe` (Rust, `desktop/src-tauri/`) лише запускає, показує й зупиняє `factory.exe ui`. Бізнес-логіка, Workbench і дані лишаються в Go. Сплеш `desktop/ui/splash.*` — єдина сторінка з IPC (`backend_status`, `retry_backend`, `open_logs`). Workbench на loopback IPC не отримує, сторонні посилання відкриваються в системному браузері.
+- Контракт із ядром: `factory.exe ui --root <корінь> --addr 127.0.0.1:<порт> --no-browser`, `cwd` = корінь. Готовність — `GET /api/health` (міграція БД, порт, стан планувальника, без читання `.env`). Зупинка — `POST /api/system/shutdown` із `X-Factory-UI: 1` і `X-Factory-Token`. Токен (64 hex) передається лише через env `FACTORY_SHUTDOWN_TOKEN`, ядро одразу прибирає його з оточення. Без токена ендпоінт віддає 404.
+- Порт 8080, інакше перший вільний у 8081–8099. Workbench того самого кореня в цьому діапазоні — під'єднання без володіння (Restart і Quit його не зупиняють). Ядро стартує з `CREATE_NO_WINDOW` у Job Object `KILL_ON_JOB_CLOSE`. Через 15 с після запиту зупинки, а також після падіння оболонки Job Object знімає все дерево разом із FFmpeg та адаптерами. Вивід — `logs/desktop_backend.log` (ротація 5 MB). Падіння після старту — до трьох автоперезапусків, далі картка помилки з хвостом журналу.
+- Корінь: `FRANKENSTEIN_ROOT` → найближчий предок теки exe з `config\` і `factory.exe` або `bin\factory.exe` → тека exe. Інсталятор NSIS `currentUser` ставить програму в `%LOCALAPPDATA%\Frankenstein` без UAC. X ховає вікно в трей. «Вийти» або `Frankenstein.exe --quit` зупиняють ферму. Автозапуск — HKCU Run з `--minimized`, не вмикай його разом із `scripts/install_autostart.ps1`.
 
 ## 6. ОБОВ'ЯЗКОВІ ТЕСТИ
 - **Go Core:** переходи 5 машин станів; ідемпотентність унікальних ключів; конкурентний CAS (2 горутини -> рівно один переможець без `database is locked`); `recover_stuck_jobs()`; `AcquireOrdered`; **`proc_windows.go`** (tree kill + закриття pipe-хендлів); watchdog; батч `items[]` + ізоляція часткового збою; абсолютний `workdir`; Re-fanout і мовний фільтр брендів; суворий рендерер промптів; кеш `data/cache/`; Sanity Gate; `ffprobe` валідатор; Drip-Feed по `source_id` + Jitter; ізоляція битого пакета outbox; межі кліпів `<= 60 с`; провайдери LLM (`GPU_LOCK` лише локально, JSON-mode fallback); doctor по обраному провайдеру; захист і медіа Workbench; міграція копії бекапу; пресети тривалості та `>= 61 с`; ротація CTA 80/20 і UTM; QC на реальних файлах (придатний, короткий, тихий, без звуку); відновлення при старті; звіт Telegram і режим тиші; публікація ADB через окремий процес-телефон (`internal/devices/process_test.go`): підтвердження до кліку, аудиторія, активний профіль, перегрів.

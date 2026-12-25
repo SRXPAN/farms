@@ -273,6 +273,12 @@
           FW.toast(FW.errorText(err), 'bad');
         }
       }, 'check', 'primary small');
+      const refreshSave = () => {
+        saveBtn.disabled = !shotSel.value && inputEl.value.trim() === (s.text || '').trim();
+      };
+      inputEl.addEventListener('input', refreshSave);
+      shotSel.addEventListener('change', refreshSave);
+      refreshSave();
       const cancelBtn = FW.btn('Скасувати', () => {
         alive = false; activeIdx = -1; host.replaceChildren();
       }, 'close', 'ghost small');

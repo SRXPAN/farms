@@ -147,20 +147,13 @@ func saveGeoRoute(ctx context.Context, c *sql.Conn, v Variant, b Storyboard, now
 	return err
 }
 
-// Account IDs are never accepted from an HTTP publication request. Recheck pauses and any
-// operator lock set after rendering, even if a stale worker already chose the destination.
-const geoCurrent = `(pa.region_code IS NULL OR EXISTS (SELECT 1 FROM region_policies rp
- WHERE rp.region_code=pa.region_code AND rp.enabled=1))
- AND (v.recipe_id!='topic_autopilot' OR pa.region_code IS NULL
- OR (pa.lock_format_sec IS NULL AND pa.allocation_mode='auto')
- OR coalesce(pa.lock_format_sec,pa.format_sec)=CASE v.duration_preset WHEN 'rewards_70s' THEN 70 ELSE 40 END)`
+// The queue, the final claim and reassignment must honor the same target list,
+// region switches and format locks, including changes made after a render.
+const geoEligible = `EXISTS(SELECT 1 FROM eligible_variant_accounts e
+ WHERE e.variant_id=v.id AND e.account_id=pa.id)`
 
-const geoEligible = geoCurrent + ` AND (v.geo_targets IS NULL OR pa.id IN (SELECT value FROM json_each(v.geo_targets)))`
-
-// A queued post can outlive a policy change. Check again in the claim transaction.
-// A deliberate account replacement retains the slot, subject to the new account's locks.
-const geoQueued = `EXISTS(SELECT 1 FROM platform_accounts pa JOIN variants v ON v.id=p.variant_id
- WHERE pa.id=p.account_id AND ` + geoCurrent + `)`
+const geoQueued = `EXISTS(SELECT 1 FROM eligible_variant_accounts e
+ WHERE e.variant_id=p.variant_id AND e.account_id=p.account_id)`
 
 func (s *Store) GeoDestinations(ctx context.Context, variantID string) ([]string, error) {
 	rows, err := s.reader.QueryContext(ctx, `SELECT pa.id FROM variants v JOIN platform_accounts pa ON pa.brand_id=v.brand_id

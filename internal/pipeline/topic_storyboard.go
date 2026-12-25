@@ -80,7 +80,18 @@ func (e *Engine) generateStories(ctx context.Context, topicID string, count int,
 		if err != nil {
 			return res, err
 		}
-		pool = pool[:min(len(pool), storyMaxShots)]
+		studio, err := e.Store.GetStudioBrand(ctx, t.BrandID)
+		if err != nil {
+			return res, err
+		}
+		pins, err := e.Store.ShotPinMap(ctx, t.ID)
+		if err != nil {
+			return res, err
+		}
+		pool, pinned := prepareStoryPool(pool, pins)
+		if !pinned && len(pins) > 0 {
+			res.Warnings = append(res.Warnings, "Закріплений шот недоступний або вичерпав ліміт")
+		}
 		plan, pErr := e.planVideo(ctx, brand, t.ID, monetize.Slug(t.Query))
 		if pErr != nil {
 			return res, pErr
@@ -109,22 +120,26 @@ func (e *Engine) generateStories(ctx context.Context, topicID string, count int,
 		}
 		vars := map[string]string{
 			"brand_name": brand.Name, "niche": brand.Niche, "persona_prompt": orDash(brand.PersonaPrompt),
+			"style": styleInstructions(studio, pinned), "angle_rule": memoryInstruction(studio.AngleStrictness),
 			"topic": t.Query, "language": t.Language, "fresh_context": freshContext(pool),
 			"used_angles": storyMemory(angles, feedback), "shots": shotMenu(pool), "min_words": fmt.Sprint(preset.MinWords),
 			"max_words": fmt.Sprint(preset.MaxWords), "target_sec": fmt.Sprint(preset.TargetSec), "min_scenes": fmt.Sprint(preset.MinScenes),
 			"max_scenes": fmt.Sprint(min(preset.MaxScenes, len(pool))), "cta_rule": plan.rule(),
 		}
 		var model string
-		sb, _, gErr := llm.CompleteJSON(llm.WithRoute(ctx, e.studioOf(ctx, t.BrandID).ScriptEngine), e.LLM, llm.GenerateRequest{Brands: []string{t.BrandID}, SourceID: db.TopicSourceID(t.ID), ModelUsed: &model, Prompt: prompt, Vars: vars},
+		sb, _, gErr := llm.CompleteJSON(llm.WithRoute(ctx, studio.ScriptEngine), e.LLM, llm.GenerateRequest{Brands: []string{t.BrandID}, SourceID: db.TopicSourceID(t.ID), ModelUsed: &model, Prompt: prompt, Vars: vars},
 			func(s topicStoryboard) (topicStoryboard, error) {
 				if err := plan.check(append(s.narration(), s.HookText, s.CaptionText)...); err != nil {
 					return s, err
 				}
 				s.CaptionText = plan.caption(s.CaptionText)
-				return e.validateStoryboard(s, len(pool), t.Language, preset, angles)
+				return e.validateStoryInMode(s, len(pool), t.Language, preset, angles, studio.AngleStrictness)
 			})
 		if gErr != nil {
 			return res, fmt.Errorf("сценарій %d/%d: %w", i+1, count, gErr)
+		}
+		if pinned {
+			applyHook(&sb)
 		}
 		sb.TopicID = t.ID
 		sb.ScriptModel = model
@@ -155,11 +170,15 @@ func (s topicStoryboard) narration() []string {
 // validateStoryboard enforces structure, shot uniqueness, the length of the preset, a new angle and the
 // Content Sanity Gate (language, refusals, blacklist euphemisms) on every spoken/on-screen text.
 func (e *Engine) validateStoryboard(s topicStoryboard, shots int, lang string, p monetize.Preset, used []db.TopicAngle) (topicStoryboard, error) {
+	return e.validateStoryInMode(s, shots, lang, p, used, "strict")
+}
+
+func (e *Engine) validateStoryInMode(s topicStoryboard, shots int, lang string, p monetize.Preset, used []db.TopicAngle, mode string) (topicStoryboard, error) {
 	if strings.TrimSpace(s.AngleTitle) == "" || len(s.Scenes) < p.AcceptMinScenes || len(s.Scenes) > p.AcceptMaxScenes {
 		return s, fmt.Errorf("потрібні angle_title і %d..%d сцен, отримано %d", p.MinScenes, p.MaxScenes, len(s.Scenes))
 	}
 	for _, a := range used {
-		if isDuplicateAngle(a, s.AngleTitle, s.HookSummary) {
+		if duplicateInMode(mode, a, s.AngleTitle, s.HookSummary) {
 			return s, fmt.Errorf("кут %q уже використано — оберіть інший", s.AngleTitle)
 		}
 	}

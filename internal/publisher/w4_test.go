@@ -62,6 +62,9 @@ func TestW4MetaCycleAndWarmupRampUp(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	if err := store.ConfigurePublisher(ctx, acc.ID, db.PublisherSettings{Mode: "official_api", Visibility: "public"}); err != nil {
+		t.Fatal(err)
+	}
 	src, _, _ := store.AddOrGetSource(ctx, "https://youtu.be/meta1234567", now)
 	clip1, _, _ := store.CreateOrGetClip(ctx, db.SourceClip{SourceID: src.ID, StartMs: 0, EndMs: 5000, RecipeID: "r"}, now)
 	clip2, _, _ := store.CreateOrGetClip(ctx, db.SourceClip{SourceID: src.ID, StartMs: 6000, EndMs: 11000, RecipeID: "r"}, now)

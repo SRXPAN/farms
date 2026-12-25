@@ -15,8 +15,18 @@
     box('pg-actions', actions.filter(Boolean)));
 
   // A number tile. Keeps the .stat contract: the label, then the value in <strong>.
-  FW.kpi = (label, value, { note, glyph, tone } = {}) => el('div', { class: 'stat kpi', 'data-tone': tone || null },
-    glyph && box('kpi-glyph', icon(glyph, 16)), el('small', {}, label), el('strong', {}, value), note && el('small', { class: 'kpi-note' }, note));
+  // spark: the measured values behind the number, oldest first, drawn as a small line.
+  FW.kpi = (label, value, { note, glyph, tone, spark } = {}) => el('div', { class: 'stat kpi', 'data-tone': tone || null },
+    glyph && box('kpi-glyph', icon(glyph, 16)), el('small', {}, label), el('strong', {}, value), note && el('small', { class: 'kpi-note' }, note),
+    spark?.length > 1 && FW.spark(spark, label));
+  FW.spark = (values, label) => {
+    const W = 96, H = 32, peak = Math.max(1, ...values), low = Math.min(0, ...values);
+    const at = values.map((v, i) => [(W * i) / (values.length - 1), H - 3 - ((H - 6) * (v - low)) / (peak - low || 1)]);
+    const line = at.map(([x, y], i) => (i ? 'L' : 'M') + x.toFixed(1) + ',' + y.toFixed(1)).join(' ');
+    return FW.svg('svg', { class: 'kpi-spark', viewBox: `0 0 ${W} ${H}`, preserveAspectRatio: 'none', role: 'img', 'aria-label': label + ': ' + values.length + ' днів' },
+      FW.svg('path', { d: line + ` L${W},${H} L0,${H} Z`, class: 'spark-area' }), FW.svg('path', { d: line, class: 'spark-line' }),
+      FW.svg('circle', { cx: at.at(-1)[0].toFixed(1), cy: at.at(-1)[1].toFixed(1), r: 2.5, class: 'spark-end' }));
+  };
   FW.kpis = (...tiles) => box('pg-kpis', tiles.flat().filter(Boolean));
 
   // Segmented filter: [{ key, label, count }], disabled when empty, like the module filter of System.
@@ -29,6 +39,28 @@
     }
     mark(selected);
     return host;
+  };
+
+  // A table whose number headers sort the rows. The choice survives a redraw of the same table.
+  // columns: [{ label, cell: row => node, value: row => number | null }], empty values stay last.
+  const orders = new Map();
+  FW.sortTable = (id, columns, rows, initial = -1) => {
+    const state = orders.get(id) || { col: initial, dir: -1 };
+    orders.set(id, state);
+    const body = el('tbody');
+    const heads = columns.map((c, i) => el('th', { 'aria-sort': c.value ? 'none' : null }, c.value ? el('button', { type: 'button', class: 'th-sort',
+      onclick: () => { state.dir = state.col === i ? -state.dir : -1; state.col = i; draw(); } }, c.label, icon('down', 12)) : c.label));
+    const draw = () => {
+      const col = columns[state.col];
+      const list = !col?.value ? rows : [...rows].sort((a, b) => {
+        const x = col.value(a), y = col.value(b);
+        return x == null ? (y == null ? 0 : 1) : y == null ? -1 : (x - y) * state.dir;
+      });
+      body.replaceChildren(...list.map(r => el('tr', {}, columns.map(c => el('td', {}, c.cell(r))))));
+      heads.forEach((th, i) => { if (columns[i].value) th.setAttribute('aria-sort', i === state.col ? state.dir > 0 ? 'ascending' : 'descending' : 'none'); });
+    };
+    draw();
+    return box('table-scroll', el('table', { class: 'sortable' }, el('thead', {}, el('tr', {}, heads)), body));
   };
 
   // ---------- stages of one video ----------
@@ -80,6 +112,7 @@
     }
     FW.openNodeStudio({ type: key, brand: v.brand_id || '' });
   }
+  FW.openStage = openStep;
 
   FW.stageStrip = (v, posts = []) => box('stage-strip', FW.videoStages(v, posts).map(s => el('button', {
     type: 'button', class: 'stage-step', 'data-state': s.state, 'data-step': s.key,

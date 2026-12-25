@@ -15,6 +15,7 @@ import (
 	"path"
 	"path/filepath"
 	"strings"
+	"sync"
 	"time"
 
 	"farms/internal/config"
@@ -38,6 +39,8 @@ type Options struct {
 	Logger   *slog.Logger
 	Version  string
 	Instance string // Non-secret identifier for reopening the same local UI.
+	// ShutdownToken enables POST /api/system/shutdown for the desktop launcher; empty disables it.
+	ShutdownToken string
 }
 
 // Server is the Workbench HTTP handler with in-process pipeline run state.
@@ -54,6 +57,9 @@ type Server struct {
 	mix     mixCache
 
 	digest digest.Loop
+
+	stopMu sync.Mutex
+	stop   context.CancelFunc // cancels the running Serve; set while it accepts requests
 }
 
 // New builds the Workbench handler. The pipeline itself still runs through pipeline.RunPass under
@@ -84,6 +90,7 @@ func (s *Server) routes() error {
 	s.mux.Handle("GET /", staticHandler(static))
 
 	s.mux.HandleFunc("GET /api/info", s.handleInfo)
+	s.healthRoutes()
 	s.mux.HandleFunc("GET /api/doctor", s.handleDoctor)
 	s.mux.HandleFunc("POST /api/llm/test", s.handleLLMTest)
 
@@ -168,6 +175,10 @@ func (s *Server) Serve(ctx context.Context, ln net.Listener, onReady func(url st
 	if err := ValidateLoopbackAddr(ln.Addr().String()); err != nil {
 		return err
 	}
+	ctx, cancel := context.WithCancel(ctx)
+	defer cancel()
+	s.setStop(cancel)
+	defer s.setStop(nil)
 	srv := &http.Server{
 		Handler:           s.Handler(),
 		ReadHeaderTimeout: 10 * time.Second,
