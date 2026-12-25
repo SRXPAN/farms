@@ -14,6 +14,7 @@ import (
 	"strings"
 	"time"
 
+	"farms/internal/audioassets"
 	"farms/internal/db"
 	"farms/internal/pipeline"
 )
@@ -65,18 +66,10 @@ func sanitizeAssetName(name string) string {
 	return stem + ext
 }
 
-func (s *Server) disabledAssetsPath() string {
-	return filepath.Join(s.opts.Root, "data", "assets", ".disabled.json")
-}
+func (s *Server) disabledAssetsPath() string { return audioassets.DisabledPath(s.opts.Root) }
 
-func (s *Server) readDisabledAssets() map[string]bool {
-	out := map[string]bool{}
-	raw, err := os.ReadFile(s.disabledAssetsPath())
-	if err == nil {
-		_ = json.Unmarshal(raw, &out)
-	}
-	return out
-}
+// readDisabledAssets is the same map the render and delivery checks use (audioassets.Disabled).
+func (s *Server) readDisabledAssets() map[string]bool { return audioassets.Disabled(s.opts.Root) }
 
 func (s *Server) writeDisabledAssets(m map[string]bool) error {
 	p := s.disabledAssetsPath()

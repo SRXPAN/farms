@@ -25,6 +25,7 @@ func ChooseMeme(root, variant string) (Use, bool) {
 		return Use{}, false
 	}
 	var files []string
+	off := Disabled(root)
 	for _, e := range entries {
 		name := e.Name()
 		ext := strings.ToLower(filepath.Ext(name))
@@ -33,6 +34,9 @@ func ChooseMeme(root, variant string) (Use, bool) {
 		}
 		info, err := e.Info()
 		if err != nil || !info.Mode().IsRegular() || info.Mode()&os.ModeSymlink != 0 || info.Size() <= 0 || info.Size() > maxMemeBytes {
+			continue
+		}
+		if off["memes/"+name] {
 			continue
 		}
 		files = append(files, name)

@@ -85,6 +85,7 @@ func Choose(root, variant string, transitions bool) ([]Use, error) {
 	}
 	var uses []Use
 	var issues []error
+	off := Disabled(root)
 	for _, kind := range []string{"music", "sfx"} {
 		if kind == "sfx" && !transitions {
 			continue
@@ -93,7 +94,7 @@ func Choose(root, variant string, transitions bool) ([]Use, error) {
 		start := (int(hash[0])*256 + int(hash[1])) % len(entries)
 		for i := range entries {
 			e := entries[(start+i)%len(entries)]
-			if !e.approved(kind) {
+			if !e.approved(kind) || off[e.File] {
 				continue
 			}
 			if use, ok := e.verify(root, kind); ok {
@@ -124,9 +125,13 @@ func Check(root, manifest string) error {
 	if err != nil {
 		return err
 	}
+	off := Disabled(root)
 	for _, u := range m.Audio {
 		valid := false
 		for _, e := range entries {
+			if off[e.File] && strings.EqualFold(e.SHA256, u.SHA256) {
+				return errors.New("аудіо цього монтажу вимкнено в студії. Увімкніть файл або перерендеріть відео")
+			}
 			if (u.Kind == "music" || u.Kind == "sfx") && e.approved(u.Kind) && strings.EqualFold(e.SHA256, u.SHA256) {
 				if _, ok := e.verify(root, u.Kind); ok {
 					valid = true

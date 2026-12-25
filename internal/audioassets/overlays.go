@@ -25,6 +25,7 @@ func ChooseOverlay(root, variant string) (Use, bool) {
 		return Use{}, false
 	}
 	var files []string
+	off := Disabled(root)
 	for _, e := range entries {
 		name := e.Name()
 		switch strings.ToLower(filepath.Ext(name)) {
@@ -34,6 +35,9 @@ func ChooseOverlay(root, variant string) (Use, bool) {
 		}
 		info, err := e.Info()
 		if err != nil || !info.Mode().IsRegular() || info.Mode()&os.ModeSymlink != 0 || info.Size() <= 0 || info.Size() > maxOverlayBytes {
+			continue
+		}
+		if off["overlays/"+name] {
 			continue
 		}
 		files = append(files, name)
