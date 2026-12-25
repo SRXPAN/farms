@@ -159,9 +159,21 @@ func (s *Server) handleAccountCreate(w http.ResponseWriter, r *http.Request) {
 func (s *Server) handleAccountAction(w http.ResponseWriter, r *http.Request) {
 	var body struct {
 		Action string `json:"action"`
+		Reason string `json:"reason"`
 	}
 	if err := decodeJSON(r, &body); err != nil {
 		writeErr(w, http.StatusBadRequest, err)
+		return
+	}
+	if body.Action == "ban" {
+		// One ban for every entry point (0025): the channel stops and keeps its slots; nothing moves
+		// to another phone. The replacement is the «Змінити / Після бану» form.
+		res, err := s.opts.Store.MarkChannelBanned(r.Context(), r.PathValue("id"), body.Reason, time.Now())
+		if err != nil {
+			writeErr(w, missionStatus(err), err)
+			return
+		}
+		writeJSON(w, http.StatusOK, map[string]any{"status": "BANNED", "rebound_publications": 0, "waiting": res.Waiting})
 		return
 	}
 	status, rebound, err := s.opts.Store.SetAccountAction(r.Context(), r.PathValue("id"), body.Action, time.Now())

@@ -120,7 +120,7 @@
   // Pause, resume and ban. The inspector shows them next to the channel queue.
   FW.accountActions = a => {
     const change = async (action, text) => {
-      if (action === 'ban' && !await FW.confirm('Позначити як заблокований?', 'Скасувати не можна. Заплановані пости перейдуть на інший канал бренду.', 'Заблокувати', true)) return;
+      if (action === 'ban' && !await FW.confirm('Позначити як заблокований?', 'Публікації каналу стануть на паузу й чекатимуть на новий акаунт. Замінити проксі й акаунт — «Змінити / Після бану» у студії каналу.', 'Заблокувати', true)) return;
       await FW.act('accounts/' + a.id + '/action', { action }, text);
     };
     const status = a.account_status;

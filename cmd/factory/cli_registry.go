@@ -281,6 +281,7 @@ func runAccountAction(action string, args []string, stdout, stderr io.Writer, lo
 	fs.SetOutput(stderr)
 	root := fs.String("root", ".", "коренева директорія")
 	dbPath := fs.String("db", "data/factory.db", "шлях до factory.db")
+	reason := fs.String("reason", "", "причина бану (лише для ban)")
 	if err := fs.Parse(args); err != nil {
 		return 2
 	}
@@ -296,6 +297,16 @@ func runAccountAction(action string, args []string, stdout, stderr io.Writer, lo
 	}
 	defer func() { _ = store.Close() }()
 
+	if action == "ban" {
+		// Same path as the Workbench (0025): the channel stops, its slots wait for the recovery form.
+		res, bErr := store.MarkChannelBanned(ctx, fs.Arg(0), *reason, time.Now())
+		if bErr != nil {
+			logger.Error("не вдалося оновити акаунт", "err", bErr)
+			return 1
+		}
+		_, _ = fmt.Fprintf(stdout, "Акаунт %s -> BANNED (на паузі публікацій: %d; заміна — «Змінити / Після бану» у студії каналу)\n", fs.Arg(0), res.Waiting)
+		return 0
+	}
 	newStatus, rebound, err := store.SetAccountAction(ctx, fs.Arg(0), action, time.Now())
 	if err != nil {
 		logger.Error("не вдалося оновити акаунт", "err", err)
