@@ -22,13 +22,15 @@ import (
 )
 
 // studioOf returns the Node Studio settings of a brand. Without a store or on a read error the
-// pipeline keeps the defaults it always had, so a broken settings row never stops production.
+// pipeline keeps the defaults it always had, so a broken settings row never stops production;
+// the error is logged so the owner can see why the studio values were not applied.
 func (e *Engine) studioOf(ctx context.Context, brandID string) db.StudioBrand {
 	if e.Store == nil {
 		return db.DefaultStudioBrand()
 	}
 	st, err := e.Store.GetStudioBrand(ctx, brandID)
 	if err != nil {
+		e.warn(nil, "налаштування студії не прочитано, використано типові", "brand_id", brandID, "err", err)
 		return db.DefaultStudioBrand()
 	}
 	return st

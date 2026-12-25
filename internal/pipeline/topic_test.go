@@ -149,6 +149,11 @@ func TestTopicAutopilotEndToEnd(t *testing.T) {
 	store := openRegressStore(t, root)
 	ctx := context.Background()
 	seedBrand(t, store, "brand_en", "en-US")
+	montage := db.DefaultStudioU3()
+	montage.SubColor, montage.SubPosPct, montage.CameraMotion, montage.DuckDB, montage.RenderEncoder = "#FF3366", 32, "pan", -18, "libx264"
+	if err := store.SetStudioU3(ctx, "brand_en", montage, regressNow); err != nil {
+		t.Fatal(err)
+	}
 	topic, err := store.CreateTopic(ctx, "brand_en", "GTA 6", nil, regressNow)
 	if err != nil {
 		t.Fatal(err)
@@ -205,6 +210,12 @@ func TestTopicAutopilotEndToEnd(t *testing.T) {
 	req := readRequest(t, filepath.Join(root, "temp", db.TopicSourceID(topic.ID), gen.Created[0], "request.json"))
 	if req["mode"] != "multi_scene" {
 		t.Fatalf("renderer must get multi_scene, got %v", req["mode"])
+	}
+	// The montage studio reaches the renderer (subtitles, camera, ducking, pinned encoder).
+	style, _ := req["sub_style"].(map[string]any)
+	if style["color"] != "#FF3366" || style["pos_pct"] != float64(32) || req["camera_motion"] != "pan" ||
+		req["duck_db"] != float64(-18) || req["ffmpeg_encoder"] != "libx264" {
+		t.Fatalf("montage studio settings missing from the render request: %v", req)
 	}
 	var total float64
 	for _, s := range req["scenes"].([]any) {

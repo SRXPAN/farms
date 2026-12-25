@@ -154,7 +154,8 @@ func (e *Engine) processMutatedVariants(ctx context.Context, bootID string, sum 
 			txPath = *clip.TranscriptPath
 		}
 		win := clipRenderWindow(clip, sourcesMap[clip.SourceID])
-		encoder := e.renderEncoder(v)
+		montage := e.montageOf(ctx, v.BrandID)
+		encoder := studioEncoder(e.renderEncoder(v), montage)
 		payload := map[string]any{
 			"input_video":      *clip.ClipPath,
 			"transcript_path":  txPath,
@@ -167,6 +168,7 @@ func (e *Engine) processMutatedVariants(ctx context.Context, bootID string, sum 
 			"ffmpeg_encoder":   encoder,
 			"detected_encoder": e.Hardware.VideoEncoder,
 			"project_root":     e.Root,
+			"sub_style":        montageExtras(montage)["sub_style"],
 		}
 		bID := v.BrandID
 		out, execErr := e.Runner.Execute(ctx, runner.Call{

@@ -80,11 +80,15 @@ func (e *Engine) renderTopicVariant(ctx context.Context, bootID string, v db.Var
 			e.warn(sum, "пропущено непідтверджене аудіо", "err", err)
 		}
 	}
-	encoder := e.renderEncoder(v)
-	extras := map[string]any{
+	montage := e.montageOf(ctx, v.BrandID)
+	encoder := studioEncoder(e.renderEncoder(v), montage)
+	extras := montageExtras(montage)
+	for k, val := range map[string]any{
 		"mode": "multi_scene", "scenes": scenes, "audio_path": voice.audioPath, "words_path": voice.wordsPath,
 		"hook_text": sb.HookText, "project_root": e.Root, "ffmpeg_encoder": encoder,
 		"detected_encoder": e.Hardware.VideoEncoder,
+	} {
+		extras[k] = val
 	}
 	for _, a := range edit.Audio {
 		extras[a.Kind+"_path"] = a.Path

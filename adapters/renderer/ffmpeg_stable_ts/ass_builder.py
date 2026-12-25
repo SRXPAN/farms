@@ -4,6 +4,56 @@ from typing import Any
 
 HOOK_DURATION_MS = 3500
 
+# Montage studio fonts -> (ASS family as libass reads it from data/assets/fonts, bold flag).
+FONTS = {
+    "Montserrat-Bold": ("Montserrat", -1),
+    "Montserrat-ExtraBold": ("Montserrat ExtraBold", 0),
+    "Oswald-Bold": ("Oswald", -1),
+}
+# Platform buttons and captions cover the lowest quarter of a 9:16 frame (CLAUDE.md UI Safe Zones).
+SAFE_BOTTOM_PCT = 25
+
+
+def _ass_colour(value: Any, default: str) -> str:
+    """#RRGGBB -> &H00BBGGRR, the byte order ASS expects."""
+    raw = str(value or "")
+    if len(raw) != 7 or raw[0] != "#":
+        return default
+    try:
+        int(raw[1:], 16)
+    except ValueError:
+        return default
+    return f"&H00{raw[5:7]}{raw[3:5]}{raw[1:3]}".upper()
+
+
+def _bounded(value: Any, default: int, low: int, high: int) -> int:
+    try:
+        return max(low, min(high, int(value)))
+    except (TypeError, ValueError):
+        return default
+
+
+def subtitle_styles(font_family: str, style: dict[str, Any] | None) -> tuple[str, str]:
+    """Default and Hook style lines. Without a studio style the output is the long-standing look."""
+    if not style:
+        return (
+            (f"Style: Default,{font_family},68,&H0000FFFF,&H00FFFFFF,&H00000000,&H80000000,"
+             "-1,0,0,0,100,100,0,0,1,4,2,2,120,170,500,1"),
+            (f"Style: Hook,{font_family},60,&H00FFFFFF,&H00FFFFFF,&H00000000,&H80000000,"
+             "-1,0,0,0,100,100,0,0,1,5,2,8,120,170,300,1"),
+        )
+    name, bold = FONTS.get(str(style.get("font") or ""), (font_family, -1))
+    size = _bounded(style.get("size"), 68, 36, 96)
+    colour = _ass_colour(style.get("color"), "&H0000FFFF")
+    outline = _bounded(style.get("outline"), 4, 0, 8)
+    margin = round(1920 * _bounded(style.get("pos_pct"), 26, SAFE_BOTTOM_PCT, 50) / 100)
+    return (
+        (f"Style: Default,{name},{size},{colour},&H00FFFFFF,&H00000000,&H80000000,"
+         f"{bold},0,0,0,100,100,0,0,1,{outline},2,2,120,170,{margin},1"),
+        (f"Style: Hook,{name},{round(size * 60 / 68)},&H00FFFFFF,&H00FFFFFF,&H00000000,&H80000000,"
+         f"{bold},0,0,0,100,100,0,0,1,{outline + 1},2,8,120,170,300,1"),
+    )
+
 
 def _fmt_ass_time(ms: int) -> str:
     ms = max(0, ms)
@@ -81,9 +131,11 @@ def build_ass(
     clip_duration_sec: float,
     hook_text: str = "",
     font_family: str = "Montserrat",
+    style: dict[str, Any] | None = None,
 ) -> str:
     limit_ms = max(1000, round(clip_duration_sec * 1000))
-    header = "\n".join([
+    default_style, hook_style = subtitle_styles(font_family, style)
+    head_lines = [
         "[Script Info]",
         "ScriptType: v4.00+",
         "PlayResX: 1080",
@@ -97,18 +149,13 @@ def build_ass(
             "Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, "
             "Alignment, MarginL, MarginR, MarginV, Encoding"
         ),
-        (
-            f"Style: Default,{font_family},68,&H0000FFFF,&H00FFFFFF,&H00000000,&H80000000,"
-            "-1,0,0,0,100,100,0,0,1,4,2,2,120,170,500,1"
-        ),
-        (
-            f"Style: Hook,{font_family},60,&H00FFFFFF,&H00FFFFFF,&H00000000,&H80000000,"
-            "-1,0,0,0,100,100,0,0,1,5,2,8,120,170,300,1"
-        ),
+        default_style,
+        hook_style,
         "",
         "[Events]",
         "Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text",
-    ])
+    ]
+    header = "\n".join(head_lines)
 
     events: list[str] = []
     clean_hook = _escape_ass_text(hook_text)

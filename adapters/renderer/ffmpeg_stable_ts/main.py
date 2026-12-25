@@ -229,6 +229,7 @@ def process_request(req: AdapterRequest) -> AdapterResult:
         clip_dur,
         hook_text=str(req.payload.get("hook_text") or ""),
         font_family=str(req.payload.get("font_family") or "Montserrat"),
+        style=req.payload.get("sub_style") if isinstance(req.payload.get("sub_style"), dict) else None,
     )
     subs_path = workdir / "subs.ass"
     subs_path.write_text(ass_content, encoding="utf-8")

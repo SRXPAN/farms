@@ -7,9 +7,8 @@
 
   const FONT_STACKS = {
     'Montserrat-Bold': 'Montserrat, "Segoe UI", system-ui, sans-serif',
-    'Inter-ExtraBold': 'Inter, "Segoe UI", system-ui, sans-serif',
-    'Arial-Bold': 'Arial, Helvetica, sans-serif',
-    'Impact': 'Impact, "Arial Black", sans-serif'
+    'Montserrat-ExtraBold': '"Montserrat ExtraBold", Montserrat, "Segoe UI", system-ui, sans-serif',
+    'Oswald-Bold': 'Oswald, "Arial Narrow", Impact, sans-serif'
   };
   const DEFAULTS = {
     sub_font: 'Montserrat-Bold', sub_size: 64, sub_color: '#2EC4C4', sub_outline: 4, sub_pos_pct: 28
@@ -30,11 +29,11 @@
     const color = /^#[0-9a-f]{6}$/i.test(s.sub_color) ? s.sub_color : DEFAULTS.sub_color;
     const sizePx = Math.max(8, (Number(s.sub_size) || DEFAULTS.sub_size) * scale);
     const outlinePx = Math.max(0, (Number(s.sub_outline) ?? DEFAULTS.sub_outline) * scale);
-    const bottomPct = Math.max(10, Math.min(60, Number(s.sub_pos_pct) || DEFAULTS.sub_pos_pct));
+    const bottomPct = Math.max(25, Math.min(50, Number(s.sub_pos_pct) || DEFAULTS.sub_pos_pct));
 
     // CSSOM assignments only (CSP forbids style HTML attributes).
     sub.style.fontFamily = FONT_STACKS[font] || (font + ', sans-serif');
-    sub.style.fontWeight = font === 'Montserrat-Bold' || font === 'Inter-ExtraBold' ? '800' : '700';
+    sub.style.fontWeight = font === 'Montserrat-ExtraBold' ? '800' : '700';
     sub.style.color = color;
     sub.style.fontSize = sizePx.toFixed(1) + 'px';
     sub.style.webkitTextStroke = outlinePx > 0 ? outlinePx.toFixed(2) + 'px #000' : '0px transparent';

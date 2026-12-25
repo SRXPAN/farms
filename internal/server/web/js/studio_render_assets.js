@@ -18,7 +18,8 @@
   };
   const RENDER_KEYS = ['sub_font', 'sub_size', 'sub_color', 'sub_outline', 'sub_pos_pct',
     'camera_motion', 'yunet_crop', 'duck_db', 'sfx_freq_pct', 'render_encoder'];
-  const FONTS = ['Montserrat-Bold', 'Inter-ExtraBold', 'Arial-Bold', 'Impact'];
+  // Only fonts bundled in data/assets/fonts: the renderer's libass cannot draw anything else.
+  const FONTS = ['Montserrat-Bold', 'Montserrat-ExtraBold', 'Oswald-Bold'];
   const MOTIONS = [['mix', 'Мікс'], ['zoom_in', 'Наїзд'], ['zoom_out', 'Від’їзд'], ['pan', 'Панорама']];
   const ENCODERS = [['auto', 'Авто'], ['h264_amf', 'AMD AMF'], ['libx264', 'x264']];
 
@@ -288,7 +289,7 @@
       onInput: v => { s.sub_size = v; touch(true); } });
     const outlineSlider = K.slider({ label: 'Обводка', value: s.sub_outline, min: 0, max: 8, format: v => v + ' px',
       onInput: v => { s.sub_outline = v; touch(true); } });
-    const posSlider = K.slider({ label: 'Позиція знизу', value: s.sub_pos_pct, min: 15, max: 50, format: v => v + '%',
+    const posSlider = K.slider({ label: 'Позиція знизу', value: Math.max(25, s.sub_pos_pct), min: 25, max: 50, format: v => v + '%',
       onInput: v => { s.sub_pos_pct = v; touch(true); } });
     const duckSlider = K.slider({ label: 'Дакінг', value: s.duck_db, min: -24, max: -4, format: v => v + ' дБ',
       onInput: v => { s.duck_db = v; touch(); } });
