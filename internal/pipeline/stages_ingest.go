@@ -123,7 +123,13 @@ func (e *Engine) processTriagedSources(ctx context.Context, bootID string, sum *
 
 		txData, txPath, err := e.ensureTranscript(ctx, whisperManifest, src)
 		if err != nil {
-			_, _ = e.Store.RecordFailure(ctx, db.TableSources, src.ID, "TRANSCRIBING", models.CoreErrTransient, err.Error(), e.now())
+			// A file Whisper rejected (INVALID_MEDIA) is terminal; only real transient errors retry.
+			code := models.CoreErrTransient
+			var item adapterItemError
+			if errors.As(err, &item) {
+				code = item.code
+			}
+			_, _ = e.Store.RecordFailure(ctx, db.TableSources, src.ID, "TRANSCRIBING", code, err.Error(), e.now())
 			continue
 		}
 
@@ -198,6 +204,9 @@ func (e *Engine) ensureTranscript(ctx context.Context, manifest models.AdapterMa
 	}, e.Hardware.EffectiveDevice == "cuda")
 	if execErr != nil {
 		return tx, "", errWithReason("faster-whisper", execErr, out.ErrorReason)
+	}
+	if err := itemFailure(out, src.ID); err != nil {
+		return tx, "", err
 	}
 	raw, err := os.ReadFile(txPath)
 	if err != nil {
