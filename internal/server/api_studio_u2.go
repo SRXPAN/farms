@@ -31,8 +31,27 @@ func (s *Server) studioU2Routes() {
 	s.mux.HandleFunc("PUT /api/studio/script/scene", s.handleScriptSceneEdit)
 }
 
+// sourceIDs reads the IDs the studio shows; bulk actions never reach rows outside the list.
+func sourceIDs(r *http.Request) ([]string, error) {
+	var body struct {
+		IDs []string `json:"ids"`
+	}
+	if err := decodeJSON(r, &body); err != nil {
+		return nil, err
+	}
+	if len(body.IDs) > 1000 {
+		return nil, errors.New("забагато відео за раз")
+	}
+	return body.IDs, nil
+}
+
 func (s *Server) handleSourcesRetryFailed(w http.ResponseWriter, r *http.Request) {
-	n, err := s.opts.Store.RetryFailedSources(r.Context(), time.Now())
+	ids, err := sourceIDs(r)
+	if err != nil {
+		writeErr(w, http.StatusBadRequest, err)
+		return
+	}
+	n, err := s.opts.Store.RetryFailedSources(r.Context(), ids, time.Now())
 	if err != nil {
 		writeErr(w, http.StatusInternalServerError, err)
 		return
@@ -42,7 +61,12 @@ func (s *Server) handleSourcesRetryFailed(w http.ResponseWriter, r *http.Request
 }
 
 func (s *Server) handleSourcesClearFailed(w http.ResponseWriter, r *http.Request) {
-	n, err := s.opts.Store.DeleteFailedSources(r.Context())
+	ids, err := sourceIDs(r)
+	if err != nil {
+		writeErr(w, http.StatusBadRequest, err)
+		return
+	}
+	n, err := s.opts.Store.DeleteFailedSources(r.Context(), ids)
 	if err != nil {
 		writeErr(w, http.StatusInternalServerError, err)
 		return

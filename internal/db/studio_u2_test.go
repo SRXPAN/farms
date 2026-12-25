@@ -18,14 +18,29 @@ func TestStudioU2Operations(t *testing.T) {
 	if _, err := store.writer.ExecContext(ctx, `UPDATE sources SET status='FAILED', error_reason='bad' WHERE id=?`, src.ID); err != nil {
 		t.Fatal(err)
 	}
-	if n, err := store.RetryFailedSources(ctx, now); err != nil || n != 1 {
+	other, _, err := store.AddOrGetSource(ctx, "https://www.youtube.com/watch?v=9bZkp7q19f0", now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := store.writer.ExecContext(ctx, `UPDATE sources SET status='FAILED', error_reason='bad' WHERE id=?`, other.ID); err != nil {
+		t.Fatal(err)
+	}
+	// Bulk actions change only the listed IDs (what the studio shows), never other failed rows.
+	if n, err := store.RetryFailedSources(ctx, nil, now); err != nil || n != 0 {
+		t.Fatalf("an empty list must change nothing: n=%d err=%v", n, err)
+	}
+	if n, err := store.RetryFailedSources(ctx, []string{src.ID}, now); err != nil || n != 1 {
 		t.Fatalf("retry failed: n=%d err=%v", n, err)
 	}
 	if _, err := store.writer.ExecContext(ctx, `UPDATE sources SET status='QUARANTINE' WHERE id=?`, src.ID); err != nil {
 		t.Fatal(err)
 	}
-	if n, err := store.DeleteFailedSources(ctx); err != nil || n != 1 {
+	if n, err := store.DeleteFailedSources(ctx, []string{src.ID}); err != nil || n != 1 {
 		t.Fatalf("delete failed: n=%d err=%v", n, err)
+	}
+	var left string
+	if err := store.reader.QueryRowContext(ctx, `SELECT status FROM sources WHERE id=?`, other.ID).Scan(&left); err != nil || left != "FAILED" {
+		t.Fatalf("an unlisted source must stay untouched: %q %v", left, err)
 	}
 
 	// 2. Uploaded shot & pin exclusivity

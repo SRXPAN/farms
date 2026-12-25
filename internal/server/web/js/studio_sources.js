@@ -263,7 +263,7 @@
       if (FAILED_SRC.has(s.status) || s.status === 'NEEDS_HUMAN') {
         await FW.send('retry', { entity: 'source', id: s.id }, 'Повернуто в чергу');
       } else {
-        const res = await FW.send('sources/retry-failed', {});
+        const res = await FW.send('sources/retry-failed', { ids: [s.id] });
         FW.toast('Повернуто в чергу: ' + (res?.retried ?? 0));
       }
       await ctx.reload();
@@ -296,14 +296,16 @@
     };
     const addBtn = FW.btn('Додати', add, 'plus', 'small primary');
     const form = el('form', { class: 'u2-url-row', onsubmit: e => { e.preventDefault(); addBtn.click(); } }, input, addBtn);
+    // Bulk actions touch only what this list shows (the brand filter applies).
+    const failedIDs = () => list.filter(isFailedSource).map(s => s.id);
     const retryFailed = async () => {
-      const res = await FW.send('sources/retry-failed', {});
+      const res = await FW.send('sources/retry-failed', { ids: failedIDs() });
       FW.toast('Повернуто в чергу: ' + (res?.retried ?? 0));
       await ctx.reload();
     };
     const clearFailed = async () => {
       if (!await FW.confirm('Прибрати помилки?', 'Збійні відео без фрагментів буде видалено з черги (' + failed + ').', 'Прибрати', true)) return;
-      const res = await FW.send('sources/clear-failed', {});
+      const res = await FW.send('sources/clear-failed', { ids: failedIDs() });
       FW.toast('Прибрано: ' + (res?.deleted ?? 0));
       await ctx.reload();
     };
