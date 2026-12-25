@@ -2,6 +2,7 @@ package db
 
 import (
 	"context"
+	"database/sql"
 	"io/fs"
 	"os"
 	"path/filepath"
@@ -217,5 +218,25 @@ func TestShieldMinViewsFollowsBrandStudio(t *testing.T) {
 	execSeed(t, s, `INSERT INTO studio_brand_settings(brand_id, shield_min_views, updated_at) VALUES('brand_uk', 7, '2027-01-01T00:00:00.000Z')`)
 	if v, err := s.ShieldMinViews(ctx, "acct_uk", 50); err != nil || v != 7 {
 		t.Fatal("brand studio value must win", v, err)
+	}
+}
+
+// Every way into warmup stamps its start, so the ramp ends; graduation keeps a signed-in session.
+func TestWarmupStartIsStampedAndGraduationKeepsSession(t *testing.T) {
+	s, now := missionSetup(t)
+	ctx := context.Background()
+	execSeed(t, s, `UPDATE platform_accounts SET account_status='WARMING_UP', warmup_started_at=NULL WHERE id='acct_uk'`)
+	var started sql.NullString
+	if err := s.Reader().QueryRow(`SELECT warmup_started_at FROM platform_accounts WHERE id='acct_uk'`).Scan(&started); err != nil || !started.Valid {
+		t.Fatal("entering warmup must stamp its start", started, err)
+	}
+	execSeed(t, s, `UPDATE platform_accounts SET session_status='ACTIVE' WHERE id='acct_uk'`)
+	if err := s.GraduateWarmupAccount(ctx, "acct_uk", now); err != nil {
+		t.Fatal(err)
+	}
+	var status, session string
+	if err := s.Reader().QueryRow(`SELECT account_status, session_status FROM platform_accounts WHERE id='acct_uk'`).Scan(&status, &session); err != nil ||
+		status != "ACTIVE" || session != "ACTIVE" {
+		t.Fatal("graduation keeps the session", status, session, err)
 	}
 }
