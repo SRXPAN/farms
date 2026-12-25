@@ -77,6 +77,8 @@
       box('pp-pair', FW.field('Кожне N-те відео', every, 'Від 1 до 20'), FW.field('Ліміт відео', target, 'Від 1 до 500')),
       FW.field('Кінцева дата', ends, 'Кінець дня в часовому поясі бренду'),
       FW.field('Текст заклику', cta), FW.field('Посилання клієнта', url, 'Лише https://'),
+      // Honest scope: the client's CTA goes into the caption of every N-th video, not into the video itself.
+      el('small', { class: 'pp-hint' }, 'Заклик і посилання додаються в підпис кожного N-го ролика. Озвучка й кадри ролика не змінюються.'),
       note, box('pp-actions', FW.btn('Скасувати', () => close(false), null, 'ghost'), submit));
     form.addEventListener('submit', e => {
       e.preventDefault();
