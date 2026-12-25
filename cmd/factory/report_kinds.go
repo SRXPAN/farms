@@ -5,15 +5,22 @@ import (
 	"errors"
 	"flag"
 	"fmt"
+	"path/filepath"
 	"sort"
 	"strings"
 
 	"farms/internal/db"
+	"farms/internal/toolchain"
+	"farms/internal/vmaf"
 )
 
 // reportFlags registers the options of one report kind.
 func reportFlags(kind string, fs *flag.FlagSet) map[string]*string {
-	return map[string]*string{}
+	out := map[string]*string{}
+	if kind == "vmaf" {
+		out["encoders"] = fs.String("encoders", "libx264,h264_amf", "кодери через кому")
+	}
+	return out
 }
 
 func buildReport(ctx context.Context, kind string, store *db.Store, root string, extra map[string]*string, args []string) (any, string, error) {
@@ -21,6 +28,8 @@ func buildReport(ctx context.Context, kind string, store *db.Store, root string,
 	case "ocr":
 		r, err := store.ShotOCRAgreement(ctx)
 		return r, ocrText(r), err
+	case "vmaf":
+		return vmafReport(ctx, root, *extra["encoders"], args)
 	}
 	return nil, "", errors.New("невідомий звіт: " + kind)
 }
@@ -43,4 +52,31 @@ func ocrText(r db.OCRAgreement) string {
 		fmt.Fprintf(&b, "Для приймання потрібно 100 ручних вердиктів, зараз %d.\n", r.Manual)
 	}
 	return b.String()
+}
+
+// vmafReport re-encodes one master per encoder with the renderer's settings (OSS #8).
+func vmafReport(ctx context.Context, root, encoders string, args []string) (any, string, error) {
+	if len(args) != 1 {
+		return nil, "", errors.New("factory report vmaf [--encoders libx264,h264_amf] <master.mp4>")
+	}
+	ff, _, err := toolchain.Resolve(root).LookPath("ffmpeg")
+	if err != nil {
+		return nil, "", err
+	}
+	work := filepath.Join(root, "temp", "vmaf")
+	res, err := vmaf.Compare(ctx, ff, args[0], work, strings.Split(encoders, ","))
+	if err != nil {
+		return nil, "", err
+	}
+	var b strings.Builder
+	fmt.Fprintf(&b, "%-12s %8s %10s %6s\n", "кодер", "час, с", "розмір, КБ", "VMAF")
+	for _, r := range res {
+		if r.Error != "" {
+			fmt.Fprintf(&b, "%-12s %s\n", r.Encoder, r.Error)
+			continue
+		}
+		fmt.Fprintf(&b, "%-12s %8.1f %10d %6.1f\n", r.Encoder, r.Seconds, r.Bytes/1024, r.VMAF)
+	}
+	b.WriteString("Еталон — сам мастер. Без справжнього еталона VMAF не відхиляє ролики автоматично.\n")
+	return res, b.String(), nil
 }

@@ -71,6 +71,8 @@ type Report struct {
 	DurationSec float64 `json:"duration_sec"`
 	// Measure keeps the raw numbers behind the checks for the QC dashboard.
 	Measure *Measure `json:"measure,omitempty"`
+	// Hints never change the verdict (hints.go).
+	Hints []Check `json:"hints,omitempty"`
 }
 
 // Measure is what the validator measured, in units the operator reads directly.

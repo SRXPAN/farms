@@ -4,6 +4,7 @@
 (() => {
   const { el, box, icon } = FW;
   const K = FW.studioKit;
+  const HINTS = { opening_blur: 'Різкий старт', voice_gap: 'Озвучка без провалів' };
   const NAMES = FW.QC_NAMES = { file: 'Файл', resolution: 'Кадр', duration: 'Тривалість', audio: 'Звук', opening: 'Старт', freeze: 'Зависання',
     picture: 'Чорний екран', sync: 'Синхронізація', tail: 'Фінал', subtitles: 'Субтитри' };
   const PASSED = ['Придатне', 'ok'], FAILED = ['Брак', 'bad'];
@@ -351,6 +352,9 @@
       duration(report),
       m ? (failed.length > 0 || reasons?.length > 0) && K.group('Причини', K.checks(failed.length ? named(failed) : reasons))
         : checks.length > 0 && K.group('Перевірки', K.checks(named(checks))),
+      // Advisory only: a blurry opening or a voice dropout never fails QC.
+      (report.hints || []).length > 0 && K.group('Підказки', K.checks((report.hints || []).map(h => ({
+        label: HINTS[h.name] || h.name, ok: h.ok, detail: h.detail })))),
       verdictActions(ctx, sel, qcPassed))];
   }
 

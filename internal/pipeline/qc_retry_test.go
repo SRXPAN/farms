@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"farms/internal/db"
@@ -56,7 +57,9 @@ func TestQCRebuildMontageAndSecondVerdict(t *testing.T) {
 			run := f.RunCmd
 			f.RunCmd = func(ctx context.Context, name string, args ...string) (string, error) {
 				out, err := run(ctx, name, args...)
-				if name == "ffmpeg" {
+				// Only the QC probe counts; advisory hints (blurdetect, silencedetect) run ffmpeg too.
+				joined := strings.Join(args, " ")
+				if hint := strings.Contains(joined, "blurdetect") || strings.Contains(joined, "silencedetect"); name == "ffmpeg" && !hint {
 					calls++
 					v, err := f.Store.GetVariantView(ctx, id)
 					if err != nil || v.Status != "VALIDATING" || v.PubID != "" || v.QCStatus != db.QCPending {

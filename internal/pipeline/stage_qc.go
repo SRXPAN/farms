@@ -72,6 +72,17 @@ func (e *Engine) checkQuality(ctx context.Context, v db.Variant, bootID string, 
 		_, err = e.Store.RecordFailure(ctx, db.TableVariants, v.ID, "VALIDATING", models.CoreErrTransient, err.Error(), e.now())
 		return err
 	}
+	// Advisory hints (blurry opening, narration dropouts) never change the verdict.
+	if video != "" {
+		voice := ""
+		for _, name := range []string{"narration.wav", "narration.mp3"} {
+			if p := filepath.Join(filepath.Dir(video), name); isFile(p) {
+				voice = p
+				break
+			}
+		}
+		qc.AddHints(ctx, e.runCmd, &rep, video, voice, e.studioOf(ctx, v.BrandID).VADPauseMs)
+	}
 	policy, err := e.Store.PolicyFor(ctx, v.BrandID, topicID)
 	if err != nil {
 		return err
