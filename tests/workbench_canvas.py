@@ -322,7 +322,7 @@ def check_empty_canvas(page, url: str) -> None:
     page.locator("#nav a[data-view='canvas']").click()
     for kind in ("topic", "channel", "phone"):
         expect(node(page, "add:" + kind)).to_be_visible()
-    expect(page.locator("#tracker")).to_contain_text("Створити відео")
+    expect(page.locator("#tracker")).to_be_hidden()
     expect(page.locator(".wire.used, .topic-collage img")).to_have_count(0)
     node(page, "add:phone").click()
     dialog = page.get_by_role("dialog", name="Сканувати телефон")

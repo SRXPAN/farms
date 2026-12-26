@@ -24,7 +24,7 @@
         player.src = '/media/shot/' + encodeURIComponent(sh.id) + '/video';
         player.play().catch(() => {});
       };
-      if (!shots.length) return FW.empty('Кадрів немає', FW.primary('Знайти', async () => { d.close(); await FW.scout(topic); }));
+      if (!shots.length) return FW.empty('Кадрів немає', FW.primary('Шукати кадри', async () => { d.close(); await FW.scout(topic); }));
       const change = fn => async () => { if (await fn() === false) return; changed = true; await load(); };
       const card = sh => {
         const clean = Boolean(sh.is_clean);
@@ -47,13 +47,15 @@
 
   FW.shotGrid = async topic => {
     const shots = (await FW.get(path(topic) + '/shots')).filter(s => s.is_clean);
-    return FW.section(box('split', el('h3', {}, 'Кадри · ' + shots.length), row(shots.length > 0 && btn('Усі', () => FW.openGallery(topic), null, 'small'), btn('Знайти', () => FW.scout(topic), 'search', 'small'))),
+    return FW.section(box('split', el('h3', {}, 'Кадри · ' + shots.length), row(shots.length > 0 && btn('Усі', () => FW.openGallery(topic), null, 'small'), btn('Шукати кадри', () => FW.scout(topic), 'search', 'small'))),
       shots.length > 0 && box('shot-strip', shots.slice(0, 6).map(s => el('button', { type: 'button', class: 'shot-tile', title: (s.visual_tags || []).join(', '),
         onclick: () => FW.openGallery(topic, s.id) }, FW.preview(s, 'Кадр', 'shot')))));
   };
   FW.angleList = async topic => {
     const angles = await FW.get(path(topic) + '/angles');
-    return angles.length > 0 && FW.detail('Сюжети · ' + angles.length, FW.lines(angles.map(a => FW.line(null, a.angle_title, a.hook_summary, small(FW.date(a.used_at, { day: 'numeric', month: 'short' }))))));
+    return FW.detail('Сюжети · ' + angles.length, angles.length
+      ? FW.lines(angles.map(a => FW.line(null, a.angle_title, a.hook_summary, small(FW.date(a.used_at, { day: 'numeric', month: 'short' })))))
+      : FW.none('Ще немає сюжетів'));
   };
 
   // ---------- topic actions ----------

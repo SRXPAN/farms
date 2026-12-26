@@ -43,9 +43,26 @@
     return [at, x];
   }
 
-  function arrange(nodes, size, sourceParts, channelParts) {
+  function arrange(nodes, size, topicParts, otherParts, channelParts) {
     const by = col => nodes.filter(n => n.col === col);
-    let [at, x] = column(by('source'), size, ORIGIN.x, sourceParts);
+    const srcAll = by('source');
+    const topicGroup = [
+      ...srcAll.filter(n => n.type === 'topic'),
+      ...srcAll.filter(n => n.id === 'add:topic')
+    ];
+    const otherSources = srcAll.filter(n => n.type !== 'topic' && n.id !== 'add:topic');
+    let at = {}, x = ORIGIN.x;
+    if (topicGroup.length) {
+      const [tAt, tEnd] = column(topicGroup, size, x, topicParts);
+      Object.assign(at, tAt);
+      x = tEnd;
+    }
+    if (otherSources.length) {
+      if (topicGroup.length) x = snap8(x + GAP.wrap);
+      const [oAt, oEnd] = column(otherSources, size, x, otherParts);
+      Object.assign(at, oAt);
+      x = oEnd;
+    }
     x = snap8(x + GAP.column);
     const place = (id, colX, top) => {
       const n = nodes.find(item => item.id === id);
@@ -72,15 +89,16 @@
 
   function auto(nodes, size) {
     let best = null;
-    const parts = col => {
-      const count = nodes.filter(n => n.col === col).length;
-      if (count < 4) return 1;
-      return Math.min(col === 'channel' ? 4 : 3, Math.max(2, Math.ceil(count / 4)));
-    };
-    for (let s = 1; s <= parts('source'); s++) {
-      for (let c = 1; c <= parts('channel'); c++) {
-        const next = arrange(nodes, size, s, c);
-        if (!best || next.scale > best.scale * 1.04) best = next;
+    const maxParts = count => count < 4 ? 1 : Math.min(4, Math.max(2, Math.ceil(count / 4)));
+    const topicCount = nodes.filter(n => n.col === 'source' && (n.type === 'topic' || n.id === 'add:topic')).length;
+    const otherCount = nodes.filter(n => n.col === 'source' && n.type !== 'topic' && n.id !== 'add:topic').length;
+    const channelCount = nodes.filter(n => n.col === 'channel').length;
+    for (let t = 1; t <= maxParts(topicCount); t++) {
+      for (let o = 1; o <= maxParts(otherCount); o++) {
+        for (let c = 1; c <= maxParts(channelCount); c++) {
+          const next = arrange(nodes, size, t, o, c);
+          if (!best || next.scale > best.scale * 1.04) best = next;
+        }
       }
     }
     return best.at;
@@ -139,7 +157,11 @@
   function defaultMeasure(node) {
     const el = document.querySelector(`.node[data-node="${CSS.escape(node.id)}"]`);
     if (el?.offsetWidth && el?.offsetHeight) return { w: el.offsetWidth, h: el.offsetHeight };
-    return node.type === 'stage' ? { w: 208, h: 256 } : node.type === 'analytics' ? { w: 192, h: 256 } : { w: 216, h: 112 };
+    if (node.type === 'stage') return { w: 208, h: 256 };
+    if (node.type === 'analytics') return { w: 192, h: 256 };
+    if (node.type === 'topic') return { w: 216, h: 192 };
+    if (node.id === 'add:topic') return { w: 216, h: 56 };
+    return { w: 216, h: 112 };
   }
 
   // Balances nodes into 16px-aligned columns without altering snap preference.

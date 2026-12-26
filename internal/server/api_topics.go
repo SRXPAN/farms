@@ -19,6 +19,8 @@ import (
 func (s *Server) topicRoutes() {
 	s.mux.HandleFunc("GET /api/topics", s.handleTopics)
 	s.mux.HandleFunc("POST /api/topics", s.handleTopicCreate)
+	s.mux.HandleFunc("PATCH /api/topics/{id}", s.handleTopicUpdate)
+	s.mux.HandleFunc("PUT /api/topics/{id}", s.handleTopicUpdate)
 	s.mux.HandleFunc("GET /api/topics/{id}/shots", s.handleTopicShots)
 	s.mux.HandleFunc("GET /api/topics/{id}/angles", s.handleTopicAngles)
 	s.mux.HandleFunc("POST /api/topics/{id}/scout", s.handleTopicScout)
@@ -56,7 +58,7 @@ func (s *Server) handleTopics(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusInternalServerError, err)
 		return
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"topics": nonNil(list), "drafts": drafts, "previews": previews,
+	writeJSON(w, http.StatusOK, map[string]any{"topics": s.topicViews(r.Context(), list), "drafts": drafts, "previews": previews,
 		"thumbnails": thumbs, "active_video": active, "active_by_brand": byBrand, "default_modifiers": pipeline.DefaultTopicModifiers})
 }
 

@@ -17,6 +17,7 @@
   cursor: pointer;
   transition: border-color var(--ease), background-color var(--ease), box-shadow var(--ease);
 }
+#view-canvas .world .node.topic { width: 216px; height: 192px; }
 #view-canvas .world .node.stage { width: 208px; height: 256px; gap: 12px; }
 #view-canvas .world .node.analytics { width: 192px; height: 256px; gap: 12px; }
 #view-canvas .world .node:is(:hover, .is-hovered) { border-color: var(--stroke); box-shadow: var(--lift); z-index: 1; }
@@ -62,6 +63,7 @@
 #view-canvas .world .node.ghost .node-icon { color: var(--accent-ink); }
 #view-canvas .world .node.ghost .node-text { flex: 0 1 auto; }
 #view-canvas .world .node.ghost strong { color: var(--ink); font-size: var(--text); font-weight: 500; white-space: normal; }
+#view-canvas .world .node.ghost[data-node="add:topic"] { width: 216px; height: 56px; padding-block: 8px; }
 #view-canvas .world .node.ghost:is(:hover, :focus-visible) { border-color: var(--accent); background: var(--accent-soft); }
 
 /* The path of the current video over the production cards. */
@@ -81,5 +83,7 @@
 
 /* Narrow screens keep the heights, so the columns stay even. */
 #view-canvas .world.compact .node { width: 184px; padding-inline: 9px; }
+#view-canvas .world.compact .node.topic { width: 184px; }
+#view-canvas .world.compact .node.ghost[data-node="add:topic"] { width: 184px; }
 #view-canvas .world.compact .node.stage { width: 184px; }
 #view-canvas .world.compact .node.analytics { width: 176px; }

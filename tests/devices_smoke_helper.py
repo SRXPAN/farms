@@ -49,14 +49,11 @@ def check_policies(page, root: Path) -> None:
     assert stored("brands") == ("short_40s", "always", "manual")
     choose_brand(page, "Уся ферма")
     panel = open_node(page, page.locator(".node.topic").get_attribute("data-node"))
-    panel.get_by_role("button", name="Змінити", exact=True).click()
-    dialog = page.locator("dialog[open]")
-    topic = dialog.locator("select")
-    expect(topic.nth(1)).to_have_value("")
-    expect(topic.nth(1).locator("option").first).to_contain_text("Як у бренду")
-    dialog.locator("input[name=posts_per_day]").fill("3")
-    dialog.locator("button[type=submit]").click()
-    expect(dialog).to_be_hidden()
+    expect(panel.locator(".topic-sub-actions")).not_to_contain_text("Скаутити")
+    expect(panel.get_by_role("button", name="Шукати кадри")).to_be_visible()
+    expect(panel.get_by_role("button", name="Чернетка сценарію")).to_be_visible()
+    expect(panel.get_by_role("button", name="Редагувати назву")).to_be_visible()
+    expect(panel.get_by_role("button", name="Видалити тему")).to_be_visible()
     quick = panel.locator(".policy-quick select")
     for value in ("rewards_70s", ""):
         with page.expect_response(lambda r: r.request.method == "PUT" and r.url.endswith("/policy")) as reply:
@@ -65,14 +62,29 @@ def check_policies(page, root: Path) -> None:
         expect(quick).to_be_enabled()
         expect(quick).to_have_value(value)
         assert stored("topics") == (value or None, None, None)
-    switch = panel.get_by_role("switch")
-    switch.click()
-    expect(panel.get_by_role("switch")).to_have_attribute("aria-checked", "true")
+    queries = panel.locator("textarea[name=search_queries]")
+    brief = panel.locator("textarea[name=angle_brief]")
+    queries.fill("Field notes 4K walk, quiet city rain")
+    brief.fill("Факти про архітектуру без клікбейту")
+    with page.expect_response(lambda r: r.request.method == "PATCH" and "/api/topics/" in r.url) as reply:
+        brief.blur()
+    assert reply.value.ok
+    switch = panel.get_by_role("switch", name="Автопілот теми")
+    with page.expect_response(lambda r: r.request.method == "PUT" and r.url.endswith("/autopilot")) as reply:
+        switch.click()
+    assert reply.value.ok
+    expect(switch).to_have_attribute("aria-checked", "true")
+    expect(panel.locator(".topic-auto-grid")).to_be_visible()
+    for _ in range(2):
+        with page.expect_response(lambda r: r.request.method == "PUT" and r.url.endswith("/autopilot")) as reply:
+            panel.get_by_role("button", name="Збільшити: відео на день").click()
+        assert reply.value.ok
     with database(root) as db:
-        assert db.execute("SELECT posts_per_day, autopilot_enabled FROM topics").fetchone() == (3, 1)
+        row = db.execute("SELECT posts_per_day, autopilot_enabled, search_modifiers, angle_brief FROM topics").fetchone()
+        assert row[0] == 3 and row[1] == 1 and "quiet city rain" in row[2] and "архітектуру" in row[3], row
     expect(page.locator(".node.topic")).to_contain_text("3/день")
     expect(panel.locator(".inspector-head")).to_contain_text("Пауза")
-    print("Brand rules, topic settings and topic autopilot OK", flush=True)
+    print("Brand rules, topic brief, topic inspector and topic autopilot OK", flush=True)
 
 
 def check_badges(page) -> None:

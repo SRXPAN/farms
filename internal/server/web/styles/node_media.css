@@ -66,3 +66,23 @@
 .phone-charge { fill: var(--green); }
 .phone-glyph.warn .phone-charge { fill: var(--amber); }
 .phone-glyph.bad .phone-charge { fill: var(--red); }
+
+/* Topic idea card (1 Ідеї): 16:9 preview, geo/brand pills, format & mode, thin stock bar. */
+.node-body.topic-body { flex-direction: column; align-items: stretch; justify-content: space-between; gap: 6px; }
+.topic-screen { position: relative; display: grid; flex: none; place-items: center; width: 100%; height: 68px; overflow: hidden; border-radius: 8px; background: var(--media); color: var(--muted); }
+.topic-screen img { width: 100%; height: 100%; min-width: 0; min-height: 0; object-fit: cover; }
+.topic-geo, .topic-brand { position: absolute; left: 5px; max-width: calc(100% - 10px); padding: 0 5px; border-radius: 4px; background: var(--plate); color: var(--on-media); font-size: 11px; line-height: 18px; pointer-events: none; }
+.topic-geo { top: 5px; font-weight: 600; letter-spacing: 0.02em; }
+.topic-brand { bottom: 5px; padding-inline: 6px; font-weight: 500; }
+.topic-meta-row { display: flex; flex: none; align-items: center; justify-content: space-between; gap: 6px; min-width: 0; color: var(--muted); font-size: var(--text-xs); line-height: 16px; font-variant-numeric: tabular-nums; }
+.topic-meta-left { flex: 0 1 auto; min-width: 0; color: var(--body); }
+.topic-meta-right { flex: 0 1 auto; min-width: 0; text-align: right; }
+.topic-stock { display: grid; flex: none; gap: 4px; min-width: 0; }
+.topic-stock-head { display: flex; align-items: center; justify-content: space-between; gap: 6px; min-width: 0; color: var(--muted); font-size: var(--text-xs); line-height: 16px; font-variant-numeric: tabular-nums; }
+.topic-stock-state { flex: none; font-weight: 500; }
+.topic-stock-state.ok { color: var(--ok-text); }
+.topic-stock-state.warn { color: var(--warn-text); }
+.topic-stock-bar { height: 4px; border-radius: var(--pill); background: var(--hover); --tone: var(--amber); }
+.topic-stock-bar.ok { --tone: var(--green); }
+.topic-stock-bar.warn { --tone: var(--amber); }
+.topic-stock-bar::-moz-progress-bar { background: var(--tone); border-radius: var(--pill); }

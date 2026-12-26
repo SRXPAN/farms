@@ -41,6 +41,13 @@
     return el('div', { class: 'node-screen n' + list.length, 'aria-hidden': 'true' },
       list.length ? list.map(src => still(src, 'image')) : icon('image', 20), splitLine(p.clean, p.rejected));
   }
+  function topicScreen(p) {
+    const thumb = (p.thumbs || [])[0];
+    return el('div', { class: 'topic-screen' },
+      thumb ? still(thumb, 'image') : icon('image', 20),
+      p.geo && el('span', { class: 'topic-geo' }, p.geo),
+      p.showBrand && p.brandName && el('span', { class: 'topic-brand ellipsis' }, p.brandName));
+  }
   const rejected = n => n ? n + ' брак' : '';
 
   // ---------- the voice: real peaks of the last narration ----------
@@ -83,9 +90,22 @@
 
   // ---------- bodies ----------
   const BODY = {
-    topic: p => box('node-body', screen(p, 1), box('node-stack',
-      el('div', { class: 'node-meta ellipsis' }, FW.count(p.clean, 'чистий', 'чисті', 'чистих')),
-      pair(rejected(p.rejected) || 'Без браку', p.lang))),
+    topic: p => {
+      const maxStock = Math.max(1, p.minStock || 8);
+      const clean = Math.max(0, p.clean || 0);
+      const ready = clean >= maxStock;
+      const mode = p.auto ? 'Авто ' + (p.perDay || 1) + '/день' : 'Вручну';
+      return box('node-body topic-body',
+        topicScreen(p),
+        box('topic-meta-row',
+          el('span', { class: 'topic-meta-left ellipsis' }, FW.count(p.stories || 0, 'сюжет', 'сюжети', 'сюжетів')),
+          el('span', { class: 'topic-meta-right ellipsis' }, p.format + ' · ' + mode)),
+        box('topic-stock',
+          box('topic-stock-head',
+            el('span', { class: 'ellipsis' }, 'Запас ' + clean + ' / ' + maxStock),
+            el('span', { class: 'topic-stock-state ' + (ready ? 'ok' : 'warn') }, ready ? 'Готова' : 'Добір кадрів')),
+          el('progress', { class: 'topic-stock-bar ' + (ready ? 'ok' : 'warn'), max: maxStock, value: Math.min(maxStock, clean), 'aria-label': 'Запас кадрів' })));
+    },
     scout: p => box('node-body tall', screen(p, 3),
       pair(FW.count(p.clean, 'чистий', 'чисті', 'чистих'), rejected(p.rejected), 'bad'),
       pair(FW.count(p.topics, 'тема', 'теми', 'тем'), p.untagged ? p.untagged + ' без оцінки' : '')),

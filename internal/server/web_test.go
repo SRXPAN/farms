@@ -14,6 +14,8 @@ func TestStaticAssetsHaveExplicitTypes(t *testing.T) {
 	assets := map[string]string{
 		"/":                            "text/html",
 		"/mark.svg":                    "image/svg+xml",
+		"/favicon.svg":                 "image/svg+xml",
+		"/favicon.ico":                 "image/x-icon",
 		"/style.css":                   "text/css",
 		"/styles/analytics.css":        "text/css",
 		"/styles/canvas.css":           "text/css",
@@ -100,6 +102,7 @@ func TestStaticAssetsHaveExplicitTypes(t *testing.T) {
 		"/js/palette.js":               "text/javascript",
 		"/js/gallery.js":               "text/javascript",
 		"/styles/interact.css":         "text/css",
+		"/js/inspector_topic.js":       "text/javascript",
 		"/js/inspector_sources.js":     "text/javascript",
 		"/js/inspector_stages.js":      "text/javascript",
 		"/js/live.js":                  "text/javascript",
@@ -170,7 +173,7 @@ func TestStaticAssetsHaveExplicitTypes(t *testing.T) {
 	if !strings.Contains(body, "Frankenstein") {
 		t.Error("index.html not embedded")
 	}
-	for _, required := range []string{`id="toolbar"`, `id="theme"`, `id="pilot"`, `id="brand-filter"`, `href="/mark.svg"`} {
+	for _, required := range []string{`id="toolbar"`, `id="theme"`, `id="pilot"`, `id="brand-filter"`, `href="/favicon.svg"`, `href="/favicon.ico"`} {
 		if !strings.Contains(body, required) {
 			t.Errorf("index.html missing %s", required)
 		}

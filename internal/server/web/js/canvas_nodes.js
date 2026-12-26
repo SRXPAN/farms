@@ -32,7 +32,13 @@
 
   function runSpec(node) {
     const d = node.data || {};
-    if (node.type === 'topic') return ['Скаутити', 'play', () => FW.scout(d)];
+    if (node.type === 'topic') {
+      const clean = d.clean_shots_count ?? d.shots_clean ?? 0;
+      const minStock = d.autopilot_min_stock || d.min_clean_shots || 8;
+      return clean < minStock
+        ? ['Шукати кадри', 'play', () => FW.scout(d)]
+        : ['Створити відео', 'play', () => FW.generate(d, 1, false)];
+    }
     if (node.type === 'feed') return ['Опитати фід', 'refresh', () => FW.act('feeds/poll', { auto_draft: Boolean(d.auto_draft) }, 'Фіди опитано')];
     if (node.type === 'donor') return ['Перевірити', 'refresh', () => FW.act('channels/poll', {}, 'Перевірку запущено')];
     if (node.id === 'scout') return ['Скаутити', 'play', () => {

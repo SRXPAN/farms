@@ -60,11 +60,14 @@
     const items = (node.trouble?.items || []).filter(i => !i.shown.split(' ').includes(node.type === 'stage' ? node.id : node.type));
     // Polling calls this every few seconds. The same content keeps its elements, focus and references.
     const key = JSON.stringify([node.id, node.title, node.icon, state, sub, node.live && [node.live.label, node.live.subject, node.live.pct],
-      items.map(i => [i.short, i.subject, i.detail, i.action]), node.data?.updated_at]);
+      items.map(i => [i.short, i.subject, i.detail, i.action]), node.data?.updated_at, node.data?.query,
+      node.data?.autopilot_enabled, node.data?.posts_per_day, node.data?.min_clean_shots, node.data?.angle_brief, node.data?.search_modifiers]);
     if (key === headKey) return;
     headKey = key;
+    const headActions = (viewOf(node)?.headActions?.(node) || []).flat().filter(Boolean);
     const parts = [box('inspector-head', el('span', { class: 'node-icon' }, icon(node.icon, 18)),
       box('grow', el('h2', { class: 'ellipsis', title: node.title }, node.title), (sub || state) && box('inspector-state', state && FW.pill(...state), sub && el('small', { class: 'ellipsis' }, sub))),
+      ...headActions,
       FW.hasNodeStudio(node) && btn('Студія', () => FW.openNodeStudio(node, FW.studioAim?.id === node.id ? FW.studioAim.target : {}), 'sliders', 'small', { title: 'Відкрити студію ноди' }),
       FW.ib('Закрити', 'close', () => FW.closeInspector()))];
     if (node.live) {
@@ -125,7 +128,8 @@
       box('flow-slot', el('small', { class: 'flow-label' }, 'Вихід'), renderChips(downstream))
     );
   }
-  const signature = n => JSON.stringify([n.line, n.state, Boolean(n.live), n.trouble?.items.map(i => i.title), n.data?.updated_at, n.data?.status]);
+  const signature = n => JSON.stringify([n.line, n.state, Boolean(n.live), n.trouble?.items.map(i => i.title), n.data?.updated_at, n.data?.status,
+    n.data?.query, n.data?.autopilot_enabled, n.data?.posts_per_day, n.data?.min_clean_shots, n.data?.angle_brief, n.data?.search_modifiers]);
 
   function quickTrigger(node, existing) {
     if (existing.some(a => a?.classList?.contains('primary'))) return null;
@@ -154,6 +158,10 @@
 
   function journal(node) {
     const match = FW.entryOf(node.id);
+    if (node.type === 'topic') {
+      const count = FW.live.filter(match).length;
+      return FW.detail('Події · ' + count, count ? FW.eventList({ compact: true, match }) : FW.none('Ще немає подій'));
+    }
     if (!FW.live.some(match)) return null;
     return FW.section('Події', FW.eventList({ compact: true, match }));
   }
@@ -171,6 +179,7 @@
       const actions = [trigger, ...rawActions].filter(Boolean);
       const ids = view.ids?.(node);
       body.replaceChildren(...[actions.length && box('inspector-actions', actions), ...parts, journal(node), ids && FW.ids(...ids)].filter(Boolean));
+      FW.enhanceSelects?.(body);
       for (const summary of body.querySelectorAll('details > summary')) {
         if (opened.includes(summary.textContent)) summary.parentElement.open = true;
       }

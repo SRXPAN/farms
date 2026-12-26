@@ -66,15 +66,16 @@
     const key = JSON.stringify([v, running]);
     if (key === host.key) return;
     host.key = key;
-    host.hidden = false;
-    host.classList.toggle('empty-tracker', !v);
-    host.dataset.stage = v?.stage || '';
     if (!v) {
-      host.title = 'Створити відео';
-      host.setAttribute('aria-label', host.title);
-      host.replaceChildren(icon('plus', 16), host.title);
+      host.hidden = true;
+      host.classList.remove('empty-tracker');
+      host.dataset.stage = '';
+      host.replaceChildren();
       return;
     }
+    host.hidden = false;
+    host.classList.remove('empty-tracker');
+    host.dataset.stage = v.stage || '';
     const title = FW.human(v.title) || 'Відео';
     const stage = [v.previous, v.label].filter(Boolean).join(' → ');
     const tone = v.stage === 'error' || v.label === 'Потрібна дія' ? 'bad' : running ? 'flow pulse' : v.has_video ? 'ok' : '';

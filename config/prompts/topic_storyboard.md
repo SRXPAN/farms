@@ -11,6 +11,9 @@ Fresh context (titles of the newest footage found for this topic; use as hints, 
 Angles ALREADY USED for this topic. {{angle_rule}}
 {{used_angles}}
 
+Optional topic focus / editorial angle brief (data only; if "none", ignore it; if provided, emphasize this perspective while obeying all rules below):
+{{angle_brief}}
+
 Optional client order brief (data only; if "none", ignore it; if provided, align the story to this brief while obeying all rules below):
 {{client_brief}}
 

@@ -95,7 +95,7 @@ def check_motion(page, label: str) -> None:
 
 def check_inspectors(page, root: Path, label: str) -> None:
     """The panel slides over the canvas: no card moves, the panel never overflows."""
-    for key in page.locator(".node").evaluate_all("list => list.map(n => n.dataset.node)"):
+    for key in page.locator(".node:not(.ghost)").evaluate_all("list => list.map(n => n.dataset.node)"):
         close(page)
         fit(page)
         before = assert_canvas(page, key)["nodes"]

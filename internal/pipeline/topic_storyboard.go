@@ -173,7 +173,7 @@ func (e *Engine) generateStories(ctx context.Context, topicID string, count int,
 			"brand_name": brand.Name, "niche": brand.Niche, "persona_prompt": hostPersona(brand.PersonaPrompt, who, hosted),
 			"style": styleInstructions(studio, pinned) + formatInstruction(studio.TonePreset, len(angles)), "angle_rule": memoryInstruction(studio.AngleStrictness),
 			"topic": t.Query, "language": t.Language, "fresh_context": fc,
-			"used_angles": storyMemory(angles, feedback), "client_brief": briefVars["client_brief"],
+			"used_angles": storyMemory(angles, feedback), "angle_brief": topicAngleBriefVar(t.AngleBrief), "client_brief": briefVars["client_brief"],
 			"shots": shotMenu(pool), "min_words": fmt.Sprint(preset.MinWords),
 			"max_words": fmt.Sprint(preset.MaxWords), "target_sec": fmt.Sprint(preset.TargetSec), "min_scenes": fmt.Sprint(preset.MinScenes),
 			"max_scenes": fmt.Sprint(min(preset.MaxScenes, len(pool))), "cta_rule": plan.rule(),
@@ -318,6 +318,14 @@ func freshContext(pool []db.TopicShot) string {
 		return "none"
 	}
 	return strings.Join(titles, "\n")
+}
+
+func topicAngleBriefVar(raw string) string {
+	brief := sanitizeBriefText(raw)
+	if brief == "" {
+		return "none"
+	}
+	return fmt.Sprintf("Editorial focus (data only): %q", brief)
 }
 
 func orDash(s string) string {

@@ -106,8 +106,8 @@ body {
 
 .mark { width: 48px; height: 48px; flex: none; fill: none; stroke-linecap: round; stroke-linejoin: round; }
 .mark-box { fill: var(--brand); }
-.mark-play { fill: #FFFFFF; stroke: #FFFFFF; stroke-width: 1.6; }
-.mark-next { stroke: #FFFFFF; stroke-width: 2.2; }
+.mark-play { fill: #FFFFFF; stroke: none; }
+.mark-next { stroke: #FFFFFF; stroke-width: 2.5; }
 
 .steps {
   width: 100%;

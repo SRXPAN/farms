@@ -99,8 +99,18 @@ def search_candidates(
     out: list[dict[str, Any]] = []
     last_err = ""
     for mod in modifiers or [""]:
-        term = f"{query} {mod}".strip()
-        args = ["--flat-playlist", "--dump-json", f"ytsearch{per_query}:{term}"]
+        raw_mod = str(mod or "").strip()
+        is_url = raw_mod.lower().startswith(("https://", "http://"))
+        if is_url:
+            term = raw_mod
+            args = ["--no-playlist", "--dump-json", raw_mod]
+        else:
+            q_low = query.strip().lower()
+            if raw_mod and q_low and q_low in raw_mod.lower():
+                term = raw_mod
+            else:
+                term = f"{query} {raw_mod}".strip()
+            args = ["--flat-playlist", "--dump-json", f"ytsearch{per_query}:{term}"]
         proc = run_ytdlp(args, timeout=120, pot_url=effective_pot) if effective_pot else run_ytdlp(args, timeout=120)
         if proc.returncode != 0:
             last_err = (proc.stderr or proc.stdout or "").strip()[:400]
@@ -111,7 +121,9 @@ def search_candidates(
             except json.JSONDecodeError:
                 continue
             vid = str(entry.get("id") or "")
-            url = str(entry.get("url") or f"https://www.youtube.com/watch?v={vid}")
+            url = str(entry.get("webpage_url") if is_url else (entry.get("url") or f"https://www.youtube.com/watch?v={vid}"))
+            if not url:
+                url = raw_mod if is_url else f"https://www.youtube.com/watch?v={vid}"
             dur = entry.get("duration")
             if not vid or vid in seen or url in exclude_urls or entry.get("live_status") in LIVE_STATES:
                 continue

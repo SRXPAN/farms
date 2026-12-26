@@ -18,6 +18,7 @@ type Topic struct {
 	BrandID         string   `json:"brand_id"`
 	Query           string   `json:"query"`
 	SearchModifiers []string `json:"search_modifiers"`
+	AngleBrief      string   `json:"angle_brief"`
 	Language        string   `json:"language"`
 	Status          string   `json:"status"`
 	ErrorReason     string   `json:"error_reason"`
@@ -88,7 +89,7 @@ VALUES(?, ?, ?, ?, ?, 'NEW', ?, ?)`, t.ID, brandID, query, string(modsJSON), t.L
 }
 
 const topicSelect = `
-SELECT t.id, t.brand_id, t.query, t.search_modifiers, t.language, t.status, COALESCE(t.error_reason, ''),
+SELECT t.id, t.brand_id, t.query, t.search_modifiers, COALESCE(t.angle_brief, ''), t.language, t.status, COALESCE(t.error_reason, ''),
        t.created_at, t.updated_at,
        (SELECT COUNT(*) FROM topic_shots s WHERE s.topic_id = t.id AND s.is_clean = 1),
        (SELECT COUNT(*) FROM topic_shots s WHERE s.topic_id = t.id AND s.is_clean = 0),
@@ -100,13 +101,87 @@ FROM topics t`
 func scanTopic(r rowScanner) (Topic, error) {
 	var t Topic
 	var mods string
-	err := r.Scan(&t.ID, &t.BrandID, &t.Query, &mods, &t.Language, &t.Status, &t.ErrorReason, &t.CreatedAt, &t.UpdatedAt,
+	err := r.Scan(&t.ID, &t.BrandID, &t.Query, &mods, &t.AngleBrief, &t.Language, &t.Status, &t.ErrorReason, &t.CreatedAt, &t.UpdatedAt,
 		&t.ShotsClean, &t.ShotsRejected, &t.ShotsUntagged, &t.AnglesUsed, &t.AutopilotEnabled, &t.PostsPerDay, &t.MinCleanShots,
 		&t.Preset, &t.CTA, &t.Approve, &t.ScoutRound, &t.ShareFootage)
 	if err == nil {
 		_ = json.Unmarshal([]byte(mods), &t.SearchModifiers)
 	}
 	return t, err
+}
+
+// TopicPatch holds optional edits for a topic's title, search modifiers and editorial angle brief.
+type TopicPatch struct {
+	Query           *string
+	SearchModifiers *[]string
+	AngleBrief      *string
+}
+
+// UpdateTopicDetails applies partial edits to a topic and returns the updated row with counters.
+func (s *Store) UpdateTopicDetails(ctx context.Context, id string, patch TopicPatch, now time.Time) (Topic, error) {
+	sets := make([]string, 0, 4)
+	args := make([]any, 0, 5)
+	var cleanQuery string
+	if patch.Query != nil {
+		cleanQuery = strings.TrimSpace(*patch.Query)
+		if cleanQuery == "" || len([]rune(cleanQuery)) > 120 {
+			return Topic{}, errors.New("тема має бути від 1 до 120 символів")
+		}
+		sets = append(sets, "query = ?")
+		args = append(args, cleanQuery)
+	}
+	if patch.SearchModifiers != nil {
+		clean := make([]string, 0, len(*patch.SearchModifiers))
+		for _, m := range *patch.SearchModifiers {
+			m = strings.TrimSpace(m)
+			if m == "" {
+				continue
+			}
+			if len([]rune(m)) > 240 {
+				return Topic{}, errors.New("запит для пошуку має бути не довшим за 240 символів")
+			}
+			clean = append(clean, m)
+			if len(clean) >= 24 {
+				break
+			}
+		}
+		modsJSON, _ := json.Marshal(clean)
+		sets = append(sets, "search_modifiers = ?")
+		args = append(args, string(modsJSON))
+	}
+	if patch.AngleBrief != nil {
+		brief := strings.TrimSpace(*patch.AngleBrief)
+		if len([]rune(brief)) > 600 {
+			return Topic{}, errors.New("фокус / кут подачі має бути не довшим за 600 символів")
+		}
+		sets = append(sets, "angle_brief = ?")
+		args = append(args, brief)
+	}
+	if len(sets) > 0 {
+		sets = append(sets, "updated_at = ?")
+		args = append(args, FormatTime(now), id)
+		err := s.WithWriteTx(ctx, func(conn *sql.Conn) error {
+			res, e := conn.ExecContext(ctx, "UPDATE topics SET "+strings.Join(sets, ", ")+" WHERE id = ?", args...)
+			if e != nil {
+				if strings.Contains(strings.ToLower(e.Error()), "unique") && cleanQuery != "" {
+					return fmt.Errorf("тема %q для цього бренду вже існує", cleanQuery)
+				}
+				return e
+			}
+			n, rErr := res.RowsAffected()
+			if rErr != nil {
+				return rErr
+			}
+			if n == 0 {
+				return fmt.Errorf("тему %s не знайдено", id)
+			}
+			return nil
+		})
+		if err != nil {
+			return Topic{}, err
+		}
+	}
+	return s.GetTopic(ctx, id)
 }
 
 // ListTopics returns all topics, newest first, with shot/angle counters.

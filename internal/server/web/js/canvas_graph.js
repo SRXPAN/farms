@@ -51,19 +51,29 @@
 
   function sources() {
     const out = topics().filter(own).map(t => {
-      const auto = t.autopilot_enabled, paused = pausedState(t);
+      const auto = Boolean(t.autopilot_enabled), paused = pausedState(t);
       const thumbs = topicThumbs(t.id);
+      const brand = brandOf(t.brand_id);
+      const brandName = t.brand_name || brand?.name || '';
+      const geo = t.geo || langTag(t.language || brand?.language);
+      const stories = Number.isFinite(t.stories_count) ? t.stories_count : (Array.isArray(t.angles_used) ? t.angles_used.length : 0);
+      const preset = t.target_duration_preset || brand?.target_duration_preset || '';
+      const format = t.format_label || (preset === 'rewards_70s' ? '70 с' : '40 с');
+      const perDay = t.autopilot_per_day || t.posts_per_day || 1;
+      const minStock = t.autopilot_min_stock || t.min_clean_shots || 8;
+      const clean = t.clean_shots_count ?? t.shots_clean ?? 0;
       return {
         id: 'topic:' + t.id, type: 'topic', col: 'source', icon: 'bulb', title: t.query, data: t, to: 'scout',
-        line: paused || (auto ? (t.posts_per_day || 1) + '/день · ' + (FW.pilotOn() ? 'Автопілот' : 'Пауза') : 'Вручну'),
+        line: paused || (!auto ? 'Вручну' : FW.pilotOn() ? 'Автопілот' : 'Пауза'),
         tone: paused || auto && !FW.pilotOn() ? 'warn' : auto ? 'ok' : '',
         state: paused || (!auto ? 'Вручну' : FW.pilotOn() ? 'Автопілот' : 'Пауза'),
         preview: {
-          kind: 'topic', thumbs, clean: t.shots_clean || 0, rejected: t.shots_rejected || 0,
-          lang: langTag(t.language || brandOf(t.brand_id)?.language)
+          kind: 'topic', thumbs, brandName, showBrand: !FW.brand && Boolean(brandName),
+          geo, stories, format, auto, perDay, minStock, clean
         }
       };
     });
+    out.push(ghost('add:topic', 'source', 'Додати тему', () => FW.topicForm(), 'scout'));
     out.push(...(D.feeds?.feeds || []).filter(own).map(f => {
       const items = (D.feeds.items || []).filter(i => i.feed_id === f.id && i.status !== 'DISMISSED');
       const fresh = items.filter(i => i.status === 'NEW').length;
@@ -87,9 +97,6 @@
         preview: { kind: 'donor', platform: FW.label(c.platform), interval, failures: c.poll_failures || 0 }
       };
     }));
-    if (!out.some(n => n.type === 'topic')) {
-      out.push(ghost('add:topic', 'source', 'Створити тему', () => FW.topicForm(), 'scout'));
-    }
     return out;
   }
 

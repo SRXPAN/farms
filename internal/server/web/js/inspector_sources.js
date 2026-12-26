@@ -9,44 +9,6 @@
   const pause = (path, on) => btn(on ? 'Пауза' : 'Увімкнути', () => FW.act(path, { status: on ? 'PAUSED' : 'ACTIVE' }, on ? 'На паузі' : 'Увімкнено', 'PUT'), on ? 'pause' : 'play');
   const every = minutes => minutes % 60 ? minutes + ' хв' : minutes / 60 + ' год';
 
-  FW.inspectors.topic = {
-    actions: ({ data: t }) => {
-      const count = el('input', { type: 'number', min: 1, max: 5, value: 1, required: true, class: 'count-box', 'aria-label': 'Кількість відео' });
-      return [primary('Створити відео', () => count.reportValidity() && FW.generate(t, Number(count.value)), 'play'), count,
-        btn('Скаутити', () => FW.scout(t), 'search', '', { title: 'Знайти нові кадри', disabled: t.status === 'SCOUTING' }),
-        btn('Чернетка', () => FW.generate(t, 1, true), 'script', '', { title: 'Змінити кадри й текст до монтажу' }),
-        FW.ib('Змінити', 'edit', () => FW.topicSettings(t)),
-        remove('Видалити тему?', 'topics/' + encodeURIComponent(t.id), 'Тему видалено',
-          '«' + t.query + '» зникне разом із кадрами, сценаріями й неопублікованими відео. Тему з опублікованими відео видалити не можна.')];
-    },
-    ids: ({ data: t }) => [t.id, t.brand_id],
-    async body(node) {
-      const t = node.data;
-      const brand = (D.brands || []).find(b => b.id === t.brand_id);
-      const drafts = D.topics?.drafts?.[t.id] || [];
-      const videos = FW.videoDeck(FW.newest((D.variants || []).filter(v => v.source_id === 'src_' + t.id)));
-      // Older shots without a thumbnail can still supply a decoded video frame.
-      const needFrames = t.shots_clean > 0 && !D.topics?.previews?.[t.id]?.length;
-      const [angles, frames] = await Promise.all([FW.angleList(t).catch(() => FW.none('Сюжети недоступні')),
-        needFrames && FW.shotGrid(t).catch(() => null)]);
-      const shotSummary = [
-        FW.count(t.shots_clean || 0, 'чистий', 'чисті', 'чистих'),
-        t.shots_untagged > 0 && t.shots_untagged + ' без оцінки',
-        t.shots_rejected > 0 && t.shots_rejected + ' брак'
-      ].filter(Boolean).join(' · ');
-      return [
-        t.error_reason && FW.callout(FW.errorText(t.error_reason), 'bad'),
-        FW.inspectorShots(node, t, frames),
-        section('', lines(
-          line(null, 'Кадри', shotSummary),
-          line(null, 'Автопілот', `${t.posts_per_day || 1}/день, запас ${t.min_clean_shots || 8}`, FW.topicSwitch(t)),
-          line(null, 'Формат', null, FW.policyEditor('topics', t, brand, true)))),
-        drafts.length > 0 && section('Чернетки', lines(drafts.map((id, i) => line('script', 'Чернетка ' + (i + 1), null, btn('Редагувати', () => FW.openStory({ id }), null, 'small'))))),
-        videos && section('Відео', videos), angles
-      ];
-    }
-  };
-
   // ---------- news feed ----------
   const pollFeeds = async f => {
     const rep = await FW.act('feeds/poll', { auto_draft: Boolean(f.auto_draft) });

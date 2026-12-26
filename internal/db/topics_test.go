@@ -94,3 +94,41 @@ func TestCreateTopicVideoBuildsTheVariantChain(t *testing.T) {
 		t.Errorf("angles: %+v", a)
 	}
 }
+
+func TestUpdateTopicDetailsAndBrief(t *testing.T) {
+	store, b := openTopicStore(t)
+	ctx, now := context.Background(), time.Now()
+	t1, err := store.CreateTopic(ctx, b.ID, "GTA 6", []string{"official trailer"}, now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if t1.AngleBrief != "" {
+		t.Fatalf("expected empty default angle_brief, got %q", t1.AngleBrief)
+	}
+	if _, err := store.CreateTopic(ctx, b.ID, "Other Topic", nil, now); err != nil {
+		t.Fatal(err)
+	}
+	newQuery := "GTA VI Details"
+	newMods := []string{"GTA 6 gameplay trailer 4K", " ", "https://youtube.com/watch?v=abc123"}
+	newBrief := "Факти про фізику, деталі світу й секрети, без клікбейту"
+	updated, err := store.UpdateTopicDetails(ctx, t1.ID, TopicPatch{
+		Query:           &newQuery,
+		SearchModifiers: &newMods,
+		AngleBrief:      &newBrief,
+	}, now.Add(time.Minute))
+	if err != nil {
+		t.Fatalf("UpdateTopicDetails: %v", err)
+	}
+	if updated.Query != newQuery || updated.AngleBrief != newBrief || len(updated.SearchModifiers) != 2 {
+		t.Fatalf("unexpected updated topic: %+v", updated)
+	}
+	dup := "Other Topic"
+	if _, err := store.UpdateTopicDetails(ctx, t1.ID, TopicPatch{Query: &dup}, now); err == nil {
+		t.Fatal("expected duplicate topic query error")
+	}
+	emptyBrief := ""
+	cleared, err := store.UpdateTopicDetails(ctx, t1.ID, TopicPatch{AngleBrief: &emptyBrief}, now)
+	if err != nil || cleared.AngleBrief != "" || cleared.Query != newQuery {
+		t.Fatalf("partial brief clear failed: %+v %v", cleared, err)
+	}
+}
