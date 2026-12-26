@@ -1,5 +1,5 @@
 /* Videos: gallery and calendar. */
-.video-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(176px, 1fr)); gap: 24px 16px; }
+.video-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); gap: 32px 16px; }
 .video-grid > .empty { grid-column: 1 / -1; }
 .video-card { display: grid; grid-template-columns: minmax(0, 1fr); align-content: start; gap: 4px; text-align: left; }
 .thumb { position: relative; overflow: hidden; aspect-ratio: 9 / 16; margin-bottom: 4px; border: 1px solid var(--line); border-radius: var(--card); background: var(--hover); transition: border-color var(--ease); }
@@ -10,9 +10,8 @@ video-frame { display: block; width: 100%; height: 100%; background: var(--hover
 .thumb-placeholder { display: grid; place-items: center; height: 100%; color: var(--muted); }
 .thumb-duration { position: absolute; right: 8px; bottom: 8px; padding: 1px 6px; border-radius: 4px; background: rgb(14 16 20 / 74%); color: #fff; font-size: 11px; line-height: 16px; font-weight: 500; font-variant-numeric: tabular-nums; }
 .video-marks { display: flex; align-items: center; gap: 8px; color: var(--muted); }
-.video-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; margin-top: 6px; }
-.video-actions .btn.small { padding: 0 7px; gap: 4px; }
-.video-actions .btn.danger { margin-left: auto; }
+.video-actions { display: flex; align-items: center; gap: 4px; margin-top: 8px; }
+.video-actions .btn:not(.icon-only) { flex: 1; min-width: 0; padding: 0 8px; }
 .picking .video-actions { display: none; }
 .preview-modal-stage { display: flex; justify-content: center; align-items: center; min-height: 360px; }
 .preview-modal-video { max-height: 75dvh; border-radius: var(--card); background: #000; }

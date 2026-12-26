@@ -5,11 +5,11 @@
   const { el, box, icon, by, data: D } = FW;
   const KEYS = 'brands accounts topics feeds channels devices sources clips variants publications analytics maintenance';
   const RECENT = 'fastcore.recent';
-  const PAGES = [['canvas', 'Схема', 'flow'], ['videos', 'Галерея', 'videos'], ['videos/calendar', 'Календар', 'calendar'],
-    ['analytics', 'Аналітика', 'chart'], ['analytics/money', 'Гроші', 'chart'], ['analytics/health', 'Захист каналів', 'quality'],
+  const PAGES = [['home', 'Головна', 'home'], ['canvas', 'Схема', 'flow'], ['videos', 'Відео', 'videos'], ['videos/calendar', 'Календар', 'calendar'],
+    ['analytics', 'Статистика', 'chart'], ['analytics/money', 'Гроші', 'chart'], ['analytics/health', 'Захист каналів', 'quality'],
     ['analytics/reply', 'Відповідь на коментар', 'edit'], ['system', 'Діагностика', 'settings'],
     ['system/maintenance', 'Обслуговування', 'settings'], ['system/logs', 'Журнал', 'flow']];
-  const MODES = ['canvas', 'videos', 'analytics', 'system'];
+  const MODES = ['home', 'videos', 'analytics', 'canvas', 'system'];
   const KIND = { topic: 'Тема', feed: 'Стрічка', donor: 'Донор', stage: 'Етап', analytics: 'Етап', channel: 'Канал', phone: 'Телефон', outbox: 'Канал' };
   const ORDER = ['Нещодавні', 'Питання', 'Ноди', 'Бренди', 'Відео', 'Перейти', 'Дії'];
   const recent = () => { const keys = FW.store.read(RECENT, []); return Array.isArray(keys) ? keys.filter(k => typeof k === 'string') : []; };
@@ -38,7 +38,7 @@
     ];
     if (D.autopilot?.online) list.unshift(FW.pilotOn() ? ['act:pilot', 'Вимкнути автопілот', 'bolt', () => FW.setPilot('off')] : ['act:pilot', 'Увімкнути автопілот', 'bolt', () => FW.setPilot('on')]);
     if (FW.pilotOn() && D.autopilot.next_tick && !D.autopilot.running) list.splice(1, 0, ['act:tick', 'Запустити цикл зараз', 'bolt', () => FW.setPilot('tick')]);
-    if (FW.brand) list.unshift(['act:all', 'Показати всю ферму', 'layers', () => FW.setBrand('')]);
+    if (FW.brand) list.unshift(['act:all', 'Показати всі бренди', 'layers', () => FW.setBrand('')]);
     return list.map(([key, title, glyph, run, note]) => ({ key, group: 'Дії', title, glyph, run, note }));
   }
   function entries() {
@@ -159,7 +159,7 @@
 
   // ---------- shortcuts ----------
   const SHEET = [
-    ['Усюди', [[['Ctrl', 'K'], 'Пошук і команди'], [['/'], 'Пошук і команди'], [['?'], 'Ця довідка'], [['Alt', '1…4'], 'Схема, Відео, Аналітика, Система'], [['Esc'], 'Закрити панель']]],
+    ['Усюди', [[['Ctrl', 'K'], 'Пошук і команди'], [['/'], 'Пошук і команди'], [['?'], 'Ця довідка'], [['Alt', '1…5'], 'Розділи за порядком'], [['Esc'], 'Закрити панель']]],
     ['Схема', [[['←', '→', '↑', '↓'], 'Рух полотна'], [['+', '−'], 'Масштаб'], [['0'], 'Уся ферма в кадрі'], [['Enter'], 'Інспектор ноди'], [['Shift', 'Enter'], 'Студія ноди']]],
     ['Галерея', [[['←', '→', '↑', '↓'], 'Між відео'], [['Enter'], 'Відкрити відео'], [['Пробіл'], 'Позначити у режимі вибору'], [['A'], 'Схвалити позначені']]]
   ];
@@ -178,7 +178,7 @@
       return;
     }
     if (e.defaultPrevented || e.ctrlKey || e.metaKey || typing(e.target) || document.querySelector('dialog[open]')) return;
-    const digit = /^Digit([1-4])$/.exec(e.code);
+    const digit = /^Digit([1-5])$/.exec(e.code);
     if (e.altKey && digit) { e.preventDefault(); FW.go(MODES[digit[1] - 1]); return; }
     if (e.altKey) return;
     if (e.key === '?' || (e.code === 'Slash' && e.shiftKey)) { e.preventDefault(); help(); }

@@ -325,6 +325,6 @@
   }
 
   FW.registerNodeStudio('analytics', {
-    title: 'Аналітика', icon: 'chart', input, settings, output, test: false
+    title: 'Статистика', icon: 'chart', input, settings, output, test: false
   });
 })();

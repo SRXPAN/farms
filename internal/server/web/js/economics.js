@@ -65,9 +65,9 @@
       box('table-actions', btn('Витрати', () => costsForm(a, report.month, reload), null, 'small'), btn('Виплата', () => payoutForm(a, report.month, reload), null, 'small'))]);
     const tone = v => v == null ? null : v < 0 ? 'bad' : 'emerald';
     const body = box('pg-stack', ...[
-      FW.kpis(FW.kpi('Дохід', FW.money(income), { glyph: 'chart', tone: 'emerald', note: pending > 0 && 'Очікують: ' + usd(pending) }),
-        FW.kpi('Витрати', FW.money(cost), { glyph: 'minus', tone: 'gold' }), FW.kpi('Прибуток', FW.money(profit), { glyph: 'bolt', tone: tone(profit) }),
-        FW.kpi('ШІ', usd(report.api_micro, 1e6), { glyph: 'layers', tone: 'violet', note: report.unknown > 0 && 'Без ціни: ' + num(report.unknown) })),
+      FW.kpis(FW.kpi('Дохід', FW.money(income), { note: pending > 0 && 'Очікують: ' + usd(pending) }),
+        FW.kpi('Витрати', FW.money(cost)), FW.kpi('Прибуток', FW.money(profit), { tone: tone(profit) }),
+        FW.kpi('ШІ', usd(report.api_micro, 1e6), { note: report.unknown > 0 && 'Без ціни: ' + num(report.unknown) })),
       report.stale > 0 && FW.callout('Дані трекера неповні', 'warn'),
       FW.panel({ title: 'Канали', glyph: 'channels', note: report.last_sync && 'Трекер: ' + FW.when(report.last_sync) },
         rows.length ? FW.table(['Канал', 'Відео', 'Кліки', 'Конверсії', 'Дохід', 'RPM', 'Витрати', 'ШІ', 'Прибуток', 'ROI', ''], rows) : FW.empty('Каналів ще немає')),

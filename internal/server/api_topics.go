@@ -23,6 +23,7 @@ func (s *Server) topicRoutes() {
 	s.mux.HandleFunc("GET /api/topics/{id}/angles", s.handleTopicAngles)
 	s.mux.HandleFunc("POST /api/topics/{id}/scout", s.handleTopicScout)
 	s.mux.HandleFunc("POST /api/topics/{id}/generate", s.handleTopicGenerate)
+	s.mux.HandleFunc("POST /api/topics/{id}/make", s.handleTopicMake)
 	s.mux.HandleFunc("POST /api/shots/{id}/mark", s.handleShotMark)
 	s.mux.HandleFunc("DELETE /api/shots/{id}", s.handleShotDelete)
 	s.mux.HandleFunc("GET /media/shot/{id}/{kind}", s.handleShotMedia)
@@ -123,6 +124,26 @@ func (s *Server) handleTopicScout(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, http.StatusAccepted, snap)
+}
+
+// handleTopicMake finds footage if the topic lacks it, then writes and renders one video.
+func (s *Server) handleTopicMake(w http.ResponseWriter, r *http.Request) {
+	t, err := s.opts.Store.GetTopic(r.Context(), r.PathValue("id"))
+	if err != nil {
+		writeErr(w, http.StatusNotFound, err)
+		return
+	}
+	opts, err := s.passOptions(true, false)
+	if err != nil {
+		writeErr(w, http.StatusBadRequest, err)
+		return
+	}
+	if err := pipeline.ValidateTopicLanguage(r.Context(), opts, t); err != nil {
+		writeErr(w, http.StatusBadRequest, err)
+		return
+	}
+	snap, err := s.startMake(opts, t)
+	respondJob(w, snap, err)
 }
 
 // A single draft can be held for editing before any TTS or rendering.

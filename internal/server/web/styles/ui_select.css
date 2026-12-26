@@ -27,9 +27,9 @@
   padding: 0 10px;
   border: 1px solid var(--stroke);
   border-radius: var(--radius);
-  background: var(--soft);
+  background: var(--surface);
   color: var(--ink);
-  font-size: 13px;
+  font-size: 14px;
   font-weight: 500;
   text-align: left;
   transition: border-color var(--ease), background-color var(--ease), box-shadow var(--ease);
@@ -71,3 +71,4 @@
 #scope .ui-select#brand-filter, #scope .ui-select:has(#brand-filter) { width: 168px; }
 @media (max-width: 1520px) { #scope .ui-select:has(#brand-filter) { width: 132px; } }
 @media (max-width: 1360px) { #scope .ui-select:has(#brand-filter) { width: 112px; } }
+@media (max-width: 480px) { #scope .ui-select:has(#brand-filter) { width: 104px; } }

@@ -5,18 +5,18 @@
   const filter = { q: '', group: '', platform: '', sort: 'newest' };
   const STATUS_GROUPS = [
     ['', 'Усі'], ['ready', 'Готові'], ['review', 'На перевірці'], ['draft', 'Чернетки'],
-    ['publishing', 'У публікації'], ['published', 'Опубліковані'], ['action', 'Потрібна дія'], ['rejected', 'Відхилені']
+    ['publishing', 'У розкладі'], ['published', 'Опубліковані'], ['action', 'Потрібна дія'], ['rejected', 'Відхилені']
   ];
   const BADGE_LABELS = {
-    READY: 'Готові', REVIEW_BUFFER: 'На перевірці', storyboard_hold: 'Чернетки',
-    PENDING: 'Чернетки', MUTATING: 'Чернетки', MUTATED: 'Чернетки',
-    RENDERING: 'Чернетки', RENDERED: 'Чернетки', VALIDATING: 'Чернетки',
-    SCHEDULED: 'У публікації', EXPORTED: 'У публікації', PUBLISHING: 'У публікації',
-    PUBLISHED: 'Опубліковані', DRAFT_UPLOADED: 'Опубліковані',
+    READY: 'Готове', REVIEW_BUFFER: 'На перевірці', storyboard_hold: 'Чернетка',
+    PENDING: 'Чернетка', MUTATING: 'Робиться', MUTATED: 'Чернетка',
+    RENDERING: 'Робиться', RENDERED: 'Робиться', VALIDATING: 'Робиться',
+    SCHEDULED: 'У розкладі', EXPORTED: 'У розкладі', PUBLISHING: 'Публікується',
+    PUBLISHED: 'Опубліковане', DRAFT_UPLOADED: 'Опубліковане',
     ACTION_REQUIRED: 'Потрібна дія', NEEDS_HUMAN: 'Потрібна дія', FAILED: 'Потрібна дія',
-    QUARANTINE: 'Відхилені'
+    QUARANTINE: 'Відхилене'
   };
-  const PLATFORMS = [['', 'Усі'], ['youtube', 'YouTube'], ['tiktok', 'TikTok'], ['instagram', 'Instagram']];
+  const PLATFORMS = [['', 'Усі платформи'], ['youtube', 'YouTube'], ['tiktok', 'TikTok'], ['instagram', 'Instagram']];
   const SORTS = [['newest', 'Спочатку нові'], ['views', 'За переглядами'], ['attention', 'Потребують уваги']];
   const ATTENTION = new Set(['ACTION_REQUIRED', 'NEEDS_HUMAN', 'FAILED', 'REVIEW_BUFFER', 'QUARANTINE']);
 
@@ -47,7 +47,6 @@
     const state = FW.videoState(v, posts);
     return el('button', { type: 'button', class: 'video-card', 'data-video': v.id, onclick: e => FW.gallery.press(e, v) || FW.studio(v.id, posts[0]?.id || v.publication_id) },
       box('thumb', FW.preview(v, title), v.duration_sec > 0 && el('span', { class: 'thumb-duration' }, FW.duration(v.duration_sec))),
-      FW.stageBar(v, posts),
       el('strong', { class: 'ellipsis', title }, title),
       !FW.brand && v.brand_name && el('small', { class: 'ellipsis video-brand' }, v.brand_name),
       box('split', failed ? FW.badge('QC_FAILED', null, { title: FW.qcReasons(v).join(' · ') }) : badge(state, BADGE_LABELS[state]),
@@ -93,7 +92,7 @@
   }
 
   FW.views.videos = async sub => {
-    const nav = FW.subnav('videos', sub, [['', 'Галерея'], ['calendar', 'Календар']]);
+    const nav = FW.subnav('videos', sub, [['', 'Усі відео'], ['calendar', 'Календар']]);
     if (sub === 'calendar') return { nav, ...await FW.calendarPage() };
     await Promise.all([FW.load('variants publications brands accounts'), FW.load('analytics').catch(() => {})]);
     const list = FW.newest((D.variants || []).filter(v => FW.inBrand(v.brand_id)));
@@ -129,18 +128,18 @@
       if (!items.length) grid.replaceChildren(FW.empty(list.length ? 'Нічого не знайдено' : 'Відео ще немає'));
       FW.gallery.mount(grid, items);
     };
-    const search = FW.search('Пошук', value => { filter.q = value.trim().toLowerCase(); draw(); }, filter.q);
-    const groups = FW.segments(counts, filter.group, key => { filter.group = key; draw(); }, 'Стан відео');
-    const platPills = FW.segments(platCounts, filter.platform, key => { filter.platform = key; draw(); }, 'Платформа');
+    const search = FW.search('Назва відео', value => { filter.q = value.trim().toLowerCase(); draw(); }, filter.q);
+    const groups = FW.segments(counts.filter(c => !c.key || c.count), filter.group, key => { filter.group = key; draw(); }, 'Стан відео');
+    const platSel = FW.select('video_platform', platCounts.filter(p => p.count || p.key === filter.platform).map(p => [p.key, p.label]), filter.platform, { 'aria-label': 'Платформа', class: 'pg-sort', onchange: e => { filter.platform = e.target.value; draw(); } });
     const sortSel = FW.select('video_sort', SORTS, filter.sort, { 'aria-label': 'Сортування відео', class: 'pg-sort', onchange: e => { filter.sort = e.target.value; draw(); } });
-    const filterBar = box('pg-filters', groups, box('pg-filter-row', platPills, sortSel));
+    const filterBar = box('pg-filters', groups, box('pg-choice', platSel, sortSel));
     FW.enhanceSelects?.(filterBar);
     const bar = FW.gallery.bar();
     const choose = FW.gallery.switch(list.filter(FW.gallery.selectable).length);
     draw();
     return {
       nav,
-      tools: [search, choose, btn('Запланувати готові', FW.exportAll, 'calendar'), primary('+ Нове відео', openNewVideo)],
+      tools: [search, choose, btn('Запланувати готові', FW.exportAll, 'calendar'), primary('Нове відео', openNewVideo, 'plus')],
       body: box('pg-stack', filterBar, grid, bar)
     };
   };

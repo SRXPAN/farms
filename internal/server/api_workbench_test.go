@@ -253,6 +253,7 @@ func TestWorkbenchStoryboard(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
+	request("POST", "/api/topics/top_missing/make", nil, 404)
 	generate := "/api/topics/" + topic.ID + "/generate"
 	request("POST", generate, map[string]any{"draft": true, "count": 2}, 400)
 	request("POST", generate, map[string]any{"draft": true, "count": 1}, 202)

@@ -11,6 +11,7 @@ from workbench_farm import BASE, database
 LATEST_MIGRATION = max(p.name for p in (BASE / "migrations").glob("*.sql"))
 
 MODES = {
+    "home": [""],
     "canvas": [""],
     "videos": ["", "calendar"],
     "analytics": ["", "money", "health", "reply"],
@@ -26,6 +27,24 @@ def open_mode(page, mode: str, sub: str = "") -> None:
         page.locator(f"#view-{mode} .subnav a[href='#{mode}/{sub}']").click()
         page.locator(f"#view-{mode} .subnav a[href='#{mode}/{sub}'][aria-current='page']").wait_for()
         page.locator(f"#view-{mode}:not([aria-busy]):visible").wait_for()
+
+
+def check_home(page) -> None:
+    """One question, one button. A ready topic fills the field and starts nothing by itself."""
+    form = page.locator(".home-make")
+    field = form.locator("#home-query")
+    expect(form.get_by_role("button", name="Зробити відео")).to_be_enabled()
+    topic = form.locator(".home-topic").first
+    topic.click()
+    expect(field).to_have_value(topic.inner_text().strip())
+    expect(topic).to_have_attribute("aria-pressed", "true")
+    field.fill("Інша тема")
+    expect(topic).to_have_attribute("aria-pressed", "false")
+    field.fill("")
+    expect(page.locator(".home-video").first).to_be_visible()
+    expect(page.locator(".home-list .line").first).to_be_visible()
+    assert not page.evaluate("Boolean(FW.run?.running)"), "nothing may start without the button"
+    print("Home: question, ready topics, videos and open issues OK", flush=True)
 
 
 def check_theme_toggle(page) -> None:

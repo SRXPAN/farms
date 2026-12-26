@@ -160,6 +160,14 @@ func (s *Server) startGenerate(opts pipeline.PassOptions, t db.Topic, count int)
 	})
 }
 
+// startMake is the single button of the home page: footage when needed, then one finished video.
+func (s *Server) startMake(opts pipeline.PassOptions, t db.Topic) (runSnapshot, error) {
+	return s.startJob("Make «"+t.Query+"»", false, func(ctx context.Context) (*pipeline.RunSummary, string, error) {
+		gen, sum, err := pipeline.MakeTopicVideo(ctx, opts, t.ID)
+		return &sum, fmt.Sprintf("сценаріїв %d, відрендерено %d", len(gen.Created), sum.VariantsRendered), err
+	})
+}
+
 func (s *Server) summary(ctx context.Context) string {
 	rep, err := s.opts.Store.GetStatusReport(ctx, s.opts.LockPath)
 	if err != nil {

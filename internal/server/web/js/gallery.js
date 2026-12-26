@@ -1,6 +1,5 @@
 'use strict';
-// Gallery interactions: skimming a video under the pointer, preview modal, quick actions on
-// every card, arrow keys between cards and batch selection.
+// Gallery interactions: skimming a video under the pointer, preview modal, card actions, arrow keys between cards and batch selection.
 (() => {
   const { el, box, icon, btn } = FW;
   const STUCK = new Set(['FAILED', 'QUARANTINE', 'NEEDS_HUMAN']);
@@ -103,23 +102,7 @@
     seek(skim);
   }
 
-  // ---------- quick actions ----------
-  const quickBtn = (title, glyph, fn, tone = '') => btn(null, fn, glyph, ('icon-only quick ' + tone).trim(), { title, 'aria-label': title });
-  function quick(v, posts) {
-    const steps = FW.videoStages(v, posts);
-    const step = steps.find(s => s.state === 'bad') || steps.find(s => s.state === 'active');
-    const items = [
-      v.has_video && quickBtn('Прев’ю', 'play', () => FW.previewVideoModal(v)),
-      v.status === 'REVIEW_BUFFER' && quickBtn('Схвалити', 'check', () => FW.approve(v), 'ok'),
-      retryable(v) && quickBtn('Повторити', 'refresh', async () => {
-        await FW.send('retry', { entity: 'variant', id: v.id, force: false }, 'Повернуто в чергу');
-        await FW.refresh();
-      }),
-      step && quickBtn('Студія: ' + step.label, step.glyph, () => FW.openStage(v, posts, step.key))
-    ].filter(Boolean);
-    return items.length ? box('video-quick', items) : null;
-  }
-
+  // ---------- actions of a card: one that fits its state, then edit and delete ----------
   function cardActions(v, posts) {
     const readyToPublish = v.status === 'READY' && !posts.some(p => LIVE_OR_QUEUED.has(p.status));
     const openStudio = () => FW.studio(v.id, posts[0]?.id || v.publication_id);
@@ -130,17 +113,21 @@
       FW.toast(res?.note || 'Відео видалено', res?.note ? 'warn' : 'ok');
       await FW.refresh();
     };
-    return box('video-actions',
-      btn('Прев’ю', () => FW.previewVideoModal(v), 'play', 'small', { disabled: !v.has_video, title: v.has_video ? 'Переглянути відео' : 'Відео ще не змонтовано' }),
-      btn('У студію', openStudio, 'sliders', 'small', { title: 'Відкрити студію' }),
-      readyToPublish && btn('У публікацію', FW.exportAll, 'send', 'small', { title: 'Запланувати готові відео' }),
-      deletable(v) && FW.ib('Видалити', 'trash', del, 'small danger'));
+    const retry = async () => {
+      await FW.send('retry', { entity: 'variant', id: v.id, force: false }, 'Повернуто в чергу');
+      await FW.refresh();
+    };
+    const main = v.status === 'REVIEW_BUFFER' ? btn('Схвалити', () => FW.approve(v), 'check')
+      : retryable(v) ? btn('Повторити', retry, 'refresh')
+      : readyToPublish ? btn('Запланувати', FW.exportAll, 'calendar', '', { title: 'Запланувати готові відео' })
+      : v.has_video ? btn('Дивитися', () => FW.previewVideoModal(v), 'play') : btn('Відкрити', openStudio);
+    return box('video-actions', main, FW.ib('Змінити', 'edit', openStudio), deletable(v) && FW.ib('Видалити', 'trash', del));
   }
 
   FW.videoTile = (card, v, posts = []) => {
     postsOf.set(v.id, posts);
     const thumb = card.querySelector('.thumb');
-    const tile = box('video-tile', card, quick(v, posts), cardActions(v, posts),
+    const tile = box('video-tile', card, cardActions(v, posts),
       selectable(v) && el('span', { class: 'tile-check', 'aria-hidden': 'true' }, icon('check', 14)));
     tile.dataset.video = v.id;
     if (thumb) {

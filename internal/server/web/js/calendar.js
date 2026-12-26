@@ -60,10 +60,10 @@
         box('day-heading', d.toLocaleDateString('uk-UA', { weekday: 'short' }), ' ', el('b', {}, d.getDate()), daySlots.length > 0 && el('span', { class: 'day-count' }, daySlots.length)),
         daySlots.length ? daySlots.map(p => slotCard(p, posts.get(p.id) || {}, names.get(p.variant_id))) : el('span', { class: 'day-free' }, 'Вільно'));
     });
-    const summary = FW.kpis(FW.kpi('Слоти тижня', FW.num(own.length), { glyph: 'calendar' }),
-      FW.kpi('Опубліковано', FW.num(own.filter(p => LIVE.has(p.status)).length), { glyph: 'send', tone: 'emerald' }),
-      FW.kpi('Потрібна дія', FW.num(own.filter(p => BAD.has(p.status)).length), { glyph: 'alert', tone: own.some(p => BAD.has(p.status)) ? 'bad' : 'gold' }),
-      FW.kpi('Канали', FW.num(new Set(own.map(p => p.account_id)).size), { glyph: 'channels', tone: 'indigo' }));
+    const summary = FW.kpis(FW.kpi('Відео за тиждень', FW.num(own.length)),
+      FW.kpi('Опубліковано', FW.num(own.filter(p => LIVE.has(p.status)).length)),
+      FW.kpi('Потрібна дія', FW.num(own.filter(p => BAD.has(p.status)).length), { tone: own.some(p => BAD.has(p.status)) ? 'bad' : null }),
+      FW.kpi('Канали', FW.num(new Set(own.map(p => p.account_id)).size)));
     const move = step => { offset = step ? offset + step : 0; return FW.refresh(); };
     const filter = platforms.length > 1 && FW.segments([{ key: '', label: 'Усі', count: week.length },
       ...platforms.map(key => ({ key, label: FW.label(key), count: week.filter(p => p.platform === key).length }))],

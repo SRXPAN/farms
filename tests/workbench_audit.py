@@ -126,7 +126,8 @@ def check_modes(page, root: Path, label: str) -> None:
         page.locator(f"#nav a[data-view='{mode}']").click()
         for sub in subs:
             page.evaluate("route => { location.hash = route; }", mode + (f"/{sub}" if sub else ""))
-            page.locator(f"#view-{mode}:not([aria-busy]) .subnav a[aria-current='page'][href='#{mode}{'/' + sub if sub else ''}']").wait_for()
+            page.locator(f"#view-{mode}:not([aria-busy]) "
+                + ("" if mode == "home" else f" .subnav a[aria-current='page'][href='#{mode}{'/' + sub if sub else ''}']")).wait_for()
             settle(page)
             assert_layout(page, f"{label} {mode}/{sub}")
             assert_hygiene(page, root, f"{label} {mode}/{sub}")
@@ -184,7 +185,7 @@ def audit(browser, extra: int = 0) -> None:
             errors = watch(page, url)
             seed_full(root, page.request, url, extra)
             scale_accounts = seed_scale_accounts(root, page.request, url) if extra else ()
-            page.goto(url)
+            page.goto(url + "#canvas")
             page.locator(".node").first.wait_for()
             for w, h in SIZES:
                 page.set_viewport_size({"width": w, "height": h})

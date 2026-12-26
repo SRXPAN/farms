@@ -17,6 +17,43 @@ func GenerateAndRender(ctx context.Context, o PassOptions, topicID string, count
 	return gen, sum, err
 }
 
+// errFewShots stops a storyboard before any model call.
+var errFewShots = errors.New("замало чистих планів")
+
+// makeScoutRounds caps the footage searches of one MakeTopicVideo call.
+const makeScoutRounds = 2
+
+// MakeTopicVideo is the one-button path: it searches footage only when the topic has too few
+// clean shots, then writes, voices and renders one video under the same lock.
+func MakeTopicVideo(ctx context.Context, o PassOptions, topicID string) (GenerateResult, RunSummary, error) {
+	var gen GenerateResult
+	var sum RunSummary
+	err := withLockedEngine(ctx, o, func(e *Engine, bootID string) error {
+		var err error
+		gen, sum, err = e.makeTopicVideo(ctx, bootID, topicID)
+		return err
+	})
+	return gen, sum, err
+}
+
+func (e *Engine) makeTopicVideo(ctx context.Context, bootID, topicID string) (GenerateResult, RunSummary, error) {
+	var warnings []string
+	for round := 0; ; round++ {
+		gen, err := e.generateTopicVideos(ctx, topicID, 1)
+		if errors.Is(err, errFewShots) && round < makeScoutRounds {
+			res, scoutErr := e.scoutTopic(ctx, topicID)
+			warnings = append(warnings, res.Warnings...)
+			if scoutErr != nil {
+				return gen, RunSummary{Warnings: warnings}, scoutErr
+			}
+			continue
+		}
+		sum, runErr := e.runScoped(ctx, bootID, gen.Created, false)
+		sum.Warnings = append(append(sum.Warnings, warnings...), gen.Warnings...)
+		return gen, sum, errors.Join(err, runErr)
+	}
+}
+
 func (e *Engine) generateAndRender(ctx context.Context, bootID, topicID string, count int) (GenerateResult, RunSummary, error) {
 	gen, err := e.generateTopicVideos(ctx, topicID, count)
 	// A later storyboard can fail after earlier variants were committed.

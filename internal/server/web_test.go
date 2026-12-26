@@ -25,6 +25,11 @@ func TestStaticAssetsHaveExplicitTypes(t *testing.T) {
 		"/styles/nodes.css":            "text/css",
 		"/styles/pages.css":            "text/css",
 		"/styles/shell.css":            "text/css",
+		"/styles/sidebar.css":          "text/css",
+		"/styles/home.css":             "text/css",
+		"/js/view_home.js":             "text/javascript",
+		"/fonts/onest.ttf":             "font/ttf",
+		"/fonts/OFL.txt":               "text/plain",
 		"/styles/studio.css":           "text/css",
 		"/styles/studio_allocator.css": "text/css",
 		"/styles/missions.css":         "text/css",
@@ -142,7 +147,7 @@ func TestStaticAssetsHaveExplicitTypes(t *testing.T) {
 	}
 
 	body := do(t, h, "GET", "/", nil, nil).Body.String()
-	if !strings.Contains(body, "Farm Workbench") {
+	if !strings.Contains(body, "Frankenstein") {
 		t.Error("index.html not embedded")
 	}
 	for _, required := range []string{`id="toolbar"`, `id="theme"`, `id="pilot"`, `id="brand-filter"`, `href="/mark.svg"`} {
@@ -150,13 +155,13 @@ func TestStaticAssetsHaveExplicitTypes(t *testing.T) {
 			t.Errorf("index.html missing %s", required)
 		}
 	}
-	for _, view := range []string{"canvas", "videos", "analytics", "system"} {
+	for _, view := range []string{"home", "videos", "analytics", "canvas", "system"} {
 		if !strings.Contains(body, `data-view="`+view+`"`) || !strings.Contains(body, `id="view-`+view+`"`) {
 			t.Errorf("Workbench must expose the %q mode", view)
 		}
 	}
-	if n := strings.Count(body, `data-view="`); n != 4 {
-		t.Errorf("Workbench must have exactly 4 modes, got %d", n)
+	if n := strings.Count(body, `data-view="`); n != 5 {
+		t.Errorf("Workbench must have exactly 5 modes, got %d", n)
 	}
 	// Every module on the page is checked above, so a new file cannot ship without a MIME type.
 	for _, src := range regexp.MustCompile(`(?:src|href)="(/(?:js|styles)/[^"]+)"`).FindAllStringSubmatch(body, -1) {
@@ -178,7 +183,7 @@ func TestWebFilesStaySmall(t *testing.T) {
 			return err
 		}
 		raw, err := webFS.ReadFile(path)
-		if n := strings.Count(string(raw), "\n"); n > 400 {
+		if n := strings.Count(string(raw), "\n"); n > 400 && !strings.HasSuffix(path, ".ttf") {
 			t.Errorf("%s has %d lines, limit is 400", path, n)
 		}
 		return err

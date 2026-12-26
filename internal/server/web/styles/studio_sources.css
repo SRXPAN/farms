@@ -79,11 +79,8 @@
 .st-beat-label { color: var(--muted); font-size: 11px; line-height: 16px; }
 .st-beat small:not(.st-beat-label) { color: var(--muted); }
 .st-beat .ns-thumb { border-width: 0; }
-.st-hook { border-left: 3px solid var(--accent); }
 .st-cta { align-content: center; justify-items: start; }
-.st-cta.offer { border-left: 3px solid var(--flow); }
 .st-cta.offer strong { color: var(--flow); }
-.st-cta.organic { border-left: 3px solid var(--stroke); }
 .st-clamp { display: -webkit-box; margin: 0; overflow: hidden; color: var(--body); font-size: 12px; line-height: 16px; -webkit-line-clamp: 3; -webkit-box-orient: vertical; }
 .st-meters { display: grid; gap: 16px; }
 .st-fit .ns-value { color: var(--green); }

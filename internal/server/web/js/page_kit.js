@@ -16,8 +16,8 @@
 
   // A number tile. Keeps the .stat contract: the label, then the value in <strong>.
   // spark: the measured values behind the number, oldest first, drawn as a small line.
-  FW.kpi = (label, value, { note, glyph, tone, spark } = {}) => el('div', { class: 'stat kpi', 'data-tone': tone || null },
-    glyph && box('kpi-glyph', icon(glyph, 16)), el('small', {}, label), el('strong', {}, value), note && el('small', { class: 'kpi-note' }, note),
+  FW.kpi = (label, value, { note, tone, spark } = {}) => el('div', { class: 'stat kpi', 'data-tone': tone || null },
+    el('small', {}, label), el('strong', {}, value), note && el('small', { class: 'kpi-note' }, note),
     spark?.length > 1 && FW.spark(spark, label));
   FW.spark = (values, label) => {
     const W = 96, H = 32, peak = Math.max(1, ...values), low = Math.min(0, ...values);
@@ -118,14 +118,6 @@
     type: 'button', class: 'stage-step', 'data-state': s.state, 'data-step': s.key,
     title: [s.label, HINT[s.state]].filter(Boolean).join(' · '), onclick: () => openStep(v, posts, s.key)
   }, box('stage-dot', icon(s.state === 'done' ? 'check' : s.state === 'bad' ? 'alert' : s.glyph, 14)), el('span', {}, s.label))));
-
-  // The thin progress line under a gallery thumbnail: one segment per step.
-  FW.stageBar = (v, posts = []) => {
-    const stages = FW.videoStages(v, posts);
-    const now = stages.find(s => s.state !== 'done') || stages[stages.length - 1];
-    return el('span', { class: 'stage-bar', role: 'img', 'aria-label': now.label + (HINT[now.state] ? ' · ' + HINT[now.state] : '') },
-      stages.map(s => el('i', { 'data-state': s.state })));
-  };
 
   // Gallery groups in the words of the operator, not the states of the database.
   FW.videoGroup = (v, posts = []) => {

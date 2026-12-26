@@ -83,7 +83,7 @@
 .geo-more summary::marker { color: var(--muted); }
 .geo-more summary small { margin-left: 8px; }
 .geo-more > div { margin-block: 12px 4px; }
-.geo-decision { border-left: 2px solid var(--flow); padding-inline: 10px; gap: 4px; }
+.geo-decision {  padding-inline: 10px; gap: 4px; }
 .geo-decision b { font-size: 12px; font-weight: 600; max-width: 90%; }
 .geo-decision .icon { color: var(--amber); }
 .geo-decision small { overflow-wrap: anywhere; }

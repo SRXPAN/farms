@@ -11,11 +11,11 @@
     const videos = data.videos;
     const known = videos.filter(v => v.views != null), clicks = videos.filter(v => v.clicks_known);
     const other = FW.brand ? 0 : data.private + data.unlisted + data.drafts + data.unknown;
-    return FW.kpis(FW.kpi('Публікації', num(videos.length), { glyph: 'send', note: other > 0 && 'Не публічні: ' + num(other) }),
-      FW.kpi('Перегляди', known.length ? num(FW.sum(known, 'views')) : '—', { glyph: 'play', tone: 'indigo', note: known.length < videos.length && `Виміряно ${known.length} / ${videos.length}`,
+    return FW.kpis(FW.kpi('Публікації', num(videos.length), { note: other > 0 && 'Не публічні: ' + num(other) }),
+      FW.kpi('Перегляди', known.length ? num(FW.sum(known, 'views')) : '—', { note: known.length < videos.length && `Виміряно ${known.length} / ${videos.length}`,
         spark: known.length > 0 && (data.days || []).map(d => Number(d.views) || 0) }),
-      FW.kpi('Середнє', known.length ? num(Math.round(FW.sum(known, 'views') / known.length)) : '—', { glyph: 'chart', tone: 'violet' }),
-      FW.kpi('Кліки', clicks.length ? num(FW.sum(clicks, 'clicks')) : '—', { glyph: 'chain', tone: 'gold' }));
+      FW.kpi('Середнє', known.length ? num(Math.round(FW.sum(known, 'views') / known.length)) : '—'),
+      FW.kpi('Кліки', clicks.length ? num(FW.sum(clicks, 'clicks')) : '—'));
   }
   function angles(data) {
     const all = Object.values(data.angles).flat().filter(Boolean);

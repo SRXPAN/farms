@@ -3,26 +3,31 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Схема · Farm Workbench</title>
+  <title>Головна · Frankenstein</title>
   <link rel="icon" href="/mark.svg" type="image/svg+xml">
   <script src="/js/theme.js"></script>
   <link rel="stylesheet" href="/style.css">
 </head>
 <body>
   <a class="skip" href="#main">До вмісту</a>
-  <header id="toolbar">
-    <a class="logo" href="#canvas" aria-label="Схема">
-      <img src="/mark.svg" width="24" height="24" alt="">
+  <aside id="side">
+    <a class="logo" href="#home" aria-label="На головну">
+      <img src="/mark.svg" width="28" height="28" alt="">
+      <span>Frankenstein</span>
     </a>
-    <nav id="nav" aria-label="Режими">
+    <nav id="nav" aria-label="Розділи">
+      <a href="#home" data-view="home" data-glyph="home">Головна</a>
+      <a href="#videos" data-view="videos" data-glyph="play">Відео</a>
+      <a href="#analytics" data-view="analytics" data-glyph="chart">Статистика</a>
       <a href="#canvas" data-view="canvas" data-glyph="flow">Схема</a>
-      <a href="#videos" data-view="videos" data-glyph="videos">Відео</a>
-      <a href="#analytics" data-view="analytics" data-glyph="chart">Аналітика</a>
-      <a href="#system" data-view="system" data-glyph="settings">Система</a>
+      <a href="#system" data-view="system" data-glyph="settings">Налаштування</a>
     </nav>
+  </aside>
+  <header id="toolbar">
+    <strong id="page-title"></strong>
     <div id="scope">
       <button class="btn ghost" id="find" type="button"></button>
-      <select id="brand-filter" aria-label="Бренд на екрані"><option value="">Уся ферма</option></select>
+      <select id="brand-filter" aria-label="Бренд на екрані"><option value="">Усі бренди</option></select>
       <button class="btn icon-only ghost" id="brand-settings" type="button"></button>
       <div class="menu-host">
         <button class="btn" id="add" type="button" aria-haspopup="menu" aria-expanded="false"></button>
@@ -30,14 +35,15 @@
       </div>
     </div>
     <div id="pilot-area">
-      <button id="pilot" type="button" role="switch" aria-checked="false" disabled></button>
       <button class="btn" id="tick" type="button" disabled></button>
+      <button id="pilot" type="button" role="switch" aria-checked="false" disabled></button>
       <button class="btn icon-only ghost" id="theme" type="button"></button>
     </div>
   </header>
   <div id="connection" role="status" hidden></div>
   <main id="main" tabindex="-1">
-    <section id="view-canvas" class="view"></section>
+    <section id="view-home" class="view page"></section>
+    <section id="view-canvas" class="view" hidden></section>
     <section id="view-videos" class="view page" hidden></section>
     <section id="view-analytics" class="view page" hidden></section>
     <section id="view-system" class="view page" hidden></section>
@@ -111,6 +117,7 @@
   <script src="/js/view_system_extras.js"></script>
   <script src="/js/view_system.js"></script>
   <script src="/js/gallery.js"></script>
+  <script src="/js/view_home.js"></script>
   <script src="/js/palette.js"></script>
   <script src="/js/shell.js"></script>
 </body>

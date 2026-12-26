@@ -143,7 +143,7 @@ func TestSoakOffline(t *testing.T) {
 		soakStory("How the crew fixed the cooling loop", "A six hour spacewalk replaced one broken pump on the station", lines),
 		soakStory("The way astronauts repaired the cooling system", "During a six hour spacewalk they swapped a faulty pump aboard the station", lines),
 		soakStory("What food tastes like without gravity", "Spices disappear and every dinner turns into a puzzle", lines)}
-	call("POST", "/api/topics/"+topic.ID+"/generate", map[string]any{"count": 1}, 202)
+	call("POST", "/api/topics/"+topic.ID+"/make", nil, 202)
 	wait("script, voice, montage, QC repair, export")
 	vision, scripts := mock.counts()
 	if vision == 0 || scripts != 1 {

@@ -1,80 +1,84 @@
-/* Cohesive design tokens: 4 surface depths, high-contrast ink, unified blue-teal accent, distinct semantic status colors. */
+/* Design tokens: 4 neutral surface depths, one blue-teal accent, colour only for state. */
+@font-face { font-family: Onest; src: url("/fonts/onest.ttf") format("truetype"); font-weight: 100 900; font-display: swap; }
 :root {
   color-scheme: light;
-  --canvas: #ECEFF5;
-  --lane: #E2E7F0;
+  --canvas: #F7F7F5;
+  --lane: #EFEFEC;
   --surface: #FFFFFF;
-  --soft: #F3F5F9;
-  --hover: #E6EBF3;
-  --line: #D5DCE7;
-  --stroke: #BCC6D6;
+  --soft: #F2F2EF;
+  --hover: #E8E8E4;
+  --line: #E2E2DD;
+  --stroke: #C8C8C2;
   --edge: rgb(255 255 255 / 95%);
-  --ink: #0F172A;
-  --body: #334155;
-  --muted: #526075;
-  --accent: #0D8FA3;
-  --accent-hover: #0B7788;
-  --accent-soft: #E0F4F7;
-  --accent-ink: #0A7B8D;
-  --flow: #0D8FA3;
-  --flow-soft: #E0F4F7;
-  --teal: #0D8FA3;
+  --ink: #17181A;
+  --body: #3C3E43;
+  --muted: #62646B;
+  --accent: #0B7A8C;
+  --accent-hover: #096675;
+  --accent-soft: #E3F2F4;
+  --accent-ink: #08697A;
+  --flow: #0B7A8C;
+  --flow-soft: #E3F2F4;
+  --teal: #0B7A8C;
   --indigo: #4338CA;
   --violet: #6D28D9;
   --gold: #B45309;
-  --emerald: #047857;
+  --emerald: #15803D;
   --green: #15803D;
   --amber: #B45309;
   --red: #C82333;
   --red-soft: #FDECEE;
-  --dots: #CBD4E1;
-  --wire: #94A3B8;
+  --dots: #D9D9D4;
+  --wire: #9C9EA3;
   --wire-bad: #DC2626;
-  --focus: #0D8FA3;
-  --shade: rgb(15 23 42 / 28%);
-  --popup: 0 12px 28px rgb(15 23 42 / 14%), 0 2px 6px rgb(15 23 42 / 8%);
+  --focus: #0B7A8C;
+  --shade: rgb(20 20 22 / 32%);
+  --popup: 0 12px 28px rgb(20 20 22 / 14%), 0 2px 6px rgb(20 20 22 / 8%);
   --bar: 56px;
+  --side: 216px;
+  --dock: 0px;
   --control: 32px;
   --radius: 6px;
   --card: 8px;
   --ease: 150ms cubic-bezier(0.22, 1, 0.36, 1);
 }
 :root[data-theme="dark"] {
-  /* 4 distinct depth tiers + signature blue-teal interactive accent across all controls & schema. */
   color-scheme: dark;
-  --canvas: #0B0E14;
-  --lane: #111622;
-  --surface: #181F2E;
-  --soft: #111724;
-  --hover: #212B3F;
-  --line: #232C3E;
-  --stroke: #2B3548;
+  --canvas: #121315;
+  --lane: #17181B;
+  --surface: #1D1E22;
+  --soft: #25262B;
+  --hover: #303137;
+  --line: #2D2F35;
+  --stroke: #41434B;
   --edge: rgb(255 255 255 / 6%);
-  --ink: #F3F6FB;
-  --body: #C9D2E2;
-  --muted: #8B97AD;
-  --accent: #149DB2;
-  --accent-hover: #1AB2C9;
-  --accent-soft: #112D38;
-  --accent-ink: #46D2E6;
-  --flow: #25BDCF;
-  --flow-soft: #112D38;
-  --teal: #25BDCF;
+  --ink: #F4F4F5;
+  --body: #CFD0D5;
+  --muted: #9C9EA7;
+  --accent: #0E7F92;
+  --accent-hover: #1291A6;
+  --accent-soft: #15323A;
+  --accent-ink: #5CCBDC;
+  --flow: #2BB3C6;
+  --flow-soft: #15323A;
+  --teal: #2BB3C6;
   --indigo: #818CF8;
   --violet: #A78BFA;
   --gold: #E3A03B;
-  --emerald: #34D399;
+  --emerald: #3FB97C;
   --green: #3FB97C;
   --amber: #E5A93B;
   --red: #F06A64;
   --red-soft: #38181B;
-  --dots: #1D2536;
-  --wire: #43516B;
+  --dots: #2A2C31;
+  --wire: #585B64;
   --wire-bad: #E05D57;
-  --focus: #46D2E6;
+  --focus: #5CCBDC;
   --shade: rgb(4 6 10 / 72%);
   --popup: 0 14px 36px rgb(0 0 0 / 56%), 0 2px 8px rgb(0 0 0 / 28%);
 }
+@media (max-width: 1199px) { :root { --side: 104px; } }
+@media (max-width: 720px) { :root { --side: 0px; --dock: 60px; } }
 *, *::before, *::after { box-sizing: border-box; }
 [hidden] { display: none !important; }
 html {
@@ -82,7 +86,7 @@ html {
   overflow: hidden;
   background: var(--canvas);
   color: var(--body);
-  font: 13px/20px Inter, "Segoe UI Variable", "Segoe UI", system-ui, sans-serif;
+  font: 14px/20px Onest, "Segoe UI", system-ui, sans-serif;
   font-variant-numeric: tabular-nums;
   -webkit-font-smoothing: antialiased;
   accent-color: var(--accent);
@@ -93,7 +97,7 @@ body, h1, h2, h3, h4, p, dl, dd, ul, ol { margin: 0; padding: 0; }
 h1, h2, h3, strong, b { color: var(--ink); font-weight: 600; }
 h1 { font-size: 20px; line-height: 24px; letter-spacing: -0.02em; }
 h2 { font-size: 16px; line-height: 24px; letter-spacing: -0.015em; }
-h3, h4 { font-size: 13px; line-height: 20px; }
+h3, h4 { font-size: 14px; line-height: 20px; }
 small { color: var(--muted); font-size: 12px; line-height: 16px; }
 a { color: inherit; text-decoration: none; }
 button, input, select, textarea { font: inherit; font-variant-numeric: tabular-nums; color: inherit; min-width: 0; }

@@ -26,9 +26,9 @@
       list.push({ node, tone, short, subject, title: subject ? short + ' · ' + subject : short, detail, action, run, shown });
     const m = D.maintenance || {};
     if (m.blocked) add('', 'bad', 'Мало місця на диску', '', `Вільно ${FW.num(m.free_gb)} ГБ`, 'Очистити', () => FW.clean());
-    if (D.info?.config_errors?.length || D.doctor?.has_failures) add('', 'bad', 'Помилки конфігурації', '', '', 'Система', () => FW.go('system'));
-    if (D.autopilot && !D.autopilot.online) add('', 'warn', 'Цикл веде інший процес', '', '', 'Система', () => FW.go('system'));
-    if (FW.backupDue()) add('', 'warn', 'Немає свіжого бекапу', '', m.last_backup ? FW.date(m.last_backup) : '', 'Створити', () => FW.backup());
+    if (D.info?.config_errors?.length || D.doctor?.has_failures) add('', 'bad', 'Помилка в налаштуваннях', '', '', 'Налаштування', () => FW.go('system'));
+    if (D.autopilot && !D.autopilot.online) add('', 'warn', 'Програму відкрито двічі', '', '', 'Налаштування', () => FW.go('system'));
+    if (FW.backupDue()) add('', 'warn', 'Давно не було копії даних', '', m.last_backup ? FW.date(m.last_backup) : '', 'Створити', () => FW.backup());
 
     for (const t of (D.topics?.topics || []).filter(t => FW.inBrand(t.brand_id))) {
       if (t.error_reason && t.status !== 'SCOUTING') add('topic:' + t.id, 'bad', 'Зупинено', t.query, FW.errorText(t.error_reason));
@@ -65,7 +65,7 @@
       if (FW.brand && !d.accounts?.some(a => FW.inBrand(FW.accountBrand(a.account_id)))) continue;
       if (d.temperature_c >= PHONE.heat) add(node, 'bad', 'Перегрів', name, Number(d.temperature_c).toFixed(1) + ' °C', 'Відкрити', null, 'phone');
       else if (d.battery_pct != null && d.battery_pct < PHONE.battery) add(node, 'bad', 'Розряджено', name, d.battery_pct + '%', 'Відкрити', null, 'phone');
-      else if (d.last_error) add(node, 'bad', 'Збій ADB', name, FW.errorText(d.last_error));
+      else if (d.last_error) add(node, 'bad', 'Телефон не відповідає', name, FW.errorText(d.last_error));
       else if (d.status === 'OFFLINE' && d.accounts?.length) add(node, 'warn', 'Не на зв’язку', name, '', 'Відкрити', null, 'phone');
     }
     const blind = (D.analytics?.videos || []).filter(v => v.collection_failures >= 3 && FW.inBrand(v.brand_id)).length;

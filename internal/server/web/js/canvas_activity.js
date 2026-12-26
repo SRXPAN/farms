@@ -3,7 +3,7 @@
 // The LLM and the publishers emit no adapter events, so their activity comes from row states.
 (() => {
   const { data: D } = FW;
-  FW.STAGES = { scout: 'Кадри', import: 'Імпорт', script: 'Сценарій', voice: 'Озвучка', render: 'Монтаж', qc: 'Якість', analytics: 'Аналітика' };
+  FW.STAGES = { scout: 'Кадри', import: 'Імпорт', script: 'Сценарій', voice: 'Озвучка', render: 'Монтаж', qc: 'Якість', analytics: 'Статистика' };
   const NEXT = {
     scout: ['scout', 'Vision'], voice: ['render', 'Підготовка'],
     render: ['qc', 'Перевірка файлу'], import: ['script', 'Вибір фрагментів']
@@ -111,7 +111,7 @@
       donors.forEach(id => put(id, 'Перевірка'));
     } else if (run && !out.size && !/publish/.test(kind)) {
       if (/Scout/.test(kind)) put('scout', 'Пошук кадрів', { subject: query, from });
-      else if (/Generate|^Кадрівка ·/.test(kind)) put('script', 'Сценарій', { subject: query, from: ['scout'] });
+      else if (/Generate|Make|^Кадрівка ·/.test(kind)) put('script', 'Сценарій', { subject: query, from: ['scout'] });
       else if (/^Кадрівка|Retry/.test(kind)) put('voice', 'Озвучка', { from: ['script'] });
       else put('import', run.dry_run ? 'Пробний запуск' : 'Обробка черги');
     }
@@ -138,9 +138,9 @@
       case 'donor': return /Канали|channels/.test(text);
       case 'import': return /^(Run|Dry-Run|Retry|Канали)|донор|channels/i.test(text);
       case 'scout': return /Scout/.test(text);
-      case 'script': return /Generate|Кадрівка|LLM|topics/.test(text);
-      case 'voice': return /Generate|TTS|озвуч/i.test(text);
-      case 'render': return /^(Run|Retry)|Generate|Кадрівка|рендер/i.test(text);
+      case 'script': return /Generate|Make|Кадрівка|LLM|topics/.test(text);
+      case 'voice': return /Generate|Make|TTS|озвуч/i.test(text);
+      case 'render': return /^(Run|Retry)|Generate|Make|Кадрівка|рендер/i.test(text);
       case 'qc': return /схвалено|Варіант|якост|QC/i.test(text);
       case 'outbox': return /Export to Outbox|експорт|пакет|підтверджено/i.test(text);
       case 'analytics': return /Метрики|metrics|Shield/i.test(text);

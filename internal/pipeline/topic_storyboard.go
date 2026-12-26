@@ -149,7 +149,7 @@ func (e *Engine) generateStories(ctx context.Context, topicID string, count int,
 		}
 		preset := monetize.PresetFor(plan.Preset)
 		if len(pool) < preset.MinShots {
-			return res, fmt.Errorf("замало чистих планів (%d < %d): запустіть Scout Footage або позначте шоти як добрі в галереї", len(pool), preset.MinShots)
+			return res, fmt.Errorf("%w (%d < %d): запустіть Scout Footage або позначте шоти як добрі в галереї", errFewShots, len(pool), preset.MinShots)
 		}
 		if plan.warning != "" {
 			res.Warnings = append(res.Warnings, plan.warning)

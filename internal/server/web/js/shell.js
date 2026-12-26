@@ -1,9 +1,9 @@
 'use strict';
-// Toolbar, modes, brand filter, theme and refresh rules.
+// Navigation, toolbar, modes, brand filter, theme and refresh rules.
 (() => {
   const { el, by, icon, data: D, views } = FW;
-  const TITLES = { canvas: 'Схема', videos: 'Відео', analytics: 'Аналітика', system: 'Система' };
-  const OLD = { dashboard: 'canvas', outbox: 'videos', calendar: 'videos/calendar', 'outbox/calendar': 'videos/calendar',
+  const TITLES = { home: 'Головна', videos: 'Відео', analytics: 'Статистика', canvas: 'Схема', system: 'Налаштування' };
+  const OLD = { dashboard: 'home', outbox: 'videos', calendar: 'videos/calendar', 'outbox/calendar': 'videos/calendar',
     topics: 'canvas', registry: 'canvas', pipeline: 'canvas', devices: 'canvas' };
 
   function theme() {
@@ -35,97 +35,17 @@
   }
   FW.setPilot = pilot;
 
-  function queuedCount() {
-    const vars = (D.variants || []).filter(v => ['MUTATED', 'RENDERING', 'VALIDATING'].includes(v.status)).length;
-    const pubs = (D.publications || []).filter(p => ['SCHEDULED', 'PUBLISHING'].includes(p.status)).length;
-    const srcs = (D.sources || []).filter(s => ['PENDING', 'DOWNLOADING', 'TRANSCRIBING'].includes(s.status)).length;
-    return vars + pubs + srcs;
-  }
-
-  function readiness() {
-    const checks = D.doctor?.checks || [];
-    const accounts = (D.accounts || []).filter(a => a.account_status !== 'BANNED');
-    const devs = D.devices?.devices || [];
-
-    const llmStates = ['llm', 'llm:local'].map(n => checks.find(c => c.name === n)?.status).filter(Boolean);
-    let llmTone = '', llmNote = 'Не налаштовано';
-    if (llmStates.length) {
-      if (llmStates.includes('OK') && !llmStates.includes('FAIL') && !llmStates.includes('WARN')) { llmTone = 'ok'; llmNote = 'Готово'; }
-      else if (llmStates.includes('OK') || llmStates.includes('WARN')) { llmTone = 'warn'; llmNote = 'Частково'; }
-      else if (llmStates.includes('FAIL')) { llmTone = 'warn'; llmNote = 'Потребує уваги'; }
-    } else if (D.info?.llm_provider && (D.info.llm_local || D.info.llm_key_set)) {
-      llmTone = D.info.config_errors?.length ? 'warn' : 'ok';
-      llmNote = 'Налаштовано';
-    }
-
-    const sb = D.maintenance?.singbox;
-    let proxyTone = '', proxyLabel = 'Проксі вимк.', proxyNote = sb?.binary_installed ? 'Не налаштовано' : 'sing-box відсутній';
-    if (sb?.running === true) {
-      proxyTone = 'ok';
-      proxyLabel = 'Проксі OK';
-      proxyNote = sb.routes ? `${sb.routes} маршр.` : 'Шлюз активний';
-    } else if (sb?.binary_installed && sb?.configured) {
-      proxyTone = 'warn';
-      proxyLabel = 'Проксі пауза';
-      proxyNote = 'Налаштовано, зупинено';
-    }
-
-    const adb = checks.find(c => c.name === 'adb');
-    const online = devs.filter(d => d.status === 'ONLINE' || d.status === 'BUSY');
-    let phoneTone = '', phoneNote = 'Немає пристроїв';
-    if (devs.length > 0 && online.length === devs.length) {
-      phoneTone = 'ok'; phoneNote = online.length + ' онлайн';
-    } else if (online.length > 0 || devs.length > 0 || adb?.status === 'WARN') {
-      phoneTone = 'warn'; phoneNote = devs.length ? `${online.length}/${devs.length} онлайн` : 'Перевірте ADB';
-    }
-
-    return [
-      { id: 'llm', label: 'LLM', tone: llmTone, note: llmNote, go: () => FW.go('system') },
-      { id: 'proxy', label: proxyLabel, tone: proxyTone, note: proxyNote, go: () => FW.go('system/maintenance') },
-      { id: 'phone', label: 'Тел.', tone: phoneTone, note: phoneNote, go: () => (devs.length ? FW.openNode('dev:' + devs[0].id) : FW.go('system')) }
-    ];
-  }
-
   function status() {
     const a = D.autopilot, m = D.maintenance, doctor = D.doctor;
     const on = FW.pilotOn();
-    const busy = Boolean(a?.running || FW.run?.running);
-    const queued = queuedCount();
     const switcher = by('pilot');
     switcher.setAttribute('aria-checked', String(on));
     switcher.className = on ? (a.running ? 'on running' : 'on') : '';
     const z = D['zero-touch'];
-    switcher.title = [FW.pilotNote(), z && `Тем: ${z.topics}, без схвалення: ${z.hands_off}`].filter(Boolean).join(' · ');
+    switcher.title = ['Сам робить і публікує відео за розкладом', FW.pilotNote(), z && `Тем: ${z.topics}, без схвалення: ${z.hands_off}`].filter(Boolean).join(' · ');
     if (!switcher.hasAttribute('aria-busy')) switcher.disabled = !a?.online;
-    switcher.replaceChildren(el('i', { class: 'dot' }), el('span', {}, 'Автопілот:'), el('b', {}, on ? 'УВІМК' : 'ВИМК'));
-
-    const stateEl = by('pilot-status');
-    if (stateEl) {
-      let text = queued > 0 ? `Черга: ${queued}` : 'Ручний режим', stateTone = 'off';
-      if (a && !a.online) { text = 'Інший процес'; stateTone = 'warn'; }
-      else if (busy) { text = queued > 0 ? `В роботі · ${queued}` : 'В роботі'; stateTone = 'ok'; }
-      else if (on) { text = a.next_tick ? 'Цикл ' + FW.clock(a.next_tick) : 'Очікує'; stateTone = 'ok'; }
-      stateEl.textContent = text;
-      stateEl.dataset.state = stateTone;
-      stateEl.title = FW.pilotNote() || text;
-    }
-
-    const strip = by('cockpit-ready');
-    if (strip) {
-      const pills = readiness();
-      const firstDev = D.devices?.devices?.[0]?.id || '';
-      const key = firstDev + '|' + pills.map(p => `${p.id}:${p.tone}:${p.label}:${p.note}`).join('|');
-      if (strip.dataset.key !== key) {
-        strip.dataset.key = key;
-        strip.replaceChildren(...pills.map(p => el('button', {
-          type: 'button',
-          class: 'btn small cockpit-pill',
-          title: `${p.label} · ${p.note}`,
-          'aria-label': `${p.label} · ${p.note}`,
-          onclick: p.go
-        }, el('i', { class: 'dot ' + p.tone }), el('span', {}, p.label))));
-      }
-    }
+    switcher.setAttribute('aria-label', 'Автопілот');
+    switcher.replaceChildren(el('span', {}, 'Автопілот'), el('i'));
 
     const tick = by('tick');
     const canTick = on && Boolean(a?.next_tick) && !a.running;
@@ -149,7 +69,7 @@
     const filter = by('brand-filter');
     const list = D.brands || [];
     if (FW.brand && list.length && !list.some(b => b.id === FW.brand)) FW.brand = '';
-    filter.replaceChildren(el('option', { value: '' }, 'Уся ферма'), ...list.map(b =>
+    filter.replaceChildren(el('option', { value: '' }, 'Усі бренди'), ...list.map(b =>
       el('option', { value: b.id }, b.name + (b.status === 'ACTIVE' ? '' : ' · пауза'))));
     filter.value = FW.brand;
   };
@@ -173,7 +93,7 @@
   async function renderPage(start) {
     const key = ++revision;
     const host = by('view-' + FW.mode);
-    if (start) host.replaceChildren(FW.skeleton());
+    if (start) host.replaceChildren(FW.skeleton(3, FW.route === 'system' && !D.doctor ? 'Перевіряємо програму. Це триває кілька секунд.' : ''));
     host.setAttribute('aria-busy', 'true');
     try {
       const page = await views[FW.mode](FW.sub);
@@ -219,7 +139,7 @@
     if (raw === 'main') { by('main').focus(); return; }
     const route = OLD[raw] || raw;
     const [view, sub] = route.split('/');
-    FW.mode = Object.hasOwn(TITLES, view) ? view : 'canvas';
+    FW.mode = Object.hasOwn(TITLES, view) ? view : 'home';
     FW.sub = FW.mode === 'canvas' ? '' : sub || '';
     FW.route = FW.mode + (FW.sub ? '/' + FW.sub : '');
     FW.closeAll();
@@ -235,7 +155,8 @@
         host.replaceChildren();
       }
     }
-    document.title = TITLES[FW.mode] + ' · Farm Workbench';
+    by('page-title').textContent = TITLES[FW.mode];
+    document.title = TITLES[FW.mode] + ' · Frankenstein';
     by('main').scrollTop = 0;
     FW.renderTask();
     if (FW.mode === 'canvas') { revision++; FW.canvas.show(); } else { FW.stopMiniPlayer(); renderPage(true); }
@@ -248,7 +169,7 @@
       const title = a.textContent;
       a.setAttribute('aria-label', title);
       a.title = title;
-      a.replaceChildren(icon(a.dataset.glyph, 16), el('span', {}, title));
+      a.replaceChildren(icon(a.dataset.glyph, 20), el('span', {}, title));
       if (a.dataset.view === 'system') a.append(el('i', { id: 'health', class: 'dot' }));
     });
     document.querySelector('.skip').onclick = event => { event.preventDefault(); by('main').focus(); };
@@ -265,17 +186,13 @@
       theme();
     };
     const area = by('pilot-area');
-    area.prepend(
-      el('div', { id: 'cockpit-ready', role: 'group', 'aria-label': 'Готовність' }),
-      el('span', { id: 'pilot-status', class: 'cockpit-status' })
-    );
     wire('pilot', () => pilot(FW.pilotOn() ? 'off' : 'on').finally(status));
-    by('tick').append(icon('bolt', 16), el('span', {}, 'Тік'));
+    by('tick').append(icon('bolt', 16), el('span', {}, 'Цикл зараз'));
     by('tick').title = 'Запустити цикл автопілоту зараз';
     wire('tick', () => pilot('tick').finally(status));
-    const runPass = FW.btn(el('span', {}, 'Пуск'), () => FW.act('run', { dry_run: false }, 'Обробку запущено').finally(status),
+    const runPass = FW.btn(el('span', {}, 'Запустити'), () => FW.act('run', { dry_run: false }, 'Обробку запущено').finally(status),
       'play', 'primary', { id: 'run-pass', title: 'Запустити обробку черги' });
-    area.insertBefore(runPass, by('theme'));
+    area.insertBefore(runPass, by('pilot'));
     by('add').append(icon('plus', 16), el('span', {}, 'Додати'));
     by('add').setAttribute('aria-label', 'Додати');
     by('add').title = 'Додати';

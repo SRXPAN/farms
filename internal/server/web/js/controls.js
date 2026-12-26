@@ -55,7 +55,7 @@
   FW.callout = (text, tone = '', glyph = 'alert') => box('callout ' + tone, icon(glyph, 16), el('span', {}, text));
   FW.empty = (title, action) => box('empty', el('span', {}, title), action);
   FW.failure = (error, retry) => FW.empty(FW.errorText(error), FW.btn('Повторити', retry, 'refresh'));
-  FW.skeleton = (n = 3) => box('skeleton', el('span', { class: 'sr-only', role: 'status' }, 'Завантаження'),
+  FW.skeleton = (n = 3, note = '') => box('skeleton', el('span', { class: note ? '' : 'sr-only', role: 'status' }, note || 'Завантаження'),
     Array.from({ length: n }, () => el('i')));
   FW.subnav = (root, current, items) => el('nav', { class: 'subnav', 'aria-label': 'Розділ' },
     items.map(([route, label]) => el('a', { href: '#' + root + (route && '/' + route), 'aria-current': route === current ? 'page' : null }, label)));

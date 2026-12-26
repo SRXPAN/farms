@@ -3,6 +3,7 @@ package pipeline
 import (
 	"context"
 	"path/filepath"
+	"strconv"
 	"testing"
 
 	"farms/internal/db"
@@ -56,5 +57,31 @@ func TestFootageRefill(t *testing.T) {
 	}
 	if _, err := f.scoutTopic(ctx, empty.ID); err == nil {
 		t.Fatal("a topic without any footage must report the failed search")
+	}
+}
+
+// One button: footage is searched only when it is missing, then one video is written and rendered.
+func TestMakeTopicVideo(t *testing.T) {
+	f := newMoneyFarm(t, func(_ string, call int) string { return storyReply("Angle "+strconv.Itoa(call), plainCaption, 12) })
+	ctx := context.Background()
+	gen, sum, err := f.makeTopicVideo(ctx, "boot", f.topic.ID)
+	if err != nil || len(gen.Created) != 1 || sum.VariantsRendered != 1 {
+		t.Fatalf("make: %+v %+v %v", gen, sum, err)
+	}
+	if topic, err := f.Store.GetTopic(ctx, f.topic.ID); err != nil || topic.ScoutRound != 0 {
+		t.Fatalf("a topic with footage must not search again: %+v %v", topic, err)
+	}
+
+	empty, err := f.Store.CreateTopic(ctx, "brand_en", "Nothing", nil, regressNow)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PIPE_SCOUT_EMPTY", "1")
+	before := len(f.prompts)
+	if gen, _, err = f.makeTopicVideo(ctx, "boot", empty.ID); err == nil || len(gen.Created) != 0 {
+		t.Fatal("no footage was found, the caller must know", gen, err)
+	}
+	if topic, _ := f.Store.GetTopic(ctx, empty.ID); topic.ScoutRound != 1 || len(f.prompts) != before {
+		t.Fatalf("expected one search and no script call: %+v", topic)
 	}
 }

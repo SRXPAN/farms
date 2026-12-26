@@ -1,5 +1,7 @@
 @import url("/styles/tokens.css");
 @import url("/styles/shell.css");
+@import url("/styles/sidebar.css");
+@import url("/styles/home.css");
 @import url("/styles/components.css");
 @import url("/styles/ui_select.css");
 @import url("/styles/forms.css");

@@ -8,51 +8,36 @@
   background: var(--surface);
   border: 1px solid var(--line);
   border-radius: 12px;
-  box-shadow: inset 0 1px var(--edge);
 }
 .pg-stack { display: grid; grid-template-columns: minmax(0, 1fr); gap: 16px; }
 .pg-pair { display: grid; grid-template-columns: minmax(0, 1.4fr) minmax(0, 1fr); gap: 16px; align-items: start; }
 .pg-head { display: flex; align-items: center; gap: 10px; min-width: 0; min-height: var(--control); }
-.pg-head h2 { font-size: 14px; line-height: 20px; font-weight: 600; white-space: nowrap; }
+.pg-head h2 { font-size: 16px; line-height: 24px; font-weight: 600; white-space: nowrap; }
 .pg-head > small { color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .pg-actions { display: flex; align-items: center; gap: 8px; margin-left: auto; }
-.pg-glyph, .kpi-glyph {
-  display: grid;
-  flex: none;
-  place-items: center;
-  width: 30px;
-  height: 30px;
-  border-radius: 9px;
-  color: var(--tone, var(--teal));
-  background: color-mix(in srgb, var(--tone, var(--teal)) 12%, transparent);
-}
+.pg-glyph { display: grid; flex: none; place-items: center; color: var(--muted); }
+.pg-panel[data-tone=bad] .pg-glyph { color: var(--red); }
 
 /* Number tiles keep the .stat contract (label, then <strong>). */
 .pg-kpis { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(180px, 100%), 1fr)); gap: 12px; }
 .stat.kpi {
-  --tone: var(--teal);
-  grid-template-columns: auto minmax(0, 1fr);
-  align-items: center;
-  gap: 0 12px;
-  padding: 14px 16px;
+  --tone: var(--accent);
+  align-content: center;
+  gap: 2px 12px;
+  padding: 16px 20px;
   background: var(--surface);
   border: 1px solid var(--line);
   border-radius: 12px;
-  box-shadow: inset 0 1px var(--edge);
 }
-.stat.kpi > :not(.kpi-glyph) { grid-column: 2; }
-.stat.kpi .kpi-glyph { grid-row: span 3; width: 36px; height: 36px; border-radius: 10px; }
-.stat.kpi strong { font-size: 22px; line-height: 28px; letter-spacing: -.025em; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+.stat.kpi strong { font-size: 26px; line-height: 32px; letter-spacing: -.025em; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
 .stat.kpi .kpi-note { color: var(--muted); font-size: 12px; }
-:is(.stat.kpi, .pg-panel, .ch-card)[data-tone=indigo] { --tone: var(--indigo); }
-:is(.stat.kpi, .pg-panel, .ch-card)[data-tone=violet] { --tone: var(--violet); }
-:is(.stat.kpi, .pg-panel, .ch-card)[data-tone=gold] { --tone: var(--gold); }
-:is(.stat.kpi, .pg-panel, .ch-card)[data-tone=emerald] { --tone: var(--emerald); }
 :is(.stat.kpi, .pg-panel, .ch-card)[data-tone=bad] { --tone: var(--red); }
-.pg-seg { flex-wrap: wrap; }
-.pg-filters { display: grid; gap: 8px; }
-.pg-filter-row { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; }
-.pg-sort { min-width: 176px; }
+.pg-seg { flex-wrap: wrap; justify-self: start; }
+.pg-filters { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.pg-filters > .module-filters { margin-right: auto; }
+.pg-choice { display: flex; gap: 8px; }
+.pg-sort { min-width: 160px; }
+@media (max-width: 480px) { .pg-choice { width: 100%; } .pg-choice > * { flex: 1; min-width: 0; } }
 
 /* Stages of one video: the same five steps as the production lane of the canvas. */
 .stage-strip { display: flex; align-items: flex-start; gap: 0; padding: 4px 0; }
@@ -107,12 +92,6 @@
   .stage-step[data-state=active] .stage-dot { animation: stage-pulse 1.6s ease-in-out infinite alternate; }
   @keyframes stage-pulse { to { box-shadow: 0 0 0 4px color-mix(in srgb, var(--flow) 18%, transparent); } }
 }
-.stage-bar { display: grid; grid-auto-flow: column; grid-auto-columns: 1fr; gap: 3px; height: 4px; }
-.stage-bar i { border-radius: 2px; background: var(--hover); }
-.stage-bar i[data-state=done] { background: var(--emerald); }
-.stage-bar i[data-state=active] { background: var(--flow); }
-.stage-bar i[data-state=wait] { background: var(--accent); }
-.stage-bar i[data-state=bad] { background: var(--red); }
 
 /* Channel cards of Захист. */
 .pg-channels { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(300px, 100%), 1fr)); gap: 12px; }

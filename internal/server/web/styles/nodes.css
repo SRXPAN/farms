@@ -1,6 +1,5 @@
 /* Living desktop workstation cards on the canvas. Multiples of 8px for layout grid parity. */
 #view-canvas .world .node {
-  --node-accent: var(--accent);
   position: absolute;
   top: 0;
   left: 0;
@@ -20,11 +19,6 @@
   cursor: pointer;
   transition: border-color var(--ease), box-shadow var(--ease), background-color var(--ease);
 }
-#view-canvas .world .node:is([data-node="scout"], [data-node="import"], .topic, .feed, .donor) { --node-accent: var(--teal); }
-#view-canvas .world .node[data-node="script"] { --node-accent: var(--accent); }
-#view-canvas .world .node[data-node="voice"] { --node-accent: var(--flow); }
-#view-canvas .world .node[data-node="render"] { --node-accent: var(--amber); }
-#view-canvas .world .node:is([data-node="qc"], .channel, .phone, .outbox, .analytics) { --node-accent: var(--green); }
 #view-canvas .world .node:is(.stage, .analytics) {
   width: 200px;
   height: 104px;
@@ -64,7 +58,6 @@
   z-index: 2;
 }
 #view-canvas .world .node.dragging { z-index: 3; box-shadow: var(--popup); cursor: grabbing; }
-#view-canvas .world .node:not(.ghost)::before { inset: 10px auto 10px 0; width: 3px; }
 /* Header strip: icon + title/status + dot + visible compact Run action */
 .node-head { display: flex; align-items: center; gap: 8px; min-width: 0; flex: none; }
 .node-head-end { display: inline-flex; align-items: center; gap: 6px; flex: none; margin-left: auto; }
@@ -75,9 +68,8 @@
   width: 28px;
   height: 28px;
   border-radius: 7px;
-  background: color-mix(in srgb, var(--node-accent) 14%, var(--soft));
-  color: var(--node-accent);
-  border: 1px solid color-mix(in srgb, var(--node-accent) 22%, var(--line));
+  background: none;
+  color: var(--muted);
 }
 #view-canvas .world .node-icon .platform { color: inherit; }
 #view-canvas .world .node-text { display: grid; flex: 1; min-width: 0; gap: 1px; grid-template-columns: minmax(0, 1fr); }
@@ -86,20 +78,16 @@
 #view-canvas .world :is(.stage, .analytics) strong {
   display: block;
   margin-right: 0;
-  font-size: 13px;
+  font-size: 14px;
   line-height: 18px;
   color: var(--ink);
   white-space: nowrap;
   -webkit-line-clamp: unset;
 }
-#view-canvas .world .node-line { color: var(--muted); font-size: 11.5px; line-height: 15px; }
+#view-canvas .world .node-line { color: var(--muted); font-size: 12.5px; line-height: 16px; }
 #view-canvas .world .node-line.bad { color: var(--red); font-weight: 500; }
 .node-line:has(progress) { display: flex; align-items: center; gap: 6px; height: 15px; }
 .node-line b { color: var(--ink); font-size: 11px; }
-.node-head-end .dot.ok { box-shadow: 0 0 0 2px color-mix(in srgb, var(--green) 22%, transparent); }
-.node-head-end .dot.warn { box-shadow: 0 0 0 2px color-mix(in srgb, var(--amber) 24%, transparent); }
-.node-head-end .dot.bad { box-shadow: 0 0 0 2px color-mix(in srgb, var(--red) 28%, transparent); }
-.node-head-end .dot.flow { box-shadow: 0 0 0 2px color-mix(in srgb, var(--flow) 28%, transparent); }
 .node-run.btn.small {
   width: 24px;
   height: 24px;
@@ -165,11 +153,11 @@
 .node-bar-warn { background: var(--amber); }
 .node-bar-bad { background: var(--red); }
 .node-bar-idle { background: var(--line); }
-.node-stat-row { display: flex; align-items: center; justify-content: space-between; gap: 4px; font-size: 10.5px; line-height: 12px; color: var(--muted); min-width: 0; overflow: hidden; }
+.node-stat-row { display: flex; align-items: center; justify-content: space-between; gap: 4px; font-size: 12px; line-height: 14px; color: var(--muted); min-width: 0; overflow: hidden; }
 .node-stat-end { flex: none; color: var(--body); font-weight: 500; }
-.node-quote { flex: 1; min-width: 0; font-size: 11.5px; line-height: 15px; color: var(--body); overflow: hidden; }
+.node-quote { flex: 1; min-width: 0; font-size: 12.5px; line-height: 16px; color: var(--body); overflow: hidden; }
 .node-meta { font-size: 12px; line-height: 16px; font-weight: 600; color: var(--ink); overflow: hidden; }
-.node-sub { font-size: 11px; line-height: 14px; color: var(--muted); overflow: hidden; }
+.node-sub { font-size: 12px; line-height: 14px; color: var(--muted); overflow: hidden; }
 .node-tag {
   flex: none;
   padding: 2px 6px;
@@ -177,7 +165,7 @@
   border-radius: 5px;
   background: var(--soft);
   color: var(--ink);
-  font-size: 11px;
+  font-size: 12px;
   font-weight: 600;
   line-height: 14px;
 }
@@ -206,7 +194,7 @@
   border-radius: 5px;
   background: var(--soft);
   color: var(--body);
-  font-size: 11px;
+  font-size: 12px;
   line-height: 14px;
   overflow: hidden;
 }
@@ -233,7 +221,7 @@
   border-radius: 5px;
   background: var(--soft);
   color: var(--muted);
-  font-size: 11px;
+  font-size: 12px;
   line-height: 14px;
   overflow: hidden;
 }
@@ -259,7 +247,7 @@
   border-color: var(--line);
   background: var(--soft);
   color: var(--ink);
-  font-size: 11px;
+  font-size: 12px;
   font-weight: 500;
   box-shadow: none;
 }

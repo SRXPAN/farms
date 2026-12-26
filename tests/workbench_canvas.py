@@ -144,10 +144,10 @@ def check_live_flow(page, root: Path) -> None:
 
 
 def check_pilot(page) -> None:
-    """The pill reflects the loop state. Enabling always asks first, cancel changes nothing."""
+    """The switch reflects the loop state. Enabling always asks first, cancel changes nothing."""
     pilot = page.locator("#pilot")
     expect(pilot).to_have_attribute("aria-checked", "false")
-    expect(pilot).to_contain_text("ВИМК")
+    expect(pilot).to_contain_text("Автопілот")
     expect(page.locator("#tick")).to_be_disabled()
     pilot.click()
     dialog = page.locator("dialog.drawer.confirm[open]")
@@ -247,6 +247,9 @@ def check_empty_canvas(page, url: str) -> None:
     writes = []
     page.on("request", lambda r: writes.append(r.url) if r.method == "POST" else None)
     page.goto(url)
+    expect(page.locator("#view-home .home-list .line")).to_have_count(3)
+    expect(page.get_by_role("button", name="Створити бренд")).to_be_visible()
+    page.locator("#nav a[data-view='canvas']").click()
     for kind in ("topic", "channel", "phone"):
         expect(node(page, "add:" + kind)).to_be_visible()
     expect(page.locator("#tracker")).to_contain_text("Створити відео")
