@@ -26,17 +26,17 @@
     if (problem) problem.title = a.problem;
     const stats = {
       music: K.stat('Музика', a.music ?? '—'),
-      sfx: K.stat('SFX', a.sfx ?? '—'),
+      sfx: K.stat('Звуки', a.sfx ?? '—'),
       memes: K.stat('Меми', a.memes ?? '—'),
       overlays: K.stat('Накладки', a.overlays ?? '—')
     };
     return [
       K.group('Матеріал', last ? K.stats(K.stat(mix ? 'Звук відео' : 'Голос', audio ? M().sec(audio) : null), K.stat('Плани', cuts.length || null), K.stat('Повтори', cuts.length ? cuts.filter(c => c.loop).length : null))
         : K.empty('Немає матеріалу', FW.btn('До сценарію', () => FW.openNodeStudio({ type: 'script', brand: ctx.node.brand_id }), 'script')), ctx.data.narration && narration(ctx)),
-      last?.hook && K.group('Хук', el('p', { class: 'sm-hook', title: last.hook }, last.hook)),
-      K.group(m.encoder ? 'Кодер' : 'Вибраний кодер', box('sm-chips', M().chip(encoderName(encoder), 'Кодер'), encoder !== 'auto' && ctx.caps.encoder === 'auto' && M().chip('Автовибір'))),
-      K.group('Файли', K.stats(stats.music, stats.sfx, stats.memes, stats.overlays), problem),
-      FW.renderAssetsManager && K.group('Керування файлами', FW.renderAssetsManager({
+      last?.hook && K.group('Напис на початку', el('p', { class: 'sm-hook', title: last.hook }, last.hook)),
+      FW.expert() && K.group(m.encoder ? 'Кодер' : 'Вибраний кодер', box('sm-chips', M().chip(encoderName(encoder), 'Кодер'), encoder !== 'auto' && ctx.caps.encoder === 'auto' && M().chip('Автовибір'))),
+      K.group('Ваші файли', K.stats(stats.music, stats.sfx, stats.memes, stats.overlays), problem),
+      FW.renderAssetsManager && K.group('Додати файли', FW.renderAssetsManager({
         cleanup: ctx.cleanup,
         ctx,
         onChange: (kind, files, mutated) => {
@@ -86,10 +86,10 @@
     refs.volume = K.slider({ label: 'Гучність музики', value: d.music_volume_pct, min: 0, max: 60, format: v => v + '%', disabled: !musicOn,
       onInput: v => ctx.set('music_volume_pct', v), marks: ['0', '30%', '60%'] });
     const out = [
-      K.group('Для наступного монтажу', row('music', 'Музика', a.music), refs.volume,
+      K.group('Музика', row('music', 'Музика', a.music), refs.volume,
         row('ducking', 'Тихіше під голосом', null, 'Автоматичне приглушення музики', !musicOn)),
-      K.group('Поверх відео', row('memes', 'Меми', a.memes), row('overlays', 'Накладки', a.overlays, 'Зображення без фону')),
       FW.renderHostControls(ctx),
+      K.group('Поверх відео', row('memes', 'Меми', a.memes), row('overlays', 'Накладки', a.overlays, 'Зображення без фону')),
       ...(FW.renderU3Controls ? FW.renderU3Controls(ctx) : [])
     ];
     sync(ctx);
@@ -266,5 +266,5 @@
     }), box('u3-playhead-layer', playhead));
   }
 
-  FW.registerNodeStudio('render', { title: 'Монтаж', icon: 'film', input, settings, output, update });
+  FW.registerNodeStudio('render', { quiet: true, title: 'Монтаж', icon: 'film', input, settings, output, update });
 })();

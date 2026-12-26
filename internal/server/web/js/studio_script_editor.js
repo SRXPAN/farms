@@ -251,19 +251,19 @@
     const editable = Boolean(story.revision && editor);
     const beat = (cls, label, ...kids) => box('st-beat ' + cls, el('small', { class: 'st-beat-label' }, label), kids);
     const text = value => el('p', { class: 'st-clamp', title: value || null }, value || '—');
-    const hook = story.hook_duration_ms > 0 ? 'Хук 0–' + FW.num(story.hook_duration_ms / 1000) + ' с' : 'Хук';
+    const hook = story.hook_duration_ms > 0 ? 'Початок 0–' + FW.num(story.hook_duration_ms / 1000) + ' с' : 'Початок';
     const hookActions = editable && box('u2-beat-actions',
-      FW.btn('Редагувати текст', () => editor.openHook(), 'edit', 'small ghost'));
+      FW.btn('Текст', () => editor.openHook(), 'edit', 'small ghost'));
     const cards = [
       beat('st-hook', hook, text(story.hook), hookActions),
       ...(story.scenes || []).map((s, i) => beat('st-scene', 'Сцена ' + (i + 1),
         K.thumb(s.thumb, 'Сцена ' + (i + 1)), text(s.text),
         el('small', {}, FW.count(s.words || 0, 'слово', 'слова', 'слів')),
         editable && box('u2-beat-actions',
-          FW.btn('Редагувати текст', () => editor.openSceneText(i), 'edit', 'small ghost'),
-          FW.btn('Замінити кадр', () => editor.openSceneShot(i), 'image', 'small ghost')))),
-      beat('st-cta ' + (story.cta_applied ? 'offer' : 'organic'), 'CTA',
-        el('strong', {}, story.cta_applied ? (story.offer_url ? 'З посиланням' : 'Є заклик') : 'Без CTA'))
+          FW.btn('Текст', () => editor.openSceneText(i), 'edit', 'small ghost'),
+          FW.btn('Кадр', () => editor.openSceneShot(i), 'image', 'small ghost')))),
+      beat('st-cta ' + (story.cta_applied ? 'offer' : 'organic'), 'Заклик',
+        el('strong', {}, story.cta_applied ? (story.offer_url ? 'З посиланням' : 'Є заклик') : 'Без заклику'))
     ];
     return box('st-board', cards.map((card, i) => box('st-step', i > 0 && el('i', { class: 'st-arrow', 'aria-hidden': 'true' }), card)));
   }

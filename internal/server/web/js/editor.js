@@ -14,6 +14,8 @@
     })));
   }
 
+  FW.pickShot = pickShotDrawer;
+
   function sceneCard(sc, i, scenes, choices) {
     const preview = box('scene-preview');
     let playing = false;
@@ -68,7 +70,7 @@
   FW.openStory = async v => {
     if (!v?.id) return;
     document.querySelectorAll('video').forEach(vid => vid.pause());
-    const d = FW.drawer('Редактор кадрівки', 'wide');
+    const d = FW.drawer('Текст і кадри', 'wide');
     d.cleanup(() => d.body.querySelectorAll('video').forEach(player => player.pause()));
     d.body.replaceChildren(FW.skeleton());
     try {
@@ -86,7 +88,7 @@
         return false;
       }
 
-      FW.form(d, 'Змонтувати', async data => {
+      FW.form(d, 'Зробити відео', async data => {
         const missing = scenes.findIndex(s => !available.has(s.shot_id));
         if (missing >= 0) return warn('Немає кадру · сцена ' + (missing + 1));
         if (new Set(scenes.map(s => s.shot_id)).size !== scenes.length) {
@@ -100,8 +102,8 @@
           scenes
         }, 'Монтаж запущено', 'PUT');
       },
-      notice, FW.field('Хук', FW.input('hook_text', edit.hook_text || '', { required: true, maxlength: 300 })),
-      FW.field('Підпис', FW.area('caption_text', edit.caption_text || '', 2, { required: true, maxlength: 2200 })),
+      notice, FW.field('Напис на початку відео', FW.input('hook_text', edit.hook_text || '', { required: true, maxlength: 300 })),
+      FW.field('Підпис до публікації', FW.area('caption_text', edit.caption_text || '', 2, { required: true, maxlength: 2200 })),
       box('story-scenes', scenes.map((sc, i) => sceneCard(sc, i, scenes, choices))));
     } catch (err) {
       if (d.dialog.open) d.body.replaceChildren(FW.failure(err, () => { d.close(); FW.openStory(v); }));
@@ -109,5 +111,5 @@
   };
 
   FW.editButton = (v, style = 'small') => v?.recipe_id === 'topic_autopilot' && !v.publication_id && ['MUTATED', 'REVIEW_BUFFER', 'READY'].includes(v.status)
-    ? btn('Редагувати', () => FW.openStory(v), null, style) : null;
+    ? btn('Змінити текст', () => (FW.isDraft(v) && !FW.expert() ? FW.go('home/' + v.id) : FW.openStory(v)), null, style) : null;
 })();

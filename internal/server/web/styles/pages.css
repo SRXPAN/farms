@@ -141,7 +141,7 @@
 .slot-card { border-radius: 8px; }
 .slot-card small + small { color: var(--muted); }
 .video-brand { color: var(--muted); }
-@media (max-width: 900px) { .week-day + .week-day { border: 1px solid var(--line); } }
+@media (max-width: 1100px) { .week-day + .week-day { border: 1px solid var(--line); } }
 .pg-pair.even { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 .pg-panel > .section > h3, .pg-panel > .section > .split > h3 { font-size: 14px; line-height: 20px; font-weight: 600; }
 @media (max-width: 1100px) { .pg-pair.even { grid-template-columns: minmax(0, 1fr); } }

@@ -22,6 +22,7 @@
   const same = (a, b) => a.trim().toLowerCase() === b.trim().toLowerCase();
   const ownTopics = () => (D.topics?.topics || []).filter(t => FW.inBrand(t.brand_id));
   const make = topic => FW.act('topics/' + encodeURIComponent(topic.id) + '/make', {}, 'Відео вже робиться');
+  const wizard = id => FW.go('home/' + id);
 
   // ---------- the question ----------
   function ask(brands) {
@@ -44,21 +45,24 @@
       chips.forEach((chip, i) => chip.setAttribute('aria-pressed', String(same(topics[i].query, input.value) && topics[i].brand_id === brandId())));
     };
     const go = el('button', { type: 'submit', class: 'btn primary home-go' }, 'Зробити відео');
+    const auto = el('button', { type: 'submit', class: 'btn ghost home-auto' }, 'Зробити без моєї участі');
     const form = el('form', { class: 'home-make' },
+      el('img', { class: 'home-host', src: '/media/mascot/bolt', alt: '', onerror: e => e.currentTarget.remove() }),
       el('label', { for: 'home-query' }, 'Про що зробити відео?'),
       box('home-ask', input, brand, go),
-      el('p', { class: 'home-note' }),
+      box('home-under', el('p', { class: 'home-note' }), auto),
       chips.length > 0 && box('home-topics', el('span', {}, 'Або візьміть готову тему:'), chips));
     form.addEventListener('submit', e => {
       e.preventDefault();
-      FW.busy(go, async () => {
+      const alone = e.submitter === auto;
+      FW.busy(alone ? auto : go, async () => {
         const query = input.value.trim();
         if (!query) return;
         const topic = (D.topics?.topics || []).find(t => t.brand_id === brandId() && same(t.query, query)) ||
           await FW.send('topics', { brand_id: brandId(), query, modifiers: D.topics?.default_modifiers || [] });
         input.blur();
         draft = { query: '', brand: brandId() };
-        await make(topic);
+        await (alone ? make : FW.startVideo)(topic);
       });
     });
     input.addEventListener('input', mark);
@@ -71,30 +75,32 @@
 
   // One job at a time: the button waits together with the server.
   function guard(form) {
-    const go = form?.querySelector('.home-go'), busy = Boolean(FW.run?.running);
-    if (!go) return;
-    if (!go.hasAttribute('aria-busy')) go.disabled = busy;
+    if (!form) return;
+    const busy = Boolean(FW.run?.running);
+    form.querySelectorAll('[type=submit]').forEach(b => { if (!b.hasAttribute('aria-busy')) b.disabled = busy; });
     form.querySelector('.home-note').textContent = busy ? 'Програма зараз працює. Наступне відео можна почати, щойно вона закінчить.'
-      : 'Напишіть тему. Програма сама знайде кадри, придумає текст, озвучить його і змонтує відео.';
+      : 'Програма знайде кадри й напише текст. Ви перевірите його та виберете голос.';
   }
 
   // ---------- what is being made ----------
   const now = box('home-now');
   function drawNow() {
     const run = FW.run;
-    const video = /^(Make|Generate|Scout)/.test(run?.kind || '');
+    const video = /^(Make|Generate|Scout|Draft)/.test(run?.kind || '');
     const query = /«(.+)»/.exec(run?.kind || '')?.[1] || '';
+    const topic = video && ownTopics().find(t => same(t.query, query)), text = /^Draft/.test(run?.kind || '');
+    const edited = /^Кадрівка (var_\S+)$/.exec(run?.kind || '')?.[1];
+    const open = text ? topic?.id : edited;
     now.replaceChildren();
     if (run?.running) {
       const at = FW.activity().find(a => STEPS.some(([key]) => key === a.key));
       const step = STEPS.findIndex(([key]) => key === at?.key);
-      now.append(part('Зараз робиться', null,
+      now.append(part('Зараз робиться', open && el('a', { class: 'text-link', href: '#home/' + open }, 'Відкрити'),
         el('p', { role: 'status' }, [video ? 'Відео «' + query + '»' : FW.job(run), at?.pct != null && Math.round(at.pct) + '%'].filter(Boolean).join(' · ')),
         step >= 0 && el('ol', { class: 'home-steps' }, STEPS.map(([, label], i) => el('li', { 'data-state': i < step ? 'done' : i === step ? 'now' : 'next' }, label)))));
     } else if (run?.error && video) {
-      const topic = ownTopics().find(t => same(t.query, query));
-      now.append(part('Відео не вийшло', null, box('home-list', FW.line(FW.el('span', { class: 'home-num' }, '!'), 'Тема «' + query + '»', FW.errorText(run.error),
-        topic && btn('Спробувати ще раз', () => make(topic), 'refresh')))));
+      now.append(part(text ? 'Текст не вийшов' : 'Відео не вийшло', null, box('home-list', FW.line(FW.el('span', { class: 'home-num' }, '!'), 'Тема «' + query + '»', FW.errorText(run.error),
+        topic && btn('Спробувати ще раз', () => (text ? FW.startVideo : make)(topic), 'refresh')))));
     }
     now.hidden = !now.childElementCount;
     guard(FW.by('view-home').querySelector('.home-make'));
@@ -112,6 +118,13 @@
     };
     return part('Потрібна ваша допомога', null, box('home-list', FW.lines(list.slice(0, 3).map(row))),
       list.length > 3 && FW.detail('Ще ' + (list.length - 3), FW.lines(list.slice(3).map(row))));
+  }
+
+  // ---------- scripts that wait for their author ----------
+  function drafts() {
+    const list = FW.newest((D.variants || []).filter(v => FW.inBrand(v.brand_id) && FW.isDraft(v))).slice(0, 4);
+    return list.length ? part('Незавершені відео', null, box('home-list', FW.lines(list.map(v =>
+      FW.line(icon('edit', 20), FW.videoName(v), 'Текст готовий, залишилося вибрати голос', btn('Продовжити', () => wizard(v.id))))))) : null;
   }
 
   // ---------- finished videos ----------
@@ -135,18 +148,20 @@
   function results() {
     // The days carry running totals, so a week is the difference of two of them.
     const days = D.analytics?.days || [];
-    const week = (Number(days.at(-1)?.views) || 0) - (Number(days.at(-8)?.views) || 0);
-    if (FW.brand || week <= 0) return null;
-    return part('Як ідуть справи', el('a', { class: 'text-link', href: '#analytics' }, 'Уся статистика'),
-      el('p', {}, 'За останній тиждень ваші відео переглянули ', el('strong', {}, FW.count(week, 'раз', 'рази', 'разів')), '.'));
+    const week = FW.brand ? 0 : (Number(days.at(-1)?.views) || 0) - (Number(days.at(-8)?.views) || 0);
+    const made = (D.variants || []).filter(v => v.has_video && FW.inBrand(v.brand_id)).length;
+    const posts = FW.ofBrand(D.publications || []), planned = posts.filter(p => ['SCHEDULED', 'EXPORTED', 'PUBLISHING'].includes(p.status)).length;
+    const tiles = [[made, 'Зроблено відео', 'videos'], [planned, 'Чекають виходу', 'videos/calendar'], [week, 'Переглядів за тиждень', 'analytics']].filter(([n]) => n > 0);
+    return tiles.length > 1 ? part('Як ідуть справи', null, box('home-stats', tiles.map(([n, label, route]) =>
+      el('a', { class: 'home-stat', href: '#' + route }, el('strong', {}, FW.num(n)), el('span', {}, label))))) : null;
   }
 
   // ---------- first steps ----------
   function start(brands) {
     const steps = [
-      ['Створіть бренд', 'Ім’я, мова та голос ваших відео', brands.length > 0, 'Створити бренд', () => FW.brandForm()],
+      ['Створіть бренд', 'Ім’я, мова та голос ваших відео', brands.length > 0, 'Створити бренд', () => FW.brandForm(() => FW.refresh())],
       ['Зробіть перше відео', brands.length ? 'Напишіть тему у полі вгорі' : 'Потрібна лише тема, решту зробить програма', (D.variants || []).some(v => v.has_video)],
-      ['Підключіть канал', 'Туди виходитимуть готові відео', (D.accounts || []).length > 0, 'Додати канал', () => FW.accountForm()]
+      ['Підключіть канал', 'Туди виходитимуть готові відео', (D.accounts || []).length > 0, 'Додати канал', () => FW.accountForm(() => FW.refresh())]
     ];
     if (steps.every(s => s[2])) return null;
     const next = steps.findIndex(s => !s[2]);
@@ -155,7 +170,8 @@
         !done && run && (i === 0 || brands.length > 0) && btn(action, run, null, i === next && i === 0 ? 'primary' : ''))))));
   }
 
-  FW.views.home = async () => {
+  FW.views.home = async sub => {
+    if (sub) return FW.createPage(sub);
     const extra = Promise.all(EXTRA.map(key => FW.load(key).catch(() => {})));
     await FW.load(KEYS);
     const help = box('home-late'), week = box('home-late');
@@ -169,7 +185,7 @@
     extra.then(() => help.isConnected && late());
     const brands = (D.brands || []).filter(b => b.status === 'ACTIVE' && FW.inBrand(b.id));
     drawNow();
-    return { body: box('home', brands.length > 0 && ask(brands), now, start(D.brands || []), help, videos(), week) };
+    return { body: box('home', brands.length > 0 && ask(brands), now, start(D.brands || []), drafts(), help, videos(), week) };
   };
   let timer = 0;
   const live = () => {

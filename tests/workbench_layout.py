@@ -15,7 +15,7 @@ MODES = {
     "canvas": [""],
     "videos": ["", "calendar"],
     "analytics": ["", "money", "health", "reply"],
-    "system": ["", "maintenance", "logs"],
+    "system": ["", "checks", "maintenance", "logs"],
 }
 SCREENS = ((1440, 900), (1280, 800), (768, 1024), (390, 844))
 
@@ -50,8 +50,8 @@ def check_home(page) -> None:
 def check_theme_toggle(page) -> None:
     stored = "localStorage.getItem('fastcore.theme')"
     assert page.evaluate(stored) is None
-    assert page.evaluate("document.documentElement.dataset.theme") == "dark"
-    for theme in ("light", "dark"):
+    assert page.evaluate("document.documentElement.dataset.theme") == "light"
+    for theme in ("dark", "light"):
         page.locator("#theme").click()
         assert page.evaluate("document.documentElement.dataset.theme") == theme
         assert page.evaluate(stored) == theme
@@ -64,7 +64,7 @@ def check_theme_toggle(page) -> None:
     expect(notice.locator(".toast-count")).to_have_text("×3")
     notice.get_by_role("button", name="Закрити").click()
     expect(notice).to_have_count(0)
-    print("Default dark, explicit light/dark reload and grouped notices OK", flush=True)
+    print("Default light, explicit dark/light reload and grouped notices OK", flush=True)
 
 
 def check_modes(page, root: Path) -> None:
@@ -74,7 +74,8 @@ def check_modes(page, root: Path) -> None:
         for sub in subs:
             open_mode(page, mode, sub)
             label = f"{mode}/{sub}"
-            if label == "system/":
+            if label == "system/checks":
+                page.locator("#view-system .check-row").first.wait_for(timeout=70000)
                 expect(page.locator("#view-system")).to_contain_text(LATEST_MIGRATION)
                 expect(page.locator("#view-system .check-row").first).to_be_visible()
                 expect(page.locator("#view-system .storage-bar")).to_be_visible()
@@ -87,7 +88,7 @@ def check_modes(page, root: Path) -> None:
                 page.locator(".trend-hit").last.hover()
                 expect(page.locator(".trend-tip")).to_contain_text("230")
             assert_hygiene(page, root, label)
-            for theme in ("light", "dark"):
+            for theme in ("dark", "light"):
                 page.locator("#theme").click()
                 assert page.evaluate("document.documentElement.dataset.theme") == theme
                 for w, h in SCREENS:
@@ -175,7 +176,7 @@ def check_ukrainian_brand(page, root: Path) -> None:
     dialog.locator("input[name=niche]").fill("Подорожі")
     dialog.locator("select[name=language]").select_option("uk-UA")
     expect(dialog.locator("input[name=slug]")).to_have_value("kyiv_u_kadri")
-    expect(dialog.locator("details[open]")).to_have_count(0)
+    expect(dialog.locator("details[open]")).to_have_count(1)  # the expert mode opens the rare fields
     dialog.locator("button[type=submit]").click()
     expect(dialog).to_be_hidden()
     page.locator("#brand-filter").select_option(label="Київ у кадрі")

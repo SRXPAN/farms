@@ -6,14 +6,17 @@
 .home-part { display: grid; grid-template-columns: minmax(0, 1fr); gap: 16px; }
 .home-part > header { display: flex; align-items: baseline; justify-content: space-between; gap: 16px; }
 
-.home-make { display: grid; grid-template-columns: minmax(0, 1fr); gap: 16px; padding: 32px; border: 1px solid var(--line); border-radius: 12px; background: var(--surface); }
-.home-make label { color: var(--ink); font-size: 26px; line-height: 32px; font-weight: 600; letter-spacing: -.02em; }
+.home-make { position: relative; display: grid; grid-template-columns: minmax(0, 1fr); gap: 16px; padding: 36px; border: 1px solid var(--line); border-radius: 18px; background: linear-gradient(100deg, var(--surface) 45%, var(--accent-soft)); box-shadow: var(--lift); }
+.home-host { position: absolute; right: 36px; bottom: 100%; width: 92px; margin-bottom: -84px; pointer-events: none; }
+.home-under { display: flex; align-items: center; justify-content: space-between; gap: 16px; color: var(--muted); }
+.home-auto.btn { flex: none; color: var(--accent-ink); }
+.home-make label { color: var(--ink); font-size: 28px; line-height: 36px; font-weight: 600; letter-spacing: -.02em; }
 .home-ask { display: flex; gap: 8px; }
-.home-ask > input { flex: 1; font-size: 16px; }
-.home :is(.home-ask > input, .home-ask .ui-select, .home-ask .ui-select-btn, .home-go.btn) { height: 40px; }
-.home .home-ask > input { padding-inline: 12px; }
+.home-ask > input { flex: 1; font-size: 17px; }
+.home :is(.home-ask > input, .home-ask .ui-select, .home-ask .ui-select-btn, .home-go.btn) { height: 48px; border-radius: 10px; }
+.home .home-ask > input { padding-inline: 16px; background: var(--surface); }
 .home-ask .ui-select { flex: none; width: 176px; }
-.home-go.btn { flex: none; padding: 0 20px; font-size: 15px; font-weight: 600; }
+.home-go.btn { flex: none; padding: 0 24px; font-size: 16px; font-weight: 600; }
 .home-make > p { color: var(--muted); }
 .home-topics { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
 .home-topics > span { margin-right: 4px; color: var(--muted); }
@@ -44,7 +47,12 @@
 .home-steps li[data-state=now] { color: var(--ink); font-weight: 600; }
 .home-steps li[data-state=now]::before { background: linear-gradient(90deg, var(--hover) 25%, var(--accent) 50%, var(--hover) 75%) 0 0 / 200% 100%; animation: sweep 1.6s linear infinite; }
 
-.home-list { border-block: 1px solid var(--line); }
+.home-list { padding: 4px 20px; border: 1px solid var(--line); border-radius: 14px; background: var(--surface); box-shadow: var(--lift); }
+.home-stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 16px; }
+.home-stat { display: grid; gap: 4px; padding: 20px 24px; border: 1px solid var(--line); border-radius: 14px; background: var(--surface); box-shadow: var(--lift); transition: border-color var(--ease), transform var(--ease); }
+.home-stat:hover { border-color: var(--accent); transform: translateY(-2px); }
+.home-stat strong { font-size: 30px; line-height: 36px; letter-spacing: -.02em; }
+.home-stat span { color: var(--muted); }
 .home-list .line { min-height: 64px; gap: 16px; }
 .home-list .line > .icon.bad { color: var(--red); }
 .home-list .line > .icon.warn { color: var(--amber); }
@@ -54,7 +62,8 @@
 
 .home-videos { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 24px 16px; }
 .home-video { display: grid; grid-template-columns: minmax(0, 1fr); align-content: start; gap: 8px; }
-.home-video > button.thumb { width: 100%; margin: 0; }
+.home-video > button.thumb { width: 100%; margin: 0; border-radius: 14px; box-shadow: var(--lift); transition: border-color var(--ease), transform var(--ease); }
+.home-video > button.thumb:hover { transform: translateY(-3px); }
 .home-video > button.thumb:is(:hover, :focus-visible) { border-color: var(--accent); }
 .home-video .btn { width: 100%; }
 .play-mark { position: absolute; inset: 0; display: grid; place-items: center; }
@@ -67,6 +76,8 @@
   .home { gap: 32px; }
   .home-make { padding: 20px 16px; }
   .home-make label { font-size: 22px; line-height: 28px; }
+  .home-host { display: none; }
+  .home-under { flex-direction: column; align-items: flex-start; }
   .home-ask { flex-direction: column; }
   .home-ask > input { flex: none; }
   .home-ask .ui-select { width: 100%; }

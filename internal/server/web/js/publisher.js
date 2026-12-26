@@ -42,7 +42,9 @@
     ];
     const devSel = FW.select('device_id', devChoices, values.device_id || '');
     const pkgInput = FW.input('app_package', values.app_package || '', { placeholder: 'com.zhiliaoapp.musically' });
-    const manualHint = el('small', { class: 'pub-manual-hint' }, 'Відео пакується в папку Outbox для ручної публікації');
+    const manualHint = el('small', { class: 'pub-manual-hint' }, 'Програма складе готове відео в папку, а ви опублікуєте його самі');
+
+    const visField = FW.field('Видимість', visSel), phoneField = FW.field('Телефон', devSel);
 
     const sync = () => {
       const platform = getPlatform();
@@ -61,6 +63,8 @@
       const isAdb = mode === 'adb_android';
       devSel.disabled = pkgInput.disabled = !isAdb;
       devSel.required = isAdb;
+      phoneField.hidden = !isAdb;
+      visField.hidden = mode === 'manual_outbox';
       if (!isAdb) {
         devSel.value = '';
         pkgInput.value = '';
@@ -85,12 +89,12 @@
       basic: [
         FW.field('Спосіб', modeSel),
         manualHint,
-        FW.field('Видимість', visSel),
-        FW.field('sing-box Проксі', keyInput, 'Назва змінної з .env, не сама адреса'),
-        proxyDatalist,
-        FW.field('ADB телефон', devSel)
-      ].filter(Boolean),
+        visField,
+        phoneField
+      ],
       advanced: [
+        FW.field('Проксі', keyInput, 'Назва змінної з .env, не сама адреса'),
+        proxyDatalist,
         FW.field('Android-пакет', pkgInput)
       ],
       sync,

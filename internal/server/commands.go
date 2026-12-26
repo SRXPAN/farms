@@ -168,6 +168,14 @@ func (s *Server) startMake(opts pipeline.PassOptions, t db.Topic) (runSnapshot, 
 	})
 }
 
+// startDraft is the first half of startMake: the script waits for its author.
+func (s *Server) startDraft(opts pipeline.PassOptions, t db.Topic) (runSnapshot, error) {
+	return s.startJob("Draft «"+t.Query+"»", false, func(ctx context.Context) (*pipeline.RunSummary, string, error) {
+		_, err := pipeline.DraftStory(ctx, opts, t.ID)
+		return nil, "Текст готовий", err
+	})
+}
+
 func (s *Server) summary(ctx context.Context) string {
 	rep, err := s.opts.Store.GetStatusReport(ctx, s.opts.LockPath)
 	if err != nil {

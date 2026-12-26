@@ -9,7 +9,7 @@
   const OFFERS = { ratio_80_20: 1, always: CYCLE, off: 0 };
   const TONES = [
     { value: 'dynamic_facts', title: 'Динамічні факти', glyph: 'chart' },
-    { value: 'aggressive_hook', title: 'Агресивний хук', glyph: 'bolt' },
+    { value: 'aggressive_hook', title: 'Гучний початок', glyph: 'bolt' },
     { value: 'storytelling', title: 'Сторителінг', glyph: 'script' },
     { value: 'top_list', title: 'Топ-список', glyph: 'layers' }
   ];
@@ -56,7 +56,7 @@
         clean < need && box('row', FW.btn('Пошук кадрів', () => FW.openNodeStudio({
           type: 'scout', brand: ctx.node.brand_id, topic: best?.id
         }), 'search', 'small'))),
-      K.group('CTA', box('row',
+      K.group('Заклик', box('row',
         FW.pill(cta.text ? 'Є текст' : 'Без тексту', cta.text ? 'ok' : ''),
         FW.pill(cta.offer ? 'Є посилання' : 'Без посилання', cta.offer ? 'ok' : '')))
     ];
@@ -75,10 +75,10 @@
     host.querySelectorAll('.st-split i').forEach((cell, i) => {
       const offer = i >= CYCLE - offers;
       cell.className = (offer ? 'offer' : 'content') + (offer && empty ? ' void' : '') + (i === next ? ' next' : '');
-      cell.title = (offer ? (empty ? 'Заклик не налаштовано' : 'З CTA') : 'Без CTA') + (i === next ? ' · наступне відео' : '');
+      cell.title = (offer ? (empty ? 'Заклик не налаштовано' : 'Із закликом') : 'Без заклику') + (i === next ? ' · наступне відео' : '');
     });
     const [content, offer] = host.querySelectorAll('.st-key');
-    content.textContent = 'Без CTA ' + Math.round((CYCLE - offers) / CYCLE * 100) + '%';
+    content.textContent = 'Без заклику ' + Math.round((CYCLE - offers) / CYCLE * 100) + '%';
     offer.textContent = 'З CTA ' + Math.round(offers / CYCLE * 100) + '%';
     const note = host.querySelector('output');
     note.hidden = mode === 'off';
@@ -147,6 +147,7 @@
       placeholder: 'Короткий тон або вимога до сценарію…', 'aria-label': 'Додаткова інструкція',
       oninput: e => ctx.set('custom_instruction', e.target.value) });
     note.value = d.custom_instruction || '';
+    const strict = [K.segmented('Чи триматися теми', STRICTNESS, d.angle_strictness || 'strict', v => ctx.set('angle_strictness', v)), blacklistDetail(ctx.brand?.language || 'en')];
     return [
       FW.quotaPreset(ctx.data),
       K.group(ctx.data.geo_preset ? 'Базова тривалість' : 'Тривалість', K.segmented('Тривалість', [['short_40s', '40 с'], ['rewards_70s', '70 с']], d.target_duration_preset, v => {
@@ -156,14 +157,14 @@
       K.group('Стиль і тон',
         K.choices('Тон сценарію', TONES, d.tone_preset || 'dynamic_facts', v => ctx.set('tone_preset', v), { columns: 2 }),
         note,
-        K.segmented('Строгість кута', STRICTNESS, d.angle_strictness || 'strict', v => ctx.set('angle_strictness', v)),
-        blacklistDetail(ctx.brand?.language || 'en')),
-      K.group('Баланс CTA', K.choices('Баланс CTA', [{ value: 'ratio_80_20', title: '80 / 20' }, { value: 'always', title: 'Завжди' }, { value: 'off', title: 'Без CTA' }],
+        !FW.expert() ? null : strict),
+      K.more(ctx, 'Більше налаштувань', FW.expert() ? null : K.group('Чи триматися теми', strict),
+      K.group('Заклик у відео', K.choices('Заклик у відео', [{ value: 'ratio_80_20', title: 'Кожне 5-те' }, { value: 'always', title: 'Завжди' }, { value: 'off', title: 'Без заклику' }],
         d.cta_rotation_mode, v => { ctx.set('cta_rotation_mode', v); paintSplit(split, ctx); }, { columns: 3 }), split),
-      K.group('Модель сценарію', K.choices('Рушій', engines(ctx.caps), d.script_engine, v => {
+      K.group('Хто пише текст', K.choices('Хто пише текст', engines(ctx.caps), d.script_engine, v => {
         ctx.set('script_engine', v);
         model.replaceChildren(route(ctx));
-      }, { columns: 3 }), model)
+      }, { columns: 3 }), model))
     ];
   };
 
@@ -224,8 +225,8 @@
 
   const structure = (ctx, story) => {
     const scenes = story ? FW.count(story.scenes?.length || 0, 'сцена', 'сцени', 'сцен') : span(presetOf(ctx)?.scenes, ' сцен');
-    const cta = story ? (story.cta_applied ? 'З CTA' : 'Без CTA') : FW.label(ctx.draft.cta_rotation_mode);
-    return box('row', FW.pill('Хук', 'blue'), el('i', { class: 'st-arrow', 'aria-hidden': 'true' }),
+    const cta = story ? (story.cta_applied ? 'Із закликом' : 'Без заклику') : FW.label(ctx.draft.cta_rotation_mode);
+    return box('row', FW.pill('Початок', 'blue'), el('i', { class: 'st-arrow', 'aria-hidden': 'true' }),
       el('strong', {}, 'Основа · ' + scenes), el('i', { class: 'st-arrow', 'aria-hidden': 'true' }),
       FW.pill(story ? cta : 'CTA · ' + cta, story?.cta_applied ? 'ok' : ''));
   };

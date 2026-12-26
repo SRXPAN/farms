@@ -127,7 +127,15 @@ func (s *Server) handleTopicScout(w http.ResponseWriter, r *http.Request) {
 }
 
 // handleTopicMake finds footage if the topic lacks it, then writes and renders one video.
+// With {"draft": true} it stops after the script, so the author can read it first.
 func (s *Server) handleTopicMake(w http.ResponseWriter, r *http.Request) {
+	var body struct {
+		Draft bool `json:"draft"`
+	}
+	if r.ContentLength != 0 && decodeJSON(r, &body) != nil {
+		invalid(w)
+		return
+	}
 	t, err := s.opts.Store.GetTopic(r.Context(), r.PathValue("id"))
 	if err != nil {
 		writeErr(w, http.StatusNotFound, err)
@@ -142,7 +150,11 @@ func (s *Server) handleTopicMake(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusBadRequest, err)
 		return
 	}
-	snap, err := s.startMake(opts, t)
+	start := s.startMake
+	if body.Draft {
+		start = s.startDraft
+	}
+	snap, err := start(opts, t)
 	respondJob(w, snap, err)
 }
 

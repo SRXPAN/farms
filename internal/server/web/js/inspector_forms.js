@@ -63,16 +63,17 @@
     });
     syncPresets();
 
+    const policy = FW.policyFields({ target_duration_preset: 'short_40s', cta_rotation_mode: 'ratio_80_20', auto_approve_policy: 'manual' });
     const d = FW.drawer('Новий бренд');
     FW.form(d, 'Створити', async v => {
       const created = await FW.send('brands', { ...v, market_country: v.market_country.toUpperCase(), auto_approve: v.auto_approve_policy === 'qc_pass' }, 'Бренд створено');
       return { afterClose: () => onDone(created) };
     },
     FW.field('Назва', name),
-    box('geo-presets', el('small', {}, 'GEO пресети:'), ...presetButtons),
-    FW.fields(FW.field('Ніша', FW.input('niche', '', { required: true, placeholder: 'Подорожі' })), FW.field('Мова', language)),
-    ...FW.policyFields({ target_duration_preset: 'short_40s', cta_rotation_mode: 'ratio_80_20', auto_approve_policy: 'manual' }),
-    FW.advanced(FW.field('Код', slug, 'Для папок і посилань: латиниця, цифри, _ і -'), FW.fields(FW.field('Країна', country), FW.field('Часовий пояс', zone)),
+    box('geo-presets', el('small', {}, 'Для глядачів з:'), ...presetButtons),
+    FW.fields(FW.field('Про що відео', FW.input('niche', '', { required: true, placeholder: 'Подорожі' })), FW.field('Мова', language)),
+    ...(FW.expert() ? policy : []),
+    FW.advanced(...(FW.expert() ? [] : policy), FW.field('Код', slug, 'Для папок і посилань: латиниця, цифри, _ і -'), FW.fields(FW.field('Країна', country), FW.field('Часовий пояс', zone)),
       FW.field('Стиль сценарію', FW.area('persona_prompt', '', 2, { placeholder: 'Лаконічний оглядач' })),
       FW.fields(FW.field('Текст заклику', FW.input('cta_text')), FW.field('Посилання', FW.input('offer_url', '', { type: 'url', placeholder: 'https://…' })))));
     FW.enhanceSelects?.(d.body);
@@ -224,8 +225,8 @@
 
   // New nodes appear on the canvas right after saving.
   FW.addItems = () => [
-    ['bulb', 'Тема', () => FW.topicForm()], ['rss', 'Стрічка', () => FW.feedForm()], ['film', 'Донорський канал', () => FW.donorForm()], ['download', 'Відео за посиланням', () => FW.sourceForm()],
-    ['layers', 'Бренд', () => FW.brandForm()], ['channels', 'Канал', () => FW.accountForm()], ['phone', 'Телефон', () => FW.scanForm()],
-    ['globe', 'Офер / BioPage', () => FW.offerQuickForm()], ['chain', 'Проксі', () => FW.proxyQuickForm()]
+    ['bulb', 'Тема', () => FW.topicForm()], ['rss', 'Стрічка', () => FW.feedForm(), true], ['film', 'Донорський канал', () => FW.donorForm(), true], ['download', 'Відео за посиланням', () => FW.sourceForm()],
+    ['layers', 'Бренд', () => FW.brandForm()], ['channels', 'Канал', () => FW.accountForm()], ['phone', 'Телефон', () => FW.scanForm(), true],
+    ['globe', 'Офер / BioPage', () => FW.offerQuickForm(), true], ['chain', 'Проксі', () => FW.proxyQuickForm(), true]
   ];
 })();

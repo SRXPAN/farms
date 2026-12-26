@@ -7,6 +7,7 @@
   const renderers = new Map();
   const BRAND_WIDE = new Set(['sources', 'scout', 'script', 'voice', 'render', 'qc', 'analytics']);
 
+  // quiet: a newcomer sees the materials column only after pressing its button.
   // renderer: { title, icon, input(ctx), settings(ctx), output(ctx), update?(ctx, key), valid?(ctx), test?: false, settingsFoot?: false }
   FW.registerNodeStudio = (type, renderer) => renderers.set(type, renderer);
 
@@ -65,6 +66,11 @@
     };
     panel.dialog.addEventListener('cancel', e => { e.preventDefault(); e.stopImmediatePropagation(); guarded(); }, { capture: true });
     panel.dialog.addEventListener('click', e => { if (e.target === panel.dialog && beyond(e)) { e.stopImmediatePropagation(); guarded(); } }, { capture: true });
+    ctx.showInputs = (open = true) => {
+      panel.dialog.dataset.inputs = open ? 'open' : 'closed';
+      panel.dialog.querySelector('.ns-inputs')?.setAttribute('aria-pressed', String(open));
+    };
+    ctx.showInputs(!r.quiet || FW.expert());
     ctx.close = guarded;
     ctx.reload();
     return true;
@@ -175,7 +181,7 @@
           result = await FW.send('studio/test-node', { type: ctx.target.type, id: ctx.target.id || '', brand_id: ctx.node.brand_id,
             topic: ctx.data.topic_id || '', settings: { ...ctx.draft, ...scope, ...extra } });
         } catch (error) {
-          result = { ok: false, checks: [{ label: 'Тест', ok: false, detail: FW.errorText(error) }] };
+          result = { ok: false, checks: [{ label: 'Перевірка', ok: false, detail: FW.errorText(error) }] };
         }
         if (!panel.dialog.open || ticket !== ctx.version) return;
         ctx.test = result;
@@ -203,7 +209,7 @@
   }
 
   // ---------- layout ----------
-  const COLUMNS = [['input', 'Вхід', 'download'], ['settings', 'Налаштування', 'sliders'], ['output', 'Результат', 'play']];
+  const COLUMNS = [['input', 'Матеріали', 'folder'], ['settings', 'Налаштування', 'sliders'], ['output', 'Результат', 'play']];
 
   function head(ctx) {
     const { panel, node, renderer: r } = ctx;
@@ -216,7 +222,9 @@
       ctx.reload({ brand: picker.value, topic: '', variant: '', feed: '', donor: '' });
     };
     title.replaceChildren(...[el('span', { class: 'node-icon' }, icon(r.icon || 'sliders', 18)), el('span', { class: 'ellipsis' }, r.title),
-      !picker && ctx.brand && el('small', { class: 'ellipsis' }, ctx.brand.name), picker].filter(Boolean));
+      !picker && ctx.brand && el('small', { class: 'ellipsis' }, ctx.brand.name), picker,
+      r.quiet && !FW.expert() && FW.btn('Матеріали', () => ctx.showInputs(panel.dialog.dataset.inputs !== 'open'), 'folder', 'ns-inputs',
+        { 'aria-pressed': String(panel.dialog.dataset.inputs === 'open') })].filter(Boolean));
   }
 
   function draw(ctx) {
@@ -267,8 +275,8 @@
     if (out) {
       const running = ctx.test?.running;
       if (ctx.renderer.test === false && !ctx.test) out.replaceChildren();
-      else out.replaceChildren(ctx.test && !running ? FW.pill(ctx.test.ok ? 'Тест пройдено' : 'Є проблеми', ctx.test.ok ? 'ok' : 'bad') : el('span'),
-        ctx.renderer.test === false ? '' : FW.btn(running ? 'Тест…' : 'Тест цієї ноди', () => ctx.runTest(), 'play', '', { disabled: Boolean(running) || !ctx.valid, 'aria-busy': running ? 'true' : null }));
+      else out.replaceChildren(ctx.test && !running ? FW.pill(ctx.test.ok ? 'Усе гаразд' : 'Є проблеми', ctx.test.ok ? 'ok' : 'bad') : el('span'),
+        ctx.renderer.test === false ? '' : FW.btn(running ? 'Перевіряємо…' : 'Перевірити', () => ctx.runTest(), 'play', '', { disabled: Boolean(running) || !ctx.valid, 'aria-busy': running ? 'true' : null }));
     }
   }
 

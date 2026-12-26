@@ -11,6 +11,7 @@ from pathlib import Path
 
 import workbench_canvas as canvas
 import workbench_layout as checks
+import workbench_simple as simple
 from devices_smoke_helper import (
     check_badges,
     check_channels,
@@ -26,6 +27,7 @@ from workbench_farm import (
     BASE,
     database,
     environment,
+    expert,
     ffmpeg,
     poster,
     running,
@@ -177,7 +179,7 @@ def exercise(page, url, root):
         panel.locator("summary", has_text="Сюжети").click()
         expect(panel).to_contain_text("Hidden streets")
         panel = open_node(page, "script")
-        panel.get_by_role("button", name="Редагувати").first.click()
+        panel.get_by_role("button", name="Змінити текст").first.click()
         drawer = page.locator("dialog.drawer[open]")
         drawer.locator(".scene-card").first.wait_for()
         assert drawer.locator(".scene-card").count() == 6
@@ -201,13 +203,13 @@ def exercise(page, url, root):
         gallery = page.locator("#view-videos")
         expect(gallery.locator(".badge", has_text="На перевірці")).to_have_count(1)
         gallery.get_by_text("A new view").first.click()
-        studio = page.locator("dialog.drawer[aria-label='Студія'][open]")
+        studio = page.locator("dialog.drawer[aria-label='Відео'][open]")
         studio.locator(".cues li").first.wait_for()
         expect(studio.locator("video")).to_have_js_property("readyState", 4)
         expect(studio.locator("video")).to_have_js_property("error", None)
         expect(studio.locator("video")).to_have_js_property("videoWidth", 1080)
-        studio.locator("button", has_text="Редагувати").click()
-        ed = page.locator("dialog.drawer[aria-label='Редактор кадрівки'][open]")
+        studio.locator("button", has_text="Змінити текст").click()
+        ed = page.locator("dialog.drawer[aria-label='Текст і кадри'][open]")
         ed.locator(".scene-card").first.wait_for()
         ed.locator(".scene-card textarea").first.fill(
             "The old city is changing and you can feel it in every street of the map."
@@ -255,6 +257,7 @@ def exercise(page, url, root):
         check_channels(page, root)
         checks.check_ukrainian_brand(page, root)
         checks.check_geo_controls(page, root)
+        simple.check_simple(page, root)
     finally:
         print("Browser errors and failed requests:", errors, flush=True)
     assert not errors
@@ -295,6 +298,7 @@ def main(root: Path) -> None:
         check_reopen(root, url)
         browser = pw.chromium.launch(channel="msedge", headless=True)
         empty = browser.new_page()
+        expert(empty)
         canvas.check_empty_canvas(empty, url)
         empty.close()
         page = browser.new_page()

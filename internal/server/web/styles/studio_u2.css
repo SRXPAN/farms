@@ -82,6 +82,7 @@
 .node-studio[data-studio=voice] .ns-grid { grid-template-rows: minmax(0, 1fr); }
 .node-studio[data-studio=voice] .ns-col { min-height: 0; }
 .node-studio[data-studio=voice] .ns-col-body { min-height: 0; overflow-y: auto; padding-bottom: 24px; }
+.node-studio[data-inputs=closed] .u2-voices { max-height: none; }
 .u2-voices { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 6px; max-height: 220px; overflow-y: auto; overscroll-behavior: contain; padding: 2px; }
 .u2-voice-card { display: grid; align-content: start; gap: 3px; padding: 8px 10px; border: 1px solid var(--stroke); border-radius: var(--card); background: var(--surface); text-align: left; cursor: pointer; transition: border-color var(--ease), background-color var(--ease); }
 .u2-voice-card:hover { border-color: var(--muted); }

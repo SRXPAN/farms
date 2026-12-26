@@ -37,20 +37,28 @@ func MakeTopicVideo(ctx context.Context, o PassOptions, topicID string) (Generat
 }
 
 func (e *Engine) makeTopicVideo(ctx context.Context, bootID, topicID string) (GenerateResult, RunSummary, error) {
+	gen, err := e.storyWithFootage(ctx, topicID, false)
+	sum, runErr := e.runScoped(ctx, bootID, gen.Created, false)
+	sum.Warnings = append(sum.Warnings, gen.Warnings...)
+	return gen, sum, errors.Join(err, runErr)
+}
+
+// storyWithFootage writes one script and searches footage only when the topic has too few clean
+// shots. A held script waits for its author instead of the next pass.
+func (e *Engine) storyWithFootage(ctx context.Context, topicID string, hold bool) (GenerateResult, error) {
 	var warnings []string
 	for round := 0; ; round++ {
-		gen, err := e.generateTopicVideos(ctx, topicID, 1)
+		gen, err := e.generateStories(ctx, topicID, 1, hold)
 		if errors.Is(err, errFewShots) && round < makeScoutRounds {
 			res, scoutErr := e.scoutTopic(ctx, topicID)
 			warnings = append(warnings, res.Warnings...)
-			if scoutErr != nil {
-				return gen, RunSummary{Warnings: warnings}, scoutErr
+			if scoutErr == nil {
+				continue
 			}
-			continue
+			err = scoutErr
 		}
-		sum, runErr := e.runScoped(ctx, bootID, gen.Created, false)
-		sum.Warnings = append(append(sum.Warnings, warnings...), gen.Warnings...)
-		return gen, sum, errors.Join(err, runErr)
+		gen.Warnings = append(warnings, gen.Warnings...)
+		return gen, err
 	}
 }
 

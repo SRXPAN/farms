@@ -205,11 +205,11 @@
     const any = Boolean(keys.pexels || keys.pixabay);
     return [
       K.group('Стрічки · ' + feeds.length, feeds.length ? feeds.map(f => feedCard(ctx, f)) : K.empty('Немає стрічок', FW.btn('Додати стрічку', () => FW.studioAdd(ctx, 'feed'), 'plus'))),
-      K.group('Інтеграції', K.toggle('Пошук на стоках', ctx.draft.stock_search, v => ctx.set('stock_search', v),
+      K.group('Безкоштовні відео', K.toggle('Шукати на Pexels і Pixabay', ctx.draft.stock_search, v => ctx.set('stock_search', v),
         { disabled: !any, hint: any ? '' : 'Потрібен ключ' }),
         intCard(ctx, 'pexels', 'Pexels', 'stocks:pexels', keys.pexels),
         intCard(ctx, 'pixabay', 'Pixabay', 'stocks:pixabay', keys.pixabay),
-        intCard(ctx, 'bgutil', 'PO-token bgutil', 'bgutil:pot', keys.bgutil))
+        FW.expert() && intCard(ctx, 'bgutil', 'PO-token bgutil', 'bgutil:pot', keys.bgutil))
     ];
   };
 

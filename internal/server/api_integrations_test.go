@@ -5,6 +5,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"strings"
 	"testing"
 )
 
@@ -61,5 +62,32 @@ func TestIntegrationsStateReadsTypedConfigFieldsAndValidTTSPlaceholder(t *testin
 	}
 	if got := byKey["TTS_PROVIDER"].Placeholder; got != "auto / edge / local" {
 		t.Fatalf("expected TTS_PROVIDER placeholder 'auto / edge / local', got %q", got)
+	}
+}
+
+// The key of the writing model is set from the settings page. It is stored, masked and never echoed.
+func TestWritingModelKey(t *testing.T) {
+	srv, _, _ := newTestServer(t)
+	model := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(http.StatusUnauthorized)
+	}))
+	defer model.Close()
+	env := "LLM_PROVIDER=openai\nLLM_BASE_URL=" + model.URL + "/v1\nLLM_MODEL=test-model\nLLM_API_KEY=\n"
+	if err := os.WriteFile(srv.opts.EnvPath, []byte(env), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	const key = "test-writing-model-key"
+	body := map[string]any{"check": "llm", "values": map[string]string{"LLM_API_KEY": key}, "recheck": true}
+	rec := do(t, srv.Handler(), "POST", "/api/integrations", body, nil)
+	if rec.Code != http.StatusOK || strings.Contains(rec.Body.String(), key) || !strings.Contains(rec.Body.String(), "\"FAIL\"") {
+		t.Fatalf("save: %d %s", rec.Code, rec.Body)
+	}
+	raw, err := os.ReadFile(srv.opts.EnvPath)
+	if err != nil || !strings.Contains(string(raw), "LLM_API_KEY="+key) {
+		t.Fatal("the key was not stored", err)
+	}
+	body["values"] = map[string]string{"LLM_BASE_URL": "http://example.com"}
+	if rec = do(t, srv.Handler(), "POST", "/api/integrations", body, nil); rec.Code != http.StatusBadRequest {
+		t.Fatalf("only the key may change here: %d", rec.Code)
 	}
 }

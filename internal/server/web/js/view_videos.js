@@ -25,6 +25,8 @@
     const sc = FW.json(v?.script_json, {});
     return FW.human(sc.hook_text || sc.angle_title || '') || v?.brand_name || 'Відео';
   };
+  // A script that waits for its author.
+  FW.isDraft = v => Object.values(D.topics?.drafts || {}).some(ids => ids.includes(v?.id));
   FW.qcReasons = v => {
     const reasons = FW.json(v?.qc_report, {}).reasons;
     return Array.isArray(reasons) ? reasons.map(r => FW.human(r)).filter(Boolean) : [];
@@ -94,7 +96,7 @@
   FW.views.videos = async sub => {
     const nav = FW.subnav('videos', sub, [['', 'Усі відео'], ['calendar', 'Календар']]);
     if (sub === 'calendar') return { nav, ...await FW.calendarPage() };
-    await Promise.all([FW.load('variants publications brands accounts'), FW.load('analytics').catch(() => {})]);
+    await Promise.all([FW.load('variants publications brands accounts topics'), FW.load('analytics').catch(() => {})]);
     const list = FW.newest((D.variants || []).filter(v => FW.inBrand(v.brand_id)));
     const deliveries = FW.deliveries(D.publications);
     const viewsByPub = new Map((D.analytics?.videos || []).map(x => [x.id, Number(x.views) || 0]));

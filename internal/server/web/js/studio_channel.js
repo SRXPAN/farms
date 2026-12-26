@@ -88,8 +88,8 @@
     const devOpts = [['', devs.length ? 'Оберіть телефон' : 'Немає телефонів'], ...devs.map(d => [d.id, (d.label || d.model || d.serial) + ' · ' + FW.label(d.status)])];
     const devSel = FW.select('device_id', devOpts, devOpts.some(([id]) => id === init.device_id) ? init.device_id : '', { 'aria-label': 'ADB телефон' });
     const pkgInput = FW.input('app_package', init.app_package, { placeholder: DEFAULT_PKG[plat] || 'com.app', maxlength: 120, 'aria-label': 'Android пакет' });
-    const proxyWrap = box('u3-deliv-field', FW.field('sing-box Проксі', proxySel), keyInput);
-    const adbWrap = box('u3-deliv-field', FW.field('ADB телефон', devSel), FW.field('Пакет', pkgInput));
+    const proxyWrap = box('u3-deliv-field', FW.field('Проксі', proxySel), keyInput);
+    const adbWrap = box('u3-deliv-field', FW.field('Телефон', devSel), FW.field('Додаток на телефоні', pkgInput));
     const noteEl = K.note('', 'warn');
     const readDeliv = () => {
       const m = modeSel.value;
@@ -138,7 +138,7 @@
         ipBadge.replaceChildren(FW.pill(msg, res.ok ? 'ok' : 'bad')); FW.toast(msg, res.ok ? 'ok' : 'bad');
       } catch (err) { ipBadge.replaceChildren(FW.pill(FW.errorText(err), 'bad')); throw err; }
     }, 'refresh', 'small ghost');
-    const group = K.group('Доставка і проксі', box('u3-deliv-row', modeSel, visSel), proxyWrap, adbWrap, noteEl,
+    const group = K.group('Як публікувати', box('u3-deliv-row', modeSel, visSel), proxyWrap, adbWrap, noteEl,
       (sessPill || loginBtn || proxyBtn) && box('u3-deliv-row', sessPill, loginBtn, proxyBtn, ipBadge));
     FW.enhanceSelects?.(group);
     return group;
@@ -159,8 +159,9 @@
       box('sd-head', el('span', { class: 'sd-head-icon', title: FW.label(a.platform, 'Канал') }, icon(a.platform || 'channels', 20)),
         box('sd-head-text', el('strong', {}, a.handle || 'Канал'), el('small', {}, a.brand_name || '')), statusPill(a, full)),
       box('sd-tags', tag(tz, 'Часовий пояс', 'calendar'), ctx.target.manual && tag('Вручну', 'Ручна публікація', 'inbox')),
-      passport(ctx, a.id),
+      FW.expert() && passport(ctx, a.id),
       delivery(ctx, a),
+      !FW.expert() && K.more(ctx, 'Паспорт і завдання', passport(ctx, a.id)),
       K.group('Найближчі публікації', posts.length ? el('ul', { class: 'sd-next' }, posts.slice(0, 12).map(p => {
         const t = local(p.scheduled_at, tz), title = videoTitle(p);
         return el('li', { class: p.status === 'PUBLISHING' ? 'live' : null, title }, el('b', {}, t ? WD[t.wd] + ' ' + clock(t) : '—'), el('span', { class: 'ellipsis' }, title));
@@ -255,10 +256,10 @@
     return [
       FW.quotaSettings(ctx, paintRamp),
       K.group('Години', weekGrid(ctx)),
-      K.group('Прогрів', K.slider({ label: 'Днів прогріву', value: ctx.draft.warmup_days, min: 0, max: caps.max_warmup_days || 30,
+      K.more(ctx, 'Більше налаштувань', K.group('Плавний старт', K.slider({ label: 'Днів прогріву', value: ctx.draft.warmup_days, min: 0, max: caps.max_warmup_days || 30,
         format: v => v ? v + ' дн.' : 'Без прогріву', onInput: v => { ctx.set('warmup_days', v); paintRamp(); } }), ramp),
       K.group('Заклик', FW.select('cta_mode', modes.map(m => [m, CTA[m] || FW.label(m, 'Інший заклик')]), ctx.draft.cta_mode,
-        { 'aria-label': 'Заклик', onchange: e => ctx.set('cta_mode', e.target.value) }))
+        { 'aria-label': 'Заклик', onchange: e => ctx.set('cta_mode', e.target.value) })))
     ];
   }
 
@@ -369,7 +370,7 @@
     const data = ctx.test?.data, plan = Array.isArray(data?.slots) ? data : null;
     return [testResult(ctx),
       K.group(plan ? 'План' : 'Розклад', plan && K.stats(K.stat('На день', plan.per_day), K.stat('Інтервал', plan.gap_days > 1 ? plan.gap_days + ' дні' : 'щодня')), strip(ctx, plan)),
-      K.group('Bio та офери', bio(ctx), offersEditor(ctx))];
+      K.group('Сторінка з посиланнями', bio(ctx), offersEditor(ctx))];
   }
 
   FW.registerNodeStudio('channel', {

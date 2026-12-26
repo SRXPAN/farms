@@ -140,9 +140,10 @@
       host.hidden = !open;
       button.setAttribute('aria-expanded', String(open));
     };
-    host.replaceChildren(...items.map(([glyph, title, fn]) => el('button', { type: 'button', role: 'menuitem',
+    const draw = () => host.replaceChildren(...items().map(([glyph, title, fn]) => el('button', { type: 'button', role: 'menuitem',
       onclick: () => { toggle(false); FW.busy(button, fn); } }, icon(glyph, 16), title)));
     button.addEventListener('click', () => {
+      if (host.hidden) draw();
       toggle(host.hidden);
       if (!host.hidden) host.firstElementChild.focus();
     });

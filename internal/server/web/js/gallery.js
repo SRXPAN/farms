@@ -102,17 +102,19 @@
     seek(skim);
   }
 
+  FW.deleteVideo = async v => {
+    if (!await FW.confirm('Видалити відео?', '«' + FW.videoName(v) + '». ' + removal([v]), 'Видалити', true)) return false;
+    stop();
+    const res = await FW.send('variants/' + encodeURIComponent(v.id), undefined, null, 'DELETE');
+    FW.toast(res?.note || 'Відео видалено', res?.note ? 'warn' : 'ok');
+    return true;
+  };
+
   // ---------- actions of a card: one that fits its state, then edit and delete ----------
   function cardActions(v, posts) {
     const readyToPublish = v.status === 'READY' && !posts.some(p => LIVE_OR_QUEUED.has(p.status));
     const openStudio = () => FW.studio(v.id, posts[0]?.id || v.publication_id);
-    const del = async () => {
-      if (!await FW.confirm('Видалити відео?', '«' + FW.videoName(v) + '». ' + removal([v]), 'Видалити', true)) return;
-      stop();
-      const res = await FW.send('variants/' + encodeURIComponent(v.id), undefined, null, 'DELETE');
-      FW.toast(res?.note || 'Відео видалено', res?.note ? 'warn' : 'ok');
-      await FW.refresh();
-    };
+    const del = async () => await FW.deleteVideo(v) && FW.refresh();
     const retry = async () => {
       await FW.send('retry', { entity: 'variant', id: v.id, force: false }, 'Повернуто в чергу');
       await FW.refresh();
@@ -120,8 +122,8 @@
     const main = v.status === 'REVIEW_BUFFER' ? btn('Схвалити', () => FW.approve(v), 'check')
       : retryable(v) ? btn('Повторити', retry, 'refresh')
       : readyToPublish ? btn('Запланувати', FW.exportAll, 'calendar', '', { title: 'Запланувати готові відео' })
-      : v.has_video ? btn('Дивитися', () => FW.previewVideoModal(v), 'play') : btn('Відкрити', openStudio);
-    return box('video-actions', main, FW.ib('Змінити', 'edit', openStudio), deletable(v) && FW.ib('Видалити', 'trash', del));
+      : v.has_video ? btn('Дивитися', () => FW.previewVideoModal(v), 'play') : FW.isDraft(v) ? btn('Продовжити', () => FW.go('home/' + v.id), 'edit') : btn('Відкрити', openStudio);
+    return box('video-actions', main, !(FW.isDraft(v) && !v.has_video) && FW.ib('Змінити', 'edit', openStudio), deletable(v) && FW.ib('Видалити', 'trash', del));
   }
 
   FW.videoTile = (card, v, posts = []) => {

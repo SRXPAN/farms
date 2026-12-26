@@ -1,0 +1,29 @@
+/* The simple settings page: one narrow column of cards, one action in a row. */
+.settings { display: grid; grid-template-columns: minmax(0, 1fr); gap: 24px; max-width: 840px; margin-inline: auto; }
+.set-card { overflow: hidden; border: 1px solid var(--line); border-radius: 14px; background: var(--surface); box-shadow: var(--lift); }
+.set-card > header { display: grid; gap: 4px; padding: 20px 24px 12px; }
+.set-card h2 { font-size: 17px; line-height: 24px; }
+.set-card p { color: var(--muted); }
+.set-row { display: flex; align-items: center; gap: 16px; min-height: 68px; padding: 12px 24px; }
+.set-row + .set-row, .set-row + .set-add { border-top: 1px solid var(--line); }
+.set-row > .icon { color: var(--muted); }
+.set-row > .platform { color: var(--ink); }
+.set-row .grow, .set-health .grow { display: grid; gap: 2px; min-width: 0; }
+.set-row strong { font-weight: 500; font-size: 15px; overflow-wrap: anywhere; }
+.set-row small, .set-health small { font-size: 13px; line-height: 18px; }
+.set-end { display: flex; flex: none; align-items: center; justify-content: flex-end; gap: 12px; margin-left: auto; }
+.set-end .ns-seg { min-width: 184px; }
+.set-add { padding: 16px 24px 20px; }
+.set-health { display: flex; align-items: center; gap: 16px; padding: 20px 24px; border: 1px solid var(--line); border-radius: 14px; background: var(--surface); box-shadow: var(--lift); }
+.set-health > .icon { color: var(--muted); }
+.set-health.ok > .icon { color: var(--green); }
+.set-health.bad { border-color: color-mix(in srgb, var(--red) 40%, var(--line)); }
+.set-health.bad > .icon { color: var(--red); }
+.set-health strong { font-size: 17px; line-height: 24px; }
+@media (max-width: 720px) {
+  .set-card > header { padding-inline: 16px; }
+  .set-row, .set-health { flex-wrap: wrap; gap: 12px; padding: 12px 16px; }
+  .set-row .grow, .set-health .grow { flex: 1 1 60%; }
+  .set-end { width: 100%; padding-left: 32px; justify-content: flex-start; }
+  .set-add { padding: 12px 16px 16px; }
+}

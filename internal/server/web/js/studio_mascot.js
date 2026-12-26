@@ -21,7 +21,7 @@
   FW.renderHostControls = ctx => {
     const brand = ctx.node?.brand_id || '';
     const host = box('stack', K.note(brand ? 'Завантаження...' : 'Оберіть бренд'));
-    if (!brand) return K.group('Маскот і темп', host);
+    if (!brand) return K.group('Ведучий', host);
     if (ctx.hostState?.brand !== brand) ctx.hostState = { brand, view: null, files: [], base: null, now: null };
     const st = ctx.hostState;
     const dirty = () => Boolean(st.now) && KEYS.some(k => st.now[k] !== st.base[k]);
@@ -82,23 +82,24 @@
         box('mc-grid', option('auto', automatic ? 'Авто · ' + saved.name : 'Авто', (automatic || all[0])?.url, automatic ? saved.hue : s.mascot_hue),
           all.map(m => option(m.id, m.name, m.url, s.mascot_hue)),
           st.files.map(f => option('file:' + f.name, f.name, f.url, s.mascot_hue)),
-          option('', 'Без маскота')),
+          option('', 'Без ведучого')),
         missing && K.note('Зображення маскота видалено або вимкнено. Оберіть іншого.', 'warn'),
         FW.btn('Своє зображення з прозорим тлом', () => ctx.smFocusAssetTab?.('mascots'), 'plus', 'link small'),
+        K.more(ctx, 'Вигляд ведучого й темп',
         K.slider({ label: 'Відтінок', value: s.mascot_hue, min: 0, max: 359, format: v => v + '°', disabled: !on, onInput: v => {
           set('mascot_hue', v);
           for (const b of host.querySelectorAll('.mc-option:not([data-mascot="auto"]) img')) b.style.filter = 'hue-rotate(' + v + 'deg)';
         } }),
-        K.slider({ label: 'Розмір маскота', value: s.mascot_size_pct, min: 20, max: 45, format: v => v + '%', disabled: !on, onInput: v => set('mascot_size_pct', v) }),
+        K.slider({ label: 'Розмір', value: s.mascot_size_pct, min: 20, max: 45, format: v => v + '%', disabled: !on, onInput: v => set('mascot_size_pct', v) }),
         box('field', el('span', { class: 'ns-label' }, 'Місце'), side),
         K.slider({ label: 'Зміна плану кожні', value: s.pace_sec || 1.4, min: 1.4, max: 6, step: .1, format: v => pace(v < 1.5 ? 0 : v),
           onInput: v => set('pace_sec', v < 1.5 ? 0 : Math.round(v * 10) / 10) }),
         K.toggle('Кольорові ключові слова', Boolean(s.sub_key_color), v => { set('sub_key_color', v ? '#FFB020' : ''); colour.disabled = !v; }),
         box('u3-color-row', el('span', { class: 'ns-label' }, 'Колір ключових слів'), colour),
-        K.toggle('Звук переходів без файлів', s.auto_sfx, v => set('auto_sfx', v))
-      ].filter(Boolean));
+        K.toggle('Звук на переходах', s.auto_sfx, v => set('auto_sfx', v)))
+      ].flat(Infinity).filter(Boolean));
     }
     if (st.now) draw(); else load();
-    return K.group('Маскот і темп', host);
+    return K.group('Ведучий', host);
   };
 })();

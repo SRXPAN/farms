@@ -296,6 +296,7 @@
     report.draw = () => {
       report.doctor = D.doctor;
       report.singboxRunning = Boolean(D.maintenance?.singbox?.running);
+      if (!D.doctor) return report.replaceChildren(FW.skeleton(3, 'Перевіряємо програму. Це триває кілька секунд.'));
       const checks = D.doctor.checks.filter(c => !c.name.startsWith('tts:'));
       const selected = Number(report.querySelector('[data-filter][aria-pressed=true]')?.dataset.filter) || 0;
       report.replaceChildren(checks.length ? modules(checks, selected) : FW.callout('Діагностика недоступна', 'bad'), FW.stack(voiceMatrix(), buildInfo, FW.systemExtras?.changelogCard()));
@@ -364,16 +365,17 @@
   }
 
   FW.views.system = async sub => {
-    const nav = FW.subnav('system', sub, [['', 'Діагностика'], ['maintenance', 'Обслуговування'], ['logs', 'Журнал']]);
+    // A newcomer gets the settings and the check of the program; the rest belongs to the expert mode.
+    const nav = FW.subnav('system', sub, [['', 'Загальні'], ['checks', 'Діагностика'], ['maintenance', 'Обслуговування'], ['logs', 'Журнал']]
+      .filter(([route]) => FW.expert() || ['', 'checks', sub].includes(route)));
+    if (!sub) return { nav, body: await FW.settingsPage(openConfig) };
     if (sub === 'logs') {
       const { filters, list } = FW.eventList();
       return { nav, tools: filters, body: FW.panel({ title: 'Події', glyph: 'flow' }, list) };
     }
     const service = sub === 'maintenance';
-    const [m, storage] = await Promise.all([
-      maintenance(), get('maintenance/storage').catch(() => null), FW.load(service ? 'zero-touch' : 'info'),
-      !service && !D.doctor && FW.diagnose()
-    ]);
+    if (!D.doctor) FW.diagnose(); // slow: the report fills in when it arrives
+    const [m, storage] = await Promise.all([maintenance(), get('maintenance/storage').catch(() => null), FW.load(service ? 'zero-touch' : 'info')]);
     const body = box('stack system-page', cockpit(m, storage), service ? servicePage(m) : doctorPage(D.info || {}));
     if (service) return { nav, body };
     const test = target => async () => {

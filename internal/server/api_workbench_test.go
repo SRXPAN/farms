@@ -254,9 +254,10 @@ func TestWorkbenchStoryboard(t *testing.T) {
 		}
 	}
 	request("POST", "/api/topics/top_missing/make", nil, 404)
+	request("POST", "/api/topics/"+topic.ID+"/make", map[string]any{"other": true}, 400)
 	generate := "/api/topics/" + topic.ID + "/generate"
 	request("POST", generate, map[string]any{"draft": true, "count": 2}, 400)
-	request("POST", generate, map[string]any{"draft": true, "count": 1}, 202)
+	request("POST", "/api/topics/"+topic.ID+"/make", map[string]any{"draft": true}, 202)
 	s.run.wait()
 	drafts, err := store.StoryDrafts(ctx)
 	if err != nil || len(drafts[topic.ID]) != 1 || s.run.snapshot().Error != "" {
@@ -301,6 +302,26 @@ func TestWorkbenchStoryboard(t *testing.T) {
 		request("PUT", path, edit, 400)
 	}
 	edit.Scenes[0].ShotID = original
+	// The maker keeps the text between its steps: checked, saved, still waiting for its author.
+	draft := func(e any) map[string]any {
+		out := map[string]any{"draft": true}
+		raw, _ := json.Marshal(e)
+		_ = json.Unmarshal(raw, &out)
+		return out
+	}
+	short := draft(edit)
+	short["scenes"].([]any)[0].(map[string]any)["narration"] = " "
+	request("PUT", path, short, 400)
+	edit.Hook = "A kept hook"
+	request("PUT", path, draft(edit), 200)
+	request("PUT", path, draft(edit), 400) // the old revision
+	if kept, err := store.GetVariantView(ctx, id); err != nil || !kept.StoryboardHold || !strings.Contains(kept.ScriptJSON, edit.Hook) {
+		t.Fatal("the kept text is lost", err)
+	}
+	if err = json.Unmarshal([]byte(request("GET", path, nil, 200)), &editor); err != nil || editor.Words[0] <= 0 || editor.Words[1] <= editor.Words[0] {
+		t.Fatal("the accepted length is missing", editor.Words, err)
+	}
+	edit = editor.Edit
 	edit.Hook = "A new hook"
 	request("PUT", path, edit, 202)
 	s.run.wait()

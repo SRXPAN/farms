@@ -111,7 +111,7 @@
       donors.forEach(id => put(id, 'Перевірка'));
     } else if (run && !out.size && !/publish/.test(kind)) {
       if (/Scout/.test(kind)) put('scout', 'Пошук кадрів', { subject: query, from });
-      else if (/Generate|Make|^Кадрівка ·/.test(kind)) put('script', 'Сценарій', { subject: query, from: ['scout'] });
+      else if (/Generate|Make|Draft|^Кадрівка ·/.test(kind)) put('script', 'Сценарій', { subject: query, from: ['scout'] });
       else if (/^Кадрівка|Retry/.test(kind)) put('voice', 'Озвучка', { from: ['script'] });
       else put('import', run.dry_run ? 'Пробний запуск' : 'Обробка черги');
     }
@@ -138,7 +138,7 @@
       case 'donor': return /Канали|channels/.test(text);
       case 'import': return /^(Run|Dry-Run|Retry|Канали)|донор|channels/i.test(text);
       case 'scout': return /Scout/.test(text);
-      case 'script': return /Generate|Make|Кадрівка|LLM|topics/.test(text);
+      case 'script': return /Generate|Make|Draft|Кадрівка|LLM|topics/.test(text);
       case 'voice': return /Generate|Make|TTS|озвуч/i.test(text);
       case 'render': return /^(Run|Retry)|Generate|Make|Кадрівка|рендер/i.test(text);
       case 'qc': return /схвалено|Варіант|якост|QC/i.test(text);

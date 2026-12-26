@@ -113,19 +113,21 @@
     if (prev?.thumbs) reclass(ctx);
     const canFilter = (ctx.data.shots || []).some(stock);
     const vFrames = String(d.vision_frames ?? 3);
+    const stocks = K.group('Безкоштовні відео', K.toggle('Шукати на Pexels і Pixabay', d.stock_search, v => ctx.set('stock_search', v),
+      { disabled: !ctx.caps.stocks && !canFilter }),
+    !ctx.caps.stocks && K.note(canFilter ? 'Лише збережені кадри' : 'Для пошуку потрібен ключ'));
     return [
-      K.group('Кадри', length,
-        K.slider({ label: 'Поріг схожості', value: d.hash_distance, min: hMin, max: hMax, step: 1, marks: ['точний збіг', 'більше дублів'], onInput: v => ctx.set('hash_distance', v) }),
+      FW.expert() ? null : [stocks, K.group('Кадри', length)],
+      K.more(ctx, 'Більше налаштувань', K.group('Відбір кадрів', FW.expert() && length,
+        K.slider({ label: 'Схожі кадри', value: d.hash_distance, min: hMin, max: hMax, step: 1, marks: ['точний збіг', 'більше дублів'], onInput: v => ctx.set('hash_distance', v) }),
         strip),
-      K.group('PySceneDetect + Vision',
+      K.group('Розпізнавання',
         K.slider({ label: 'Мін. сцена', value: d.min_scene_sec ?? 1.5, min: scMin, max: scMax, step: 0.1,
           format: v => Number(v).toFixed(1) + ' с', onInput: v => ctx.set('min_scene_sec', Number(v.toFixed(1))) }),
         K.toggle('Фільтр чорних переходів', d.filter_black ?? true, v => ctx.set('filter_black', v)),
-        el('span', { class: 'ns-label' }, 'Кадрів для Vision'),
-        K.segmented('Кадрів для Vision', [['1', '1'], ['2', '2'], ['3', '3']], vFrames, v => ctx.set('vision_frames', Number(v)))),
-      K.group('Стоки', K.toggle('Pexels та Pixabay', d.stock_search, v => ctx.set('stock_search', v),
-        { disabled: !ctx.caps.stocks && !canFilter }),
-        !ctx.caps.stocks && K.note(canFilter ? 'Лише збережені кадри' : 'Для пошуку потрібен ключ'))
+        el('span', { class: 'ns-label' }, 'Скільки кадрів дивиться ШІ'),
+        K.segmented('Скільки кадрів дивиться ШІ', [['1', '1'], ['2', '2'], ['3', '3']], vFrames, v => ctx.set('vision_frames', Number(v))))),
+      FW.expert() && stocks
     ];
   };
 
@@ -375,5 +377,5 @@
     ];
   };
 
-  FW.registerNodeStudio('scout', { title: 'Пошук + Vision', icon: 'search', input, settings, output, update: reclass });
+  FW.registerNodeStudio('scout', { title: 'Кадри', icon: 'search', input, settings, output, update: reclass });
 })();

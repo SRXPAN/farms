@@ -386,6 +386,7 @@
   };
   FW.placed = kind => created => {
     if (!created?.id) return;
+    if (!FW.expert() && FW.mode !== 'canvas') return FW.refresh();
     const prefix = { topic: 'topic:', feed: 'feed:', donor: 'donor:' }[kind];
     FW.openNode(prefix ? prefix + created.id : FW.accountNode(created.id) === 'outbox' ? 'acc:' + created.id : FW.accountNode(created.id));
   };

@@ -25,7 +25,7 @@ SIZES = ((1440, 900), (1280, 800))
 MODES = {
     "videos": ["", "calendar"],
     "analytics": ["", "money", "health", "reply"],
-    "system": ["", "maintenance", "logs"],
+    "system": ["", "checks", "maintenance", "logs"],
 }
 
 

@@ -17,12 +17,12 @@
 
   const THRESHOLDS = [
     ['qc_black_start_sec', 'Чорний старт', 0.1, 2.0, 0.05, v => num(v, 2) + ' с'],
-    ['qc_freeze_sec', 'Поріг фризів', 0.5, 3.0, 0.1, v => num(v, 1) + ' с'],
-    ['qc_lufs_min', 'LUFS мін', -36, -12, 0.5, v => num(v, 1)],
-    ['qc_lufs_max', 'LUFS макс', -18, -3, 0.5, v => num(v, 1)],
-    ['qc_av_sync_ms', 'A/V синхрон', 40, 400, 5, v => Math.round(v) + ' мс'],
-    ['qc_dur_min_sec', 'Тривалість мін', 5, 60, 1, v => Math.round(v) + ' с'],
-    ['qc_dur_max_sec', 'Тривалість макс', 20, 180, 1, v => Math.round(v) + ' с']
+    ['qc_freeze_sec', 'Завмерла картинка', 0.5, 3.0, 0.1, v => num(v, 1) + ' с'],
+    ['qc_lufs_min', 'Найтихіше, LUFS', -36, -12, 0.5, v => num(v, 1)],
+    ['qc_lufs_max', 'Найгучніше, LUFS', -18, -3, 0.5, v => num(v, 1)],
+    ['qc_av_sync_ms', 'Розбіжність звуку', 40, 400, 5, v => Math.round(v) + ' мс'],
+    ['qc_dur_min_sec', 'Найкоротше', 5, 60, 1, v => Math.round(v) + ' с'],
+    ['qc_dur_max_sec', 'Найдовше', 20, 180, 1, v => Math.round(v) + ' с']
   ];
   const THRESHOLD_KEYS = THRESHOLDS.map(([k]) => k);
   const u3 = { brand: '', base: null, draft: null, loading: false, saving: false, err: '' };
@@ -171,13 +171,13 @@
     ctx.onExtraSave?.(ctx._u3Save);
     ctx.onExtraReset?.(ctx._u3Reset);
     if (u3.brand !== brandId && !u3.saving) loadU3(ctx, brandId);
-    if (u3.loading) return K.group('Пороги QC', K.note('Завантаження…'));
-    if (u3.err) return K.group('Пороги QC', K.note(u3.err, 'bad'), FW.btn('Спробувати знову', () => loadU3(ctx, brandId), 'refresh', 'small'));
+    if (u3.loading) return K.group('Межі перевірки', K.note('Завантаження…'));
+    if (u3.err) return K.group('Межі перевірки', K.note(u3.err, 'bad'), FW.btn('Спробувати знову', () => loadU3(ctx, brandId), 'refresh', 'small'));
     if (!u3.draft) return null;
     const errNote = K.note('', 'bad');
     const syncErr = () => { const m = thresholdError(); errNote.textContent = m; errNote.hidden = !m; };
     syncErr();
-    return K.group('Пороги QC', ...THRESHOLDS.map(([key, label, min, max, step, format]) =>
+    return K.group('Межі перевірки', ...THRESHOLDS.map(([key, label, min, max, step, format]) =>
       K.slider({ label, value: u3.draft[key], min, max, step, format, disabled: u3.saving, onInput: v => {
         u3.draft[key] = v; syncErr(); ctx.markExtraDirty?.(isU3Dirty());
       } })), errNote);
@@ -195,7 +195,7 @@
       host.replaceChildren(K.note('Завантаження параметрів перезбірки…'));
       try {
         let { enabled } = await FW.get(path);
-        const row = K.toggle('Автоматична перезбірка (до 2 спроб)', enabled, async next => {
+        const row = K.toggle('Невдале відео робити знову (до 2 разів)', enabled, async next => {
           button.disabled = true;
           try { enabled = (await FW.send(path, { enabled: next }, 'Параметри перезбірки збережено', 'PUT')).enabled; }
           catch (error) { FW.toast(FW.errorText(error), 'bad'); }
@@ -213,11 +213,11 @@
   }
 
   function settings(ctx) {
-    return [K.group('Схвалення',
-      K.segmented('Схвалення', [['manual', 'Вручну', 'edit'], ['qc_pass', 'Авто після QC', 'bolt']], ctx.draft.auto_approve_policy,
+    return [K.group('Хто схвалює відео',
+      K.segmented('Хто схвалює відео', [['manual', 'Вручну', 'edit'], ['qc_pass', 'Саме, якщо все гаразд', 'bolt']], ctx.draft.auto_approve_policy,
         v => ctx.set('auto_approve_policy', v)),
       retryControl(ctx.node)),
-    thresholdGroup(ctx)];
+    K.more(ctx, 'Межі перевірки', thresholdGroup(ctx))];
   }
 
   const meter = (opts, marks) => {
@@ -358,6 +358,6 @@
       verdictActions(ctx, sel, qcPassed))];
   }
 
-  FW.registerNodeStudio('qc', { title: 'Контроль якості', icon: 'quality', input, settings, output, update: () => {},
+  FW.registerNodeStudio('qc', { title: 'Перевірка відео', icon: 'quality', input, settings, output, update: () => {},
     valid: () => !thresholdError() });
 })();

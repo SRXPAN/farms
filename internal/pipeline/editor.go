@@ -20,7 +20,7 @@ import (
 func DraftStory(ctx context.Context, o PassOptions, topicID string) (string, error) {
 	var id string
 	err := withLockedEngine(ctx, o, func(e *Engine, _ string) error {
-		result, err := e.generateStories(ctx, topicID, 1, true)
+		result, err := e.storyWithFootage(ctx, topicID, true)
 		if err != nil {
 			return err
 		}
@@ -52,6 +52,7 @@ type StoryEditor struct {
 	Edit    StoryEdit `json:"edit"`
 	Angle   string    `json:"angle"`
 	Choices []Choice  `json:"choices"`
+	Words   [2]int    `json:"words"` // the spoken length the gate accepts
 	before  db.Variant
 	story   topicStoryboard
 	preset  monetize.Preset
@@ -96,6 +97,7 @@ func OpenStory(ctx context.Context, s *db.Store, id string) (StoryEditor, error)
 	e.policy.mode, e.policy.text = resolveBrandCTA(brand, accounts)
 	e.policy.cta.Applied = v.CTAApplied
 	e.before, e.preset = v.Variant, monetize.PresetFor(v.DurationPreset)
+	e.Words = [2]int{e.preset.AcceptMinWords, e.preset.AcceptMaxWords}
 	e.Angle = b.AngleTitle
 	e.Edit.Hook = b.HookText
 	e.Edit.Caption = b.CaptionText

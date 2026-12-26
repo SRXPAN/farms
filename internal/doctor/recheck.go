@@ -14,6 +14,8 @@ import (
 func Recheck(ctx context.Context, deps Deps, root string, cfg config.Config, name string) (Check, error) {
 	layout := toolchain.Resolve(root)
 	switch name {
+	case "llm":
+		return checkLLM(ctx, deps, cfg), nil
 	case "disk":
 		return checkDisk(deps, root, cfg), nil
 	case "gpu":

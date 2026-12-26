@@ -61,6 +61,20 @@ def report(ok: bool) -> str:
                        "reasons": [] if ok else ["звук надто тихий, пік -31.0 дБ"], "duration_sec": 41.03, "measure": measure})
 
 
+def draft(topic: str, story: dict, shots: list[str]) -> dict:
+    """A script the maker can open: six scenes, six clean shots and a spoken length inside the limits."""
+    lines = ["One walk can cross three cities, and most people never notice where the first one ends.",
+             "The old quarter still keeps its narrow streets, so every step sounds louder here after midnight.",
+             "Then the river appears, and the lights on the water make the second city look twice as big.",
+             "Cross the long bridge slowly, because the best view opens only for a minute near the middle.",
+             "On the other side the glass towers begin, and the quiet of the old town is suddenly gone.",
+             "Three cities, one evening, one pair of shoes. Which part of this walk would you repeat tomorrow?"]
+    clean = [shot for i, shot in enumerate(shots) if i % 6 != 5][:6]
+    return {**story, "topic_id": topic, "angle_title": "One walk, three cities", "hook_text": "One walk, three cities",
+            "caption_text": "Three cities in one evening walk", "shot_ids": clean,
+            "scenes": [{"narration": t, "mood": "calm", "shot": i + 1} for i, t in enumerate(lines)]}
+
+
 def enrich(root: Path) -> None:
     """Adds what the studios draw: narration, cuts, manifests, measurements and hashes."""
     with database(root) as db:
@@ -84,6 +98,7 @@ def enrich(root: Path) -> None:
         for i in range(5):
             db.execute("UPDATE variants SET render_manifest=?, qc_report=? WHERE id=?", (manifest(shots[:6], cuts), report(i != 4), f"var_{i}"))
         db.execute("UPDATE variants SET script_json=?, cta_applied=1 WHERE id='var_0'", (json.dumps(story),))
+        db.execute("UPDATE variants SET script_json=? WHERE id='var_5'", (json.dumps(draft(topic, story, shots)),))
         started = stamp(datetime.now(UTC) - timedelta(days=2, hours=3))
         db.execute("UPDATE platform_accounts SET account_status='WARMING_UP', warmup_started_at=?, warmup_days=6 WHERE handle='@fieldnotes'", (started,))
     voice = root / "temp" / ("src_" + topic) / "var_0"

@@ -26,7 +26,7 @@
       list.push({ node, tone, short, subject, title: subject ? short + ' · ' + subject : short, detail, action, run, shown });
     const m = D.maintenance || {};
     if (m.blocked) add('', 'bad', 'Мало місця на диску', '', `Вільно ${FW.num(m.free_gb)} ГБ`, 'Очистити', () => FW.clean());
-    if (D.info?.config_errors?.length || D.doctor?.has_failures) add('', 'bad', 'Помилка в налаштуваннях', '', '', 'Налаштування', () => FW.go('system'));
+    if (D.info?.config_errors?.length || D.doctor?.has_failures) add('', 'bad', 'Помилка в налаштуваннях', '', '', 'Перевірити', () => FW.go('system/checks'));
     if (D.autopilot && !D.autopilot.online) add('', 'warn', 'Програму відкрито двічі', '', '', 'Налаштування', () => FW.go('system'));
     if (FW.backupDue()) add('', 'warn', 'Давно не було копії даних', '', m.last_backup ? FW.date(m.last_backup) : '', 'Створити', () => FW.backup());
 

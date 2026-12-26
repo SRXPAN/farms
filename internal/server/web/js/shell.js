@@ -6,6 +6,11 @@
   const OLD = { dashboard: 'home', outbox: 'videos', calendar: 'videos/calendar', 'outbox/calendar': 'videos/calendar',
     topics: 'canvas', registry: 'canvas', pipeline: 'canvas', devices: 'canvas' };
 
+  FW.setTheme = name => {
+    document.documentElement.dataset.theme = name;
+    try { localStorage.setItem('fastcore.theme', name); } catch { /* session only */ }
+    theme();
+  };
   function theme() {
     const dark = document.documentElement.dataset.theme === 'dark';
     const title = dark ? 'Світла тема' : 'Темна тема';
@@ -56,7 +61,8 @@
     if (runPass && !runPass.hasAttribute('aria-busy')) runPass.disabled = Boolean(FW.run?.running);
 
     const issue = m?.blocked || doctor?.has_failures || D.info?.config_errors?.length;
-    const warning = FW.backupDue() || D.doctorFailed || doctor?.checks?.some(c => ['WARN', 'FAIL'].includes(c.status));
+    // Tuning advice is for the expert mode: the simple one shows only what stops the work.
+    const warning = FW.backupDue() || D.doctorFailed || doctor?.checks?.some(c => c.status === 'FAIL' || FW.expert() && c.status === 'WARN');
     const dot = by('health');
     dot.className = 'dot ' + (issue ? 'bad' : warning ? 'warn' : doctor ? 'ok' : '');
     dot.title = issue ? 'Потрібна увага' : warning ? 'Є попередження' : doctor ? 'Усе гаразд' : 'Перевіряємо';
@@ -93,7 +99,7 @@
   async function renderPage(start) {
     const key = ++revision;
     const host = by('view-' + FW.mode);
-    if (start) host.replaceChildren(FW.skeleton(3, FW.route === 'system' && !D.doctor ? 'Перевіряємо програму. Це триває кілька секунд.' : ''));
+    if (start) host.replaceChildren(FW.skeleton(3));
     host.setAttribute('aria-busy', 'true');
     try {
       const page = await views[FW.mode](FW.sub);
@@ -128,8 +134,21 @@
     if (route === location.hash.slice(1)) navigate();
     else location.hash = route;
   };
-  // Opens a node of the canvas from any mode.
+  // Newcomers see the short version of every screen. The schema and the rare settings wait for this switch.
+  FW.expert = () => Boolean(FW.store.read('fastcore.expert', false));
+  FW.setExpert = on => {
+    FW.store.write('fastcore.expert', on);
+    document.body.dataset.expert = String(on);
+    return FW.refresh();
+  };
+  // Opens a node of the canvas from any mode. Without the schema its studio opens right here.
   FW.openNode = id => {
+    if (!FW.expert() && FW.mode !== 'canvas') {
+      const [kind, key] = id.split(':');
+      if (kind === 'brand') return FW.brandPanel(key);
+      if (kind === 'brands') return FW.go('system');
+      if (FW.studioNode(id === 'import' ? { type: 'sources', brand: FW.brand || '', donor: true } : id)) return;
+    }
     FW.pendingNode = id;
     if (FW.mode === 'canvas') FW.canvas.open(id);
     else FW.go('canvas');
@@ -179,12 +198,8 @@
       }
     });
     theme();
-    by('theme').onclick = () => {
-      const root = document.documentElement;
-      root.dataset.theme = root.dataset.theme === 'dark' ? 'light' : 'dark';
-      try { localStorage.setItem('fastcore.theme', root.dataset.theme); } catch { /* session only */ }
-      theme();
-    };
+    by('theme').onclick = () => FW.setTheme(document.documentElement.dataset.theme === 'dark' ? 'light' : 'dark');
+    document.body.dataset.expert = String(FW.expert());
     const area = by('pilot-area');
     wire('pilot', () => pilot(FW.pilotOn() ? 'off' : 'on').finally(status));
     by('tick').append(icon('bolt', 16), el('span', {}, 'Цикл зараз'));
@@ -196,7 +211,7 @@
     by('add').append(icon('plus', 16), el('span', {}, 'Додати'));
     by('add').setAttribute('aria-label', 'Додати');
     by('add').title = 'Додати';
-    FW.menu(by('add'), by('add-menu'), FW.addItems());
+    FW.menu(by('add'), by('add-menu'), () => FW.addItems().filter(([,,, rare]) => !rare || FW.expert()));
     const gear = by('brand-settings');
     gear.append(icon('sliders', 16));
     gear.title = 'Бренди';

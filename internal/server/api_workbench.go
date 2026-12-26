@@ -271,8 +271,12 @@ func (s *Server) storyboard(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, 200, preview)
 		return
 	}
-	var edit pipeline.StoryEdit
-	if decodeJSON(r, &edit) != nil {
+	// "draft" checks and keeps the edit without voicing it.
+	var body struct {
+		pipeline.StoryEdit
+		Draft bool `json:"draft"`
+	}
+	if decodeJSON(r, &body) != nil {
 		invalid(w)
 		return
 	}
@@ -281,9 +285,17 @@ func (s *Server) storyboard(w http.ResponseWriter, r *http.Request) {
 		invalid(w)
 		return
 	}
-	plan, err := editor.Prepare(opts.Root, edit)
+	plan, err := editor.Prepare(opts.Root, body.StoryEdit)
 	if err != nil {
 		writeErr(w, 400, err)
+		return
+	}
+	if body.Draft {
+		if err = plan.SaveDraft(r.Context(), s.opts.Store, time.Now()); err != nil {
+			writeErr(w, 409, errors.New("дані змінилися, відкрийте відео знову"))
+			return
+		}
+		writeJSON(w, 200, map[string]string{"variant_id": id})
 		return
 	}
 	snap, err := s.startJob("Кадрівка "+id, false, func(ctx context.Context) (*pipeline.RunSummary, string, error) {

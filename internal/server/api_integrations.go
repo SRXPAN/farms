@@ -21,6 +21,7 @@ type integrationFieldMeta struct {
 }
 
 var integrationFieldSpecs = map[string]integrationFieldMeta{
+	"LLM_API_KEY":             {Label: "Ключ моделі, яка пише текст", Secret: true, Placeholder: "AIza..."},
 	"PEXELS_API_KEY":          {Label: "Ключ API Pexels", Secret: true, Placeholder: "pxl_..."},
 	"PIXABAY_API_KEY":         {Label: "Ключ API Pixabay", Secret: true, Placeholder: "12345678-..."},
 	"YTDLP_POT_PROVIDER_URL":  {Label: "URL PO-token провайдера", Secret: false, Placeholder: "http://127.0.0.1:4416"},
@@ -99,6 +100,9 @@ func allowedKeysForCheck(check string) ([]string, bool) {
 
 func lookupConfigKey(cfg config.Config, key string) (string, bool) {
 	switch key {
+	case "LLM_API_KEY":
+		v := strings.TrimSpace(cfg.LLMAPIKey)
+		return v, v != ""
 	case "TELEGRAM_BOT_TOKEN":
 		v := strings.TrimSpace(cfg.TelegramBotToken)
 		return v, v != ""

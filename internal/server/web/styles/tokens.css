@@ -2,7 +2,7 @@
 @font-face { font-family: Onest; src: url("/fonts/onest.ttf") format("truetype"); font-weight: 100 900; font-display: swap; }
 :root {
   color-scheme: light;
-  --canvas: #F7F7F5;
+  --canvas: #F8F8F6;
   --lane: #EFEFEC;
   --surface: #FFFFFF;
   --soft: #F2F2EF;
@@ -33,13 +33,14 @@
   --wire-bad: #DC2626;
   --focus: #0B7A8C;
   --shade: rgb(20 20 22 / 32%);
+  --lift: 0 1px 2px rgb(20 20 22 / 4%), 0 4px 16px rgb(20 20 22 / 4%);
   --popup: 0 12px 28px rgb(20 20 22 / 14%), 0 2px 6px rgb(20 20 22 / 8%);
   --bar: 56px;
   --side: 216px;
   --dock: 0px;
   --control: 32px;
-  --radius: 6px;
-  --card: 8px;
+  --radius: 8px;
+  --card: 10px;
   --ease: 150ms cubic-bezier(0.22, 1, 0.36, 1);
 }
 :root[data-theme="dark"] {
@@ -75,6 +76,7 @@
   --wire-bad: #E05D57;
   --focus: #5CCBDC;
   --shade: rgb(4 6 10 / 72%);
+  --lift: 0 1px 2px rgb(0 0 0 / 24%);
   --popup: 0 14px 36px rgb(0 0 0 / 56%), 0 2px 8px rgb(0 0 0 / 28%);
 }
 @media (max-width: 1199px) { :root { --side: 104px; } }

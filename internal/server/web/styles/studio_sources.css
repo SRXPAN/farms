@@ -75,7 +75,7 @@
 .st-step { display: flex; align-items: stretch; }
 .st-step:not(:first-child) { padding-left: 4px; }
 .st-arrow { flex: none; width: 8px; height: 8px; margin: 0 8px 0 4px; border-top: 2px solid var(--stroke); border-right: 2px solid var(--stroke); transform: rotate(45deg); align-self: center; }
-.st-beat { display: grid; align-content: start; gap: 4px; width: 128px; padding: 8px; border: 1px solid var(--line); border-radius: var(--card); background: var(--surface); transition: border-color var(--ease); }
+.st-beat { display: grid; grid-template-columns: minmax(0, 1fr); align-content: start; gap: 4px; width: 128px; padding: 8px; border: 1px solid var(--line); border-radius: var(--card); background: var(--surface); transition: border-color var(--ease); }
 .st-beat-label { color: var(--muted); font-size: 11px; line-height: 16px; }
 .st-beat small:not(.st-beat-label) { color: var(--muted); }
 .st-beat .ns-thumb { border-width: 0; }

@@ -107,14 +107,22 @@
         }, 'small'));
       return [
         section('Нові відео', FW.policyEditor('brands', b)),
-        section(box('split', el('h3', {}, 'Офери (Bio)'), row(
+        section(box('split', el('h3', {}, 'Посилання для глядачів'), row(
           btn('Додати', () => offerForm(b), 'plus', 'small'),
-          btn('Зібрати Bio', () => FW.act('brands/' + encodeURIComponent(b.id) + '/biopage/build', {}, 'Bio-сторінку зібрано'), null, 'small'))),
+          btn('Оновити сторінку', () => FW.act('brands/' + encodeURIComponent(b.id) + '/biopage/build', {}, 'Bio-сторінку зібрано'), null, 'small'))),
           offers.length ? lines(offers.map(offerLine)) : FW.none()),
         section('Параметри', FW.values({ Країна: b.market_country, 'Часовий пояс': b.target_timezone, Стиль: b.persona_prompt, Заклик: b.cta_text,
           Посилання: b.offer_url && FW.link(b.offer_url, 'Відкрити') }))
       ];
     }
+  };
+  // The same panel in a drawer: brands are edited without the canvas.
+  FW.brandPanel = id => {
+    const b = (D.brands || []).find(x => x.id === id);
+    if (!b) return;
+    const panel = FW.drawer(b.name), node = { data: b };
+    panel.foot?.append(...FW.inspectors.brand.actions(node));
+    FW.readDrawer(panel, async () => FW.stack(await FW.inspectors.brand.body(node)));
   };
   FW.inspectors.brands = {
     actions: () => [primary('Новий бренд', () => FW.brandForm(), 'plus')],

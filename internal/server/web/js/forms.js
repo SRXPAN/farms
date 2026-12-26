@@ -27,7 +27,11 @@
   FW.fields = (...children) => box('fields', children);
   FW.brandSelect = brandID => FW.select('brand_id', FW.data.brands.map(b => [b.id, b.name]), brandID || FW.brand, { required: true });
   FW.brandName = id => FW.data.brands?.find(b => b.id === id)?.name || 'Бренд';
-  FW.advanced = (...children) => FW.detail('Додатково', children);
+  FW.advanced = (...children) => {
+    const node = FW.detail('Більше налаштувань', children);
+    node.open = FW.expert();
+    return node;
+  };
   FW.readForm = form => Object.fromEntries([...new FormData(form)].map(([key, v]) => [key, String(v).trim()]));
   FW.form = (d, text, save, ...fields) => {
     const form = el('form', { class: 'stack', id: 'editor-' + ++seq }, fields);

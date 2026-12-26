@@ -79,6 +79,9 @@ main { grid-area: main; }
 #pilot.on i::after { transform: translateX(14px); }
 /* Manual queue control belongs to the schema, the advanced mode. */
 body:not([data-mode="canvas"]) :is(#tick, #run-pass) { display: none; }
+/* Without the expert mode the schema is out of sight, unless a link has opened it. */
+body:not([data-expert="true"]) #brand-settings,
+body:not([data-expert="true"], [data-mode="canvas"]) #nav a[data-view="canvas"] { display: none; }
 
 /* The schema needs the width, so there and on small windows the names move under the icons. */
 [data-mode="canvas"] { --side: 104px; }
@@ -104,7 +107,7 @@ body:not([data-mode="canvas"]) :is(#tick, #run-pass) { display: none; }
   [data-mode="canvas"] { --side: 0px; }
   #side { container-type: normal; z-index: 11; padding: 0 4px; border: 0; border-top: 1px solid var(--line); }
   .logo, #tick { display: none; }
-  #nav { grid-template-columns: repeat(5, auto); gap: 0; height: 100%; align-items: center; }
+  #nav { grid-auto-flow: column; grid-auto-columns: 1fr; gap: 0; height: 100%; align-items: center; }
   #nav a { flex-direction: column; justify-content: center; gap: 2px; height: 52px; padding: 0; font-size: 11px; line-height: 14px; }
   #nav a[aria-current] { background: none; }
   #health { position: absolute; top: 6px; right: 16px; }

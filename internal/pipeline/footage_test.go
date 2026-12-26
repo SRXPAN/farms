@@ -2,8 +2,10 @@ package pipeline
 
 import (
 	"context"
+	"fmt"
 	"path/filepath"
 	"strconv"
+	"strings"
 	"testing"
 
 	"farms/internal/db"
@@ -62,7 +64,18 @@ func TestFootageRefill(t *testing.T) {
 
 // One button: footage is searched only when it is missing, then one video is written and rendered.
 func TestMakeTopicVideo(t *testing.T) {
-	f := newMoneyFarm(t, func(_ string, call int) string { return storyReply("Angle "+strconv.Itoa(call), plainCaption, 12) })
+	scenes := 12
+	f := newMoneyFarm(t, func(prompt string, call int) string {
+		if prompt != "" { // a message with pictures is a list of parts and arrives empty
+			return storyReply("Angle "+strconv.Itoa(call), plainCaption, scenes)
+		}
+		scenes = 7 // little footage: a shorter video is ordered
+		var shots []string
+		for n := range 16 {
+			shots = append(shots, fmt.Sprintf(`{"n":%d,"tags":["city","night"],"is_clean":true}`, n+1))
+		}
+		return `{"shots":[` + strings.Join(shots, ",") + `]}`
+	})
 	ctx := context.Background()
 	gen, sum, err := f.makeTopicVideo(ctx, "boot", f.topic.ID)
 	if err != nil || len(gen.Created) != 1 || sum.VariantsRendered != 1 {
@@ -70,6 +83,22 @@ func TestMakeTopicVideo(t *testing.T) {
 	}
 	if topic, err := f.Store.GetTopic(ctx, f.topic.ID); err != nil || topic.ScoutRound != 0 {
 		t.Fatalf("a topic with footage must not search again: %+v %v", topic, err)
+	}
+
+	// The step by step maker: footage is found first, then the script waits for its author.
+	fresh, err := f.Store.CreateTopic(ctx, "brand_en", "Another game", nil, regressNow)
+	if err != nil {
+		t.Fatal(err)
+	}
+	held, err := f.storyWithFootage(ctx, fresh.ID, true)
+	if err != nil || len(held.Created) != 1 {
+		t.Fatalf("draft: %+v %v", held, err)
+	}
+	if v, err := f.Store.GetVariantView(ctx, held.Created[0]); err != nil || !v.StoryboardHold || v.Status != "MUTATED" || v.VideoPath != nil {
+		t.Fatalf("a draft must wait without a render: %+v %v", v, err)
+	}
+	if topic, err := f.Store.GetTopic(ctx, fresh.ID); err != nil || topic.ScoutRound != 1 {
+		t.Fatalf("a topic without footage must search once: %+v %v", topic, err)
 	}
 
 	empty, err := f.Store.CreateTopic(ctx, "brand_en", "Nothing", nil, regressNow)

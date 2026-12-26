@@ -105,6 +105,7 @@
     }
 
     function focusTab(kind) {
+      opts.ctx?.showInputs?.();
       if (TABS.some(t => t[0] === kind) && kind !== active) switchTab(kind);
       drop.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
       drop.focus({ preventScroll: true });
@@ -232,8 +233,8 @@
     const out = node.querySelector('output');
     if (out) {
       const unit = input.getAttribute('aria-label') === 'Позиція знизу' ? '%' : ' px';
-      out.textContent = input.getAttribute('aria-label') === 'Дакінг' ? value + ' дБ'
-        : input.getAttribute('aria-label') === 'Частота SFX' ? value + '%'
+      out.textContent = input.getAttribute('aria-label') === 'Приглушення музики' ? value + ' дБ'
+        : input.getAttribute('aria-label') === 'Звукові ефекти' ? value + '%'
           : value + unit;
     }
   }
@@ -298,11 +299,11 @@
       onInput: v => { s.sub_outline = v; touch(true); } });
     const posSlider = K.slider({ label: 'Позиція знизу', value: Math.max(25, s.sub_pos_pct), min: 25, max: 50, format: v => v + '%',
       onInput: v => { s.sub_pos_pct = v; touch(true); } });
-    const duckSlider = K.slider({ label: 'Дакінг', value: s.duck_db, min: -24, max: -4, format: v => v + ' дБ',
+    const duckSlider = K.slider({ label: 'Приглушення музики', value: s.duck_db, min: -24, max: -4, format: v => v + ' дБ',
       onInput: v => { s.duck_db = v; touch(); } });
-    const sfxSlider = K.slider({ label: 'Частота SFX', value: s.sfx_freq_pct, min: 0, max: 100, format: v => v + '%',
+    const sfxSlider = K.slider({ label: 'Звукові ефекти', value: s.sfx_freq_pct, min: 0, max: 100, format: v => v + '%',
       onInput: v => { s.sfx_freq_pct = v; touch(); } });
-    const yunetToggle = K.toggle('YuNet кроп облич', s.yunet_crop, on => { s.yunet_crop = on; touch(); });
+    const yunetToggle = K.toggle('Тримати обличчя в кадрі', s.yunet_crop, on => { s.yunet_crop = on; touch(); });
     const status = brandId ? null : K.note('Оберіть бренд', 'warn');
 
     function syncUI() {
@@ -349,8 +350,8 @@
     }
 
     return [
-      K.group('Субтитри', box('u3-sub-grid', fontField, colorRow), sizeSlider, outlineSlider, posSlider),
-      K.group('Камера і звук', box('u3-sub-grid', motionField, encoderField), yunetToggle, duckSlider, sfxSlider, status)
+      K.group('Субтитри', box('u3-sub-grid', fontField, colorRow), sizeSlider, posSlider, FW.expert() && outlineSlider),
+      K.more(ctx, 'Більше налаштувань', !FW.expert() && outlineSlider, K.group('Камера і звук', box('u3-sub-grid', motionField, encoderField), yunetToggle, duckSlider, sfxSlider, status))
     ];
   };
 })();

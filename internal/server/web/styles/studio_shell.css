@@ -7,13 +7,19 @@
 .node-studio[data-studio=voice] { --studio-color: var(--violet); }
 .node-studio[data-studio=render] { --studio-color: var(--gold); }
 .node-studio:is([data-studio=qc], [data-studio=channel], [data-studio=phone]) { --studio-color: var(--emerald); }
-.node-studio .drawer-head h2 { display: flex; align-items: center; gap: 12px; min-width: 0; }
+.node-studio .drawer-head h2 .btn { font-size: 14px; }
+.node-studio .drawer-head h2 { overflow: visible; display: flex; align-items: center; gap: 12px; min-width: 0; }
 .node-studio .drawer-head h2 small { font-weight: 400; }
 .node-studio .drawer-head .node-icon { display: grid; place-items: center; width: 32px; height: 32px; border-radius: var(--radius); background: color-mix(in srgb, var(--studio-color) 12%, transparent); color: var(--studio-color); }
 .node-studio .ns-brand { width: auto; max-width: 240px; height: 28px; font-weight: 400; }
 .node-studio .drawer-body { display: flex; flex: 0 1 auto; min-height: 0; padding: 0; overflow: hidden; }
 .node-studio .drawer-body > .skeleton, .node-studio .drawer-body > .empty, .node-studio .drawer-body > .ns-empty { flex: 1; margin: 24px; }
 .ns-grid { flex: 1 1 auto; display: grid; grid-template-rows: minmax(0, auto); grid-template-columns: minmax(240px, .85fr) minmax(320px, 1.1fr) minmax(340px, 1.25fr); min-width: 0; min-height: 0; }
+.node-studio[data-inputs=closed] .ns-input { display: none; }
+.node-studio[data-inputs=closed] .ns-grid { grid-template-columns: minmax(320px, 1fr) minmax(340px, 1.15fr); }
+.ns-more > summary { height: 40px; }
+.ns-more > .detail-body { display: grid; gap: 20px; padding-top: 12px; }
+.ns-inputs[aria-pressed=true] { border-color: var(--accent); background: var(--accent-soft); color: var(--accent-ink); }
 .ns-col { display: flex; flex-direction: column; min-width: 0; min-height: 0; border-right: 1px solid var(--line); }
 .ns-col:last-child { border-right: 0; }
 .ns-input { background: var(--canvas); }
@@ -72,7 +78,7 @@
 .ns-toggle.off { opacity: .55; cursor: not-allowed; }
 .ns-seg { display: inline-flex; max-width: 100%; padding: 2px; border: 1px solid var(--stroke); border-radius: var(--radius); background: var(--soft); }
 .ns-seg label { position: relative; flex: 1; min-width: 0; }
-.ns-seg input, .ns-cards input { position: absolute; opacity: 0; pointer-events: none; }
+.ns-seg input, .ns-cards input { position: absolute; width: 1px; height: 1px; margin: 0; padding: 0; opacity: 0; pointer-events: none; }
 .ns-seg span { display: flex; align-items: center; justify-content: center; gap: 8px; height: 26px; padding: 0 12px; border-radius: 4px; color: var(--body); font-weight: 500; white-space: nowrap; cursor: pointer; }
 .ns-seg input:checked + span { background: var(--surface); color: var(--ink); box-shadow: 0 0 0 1px var(--stroke); }
 .ns-seg input:focus-visible + span, .ns-card:has(input:focus-visible) { outline: 2px solid var(--focus); outline-offset: 2px; }

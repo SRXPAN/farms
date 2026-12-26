@@ -4,9 +4,10 @@
   const { el, box, by, data: D } = FW;
   FW.job = run => {
     const k = run?.kind || '';
+    if (k.includes('Draft')) return 'Текст відео';
     if (/Generate|Make/.test(k)) return 'Створення відео';
     if (k.includes('Scout')) return 'Пошук кадрів';
-    if (k.includes('Кадрівка')) return 'Кадрівка';
+    if (k.includes('Кадрівка')) return 'Монтаж відео';
     if (k.includes('Retry')) return 'Повторна спроба';
     if (k.includes('login')) return 'Вхід у канал';
     if (k.includes('publish')) return 'Публікація';
@@ -22,7 +23,7 @@
     [/^UI Dump збережено.*/, 'Знімок збережено'], [/^Оновлено пристрій (.+) \(\w+\)$/, 'Телефон змінено · $1'], [/^Workbench запущено.*/, 'Ферму запущено'],
     [/^Тест LLM .* OK: .*/, 'Модель відповідає'], [/^Тест LLM .* не пройдено: /, 'Модель не відповідає: ']
   ];
-  const JOB = /^(Run|Dry-Run|Camoufox · \S+|Метрики|Канали|Кадрівка|Retry now|Scout|Generate|Make)(?: .*?)?( запущено$|: | завершився з помилкою: )/;
+  const JOB = /^(Run|Dry-Run|Camoufox · \S+|Метрики|Канали|Кадрівка|Retry now|Scout|Generate|Make|Draft)(?: .*?)?( запущено$|: | завершився з помилкою: )/;
   const plain = message => {
     const job = JOB.exec(message);
     if (job) {
@@ -94,7 +95,7 @@
     const at = FW.activity().find(a => FW.STAGES[a.key]);
     const note = at && [FW.STAGES[at.key], at.pct != null && Math.round(at.pct) + '%'].filter(Boolean).join(' · ');
     chip.replaceChildren(el('i', { class: 'dot pulse blue' }), FW.job(run), note && FW.small(note));
-    chip.onclick = () => FW.openNode(at?.key || 'import');
+    chip.onclick = () => (FW.expert() ? FW.openNode(at?.key || 'import') : FW.go('home'));
   };
 
   const closed = new Set();

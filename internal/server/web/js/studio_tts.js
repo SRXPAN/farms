@@ -145,14 +145,12 @@
     const voiceTitle = d.voice_id
       ? box('split', el('span', {}, 'Голос'), el('button', { type: 'button', class: 'btn small ghost', onclick: () => ctx.set('voice_id', '') }, 'Типовий'))
       : 'Голос';
-    return [
-      K.group('Рушій озвучення', K.choices('Рушій озвучення', cards, d.tts_engine, onEngine, { columns: 2 })),
-      K.group(voiceTitle, voiceCards(ctx, voices)),
-      K.group('Мовлення',
-        K.slider({ label: 'Темп', value: d.voice_rate_pct, min: -20, max: 20, format: K.pct, onInput: v => ctx.set('voice_rate_pct', v), marks: ['−20%', '0', '+20%'] }),
-        lufs,
-        K.toggle('Скорочувати паузи', d.vad_trim, trim, { hint: 'VAD' }), pause, keepPause)
-    ];
+    const engine = K.group('Програма озвучення', K.choices('Програма озвучення', cards, d.tts_engine, onEngine, { columns: 2 }));
+    const rate = K.slider({ label: 'Темп', value: d.voice_rate_pct, min: -20, max: 20, format: K.pct, onInput: v => ctx.set('voice_rate_pct', v), marks: ['Повільно', 'Звичайно', 'Швидко'] });
+    const pauses = [K.toggle('Скорочувати паузи', d.vad_trim, trim), pause, keepPause];
+    if (FW.expert()) return [engine, K.group(voiceTitle, voiceCards(ctx, voices)), K.group('Мовлення', rate, lufs, pauses)];
+    return [K.group(voiceTitle, voiceCards(ctx, voices)), K.group('Швидкість', rate),
+      K.more(ctx, 'Більше налаштувань', engine, K.group('Звук', lufs, pauses))];
   }
 
   // Speaks the sample with the settings on screen and the engine/voice of one card.
@@ -232,7 +230,7 @@
       K.stat('LUFS', lufsText)
     );
     const scenes = sceneList(ctx, sample ? ctx.smScene : null);
-    const diff = measured && trimmed > 0 && ms > 0 && el('span', { class: 'u2-vad-diff', title: 'До → після обрізання пауз VAD' }, M.sec(ms + trimmed) + ' → ' + M.sec(ms));
+    const diff = measured && trimmed > 0 && ms > 0 && el('span', { class: 'u2-vad-diff', title: 'До → після обрізання пауз' }, M.sec(ms + trimmed) + ' → ' + M.sec(ms));
     if (!cur.audio || ms <= 0) return box('sm-voice-out', diff, stats, K.empty('Аудіофайл недоступний',
       FW.btn('Прослухати семпл', () => listen(ctx, ctx.draft.tts_engine, ctx.draft.voice_id), 'play')), scenes);
     const cuts = (cur.vad_cuts || []).filter(([at, cut]) => at >= 0 && at <= ms && cut > 0).sort((a, b) => a[0] - b[0]);
@@ -315,11 +313,11 @@
     };
     ctx.cleanup(() => cancelAnimationFrame(raf));
     if (sample && ctx.smPlay) { ctx.smPlay = false; toggle(); }
-    const note = cuts.length > 0 && K.note('Шкала до обрізання · червоним позначено паузи, які вирізав VAD');
+    const note = cuts.length > 0 && K.note('Червоним позначено вирізані паузи');
     return { node: box('sm-wave-box', graph, M.ruler(original), note), transport: box('sm-transport', clock, button) };
   }
 
-  FW.registerNodeStudio('voice', { title: 'Озвучка', icon: 'mic', input, settings, output, update: (ctx, key) => {
+  FW.registerNodeStudio('voice', { quiet: true, title: 'Озвучка', icon: 'mic', input, settings, output, update: (ctx, key) => {
     if (ctx.smWait || ctx.preview) {
       ctx.smWait = ctx.preview = null;
       ctx.redraw('output');

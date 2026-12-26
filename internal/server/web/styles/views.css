@@ -36,7 +36,7 @@ video-frame { display: block; width: 100%; height: 100%; background: var(--hover
 .slot-card:hover { border-color: var(--stroke); background: var(--soft); transform: translateY(-1px); }
 .slot-card .grow { display: grid; }
 .slot-card b { line-height: 16px; font-variant-numeric: tabular-nums; }
-@media (max-width: 900px) {
+@media (max-width: 1100px) {
   .week-grid { grid-template-columns: 1fr; min-height: 0; }
   .week-day + .week-day { border: 0; border-top: 1px solid var(--line); }
 }

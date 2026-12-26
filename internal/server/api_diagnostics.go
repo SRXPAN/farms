@@ -12,6 +12,7 @@ import (
 
 // Only configurable .env integrations carry edit hints for the Diagnostics UI.
 var configurableIntegrationKeys = map[string][]string{
+	"llm":            {"LLM_API_KEY"},
 	"stocks:pexels":  {"PEXELS_API_KEY"},
 	"stocks:pixabay": {"PIXABAY_API_KEY"},
 	"bgutil:pot":     {"YTDLP_POT_PROVIDER_URL"},
@@ -30,6 +31,7 @@ var configurableIntegrationKeys = map[string][]string{
 
 // Re-check endpoint also covers runtime environment checks without exposing them as editable .env keys.
 var integrationKeys = map[string][]string{
+	"llm":              {"LLM_API_KEY"},
 	"stocks:pexels":    {"PEXELS_API_KEY"},
 	"stocks:pixabay":   {"PIXABAY_API_KEY"},
 	"bgutil:pot":       {"YTDLP_POT_PROVIDER_URL"},

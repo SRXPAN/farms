@@ -88,7 +88,7 @@
     const m = report.measure || {};
     const facts = [report.duration_sec > 0 && FW.duration(report.duration_sec), m.lufs != null && FW.num(m.lufs) + ' LUFS',
       report.checked_at && FW.when(report.checked_at)].filter(Boolean).join(' · ');
-    return FW.section(box('split', el('h3', {}, 'Якість'), btn('Студія', () => FW.openNodeStudio({ type: 'qc', brand: v.brand_id || '' }), 'quality', 'small')),
+    return FW.section(box('split', el('h3', {}, 'Якість'), btn('Докладно', () => FW.openNodeStudio({ type: 'qc', brand: v.brand_id || '' }), 'quality', 'small')),
       box('qc-chips', checks.map(c => el('span', { class: 'qc-chip', 'data-ok': String(Boolean(c.ok)), title: FW.human(c.detail) || null },
         FW.icon(c.ok ? 'check' : 'alert', 12), FW.QC_NAMES?.[c.name] || FW.human(c.name)))), facts && small(facts));
   }
@@ -133,6 +133,7 @@
     const actions = [v.status === 'REVIEW_BUFFER' && ['PASSED', 'FAILED'].includes(v.qc_status) && primary('Схвалити', () => FW.approve(v, FW.refreshStudio)), FW.editButton(v, ''), FW.retryButton('variant', v, FW.refreshStudio)].filter(Boolean);
     const caption = [sc.caption_text, Array.isArray(sc.hashtags) ? sc.hashtags.join(' ') : ''].filter(Boolean).join('\n\n');
     const problem = [v.error_code ? FW.label(v.error_code) : v.error_reason && FW.human(v.error_reason), v.qc_status === 'FAILED' && (FW.qcReasons(v).join(' · ') || 'Брак')].filter(Boolean).join(' · ');
+    const ids = FW.ids(v.id, posts.find(p => p.id === state.pubId)?.id);
     return box('studio-grid', box('studio-player', playerNode), box('stack',
       row(el('h2', {}, FW.videoName(v)), !posts.length && badge(FW.videoState(v))),
       small([v.brand_name, v.duration_sec > 0 && FW.duration(v.duration_sec)].filter(Boolean).join(' · ')),
@@ -141,11 +142,11 @@
       actions.length > 0 && row(actions),
       posts.length > 0 && channels(state, posts),
       quality(v),
-      FW.passportSection?.(v),
+      FW.expert() && FW.passportSection?.(v),
       caption && FW.section(box('split', el('h3', {}, 'Підпис'), FW.ib('Скопіювати підпис', 'copy', () => FW.copy(caption), 'small')), box('studio-copy', caption)),
       v.resolved_offer_url && FW.section('Посилання', row(link(v.resolved_offer_url, new URL(v.resolved_offer_url).hostname), FW.ib('Скопіювати посилання', 'copy', () => FW.copy(v.resolved_offer_url), 'small'))),
       cues && FW.section('Субтитри', cues),
-      FW.ids(v.id, posts.find(p => p.id === state.pubId)?.id)));
+      FW.expert() ? ids : FW.detail('Технічні дані', FW.passportSection?.(v), ids)));
   }
 
   // The same player in the inspector: a still frame until the operator presses play.
@@ -179,7 +180,7 @@
   FW.studio = (variantId, pubId = null) => {
     if (!variantId) return;
     if (active?.panel?.dialog?.open) active.panel.close();
-    const panel = FW.drawer('Студія', 'wide');
+    const panel = FW.drawer('Відео', 'wide');
     const state = { panel, variantId, pubId, blobUrl: '', blobKey: '', video: null, seq: 0 };
     active = state;
     panel.cleanup(() => {
