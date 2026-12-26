@@ -1,0 +1,8 @@
+/* Mascot choice in the montage studio. */
+.mc-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(84px, 1fr)); gap: 6px; }
+.mc-option { display: grid; justify-items: center; gap: 4px; min-width: 0; padding: 6px 4px; border: 1px solid var(--stroke); border-radius: var(--card); background: var(--soft); color: var(--body); font-size: 11px; cursor: pointer; transition: border-color var(--ease), background-color var(--ease); }
+.mc-option:hover { border-color: var(--accent); background: var(--hover); }
+.mc-option[aria-pressed="true"] { border-color: var(--accent); background: var(--accent-soft); color: var(--ink); }
+.mc-option img { width: 64px; height: 76px; object-fit: contain; }
+.mc-option .ellipsis { max-width: 100%; }
+.mc-none { display: grid; place-items: center; width: 64px; height: 76px; color: var(--muted); }

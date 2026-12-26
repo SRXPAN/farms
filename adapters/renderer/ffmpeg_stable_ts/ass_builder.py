@@ -108,6 +108,15 @@ def _extract_words(transcript: dict[str, Any], offset_ms: int, limit_ms: int) ->
     return words
 
 
+def _is_key(token: str, keys: set[str]) -> bool:
+    """Numbers and the words the script marked as important get their own colour."""
+    return any(ch.isdigit() for ch in token) or _bare(token) in keys
+
+
+def _bare(token: str) -> str:
+    return "".join(ch for ch in token.lower() if ch.isalnum())
+
+
 def _caption_chunks(words: list[tuple[int, int, str]], breaks: set[int]):
     """Keep sentence and scene boundaries, avoiding a final one-word flash."""
     start = 0
@@ -132,6 +141,7 @@ def build_ass(
     hook_text: str = "",
     font_family: str = "Montserrat",
     style: dict[str, Any] | None = None,
+    keywords: list[str] | None = None,
 ) -> str:
     limit_ms = max(1000, round(clip_duration_sec * 1000))
     default_style, hook_style = subtitle_styles(font_family, style)
@@ -163,6 +173,12 @@ def build_ass(
         hook_end = min(limit_ms, HOOK_DURATION_MS)
         events.append(f"Dialogue: 1,{_fmt_ass_time(0)},{_fmt_ass_time(hook_end)},Hook,,0,0,0,,{clean_hook}")
 
+    base = _ass_colour((style or {}).get("color"), "&H0000FFFF")
+    accent = _ass_colour((style or {}).get("key_color"), "")
+    keys = {_bare(part) for phrase in keywords or [] for part in str(phrase).split()} - {""}
+    # A short pop at the start of every caption pulls the eye without moving the reading position.
+    pop = "{\\fscx88\\fscy88\\t(0,110,\\fscx100\\fscy100)}" if accent else ""
+
     words = _extract_words(transcript, clip_offset_ms, limit_ms)
     breaks = {
         int(w["start_ms"]) - clip_offset_ms
@@ -178,8 +194,11 @@ def build_ass(
             # gaps and quantize absolute boundaries exactly as _fmt_ass_time.
             until = chunk[i + 1][0] if i + 1 < len(chunk) else we
             cs = max(1, until // 10 - ws // 10)
-            parts.append(f"{{\\kf{cs}}}{tok}")
-        line_text = " ".join(parts)
+            if accent and _is_key(tok, keys):
+                parts.append(f"{{\\1c{accent}&\\kf{cs}}}{tok}{{\\1c{base}&}}")
+            else:
+                parts.append(f"{{\\kf{cs}}}{tok}")
+        line_text = pop + " ".join(parts)
         events.append(f"Dialogue: 0,{_fmt_ass_time(start_ms)},{_fmt_ass_time(end_ms)},Default,,0,0,0,,{line_text}")
 
     return header + "\n" + "\n".join(events) + "\n"

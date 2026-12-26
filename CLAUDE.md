@@ -52,7 +52,7 @@ export UV_OFFLINE=1 PYTHONDONTWRITEBYTECODE=1
 gofmt -l cmd internal migrations                  # порожньо
 go vet ./... && go test ./... -count=1
 go build -o bin/factory.exe ./cmd/factory         # UI-тести запускають саме bin/factory.exe
-FARMS_MEDIA_SMOKE=1 go test ./internal/server ./internal/pipeline -run 'TestSoakOffline|TestM2OfflineRender' -count=1   # весь ланцюг офлайн, ~1 хв
+FARMS_MEDIA_SMOKE=1 go test ./internal/server ./internal/pipeline -run 'TestSoakOffline|TestM2OfflineRender' -count=1   # весь ланцюг офлайн, ~2 хв
 powershell -ExecutionPolicy Bypass -File scripts/test_race.ps1
 tools/ruff/ruff.exe check adapters tests
 for d in adapters/*/*/; do (cd "$d" && .venv/Scripts/python.exe -m pytest -q); done

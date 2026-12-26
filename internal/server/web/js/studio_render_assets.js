@@ -8,8 +8,10 @@
     ['music', 'Музика', '.mp3,.wav,.m4a,.ogg,.flac'],
     ['sfx', 'SFX', '.mp3,.wav,.ogg'],
     ['memes', 'Меми', '.mp4,.mov,.webm'],
-    ['overlays', 'Накладки', '.png,.jpg,.jpeg,.webp']
+    ['overlays', 'Накладки', '.png,.jpg,.jpeg,.webp'],
+    ['mascots', 'Маскоти', '.png,.webp']
   ];
+  const IMAGES = ['overlays', 'mascots'];
   const U3_DEFAULTS = {
     sub_font: 'Montserrat-Bold', sub_size: 64, sub_color: '#2EC4C4', sub_outline: 4, sub_pos_pct: 28,
     camera_motion: 'mix', yunet_crop: true, duck_db: -12, sfx_freq_pct: 40, render_encoder: 'auto',
@@ -33,7 +35,7 @@
 
   function previewNode(kind, item) {
     const url = item.url || ('/media/asset/' + encodeURIComponent(kind) + '/' + encodeURIComponent(item.name));
-    if (kind === 'overlays') {
+    if (IMAGES.includes(kind)) {
       return el('img', { src: url, alt: item.name, width: 32, height: 32, loading: 'lazy', decoding: 'async' });
     }
     if (kind === 'memes') {
@@ -155,6 +157,7 @@
 
     async function removeAsset(kind, item) {
       stopMedia(list);
+      if (!await FW.confirm('Видалити файл?', item.name, 'Видалити', true)) return;
       await FW.send('assets/' + encodeURIComponent(kind) + '/' + encodeURIComponent(item.name),
         undefined, 'Файл видалено', 'DELETE');
       await load(kind, true);
@@ -169,7 +172,7 @@
       });
       const del = FW.ib('Видалити', 'trash', () => removeAsset(kind, item), 'ghost small');
       const preview = previewNode(kind, item);
-      const isOverlay = kind === 'overlays';
+      const isOverlay = IMAGES.includes(kind);
       const head = box('row',
         isOverlay && preview,
         el('span', { class: 'ellipsis', title: item.name }, item.name),
@@ -241,7 +244,7 @@
     const u3 = ctx.u3;
     const isDirty = () => u3.loaded && RENDER_KEYS.some(k => u3.state[k] !== u3.base[k]);
     const touch = (sub = false) => {
-      ctx.markExtraDirty?.(isDirty());
+      FW.studioDirty(ctx, 'u3', isDirty());
       if (sub) ctx.smSubtitleSync?.();
     };
 
@@ -334,7 +337,7 @@
         u3.loaded = true;
         syncUI();
         ctx.smSubtitleSync?.();
-        ctx.markExtraDirty?.(isDirty());
+        FW.studioDirty(ctx, 'u3', isDirty());
       }).catch(err => {
         u3.fetching = false;
         if (alive) FW.toast(FW.errorText(err), 'bad');

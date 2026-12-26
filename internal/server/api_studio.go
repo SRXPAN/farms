@@ -26,6 +26,8 @@ func (s *Server) studioRoutes() {
 	s.mux.HandleFunc("GET /media/studio/{kind}/{id}", s.handleStudioAudio)
 	s.studioU2Routes()
 	s.studioU3Routes()
+	s.deleteRoutes()
+	s.mascotRoutes()
 }
 
 type studioBrandRef struct {

@@ -16,6 +16,8 @@
 
 - Ключові інваріанти схеми: `UNIQUE(origin_platform, external_id)`, `UNIQUE(source_id, start_ms, end_ms)` (цілі мс), `UNIQUE(clip_id, brand_id)`, частковий унікальний `(variant_id, platform) WHERE status != 'SUPERSEDED'`, частковий унікальний `(brand_id, platform) WHERE account_status != 'BANNED'`, `UNIQUE(platform, handle)`; паролі/URL проксі в БД не зберігаються (`secret_ref`).
 
+**Видалення (`delete_items.go`, `api_delete.go`):** `DELETE /api/variants|topics|sources/{id}` бере блокування виробництва й публікації, видаляє рядки однією транзакцією, а файли — після неї. Відео з можливим постом на платформі (`PUBLISHED`, `DRAFT_UPLOADED`, `ACTION_REQUIRED`, commit point, посилання чи метрики) не видаляється, і тема або джерело з ним теж. Пам'ять кутів залишається. `removed_videos` (`0031`) не дає конвеєру знову створити видалене донорське відео.
+
 ### 3.2. Машини станів
 - `sources`: `PENDING -> DOWNLOADING -> TRIAGED -> TRANSCRIBING -> CLIPPED | FAILED | QUARANTINE`
 - `source_clips`: `PENDING -> CUTTING -> READY | FAILED | QUARANTINE`

@@ -226,7 +226,7 @@ func InspectAgain(ctx context.Context, root string, cfg config.Config, store *db
 	}
 	var manifest renderManifest
 	if json.Unmarshal([]byte(v.RenderManifest), &manifest) == nil {
-		limits.ExpectedSec = float64(manifest.ExpectedMs) / 1000
+		limits.ExpectedSec, limits.HostSide = float64(manifest.ExpectedMs)/1000, manifest.MascotSide
 	}
 	video, subs := "", ""
 	if v.VideoPath != nil {

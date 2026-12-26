@@ -40,6 +40,7 @@
         cleanup: ctx.cleanup,
         ctx,
         onChange: (kind, files, mutated) => {
+          if (kind === 'mascots') { if (mutated) ctx.reloadHost?.(); return; }
           const assets = ctx.caps.assets || (ctx.caps.assets = {});
           const prev = assets[kind];
           const next = files.length;
@@ -88,6 +89,7 @@
       K.group('Для наступного монтажу', row('music', 'Музика', a.music), refs.volume,
         row('ducking', 'Тихіше під голосом', null, 'Автоматичне приглушення музики', !musicOn)),
       K.group('Поверх відео', row('memes', 'Меми', a.memes), row('overlays', 'Накладки', a.overlays, 'Зображення без фону')),
+      FW.renderHostControls(ctx),
       ...(FW.renderU3Controls ? FW.renderU3Controls(ctx) : [])
     ];
     sync(ctx);

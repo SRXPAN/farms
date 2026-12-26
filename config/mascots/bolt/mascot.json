@@ -1,0 +1,11 @@
+{
+  "id": "bolt",
+  "name": "Болт",
+  "host": "a friendly robot reporter, precise and a little cheeky",
+  "width": 640,
+  "height": 760,
+  "neck": [
+    320,
+    494
+  ]
+}

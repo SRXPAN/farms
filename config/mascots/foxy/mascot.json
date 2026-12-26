@@ -1,0 +1,11 @@
+{
+  "id": "foxy",
+  "name": "Фоксі",
+  "host": "a sly fox storyteller, warm and playful",
+  "width": 640,
+  "height": 760,
+  "neck": [
+    320,
+    494
+  ]
+}

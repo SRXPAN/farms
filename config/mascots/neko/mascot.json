@@ -1,0 +1,11 @@
+{
+  "id": "neko",
+  "name": "Неко",
+  "host": "a witty cartoon cat with headphones, quick and curious",
+  "width": 640,
+  "height": 760,
+  "neck": [
+    320,
+    494
+  ]
+}

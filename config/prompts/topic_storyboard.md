@@ -23,6 +23,9 @@ Rules:
 - Count the words before answering. A script outside the range is rejected.
 - Never use the same shot number twice in this video.
 - First scene is the hook: a bold claim, question or surprising fact in the first 2 seconds.
+- Every scene adds one concrete detail: a name, place, number, action or visible object. A number or claim must come from the fresh context or common knowledge; if you are not sure, describe what the shot shows instead.
+- No filler: avoid words like "ultimate", "unmatched", "next level", "game changer", "you won't believe".
+- `keywords`: 1-2 words copied exactly from this scene's narration that carry its meaning.
 - Last scene pays off the hook with a clear takeaway.
 - Call to action for the last scene and `caption_text`: {{cta_rule}}
 - Spoken style: short sentences, no emojis, no hashtags, no URLs, no stage directions inside narration.
@@ -39,6 +42,6 @@ Return ONLY valid JSON matching this schema (no markdown fences, no commentary):
   "caption_text": "1-3 sentence platform caption",
   "hashtags": ["#tag1", "#tag2", "#tag3"],
   "scenes": [
-    {"narration": "Spoken sentence for this scene.", "shot": 3, "mood": "tense"}
+    {"narration": "Spoken sentence for this scene.", "shot": 3, "mood": "tense", "keywords": ["word"]}
   ]
 }

@@ -3,9 +3,9 @@
 (() => {
   const { el, box, btn, primary, badge, lines, line, link, section, data: D } = FW;
   const stuck = item => ['FAILED', 'QUARANTINE', 'NEEDS_HUMAN'].includes(item.status);
-  const remove = (title, path, done) => FW.ib('Видалити', 'trash', async () => {
-    if (await FW.confirm(title, '', 'Видалити', true)) await FW.act(path, undefined, done, 'DELETE');
-  });
+  const remove = (title, path, done, note = '', cls = '') => FW.ib('Видалити', 'trash', async () => {
+    if (await FW.confirm(title, note, 'Видалити', true)) await FW.act(path, undefined, done, 'DELETE');
+  }, cls);
   const pause = (path, on) => btn(on ? 'Пауза' : 'Увімкнути', () => FW.act(path, { status: on ? 'PAUSED' : 'ACTIVE' }, on ? 'На паузі' : 'Увімкнено', 'PUT'), on ? 'pause' : 'play');
   const every = minutes => minutes % 60 ? minutes + ' хв' : minutes / 60 + ' год';
 
@@ -15,7 +15,9 @@
       return [primary('Створити відео', () => count.reportValidity() && FW.generate(t, Number(count.value)), 'play'), count,
         btn('Скаутити', () => FW.scout(t), 'search', '', { title: 'Знайти нові кадри', disabled: t.status === 'SCOUTING' }),
         btn('Чернетка', () => FW.generate(t, 1, true), 'script', '', { title: 'Змінити кадри й текст до монтажу' }),
-        FW.ib('Змінити', 'edit', () => FW.topicSettings(t))];
+        FW.ib('Змінити', 'edit', () => FW.topicSettings(t)),
+        remove('Видалити тему?', 'topics/' + encodeURIComponent(t.id), 'Тему видалено',
+          '«' + t.query + '» зникне разом із кадрами, сценаріями й неопублікованими відео. Тему з опублікованими відео видалити не можна.')];
     },
     ids: ({ data: t }) => [t.id, t.brand_id],
     async body(node) {
@@ -140,7 +142,8 @@
         btn('Повторити збої', retryFailed, 'refresh', 'small'),
         btn('Очистити збої', clearFailed, 'trash', 'small danger'));
       const source = s => line(s.origin_platform, box('stack-tight', link(s.url, s.title || FW.label(s.origin_platform, 'Відео')),
-        FW.small([s.duration_sec && FW.duration(s.duration_sec), reason(s)].filter(Boolean).join(' · '))), null, badge(s.status), FW.retryButton('source', s));
+        FW.small([s.duration_sec && FW.duration(s.duration_sec), reason(s)].filter(Boolean).join(' · '))), null, badge(s.status), [FW.retryButton('source', s),
+        remove('Видалити джерело?', 'sources/' + encodeURIComponent(s.id), 'Джерело видалено', 'Разом із ним зникнуть фрагменти й неопубліковані відео з нього.', 'small')]);
       const clip = c => line(null, FW.duration(c.start_ms / 1000) + ' – ' + FW.duration(c.end_ms / 1000), reason(c), badge(c.status), FW.retryButton('clip', c));
       const list = clips.length > 0 && FW.detail('Фрагменти · ' + clips.length, lines(clips.slice(0, 60).map(clip)));
       if (list) list.open = clips.some(stuck);

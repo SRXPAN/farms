@@ -15,6 +15,7 @@ import (
 
 	"farms/internal/audioassets"
 	"farms/internal/db"
+	"farms/internal/mascots"
 	"farms/internal/pipeline"
 )
 
@@ -36,6 +37,7 @@ var assetExts = map[string][]string{
 	"sfx":      {".mp3", ".wav", ".ogg"},
 	"memes":    {".mp4", ".mov", ".webm"},
 	"overlays": {".png", ".jpg", ".jpeg", ".webp"},
+	"mascots":  {".png", ".webp"},
 }
 
 var assetMIME = map[string]string{
@@ -144,6 +146,18 @@ func (s *Server) handleAssetUpload(w http.ResponseWriter, r *http.Request) {
 	if !slices.Contains(exts, strings.ToLower(filepath.Ext(name))) {
 		writeErr(w, http.StatusBadRequest, errors.New("непідтримуване розширення файлу"))
 		return
+	}
+	if kind == "mascots" {
+		head := make([]byte, 4096)
+		n, _ := io.ReadFull(f, head)
+		if !mascots.HasAlpha(head[:n]) {
+			writeErr(w, http.StatusBadRequest, errors.New("маскоту потрібне прозоре тло: збережіть зображення як PNG або WebP з прозорістю"))
+			return
+		}
+		if _, err := f.Seek(0, io.SeekStart); err != nil {
+			writeErr(w, http.StatusInternalServerError, err)
+			return
+		}
 	}
 	dir := filepath.Join(s.opts.Root, "data", "assets", kind)
 	if err := os.MkdirAll(dir, 0o755); err != nil {

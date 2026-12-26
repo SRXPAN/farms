@@ -41,6 +41,7 @@ type Limits struct {
 	Name           string
 	MinSec, MaxSec float64
 	ExpectedSec    float64
+	HostSide       string // where the animated mascot stands: "left", "right" or none
 	Thresholds     Thresholds
 }
 
@@ -111,7 +112,7 @@ func Inspect(ctx context.Context, run validator.RunFunc, video, subs string, l L
 	}
 	t := l.Thresholds
 	r := Report{CheckedAt: db.FormatTime(now), Thresholds: t, Reasons: []string{}, Limits: fmt.Sprintf("%s · %g–%g с", l.Name, l.MinSec, l.MaxSec)}
-	m, err := validator.ProbeWithFreeze(ctx, run, video, t.Freeze)
+	m, err := validator.ProbeWithFreeze(ctx, run, video, t.Freeze, l.HostSide)
 	if err != nil {
 		return r, err
 	}

@@ -40,6 +40,9 @@ type renderManifest struct {
 	MusicPct   *int                `json:"music_volume_pct,omitempty"`
 	Ducking    *bool               `json:"ducking,omitempty"`
 	OverlaysMS map[string][2]int64 `json:"overlays_ms,omitempty"`
+	Mascot     string              `json:"mascot,omitempty"`
+	MascotSide string              `json:"mascot_side,omitempty"`
+	PunchIns   int                 `json:"punch_ins,omitempty"`
 	RenderedMS int64               `json:"rendered_ms,omitempty"`
 }
 

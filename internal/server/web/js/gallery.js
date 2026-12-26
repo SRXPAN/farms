@@ -5,11 +5,17 @@
   const { el, box, icon, btn } = FW;
   const STUCK = new Set(['FAILED', 'QUARANTINE', 'NEEDS_HUMAN']);
   const LIVE_OR_QUEUED = new Set(['PUBLISHED', 'DRAFT_UPLOADED', 'SCHEDULED', 'EXPORTED', 'PUBLISHING']);
-  const ACTIVE_PUB = p => !['CANCELLED', 'SUPERSEDED'].includes(p.status);
   const approvable = v => v?.status === 'REVIEW_BUFFER' && v.qc_status !== 'FAILED';
   const retryable = v => STUCK.has(v?.status);
-  const selectable = v => approvable(v) || retryable(v);
-  const rejectable = (v, posts) => ['REVIEW_BUFFER', 'READY'].includes(v?.status) && !posts.some(ACTIVE_PUB);
+  // A post that reached a platform keeps its views, income and duplicate protection. The server checks it again.
+  const SENT = new Set(['PUBLISHED', 'DRAFT_UPLOADED', 'PUBLISHING', 'ACTION_REQUIRED']);
+  const BUSY = new Set(['MUTATING', 'RENDERING', 'VALIDATING']);
+  const postsOf = new Map();
+  const deletable = v => Boolean(v) && !BUSY.has(v.status) && !(postsOf.get(v.id) || []).some(p => SENT.has(p.status));
+  const selectable = v => approvable(v) || retryable(v) || deletable(v);
+  const packed = v => (postsOf.get(v.id) || []).some(p => p.status === 'EXPORTED');
+  const removal = list => 'Файли й незавершені публікації зникнуть назавжди.'
+    + (list.some(packed) ? ' Пакет для ручної публікації теж буде видалено: якщо ви вже виклали відео самі, спершу підтвердьте публікацію.' : '');
 
   // ---------- skimming & preview modal ----------
   const blobs = new Map();
@@ -116,21 +122,23 @@
 
   function cardActions(v, posts) {
     const readyToPublish = v.status === 'READY' && !posts.some(p => LIVE_OR_QUEUED.has(p.status));
-    const canDelete = rejectable(v, posts);
     const openStudio = () => FW.studio(v.id, posts[0]?.id || v.publication_id);
     const del = async () => {
-      if (!await FW.confirm('Відхилити відео?', FW.videoName(v) + ' буде перенесено у відхилені.', 'Видалити', true)) return;
-      await FW.send('variants/' + encodeURIComponent(v.id) + '/reject', {}, 'Відео відхилено');
+      if (!await FW.confirm('Видалити відео?', '«' + FW.videoName(v) + '». ' + removal([v]), 'Видалити', true)) return;
+      stop();
+      const res = await FW.send('variants/' + encodeURIComponent(v.id), undefined, null, 'DELETE');
+      FW.toast(res?.note || 'Відео видалено', res?.note ? 'warn' : 'ok');
       await FW.refresh();
     };
     return box('video-actions',
       btn('Прев’ю', () => FW.previewVideoModal(v), 'play', 'small', { disabled: !v.has_video, title: v.has_video ? 'Переглянути відео' : 'Відео ще не змонтовано' }),
       btn('У студію', openStudio, 'sliders', 'small', { title: 'Відкрити студію' }),
       readyToPublish && btn('У публікацію', FW.exportAll, 'send', 'small', { title: 'Запланувати готові відео' }),
-      canDelete && FW.ib('Видалити', 'trash', del, 'small danger'));
+      deletable(v) && FW.ib('Видалити', 'trash', del, 'small danger'));
   }
 
   FW.videoTile = (card, v, posts = []) => {
+    postsOf.set(v.id, posts);
     const thumb = card.querySelector('.thumb');
     const tile = box('video-tile', card, quick(v, posts), cardActions(v, posts),
       selectable(v) && el('span', { class: 'tile-check', 'aria-hidden': 'true' }, icon('check', 14)));
@@ -160,31 +168,38 @@
     pick.tools?.setAttribute('aria-pressed', String(pick.on));
     if (!pick.bar) return;
     const chosen = [...pick.ids].map(byId).filter(Boolean);
-    const approve = chosen.filter(approvable).length, retry = chosen.filter(retryable).length;
+    const approve = chosen.filter(approvable).length, retry = chosen.filter(retryable).length,
+      gone = chosen.filter(deletable).length;
     pick.bar.hidden = !pick.on;
     pick.bar.replaceChildren(...[el('strong', {}, chosen.length ? 'Вибрано ' + chosen.length : 'Позначте відео'),
       btn('Усі', () => { pick.items.filter(selectable).forEach(v => pick.ids.add(v.id)); sync(); }, null, 'small'),
       approve > 0 && btn('Схвалити ' + approve, () => batch('approve'), 'check', 'small primary', { 'aria-keyshortcuts': 'A' }),
       retry > 0 && btn('Повторити ' + retry, () => batch('retry'), 'refresh', 'small'),
+      gone > 0 && btn('Видалити ' + gone, () => batch('remove'), 'trash', 'small danger'),
       FW.ib('Скасувати вибір', 'close', () => FW.gallery.toggle(false), 'small')].filter(Boolean));
   }
   async function batch(kind) {
-    const fits = kind === 'approve' ? approvable : retryable;
+    const { fits, verb, text, done: said } = {
+      approve: { fits: approvable, verb: 'Схвалити', text: () => 'Відео стануть готовими до розкладу.', done: 'Схвалено: ' },
+      retry: { fits: retryable, verb: 'Повторити', text: () => 'Відео повернуться на останній спокійний етап.', done: 'Повернуто в чергу: ' },
+      remove: { fits: deletable, verb: 'Видалити', text: removal, done: 'Видалено: ' }
+    }[kind];
     const ids = [...pick.ids].filter(id => fits(byId(id)));
     if (!ids.length) return;
-    const title = (kind === 'approve' ? 'Схвалити ' : 'Повторити ') + FW.count(ids.length, 'відео', 'відео', 'відео') + '?';
-    const text = kind === 'approve' ? 'Відео стануть готовими до розкладу.' : 'Відео повернуться на останній спокійний етап.';
-    if (!await FW.confirm(title, text, kind === 'approve' ? 'Схвалити' : 'Повторити')) return;
+    const title = verb + ' ' + FW.count(ids.length, 'відео', 'відео', 'відео') + '?';
+    if (!await FW.confirm(title, text(ids.map(byId)), verb, kind === 'remove')) return;
+    stop();
     let done = 0, failed = 0;
     for (const id of ids) {
       try {
         if (kind === 'approve') await FW.send('variants/' + encodeURIComponent(id) + '/approve', { force: false });
+        else if (kind === 'remove') await FW.send('variants/' + encodeURIComponent(id), undefined, null, 'DELETE');
         else await FW.send('retry', { entity: 'variant', id, force: false });
         pick.ids.delete(id);
         done++;
       } catch { failed++; }
     }
-    FW.toast((kind === 'approve' ? 'Схвалено: ' : 'Повернуто в чергу: ') + done + (failed ? ', збоїв: ' + failed : ''), failed ? 'bad' : 'ok');
+    FW.toast(said + done + (failed ? ', збоїв: ' + failed : ''), failed ? 'bad' : 'ok');
     await FW.refresh();
   }
 
@@ -215,7 +230,7 @@
       return pick.bar;
     },
     switch(count) {
-      pick.tools = count > 0 ? el('button', { type: 'button', class: 'btn', 'aria-pressed': String(pick.on), title: 'Схвалити або повторити кілька відео',
+      pick.tools = count > 0 ? el('button', { type: 'button', class: 'btn', 'aria-pressed': String(pick.on), title: 'Схвалити, повторити або видалити кілька відео',
         onclick: () => FW.gallery.toggle() }, icon('check', 16), 'Вибрати') : null;
       if (!count) pick.on = false;
       return pick.tools;

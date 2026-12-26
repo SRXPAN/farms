@@ -318,7 +318,7 @@ func (s *Server) safeProjectPath(p string) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	for _, allowed := range []string{"temp", "outbox", "data"} {
+	for _, allowed := range []string{"temp", "outbox", "data", filepath.Join("config", "mascots")} {
 		base := filepath.Join(root, allowed)
 		rel, rErr := filepath.Rel(base, resolved)
 		if rErr == nil && rel != ".." && !strings.HasPrefix(rel, ".."+string(filepath.Separator)) && !filepath.IsAbs(rel) {

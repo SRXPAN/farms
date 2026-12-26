@@ -17,7 +17,9 @@ from typing import Any
 from uuid import uuid4
 
 from ass_builder import HOOK_DURATION_MS, build_ass
+from mascot import render_track
 from overlays import apply_cover_sticker, prepare_overlay
+from polish import punch_ins, punch_zoom, whoosh
 from smart_crop import PATH_POINTS, PATH_POINTS_SHORT, detect_framing
 
 LOUDNORM = "loudnorm=I=-14:TP=-1.0:LRA=11"
@@ -64,7 +66,7 @@ def focus_expr(focus: Any, frames: int) -> str:
 
 
 def scene_filter(i: int, frames: int, focus_x: Any = 0.5, motion: str = "mix",
-                 mode: str = "crop") -> str:
+                 mode: str = "crop", punches: list[int] | None = None) -> str:
     """One frame in, one out. Smoothstep crop or blurred 9:16 fill when two faces are wide."""
     if mode == "blur_fill":
         return (f"[{i}:v]fps=30,trim=end_frame={frames},setpts=PTS-STARTPTS,"
@@ -83,6 +85,7 @@ def scene_filter(i: int, frames: int, focus_x: Any = 0.5, motion: str = "mix",
         ("1.10", f"(1-{ease})", "0.45"),
     ]
     zoom, x, y = modes[motion_index(i, motion)]
+    zoom += punch_zoom(punches or [])
     return (f"[{i}:v]fps=30,trim=end_frame={frames},setpts=PTS-STARTPTS,"
             f"crop=w='min(iw,ih*9/16)':h='min(ih,iw*16/9)':x='max(0,min(iw-ow,iw*({fx})-ow/2))',"
             "scale=2160:3840,setsar=1,format=yuv420p,"
@@ -157,7 +160,8 @@ def build_command(scenes: list[dict[str, Any]], audio: str, music: str | None, r
                   overlay: str | Path | None = None, music_volume: float = 0.22,
                   ducking: bool = True, placed: dict[str, list[int]] | None = None,
                   motion: str = "mix", duck_db: Any = None, sfx_pct: Any = None,
-                  lufs: Any = None, framings: list[dict[str, Any]] | None = None) -> list[str]:
+                  lufs: Any = None, framings: list[dict[str, Any]] | None = None,
+                  punches: list[list[int]] | None = None, mascot: dict[str, Any] | None = None) -> list[str]:
     n = len(scenes)
     cmd = ["ffmpeg", "-y", "-hide_banner", "-loglevel", "error"]
     durs = [max(0.4, int(s["duration_ms"]) / 1000.0) for s in scenes]
@@ -165,14 +169,15 @@ def build_command(scenes: list[dict[str, Any]], audio: str, music: str | None, r
         cmd += ["-stream_loop", "-1", "-t", f"{d + 0.25:.3f}", "-i", str(s["shot_path"])]
     cmd += ["-i", audio]
     fxs = focus_xs if focus_xs and len(focus_xs) == n else [0.5] * n
+    punches = punches or [[]] * n
     if framings and len(framings) == n:
         graph = [
             scene_filter(i, int(scenes[i].get("frames", round(d * 30))),
-                         framings[i].get("path", 0.5), motion, str(framings[i].get("mode") or "crop"))
+                         framings[i].get("path", 0.5), motion, str(framings[i].get("mode") or "crop"), punches[i])
             for i, d in enumerate(durs)
         ]
     else:
-        graph = [scene_filter(i, int(scenes[i].get("frames", round(d * 30))), fxs[i], motion)
+        graph = [scene_filter(i, int(scenes[i].get("frames", round(d * 30))), fxs[i], motion, punches=punches[i])
                  for i, d in enumerate(durs)]
     graph.append("".join(f"[v{i}]" for i in range(n)) + f"concat=n={n}:v=1:a=0[vcat]")
     cuts = [sum(int(s["duration_ms"]) for s in scenes[:j]) / 1000 for j in range(1, n)]
@@ -211,8 +216,15 @@ def build_command(scenes: list[dict[str, Any]], audio: str, music: str | None, r
             f"[{next_idx}:v]format=rgba,scale=280:280:force_original_aspect_ratio=decrease:force_divisible_by=2,"
             f"setpts=PTS-STARTPTS+{ov_start:.2f}/TB[ov]"
         )
-        graph.append(f"{video_in}[ov]overlay=x=W-w-120:y=H-h-560:eof_action=pass:shortest=0[vov]")
+        at = "120" if mascot and mascot["side"] == "right" else "W-w-120"
+        graph.append(f"{video_in}[ov]overlay=x={at}:y=H-h-560:eof_action=pass:shortest=0[vov]")
         video_in = "[vov]"
+        next_idx += 1
+    if mascot:  # after the blend, so transitions never smear the character
+        cmd += ["-i", mascot["path"]]
+        graph.append(f"{video_in}{blend}null[vb]")
+        graph.append(f"[vb][{next_idx}:v]overlay=x={mascot['x']}:y={mascot['y']}:eof_action=pass:shortest=0[vmas]")
+        video_in, blend = "[vmas]", ""
     graph.append(f"{video_in}{blend}ass=filename='{rel_ass}':fontsdir='data/assets/fonts'[vout]")
     enc_args = ["-c:v", enc, "-preset", "veryfast", "-crf", "21"] if enc == "libx264" else ["-c:v", enc, "-b:v", "5M"]
     cmd += ["-filter_complex", ";".join(graph), "-map", "[vout]", "-map", "[aout]", *enc_args,
@@ -273,20 +285,22 @@ def render(req: Any, workdir: Path, project_root: Path, encoders: list[str], h: 
     total = sum(int(s["duration_ms"]) for s in scenes) / 1000.0
     style = p.get("sub_style") if isinstance(p.get("sub_style"), dict) else None
     ass = build_ass(words_transcript(words), 0, total, hook_text=str(p.get("hook_text") or ""),
-                    font_family=str(p.get("font_family") or "Montserrat"), style=style)
+                    font_family=str(p.get("font_family") or "Montserrat"), style=style,
+                    keywords=[str(k) for k in p.get("keywords") or []])
     subs_part = workdir / "subs.part.ass"
     subs_part.write_text(ass, encoding="utf-8")
     subs = h.atomic_finalize(subs_part, workdir / "subs.ass")
     rel_ass, staged_ass = relative_subs(subs, ass, project_root, req.job_id)
     try:
-        return _montage(req, workdir, project_root, encoders, h, scenes, audio, total, subs, rel_ass)
+        return _montage(req, workdir, project_root, encoders, h, scenes, audio, total, words, subs, rel_ass)
     finally:
         if staged_ass:
             staged_ass.unlink(missing_ok=True)
 
 
 def _montage(req: Any, workdir: Path, project_root: Path, encoders: list[str], h: SimpleNamespace,
-             scenes: list[dict[str, Any]], audio: str, total: float, subs: Path, rel_ass: str) -> Any:
+             scenes: list[dict[str, Any]], audio: str, total: float, words: list[dict[str, Any]],
+             subs: Path, rel_ass: str) -> Any:
     p = req.payload
     h.emit_step(req, "RUNNING", 30, f"монтаж {len(scenes)} сцен під голос + караоке-субтитри")
     part = workdir / "video.part.mp4"
@@ -309,6 +323,16 @@ def _montage(req: Any, workdir: Path, project_root: Path, encoders: list[str], h
             return h.AdapterResult(ok=False, error_code="INVALID_MEDIA", error_reason="змінився дозволений медіафайл")
         overlay_png = prepare_overlay(Path(overlay_raw) if overlay_raw else None, project_root)
         placed: dict[str, list[int]] = {}
+        if not sfx and p.get("auto_sfx"):
+            sfx = whoosh(Path(stage) / "whoosh.wav")
+        punches = punch_ins(scenes, words, p.get("pace_sec"))
+        mascot, mascot_problem = None, ""
+        if isinstance(p.get("mascot"), dict):
+            h.emit_step(req, "RUNNING", 45, "маскот озвучує сценарій")
+            try:
+                mascot = render_track(p["mascot"], audio, words, total, req.job_id, project_root, Path(stage) / "mascot.mkv")
+            except (OSError, ValueError, KeyError, RuntimeError) as exc:
+                mascot_problem = str(exc)[:200]  # the video is still good without the character
         for enc in encoders:
             cmd = build_command(scenes, audio, music, rel_ass, enc, part, sfx, meme, focus_xs,
                                 has_hook=bool(str(p.get("hook_text") or "").strip()),
@@ -316,7 +340,7 @@ def _montage(req: Any, workdir: Path, project_root: Path, encoders: list[str], h
                                 ducking=bool(p.get("ducking", True)), placed=placed,
                                 motion=str(p.get("camera_motion") or "mix"), duck_db=p.get("duck_db"),
                                 sfx_pct=p.get("sfx_freq_pct"), lufs=p.get("voice_lufs"),
-                                framings=framings)
+                                framings=framings, punches=punches, mascot=mascot)
             proc = subprocess.run(cmd, cwd=str(project_root), capture_output=True, text=True,
                                   encoding="utf-8", errors="replace", check=False)
             if proc.returncode == 0 and part.exists() and part.stat().st_size > 0:
@@ -339,4 +363,6 @@ def _montage(req: Any, workdir: Path, project_root: Path, encoders: list[str], h
     h.emit_step(req, "DONE", 100, f"multi_scene готово ({used}, {len(scenes)} сцен)", artifact_path=str(video))
     return h.AdapterResult(ok=True, data={"video_path": str(video), "cover_path": cover, "subs_path": str(subs),
                                           "encoder_used": used, "overlays_ms": placed,
+                                          "punch_ins": sum(map(len, punches)),
+                                          "mascot": mascot is not None, "mascot_problem": mascot_problem,
                                           "duration_sec": round(dur, 3) if not err and dur > 0 else round(total, 3)})

@@ -110,6 +110,8 @@ func (e *Engine) renderTopicVariant(ctx context.Context, bootID string, v db.Var
 			extras["overlays_sha256"] = overlay.SHA256
 		}
 	}
+	host, who, hosted := e.hostOf(ctx, v.BrandID)
+	hostExtras(extras, host, who, hosted, sb, voice.spans)
 	renderDir := filepath.Join(e.Root, "adapters", "renderer", "ffmpeg_stable_ts")
 	renderManifest, err := runner.LoadManifest(filepath.Join(renderDir, "adapter.json"))
 	if err != nil {
@@ -135,6 +137,13 @@ func (e *Engine) renderTopicVariant(ctx context.Context, bootID string, v db.Var
 		raw, _ := json.Marshal(placed)
 		_ = json.Unmarshal(raw, &edit.OverlaysMS)
 	}
+	if out.Result.Data["mascot"] == true {
+		edit.Mascot, edit.MascotSide = who.ID, host.Side
+	}
+	if problem := strVal(out.Result.Data, "mascot_problem"); problem != "" {
+		e.warn(sum, "відео змонтовано без маскота", "variant_id", v.ID, "reason", problem)
+	}
+	edit.PunchIns = int(floatVal(out.Result.Data, "punch_ins"))
 	if sErr := e.Store.SaveRenderManifest(ctx, v.ID, strVal(out.Result.Data, "video_path"),
 		strVal(out.Result.Data, "cover_path"), rendered, edit.encode(), e.now(), used...); sErr != nil {
 		fail(models.CoreErrTransient, "не збережено монтаж і використання шотів")

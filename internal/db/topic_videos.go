@@ -51,7 +51,7 @@ ON CONFLICT DO NOTHING`, srcID, "topic://"+t.ID, TopicOrigin, t.ID, "Тема: "
 			return err
 		}
 		var seq int64
-		if err := conn.QueryRowContext(ctx, "SELECT COUNT(*) + 1 FROM source_clips WHERE source_id = ?", srcID).Scan(&seq); err != nil {
+		if err := conn.QueryRowContext(ctx, "SELECT coalesce(max(start_ms)/1000, 0) + 1 FROM source_clips WHERE source_id = ?", srcID).Scan(&seq); err != nil {
 			return err
 		}
 		// Clip window is a per-topic sequence slot (topic videos have no donor timeline).

@@ -67,12 +67,13 @@ var (
 // Probe measures a finished video. An error means the tools could not run at all (missing binary,
 // cancelled context), so nothing is known about the file and the check may be repeated.
 func Probe(ctx context.Context, run RunFunc, path string) (Media, error) {
-	return ProbeWithFreeze(ctx, run, path, 1)
+	return ProbeWithFreeze(ctx, run, path, 1, "")
 }
 
 // ProbeWithFreeze measures black intervals down to one frame and lets FFmpeg
-// handle even a freeze that continues through the last frame.
-func ProbeWithFreeze(ctx context.Context, run RunFunc, path string, freezeSec float64) (Media, error) {
+// handle even a freeze that continues through the last frame. A mascot moves over frozen footage and
+// would hide it, so with hostSide the freeze is looked for on the opposite side, above the captions.
+func ProbeWithFreeze(ctx context.Context, run RunFunc, path string, freezeSec float64, hostSide string) (Media, error) {
 	var m Media
 	info, err := os.Stat(strings.TrimSpace(path))
 	if err != nil || !info.Mode().IsRegular() {
@@ -94,7 +95,8 @@ func ProbeWithFreeze(ctx context.Context, run RunFunc, path string, freezeSec fl
 		return m, nil
 	}
 	// Decode both streams completely: a truncated or corrupt file fails here, not in the app.
-	args := []string{"-hide_banner", "-nostats", "-xerror", "-i", path, "-map", "0:v:0", "-vf", "blackdetect=d=0.01,freezedetect=n=-50dB:d=" + strconv.FormatFloat(freezeSec, 'f', -1, 64)}
+	area := map[string]string{"left": "crop=iw*0.45:ih*0.7:iw*0.55:0,", "right": "crop=iw*0.33:ih*0.7:0:0,"}[hostSide]
+	args := []string{"-hide_banner", "-nostats", "-xerror", "-i", path, "-map", "0:v:0", "-vf", "blackdetect=d=0.01," + area + "freezedetect=n=-50dB:d=" + strconv.FormatFloat(freezeSec, 'f', -1, 64)}
 	if m.HasAudio {
 		args = append(args, "-map", "0:a:0", "-af", "volumedetect,ebur128=framelog=verbose")
 	}

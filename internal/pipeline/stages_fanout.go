@@ -139,6 +139,13 @@ func (e *Engine) fanoutSourceClips(
 	for i, v := range existingVars {
 		pairs[i] = recipes.VariantPair{ClipID: v.ClipID, BrandID: v.BrandID}
 	}
+	removed, err := e.Store.RemovedVideos(ctx, src.ID)
+	if err != nil {
+		return err
+	}
+	for _, r := range removed { // a deleted video counts as made
+		pairs = append(pairs, recipes.VariantPair{ClipID: r[0], BrandID: r[1]})
+	}
 
 	plan := recipes.PlanFanout(recipe, toSlots(clips), pairs, activeBrandIDs)
 	if plan.AdditionalClipsNeeded > 0 {

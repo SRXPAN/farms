@@ -96,6 +96,8 @@ func TestStaticAssetsHaveExplicitTypes(t *testing.T) {
 		"/js/studio_script.js":         "text/javascript",
 		"/js/studio_tts.js":            "text/javascript",
 		"/js/studio_render_assets.js":  "text/javascript",
+		"/js/studio_mascot.js":         "text/javascript",
+		"/styles/mascot.css":           "text/css",
 		"/js/studio_render_preview.js": "text/javascript",
 		"/js/studio_render.js":         "text/javascript",
 		"/js/studio_qc.js":             "text/javascript",

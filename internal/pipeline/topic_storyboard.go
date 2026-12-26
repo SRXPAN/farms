@@ -20,6 +20,8 @@ type storyScene struct {
 	Narration string `json:"narration"`
 	Shot      int    `json:"shot"`
 	Mood      string `json:"mood"`
+	// Keywords are the words of the narration worth a colour accent in the captions.
+	Keywords []string `json:"keywords,omitempty"`
 }
 
 // topicStoryboard is the LLM output; the core adds ShotIDs (per scene) before storing it as the
@@ -164,15 +166,17 @@ func (e *Engine) generateStories(ctx context.Context, topicID string, count int,
 		if fact, fErr := e.Store.GetArticleFactByTopic(ctx, t.ID); fErr == nil && fact != nil {
 			fc = strings.TrimSpace(fc + "\n\n" + FormatFactsForPrompt(fact, t.Query))
 		}
+		_, who, hosted := e.hostOf(ctx, t.BrandID)
 		vars := map[string]string{
-			"brand_name": brand.Name, "niche": brand.Niche, "persona_prompt": orDash(brand.PersonaPrompt),
-			"style": styleInstructions(studio, pinned), "angle_rule": memoryInstruction(studio.AngleStrictness),
+			"brand_name": brand.Name, "niche": brand.Niche, "persona_prompt": hostPersona(brand.PersonaPrompt, who, hosted),
+			"style": styleInstructions(studio, pinned) + formatInstruction(studio.TonePreset, len(angles)), "angle_rule": memoryInstruction(studio.AngleStrictness),
 			"topic": t.Query, "language": t.Language, "fresh_context": fc,
 			"used_angles": storyMemory(angles, feedback), "client_brief": briefVars["client_brief"],
 			"shots": shotMenu(pool), "min_words": fmt.Sprint(preset.MinWords),
 			"max_words": fmt.Sprint(preset.MaxWords), "target_sec": fmt.Sprint(preset.TargetSec), "min_scenes": fmt.Sprint(preset.MinScenes),
 			"max_scenes": fmt.Sprint(min(preset.MaxScenes, len(pool))), "cta_rule": plan.rule(),
 		}
+		doctor := newScriptDoctor(e.Root, t.Language)
 		var model, job string
 		sb, _, gErr := llm.CompleteJSON(llm.WithRoute(ctx, studio.ScriptEngine), e.LLM, llm.GenerateRequest{Brands: []string{t.BrandID}, SourceID: db.TopicSourceID(t.ID), ModelUsed: &model, Job: &job, Prompt: prompt, Vars: vars},
 			func(s topicStoryboard) (topicStoryboard, error) {
@@ -182,6 +186,9 @@ func (e *Engine) generateStories(ctx context.Context, topicID string, count int,
 				s.CaptionText = plan.caption(s.CaptionText)
 				s, err := e.validateStoryInMode(s, len(pool), t.Language, preset, angles, studio.AngleStrictness)
 				if err != nil {
+					return s, err
+				}
+				if err := doctor.check(s); err != nil {
 					return s, err
 				}
 				return s, meaning.check(ctx, studio.AngleStrictness, s.AngleTitle, s.HookSummary)

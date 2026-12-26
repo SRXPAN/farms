@@ -64,7 +64,7 @@ func (e *Engine) checkQuality(ctx context.Context, v db.Variant, bootID string, 
 	}
 	var manifest renderManifest
 	if json.Unmarshal([]byte(v.RenderManifest), &manifest) == nil {
-		limits.ExpectedSec = float64(manifest.ExpectedMs) / 1000
+		limits.ExpectedSec, limits.HostSide = float64(manifest.ExpectedMs)/1000, manifest.MascotSide
 	}
 	rep, err := qc.Inspect(ctx, e.runCmd, video, subs, limits, e.now())
 	if ctx.Err() != nil {
