@@ -311,5 +311,34 @@
     return host;
   }
 
-  FW.scriptEditor = { inputQueue, makeEditor, board, storyPath, fetchEdit, nearestHint };
+  function factsHint(ctx, story) {
+    const topicId = story?.topic_id || ctx.data?.topic_id || '';
+    if (!topicId) return null;
+    const host = el('div', { class: 'st-grow' });
+    if (ctx._factsKey === topicId) {
+      const f = ctx._factsData;
+      if (!f) return null;
+      return box('u2-strip',
+        el('span', { class: 'ns-note' }, 'Факти статті:'),
+        el('strong', { class: 'ellipsis', title: f.title || f.domain }, f.domain || 'Джерело'),
+        el('span', { class: 'ns-note' }, f.headline_only ? 'Тільки заголовок' : 'Повний текст'),
+        f.extracted_text && el('p', { class: 'st-clamp', title: f.extracted_text }, f.extracted_text));
+    }
+    ctx._factsKey = topicId;
+    ctx._factsData = null;
+    FW.get('studio/script/facts?topic_id=' + encodeURIComponent(topicId)).then(res => {
+      if (ctx._factsKey !== topicId || !ctx.panel.dialog.open) return;
+      const f = res?.fact || null;
+      ctx._factsData = f;
+      if (!f) return;
+      host.replaceChildren(box('u2-strip',
+        el('span', { class: 'ns-note' }, 'Факти статті:'),
+        el('strong', { class: 'ellipsis', title: f.title || f.domain }, f.domain || 'Джерело'),
+        el('span', { class: 'ns-note' }, f.headline_only ? 'Тільки заголовок' : 'Повний текст'),
+        f.extracted_text && el('p', { class: 'st-clamp', title: f.extracted_text }, f.extracted_text)));
+    }).catch(() => {});
+    return host;
+  }
+
+  FW.scriptEditor = { inputQueue, makeEditor, board, storyPath, fetchEdit, nearestHint, factsHint };
 })();

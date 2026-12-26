@@ -73,3 +73,11 @@ body { padding: 24px; }
 .log:empty { display: none; }
 
 .btn.confirm { color: var(--red); border-color: var(--red); }
+
+.changelog { display: flex; flex-direction: column; gap: 6px; padding-top: 8px; border-top: 1px solid var(--line); }
+.changelog-title { margin: 0; font-size: 12px; font-weight: 600; color: var(--muted); }
+.changelog-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 4px; }
+.changelog-item { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; gap: 8px; align-items: baseline; font-size: 12px; font-variant-numeric: tabular-nums; }
+.changelog-hash { color: var(--accent-ink); font-family: ui-monospace, SFMono-Regular, Menlo, monospace; }
+.changelog-subject { color: var(--body); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.changelog-date { color: var(--muted); white-space: nowrap; }

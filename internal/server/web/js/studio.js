@@ -141,6 +141,7 @@
       actions.length > 0 && row(actions),
       posts.length > 0 && channels(state, posts),
       quality(v),
+      FW.passportSection?.(v),
       caption && FW.section(box('split', el('h3', {}, 'Підпис'), FW.ib('Скопіювати підпис', 'copy', () => FW.copy(caption), 'small')), box('studio-copy', caption)),
       v.resolved_offer_url && FW.section('Посилання', row(link(v.resolved_offer_url, new URL(v.resolved_offer_url).hostname), FW.ib('Скопіювати посилання', 'copy', () => FW.copy(v.resolved_offer_url), 'small'))),
       cues && FW.section('Субтитри', cues),

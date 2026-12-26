@@ -71,20 +71,25 @@ func checkEnvAndSystem(ctx context.Context, deps Deps, root, envPath string) []C
 	}
 
 	layout := toolchain.Resolve(root)
-	checks = append(checks, growthChecks(cfg)...)
-	checks = append(checks, checkAndroidTools(ctx, deps, layout, cfg)...)
-	checks = append(checks, checkGPU(ctx, deps, cfg))
-	checks = append(checks, checkCTranslate2(ctx, deps, layout, cfg))
-	checks = append(checks, checkWhisperVulkan(root, cfg))
-	checks = append(checks, checkTTS(ctx, deps, root, cfg.TTSProvider)...)
-	checks = append(checks, checkKokoro(ctx, deps, root, cfg.TTSProvider))
-	for _, lang := range []string{"en-GB", "fr-FR"} {
-		checks = append(checks, checkKokoroLocale(ctx, deps, root, cfg.TTSProvider, lang))
+	tasks := []func() []Check{
+		func() []Check { return growthChecks(cfg) },
+		func() []Check { return checkAndroidTools(ctx, deps, layout, cfg) },
+		func() []Check { return []Check{checkGPU(ctx, deps, cfg)} },
+		func() []Check { return []Check{checkCTranslate2(ctx, deps, layout, cfg)} },
+		func() []Check { return []Check{checkWhisperVulkan(root, cfg)} },
 	}
-	checks = append(checks, checkLLMs(ctx, deps, cfg)...)
-	checks = append(checks, checkPotProvider(ctx, deps, cfg))
-	checks = append(checks, checkDisk(deps, root, cfg), checkTelegram(ctx, cfg))
-	checks = append(checks, checkRuntimeDirs(root)...)
+	tasks = append(tasks, ttsTasks(ctx, deps, root, cfg.TTSProvider)...)
+	tasks = append(tasks,
+		func() []Check { return []Check{checkKokoro(ctx, deps, root, cfg.TTSProvider)} },
+		func() []Check { return []Check{checkKokoroLocale(ctx, deps, root, cfg.TTSProvider, "en-GB")} },
+		func() []Check { return []Check{checkKokoroLocale(ctx, deps, root, cfg.TTSProvider, "fr-FR")} },
+		func() []Check { return checkLLMs(ctx, deps, cfg) },
+		func() []Check { return []Check{checkPotProvider(ctx, deps, cfg)} },
+		func() []Check { return []Check{checkDisk(deps, root, cfg)} },
+		func() []Check { return []Check{checkTelegram(ctx, cfg)} },
+		func() []Check { return checkRuntimeDirs(root) },
+	)
+	checks = append(checks, runGroups(maxDoctorWorkers, tasks)...)
 	return checks
 }
 

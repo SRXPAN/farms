@@ -11,6 +11,7 @@ import (
 	"net/http"
 	"os/exec"
 	"strings"
+	"sync"
 	"time"
 
 	"farms/internal/diskguard"
@@ -169,6 +170,49 @@ func Run(ctx context.Context, deps Deps, root, envPath string) []Check {
 	checks = append(checks, checkAutostart(ctx, deps))
 	checks = append(checks, CheckFastEmbedModels(root))
 	return checks
+}
+
+const maxDoctorWorkers = 4
+
+// runGroups executes independent diagnostic task functions concurrently (bounded by limit)
+// and concatenates their results in exact input order.
+func runGroups(limit int, tasks []func() []Check) []Check {
+	if len(tasks) == 0 {
+		return nil
+	}
+	if limit <= 1 || len(tasks) == 1 {
+		var out []Check
+		for _, task := range tasks {
+			out = append(out, task()...)
+		}
+		return out
+	}
+	if limit > len(tasks) {
+		limit = len(tasks)
+	}
+	results := make([][]Check, len(tasks))
+	sem := make(chan struct{}, limit)
+	var wg sync.WaitGroup
+	for i, task := range tasks {
+		i, task := i, task
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			sem <- struct{}{}
+			defer func() { <-sem }()
+			results[i] = task()
+		}()
+	}
+	wg.Wait()
+	total := 0
+	for _, r := range results {
+		total += len(r)
+	}
+	out := make([]Check, 0, total)
+	for _, r := range results {
+		out = append(out, r...)
+	}
+	return out
 }
 
 func firstLine(s string) string {

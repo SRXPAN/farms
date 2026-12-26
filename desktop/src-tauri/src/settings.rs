@@ -10,7 +10,7 @@ use tauri_plugin_autostart::ManagerExt as _;
 use tauri_plugin_opener::OpenerExt as _;
 
 use crate::backend::Backend;
-use crate::freshness::{self, Adapter, GitInfo};
+use crate::freshness::{self, Adapter, CommitNote, GitInfo};
 use crate::updater::{Job, Options, Updater};
 use crate::{corebin, nav, probe, tray};
 
@@ -30,6 +30,7 @@ pub struct Info {
     /// bin\factory.exe was rebuilt after the running core started (a restart is enough).
     build_newer: bool,
     git: Option<GitInfo>,
+    recent_commits: Vec<CommitNote>,
     adapters: Vec<Adapter>,
     shell_version: &'static str,
     shell_changed: Option<u64>,
@@ -65,6 +66,7 @@ pub fn settings_info(app: AppHandle, backend: State<'_, Arc<Backend>>) -> Info {
         code_file: None,
         build_newer: status.core_built.is_some() && core_now != status.core_built,
         git: None,
+        recent_commits: Vec::new(),
         adapters: Vec::new(),
         shell_version: env!("CARGO_PKG_VERSION"),
         shell_changed: None,
@@ -90,6 +92,7 @@ pub fn settings_info(app: AppHandle, backend: State<'_, Arc<Backend>>) -> Info {
             }
         }
         info.git = freshness::git(src);
+        info.recent_commits = freshness::recent_commits(src, 6);
         info.adapters = freshness::adapters(src);
     }
     info

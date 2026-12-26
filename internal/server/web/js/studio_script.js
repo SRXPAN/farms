@@ -239,10 +239,11 @@
     const editor = FW.scriptEditor.makeEditor(ctx, story);
     const usage = usagePill(ctx.data.usage);
     const nearest = FW.scriptEditor.nearestHint?.(ctx, story) || null;
+    const facts = FW.scriptEditor.factsHint?.(ctx, story) || null;
     return [
       K.testResult(ctx),
       K.group('Останній сценарій', box('st-grow', story.angle && el('strong', {}, story.angle),
-        K.note([FW.label(story.preset, ''), story.model].filter(Boolean).join(' · ')), usage), nearest, structure(ctx, story)),
+        K.note([FW.label(story.preset, ''), story.model].filter(Boolean).join(' · ')), usage), nearest, facts, structure(ctx, story)),
       host,
       K.group('Розкадровка', renderDraft(ctx, story), FW.scriptEditor.board(story, editor), editor.host, FW.detail('Повний текст',
         box('st-grow', el('strong', {}, story.hook), (story.scenes || []).map(s => el('p', {}, s.text)))))

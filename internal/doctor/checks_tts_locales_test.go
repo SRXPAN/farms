@@ -8,6 +8,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -53,13 +54,16 @@ func TestDoctorLocaleMatrixSkipsOnlyOptionalMissingModels(t *testing.T) {
 		}
 	}
 	kokoroStub(t, root, "af_heart", "bm_george", "ff_siwis")
+	var mu sync.Mutex
 	probes := map[string]int{}
 	deps := healthyDeps(time.Now())
 	deps.ProbeTTS = func(_ context.Context, got, provider, lang string) (string, error) {
 		if got != root || lang == "ja-JP" {
 			t.Fatalf("unexpected probe %s %s", got, lang)
 		}
+		mu.Lock()
 		probes[provider+":"+lang]++
+		mu.Unlock()
 		return lang, nil
 	}
 	checks := Run(context.Background(), deps, root, writeValidEnv(t, map[string]string{"TTS_PROVIDER": "auto"}))

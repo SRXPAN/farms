@@ -47,6 +47,25 @@
     text('code', git ? [git.head + ' · ' + git.subject, git.dirty && 'незакомічених файлів: ' + git.dirty].filter(Boolean).join(', ') : (i.source ? 'Git недоступний' : ''));
     text('changed', i.code_changed ? i.code_file + ', ' + ago(i.code_changed) : (i.source ? 'Після збірки змін немає' : ''));
 
+    const commits = Array.isArray(i.recent_commits) ? i.recent_commits : [];
+    $('changelog-wrap').hidden = !commits.length;
+    $('changelog').replaceChildren(...commits.map((c) => {
+      const li = document.createElement('li');
+      li.className = 'changelog-item';
+      const hash = document.createElement('code');
+      hash.className = 'changelog-hash';
+      hash.textContent = c.hash || '';
+      const subject = document.createElement('span');
+      subject.className = 'changelog-subject';
+      subject.textContent = c.subject || '';
+      subject.title = c.subject || '';
+      const date = document.createElement('span');
+      date.className = 'changelog-date';
+      date.textContent = c.date || '';
+      li.append(hash, subject, date);
+      return li;
+    }));
+
     if (!i.source) badge('state', 'Без вихідного коду', '');
     else if (i.code_changed) badge('state', 'Є нові зміни коду', 'warn');
     else if (i.build_newer) badge('state', 'Є нова збірка ядра', 'warn');

@@ -57,6 +57,13 @@ pub fn newest(base: &Path, rels: &[&str]) -> Option<(SystemTime, PathBuf)> {
 }
 
 #[derive(Clone, Serialize)]
+pub struct CommitNote {
+    pub hash: String,
+    pub date: String,
+    pub subject: String,
+}
+
+#[derive(Clone, Serialize)]
 pub struct GitInfo {
     pub head: String,
     pub subject: String,
@@ -78,6 +85,25 @@ pub fn git(source: &Path) -> Option<GitInfo> {
     let (head, subject) = line.split_once('\t').unwrap_or((&line, ""));
     let dirty = git_out(&git, source, &["status", "--porcelain"]).map_or(0, |s| s.lines().count());
     Some(GitInfo { head: head.to_string(), subject: subject.to_string(), dirty })
+}
+
+/// Recent commits shown inside the desktop updater card.
+pub fn recent_commits(source: &Path, limit: usize) -> Vec<CommitNote> {
+    let Some(git) = runner::git() else { return Vec::new() };
+    let n = format!("-n{}", limit.clamp(1, 20));
+    let Some(raw) = git_out(&git, source, &["log", &n, "--format=%h%x09%cs%x09%s"]) else {
+        return Vec::new();
+    };
+    raw.lines()
+        .filter_map(|line| {
+            let mut parts = line.splitn(3, '\t');
+            Some(CommitNote {
+                hash: parts.next()?.to_string(),
+                date: parts.next()?.to_string(),
+                subject: parts.next()?.to_string(),
+            })
+        })
+        .collect()
 }
 
 #[derive(Clone, Serialize)]

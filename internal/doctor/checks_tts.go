@@ -59,11 +59,11 @@ func piperReady(root, lang string, c *Check) bool {
 	return false
 }
 
-func checkTTS(ctx context.Context, d Deps, root, mode string) []Check {
+func ttsTasks(ctx context.Context, d Deps, root, mode string) []func() []Check {
 	if d.ProbeTTS == nil {
 		return nil
 	}
-	var checks []Check
+	var tasks []func() []Check
 	for _, provider := range []string{"edge", "local"} {
 		if mode != "auto" && mode != provider {
 			continue
@@ -73,24 +73,30 @@ func checkTTS(ctx context.Context, d Deps, root, mode string) []Check {
 			if _, ok := samples[lang]; !ok {
 				continue
 			}
-			c := Check{Name: "tts:" + provider + ":" + lang, Required: mode != "auto" || provider == "local", Status: StatusOK}
-			if provider == "local" && !piperReady(root, lang, &c) {
-				checks = append(checks, c)
-				continue
-			}
-			detail, err := d.ProbeTTS(ctx, root, provider, lang)
-			c.Detail = detail
-			if err != nil {
-				c.Detail = err.Error()
-				c.Status = StatusWARN
-				if c.Required {
-					c.Status = StatusFAIL
+			provider, lang := provider, lang
+			tasks = append(tasks, func() []Check {
+				c := Check{Name: "tts:" + provider + ":" + lang, Required: mode != "auto" || provider == "local", Status: StatusOK}
+				if provider == "local" && !piperReady(root, lang, &c) {
+					return []Check{c}
 				}
-			}
-			checks = append(checks, c)
+				detail, err := d.ProbeTTS(ctx, root, provider, lang)
+				c.Detail = detail
+				if err != nil {
+					c.Detail = err.Error()
+					c.Status = StatusWARN
+					if c.Required {
+						c.Status = StatusFAIL
+					}
+				}
+				return []Check{c}
+			})
 		}
 	}
-	return checks
+	return tasks
+}
+
+func checkTTS(ctx context.Context, d Deps, root, mode string) []Check {
+	return runGroups(maxDoctorWorkers, ttsTasks(ctx, d, root, mode))
 }
 
 // Check the optional model independently: a successful Piper fallback is not

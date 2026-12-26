@@ -83,6 +83,7 @@ func TestStaticAssetsHaveExplicitTypes(t *testing.T) {
 		"/js/shell.js":                 "text/javascript",
 		"/js/shots.js":                 "text/javascript",
 		"/js/studio.js":                "text/javascript",
+		"/js/studio_passport.js":       "text/javascript",
 		"/js/studio_kit.js":            "text/javascript",
 		"/js/studio_allocator.js":      "text/javascript",
 		"/js/studio_quota.js":          "text/javascript",
@@ -105,6 +106,7 @@ func TestStaticAssetsHaveExplicitTypes(t *testing.T) {
 		"/js/theme.js":                 "text/javascript",
 		"/js/ui_select.js":             "text/javascript",
 		"/js/view_analytics.js":        "text/javascript",
+		"/js/view_system_extras.js":    "text/javascript",
 		"/js/view_system.js":           "text/javascript",
 		"/js/view_videos.js":           "text/javascript",
 	}

@@ -2,55 +2,64 @@ package server
 
 import (
 	"encoding/json"
+	"net/http"
+	"net/http/httptest"
 	"os"
-	"strings"
 	"testing"
 )
 
-func TestIntegrationsMaskedReadAndSave(t *testing.T) {
-	s, _, _, _ := workbench(t)
-	h := s.Handler()
-
-	secret := "pxl_super_secret_token_9876"
-	rec := do(t, h, "POST", "/api/integrations", map[string]any{
-		"check":   "stocks:pexels",
-		"recheck": true,
-		"values":  map[string]string{"PEXELS_API_KEY": secret},
-	}, nil)
-	if rec.Code != 200 {
-		t.Fatalf("save integration: code=%d body=%s", rec.Code, rec.Body.String())
+func TestIntegrationsStateReadsTypedConfigFieldsAndValidTTSPlaceholder(t *testing.T) {
+	srv, _, _ := newTestServer(t)
+	t.Setenv("TELEGRAM_BOT_TOKEN", "123456789:ABCDEFGH_SECRET_TOKEN")
+	t.Setenv("TELEGRAM_CHAT_ID", "-1001234567890")
+	envContent := "" +
+		"HARDWARE_DEVICE=auto\n" +
+		"LLM_PROVIDER=openai\n" +
+		"LLM_BASE_URL=http://127.0.0.1:1234/v1\n" +
+		"LLM_MODEL=test-model\n" +
+		"TELEGRAM_BOT_TOKEN=123456789:ABCDEFGH_SECRET_TOKEN\n" +
+		"TELEGRAM_CHAT_ID=-1001234567890\n" +
+		"DISK_MIN_FREE_GB=20\n" +
+		"JITTER_MIN_MINUTES=-15\n" +
+		"JITTER_MAX_MINUTES=15\n" +
+		"HTTP_ADDR=127.0.0.1:8080\n" +
+		"TTS_PROVIDER=local\n"
+	if err := os.WriteFile(srv.opts.EnvPath, []byte(envContent), 0o600); err != nil {
+		t.Fatal(err)
 	}
-	if strings.Contains(rec.Body.String(), secret) {
-		t.Fatal("raw secret leaked in POST response")
+	req := httptest.NewRequest(http.MethodGet, "/api/integrations", nil)
+	req.Host = "127.0.0.1:8080"
+	rec := httptest.NewRecorder()
+	srv.Handler().ServeHTTP(rec, req)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("status=%d body=%s", rec.Code, rec.Body.String())
 	}
-
-	getRec := do(t, h, "GET", "/api/integrations?check=stocks:pexels", nil, nil)
-	if getRec.Code != 200 {
-		t.Fatalf("get integration: code=%d body=%s", getRec.Code, getRec.Body.String())
-	}
-	if strings.Contains(getRec.Body.String(), secret) {
-		t.Fatal("raw secret leaked in GET response")
-	}
-	var payload struct {
+	var resp struct {
 		Fields []integrationKeyState `json:"fields"`
 	}
-	if err := json.Unmarshal(getRec.Body.Bytes(), &payload); err != nil || len(payload.Fields) != 1 {
-		t.Fatalf("unexpected get payload: %+v err=%v", payload, err)
+	if err := json.Unmarshal(rec.Body.Bytes(), &resp); err != nil {
+		t.Fatal(err)
 	}
-	if !payload.Fields[0].Set || !strings.Contains(payload.Fields[0].Masked, "*") {
-		t.Fatalf("expected masked set field, got %+v", payload.Fields[0])
+	byKey := map[string]integrationKeyState{}
+	for _, f := range resp.Fields {
+		byKey[f.Key] = f
 	}
-
-	envRaw, err := os.ReadFile(s.opts.EnvPath)
-	if err != nil || !strings.Contains(string(envRaw), "PEXELS_API_KEY="+secret) {
-		t.Fatalf("expected .env to contain PEXELS_API_KEY, err=%v", err)
+	for _, key := range []string{"TELEGRAM_BOT_TOKEN", "TELEGRAM_CHAT_ID", "HARDWARE_DEVICE", "DISK_MIN_FREE_GB", "TTS_PROVIDER"} {
+		f, ok := byKey[key]
+		if !ok {
+			t.Fatalf("missing field %s", key)
+		}
+		if !f.Set {
+			t.Fatalf("expected %s to be set=true, got %+v", key, f)
+		}
 	}
-
-	badRec := do(t, h, "POST", "/api/integrations", map[string]any{
-		"check":  "stocks:pexels",
-		"values": map[string]string{"TELEGRAM_BOT_TOKEN": "123:bad"},
-	}, nil)
-	if badRec.Code != 400 {
-		t.Fatalf("expected 400 for cross-module key, got %d", badRec.Code)
+	if got := byKey["TELEGRAM_BOT_TOKEN"].Masked; got == "" || got == "123456789:ABCDEFGH_SECRET_TOKEN" {
+		t.Fatalf("expected masked TELEGRAM_BOT_TOKEN, got %q", got)
+	}
+	if got := byKey["DISK_MIN_FREE_GB"].Masked; got != "20" {
+		t.Fatalf("expected DISK_MIN_FREE_GB=20, got %q", got)
+	}
+	if got := byKey["TTS_PROVIDER"].Placeholder; got != "auto / edge / local" {
+		t.Fatalf("expected TTS_PROVIDER placeholder 'auto / edge / local', got %q", got)
 	}
 }

@@ -5,7 +5,7 @@
   const NAMES = { ffmpeg: 'FFmpeg', ffprobe: 'FFprobe', exiftool: 'ExifTool', git: 'Git', node: 'Node.js', fonts: 'Шрифти', camoufox: 'Camoufox', config: 'Конфігурація',
     gpu: 'Відеокарта', ctranslate2: 'Розпізнавання мови', llm: 'Основна модель', 'llm:local': 'Локальна модель', adb: 'ADB', disk: 'Диск', telegram: 'Telegram', autopilot: 'Автопілот',
     'telegram:digest': 'Щоденний звіт', tracker: 'Трекер', 'meta:instagram': 'Instagram API', 'meta:threads': 'Threads API', 'stocks:pexels': 'Pexels', 'stocks:pixabay': 'Pixabay',
-    'backup:sync': 'Зовнішній бекап', 'tts:kokoro': 'Kokoro · US', ppocr: 'Написи · PP-OCR', 'yt-dlp:js': 'yt-dlp · JavaScript', 'bgutil:pot': 'PO-token (bgutil)', singbox: 'sing-box' };
+    'backup:sync': 'Зовнішній бекап', 'backup:restic': 'Бекап Restic', healthchecks: 'Healthchecks', scrcpy: 'scrcpy', 'whisper:vulkan': 'Whisper Vulkan', autostart: 'Автозапуск', fastembed_models: 'FastEmbed', 'tts:kokoro': 'Kokoro · US', ppocr: 'Написи · PP-OCR', 'yt-dlp:js': 'yt-dlp · JavaScript', 'bgutil:pot': 'PO-token (bgutil)', singbox: 'sing-box' };
   const GROUPS = ['Медіа', 'Моделі та джерела', 'Публікація', 'Сховище', 'Система'];
   const CORE = [
     ['collect', 'Збір', 'download'], ['produce', 'Виробництво', 'film'],
@@ -298,7 +298,7 @@
       report.singboxRunning = Boolean(D.maintenance?.singbox?.running);
       const checks = D.doctor.checks.filter(c => !c.name.startsWith('tts:'));
       const selected = Number(report.querySelector('[data-filter][aria-pressed=true]')?.dataset.filter) || 0;
-      report.replaceChildren(checks.length ? modules(checks, selected) : FW.callout('Діагностика недоступна', 'bad'), FW.stack(voiceMatrix(), buildInfo));
+      report.replaceChildren(checks.length ? modules(checks, selected) : FW.callout('Діагностика недоступна', 'bad'), FW.stack(voiceMatrix(), buildInfo, FW.systemExtras?.changelogCard()));
     };
     report.draw();
     return FW.stack(!!info.config_errors?.length && FW.callout(info.config_errors.map(FW.human).join(' · '), 'bad'), report);
@@ -359,7 +359,8 @@
         FW.line(dot(sbOn), 'sing-box', sbNote, btn(sbOn ? 'Зупинити' : 'Запустити', () => toggleService('singbox', sbOn ? 'stop' : 'start'), sbOn ? 'pause' : 'play', 'small')))),
       FW.section(head('Telegram', 'send', FW.badge(m.telegram || 'вимкнено'),
         btn('Тест сповіщення', () => FW.send('maintenance/telegram/test', {}, r => r.message || 'Тестове сповіщення надіслано'), 'send', 'small')),
-        next && small('Звіт ' + FW.when(next))));
+        next && small('Звіт ' + FW.when(next))),
+      FW.systemExtras?.cleanupCard());
   }
 
   FW.views.system = async sub => {

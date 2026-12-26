@@ -137,6 +137,8 @@ func (s *Server) routes() error {
 	s.studioRoutes()
 	s.allocatorRoutes()
 	s.missionRoutes()
+	s.passportRoutes()
+	s.uiExtrasRoutes()
 	return nil
 }
 

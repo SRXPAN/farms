@@ -1,0 +1,69 @@
+'use strict';
+// Video provenance passport (OSS #7) + editor SRT/VTT export buttons inside the video studio drawer.
+(() => {
+  const { el, box, row, btn, small, badge } = FW;
+
+  function renderPassportBody(host, v, res) {
+    const idEnc = encodeURIComponent(v.id);
+    const subsBar = (res?.has_srt || res?.has_vtt || v.has_subs) ? box('row',
+      (res?.has_srt || v.has_subs) && el('a', { class: 'btn small', href: '/media/variant/' + idEnc + '/srt', download: 'subs.srt' }, 'SRT'),
+      (res?.has_vtt || v.has_subs) && el('a', { class: 'btn small', href: '/media/variant/' + idEnc + '/vtt', download: 'subs.vtt' }, 'VTT')
+    ) : null;
+
+    if (!res?.available || !res.passport) {
+      host.replaceChildren(
+        subsBar ? row(small('Паспорт ще не сформовано'), subsBar) : small('Паспорт ще не сформовано')
+      );
+      return;
+    }
+
+    const p = res.passport;
+    const kv = {};
+    if (p.script_model) kv['Модель'] = p.script_model;
+    if (p.llm_cost) kv['Вартість LLM'] = p.llm_cost;
+    if (p.tts_engine || p.voice) kv['Озвучка'] = [p.tts_engine, p.voice].filter(Boolean).join(' · ');
+    if (p.encoder) kv['Кодер'] = p.encoder;
+    if (Array.isArray(p.shots)) kv['Кадрів'] = FW.num(p.shots.length);
+    if (p.replication_origin?.source_brand_id || p.replication_origin?.source_publication_id) {
+      kv['Походження'] = 'Клон хіта · ' + (p.replication_origin.source_brand_id || p.replication_origin.source_publication_id);
+    }
+
+    const facts = Array.isArray(p.fact_details) ? p.fact_details : [];
+    const sources = Array.isArray(p.fact_sources) ? p.fact_sources : [];
+    const jsonText = JSON.stringify(p, null, 2);
+    const pre = el('pre', { class: 'passport-json', hidden: true }, jsonText);
+    const toggleBtn = btn('Показати JSON', () => {
+      pre.hidden = !pre.hidden;
+      toggleBtn.textContent = pre.hidden ? 'Показати JSON' : 'Сховати JSON';
+    }, 'script', 'small');
+
+    const head = box('row',
+      badge(res.source === 'outbox' ? 'OK' : 'SKIP', res.source === 'outbox' ? 'Outbox' : 'Живий'),
+      subsBar,
+      toggleBtn,
+      FW.ib('Копіювати JSON', 'copy', () => FW.copy(jsonText), 'small')
+    );
+
+    const factsNode = facts.length
+      ? FW.lines(facts.slice(0, 4).map(f => FW.line(null, f.domain || 'Джерело',
+        [f.author, f.published_date, f.headline_only ? 'Тільки заголовок' : 'Повний текст'].filter(Boolean).join(' · '))))
+      : (sources.length ? small('Джерела: ' + sources.slice(0, 3).map(u => {
+        try { return new URL(u).hostname; } catch { return u; }
+      }).join(', ')) : null);
+
+    host.replaceChildren(...[
+      head,
+      Object.keys(kv).length > 0 && FW.values(kv),
+      factsNode,
+      pre
+    ].filter(Boolean));
+  }
+
+  FW.passportSection = v => {
+    const host = box('stack', small('Завантаження паспорта…'));
+    FW.get('variants/' + encodeURIComponent(v.id) + '/passport')
+      .then(res => { if (host.isConnected) renderPassportBody(host, v, res); })
+      .catch(() => { if (host.isConnected) host.replaceChildren(small('Паспорт недоступний')); });
+    return FW.section('Паспорт ролика', host);
+  };
+})();

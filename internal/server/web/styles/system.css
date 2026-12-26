@@ -9,3 +9,18 @@
 .event time { color: var(--muted); font-size: 12px; }
 .event.bad span { color: var(--red); }
 .event-list.compact { max-height: 224px; }
+
+/* Recent updates, feature status chips, cleanup tools and video passport JSON. */
+.sys-extras-card { display: flex; flex-direction: column; gap: 10px; }
+.sys-mod-chips { display: flex; flex-wrap: wrap; gap: 6px; }
+.sys-mod-chip { padding: 2px 8px; border-radius: 999px; font-size: 11px; font-weight: 500; border: 1px solid var(--stroke); background: var(--soft); color: var(--muted); }
+.sys-mod-chip.ok { color: var(--green); border-color: color-mix(in srgb, var(--green) 35%, transparent); background: color-mix(in srgb, var(--green) 10%, transparent); }
+.sys-mod-chip.warn { color: var(--amber); border-color: color-mix(in srgb, var(--amber) 35%, transparent); background: color-mix(in srgb, var(--amber) 10%, transparent); }
+.sys-mod-chip.bad { color: var(--red); border-color: color-mix(in srgb, var(--red) 35%, transparent); background: color-mix(in srgb, var(--red) 10%, transparent); }
+.sys-changelog { display: flex; flex-direction: column; gap: 6px; }
+.sys-commit { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; gap: 8px; align-items: baseline; font-size: 12px; font-variant-numeric: tabular-nums; }
+.sys-commit-hash { color: var(--accent-ink); font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 11px; }
+.sys-commit-msg { color: var(--body); }
+.sys-commit-date { color: var(--muted); white-space: nowrap; }
+.sys-clean-result { display: flex; flex-direction: column; gap: 8px; margin-top: 4px; }
+.passport-json { margin: 0; padding: 10px; max-height: 220px; overflow: auto; border: 1px solid var(--stroke); border-radius: var(--radius); background: var(--canvas); color: var(--body); font-size: 11px; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; white-space: pre; user-select: text; }

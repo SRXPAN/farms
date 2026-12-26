@@ -29,23 +29,28 @@ var binarySpecs = []binSpec{
 }
 
 func checkBinaries(ctx context.Context, deps Deps, layout toolchain.Layout) []Check {
-	checks := make([]Check, 0, len(binarySpecs)+2)
-
+	tasks := make([]func() []Check, 0, len(binarySpecs)+4)
 	for _, spec := range binarySpecs {
-		checks = append(checks, probeBinary(ctx, deps, layout, spec))
+		spec := spec
+		tasks = append(tasks, func() []Check { return []Check{probeBinary(ctx, deps, layout, spec)} })
 	}
-
-	checks = append(checks, checkYtRuntime(ctx, deps), checkFonts(layout), checkPPOCR(layout.Root))
+	tasks = append(tasks,
+		func() []Check { return []Check{checkYtRuntime(ctx, deps)} },
+		func() []Check { return []Check{checkFonts(layout)} },
+		func() []Check { return []Check{checkPPOCR(layout.Root)} },
+	)
 	if deps.ProbeBrowser != nil {
-		detail, err := deps.ProbeBrowser(ctx)
-		c := Check{Name: "camoufox", Status: StatusOK, Required: true, Detail: detail}
-		if err != nil {
-			c.Detail = err.Error()
-			c.Status = StatusFAIL
-		}
-		checks = append(checks, c)
+		tasks = append(tasks, func() []Check {
+			detail, err := deps.ProbeBrowser(ctx)
+			c := Check{Name: "camoufox", Status: StatusOK, Required: true, Detail: detail}
+			if err != nil {
+				c.Detail = err.Error()
+				c.Status = StatusFAIL
+			}
+			return []Check{c}
+		})
 	}
-	return checks
+	return runGroups(maxDoctorWorkers, tasks)
 }
 
 func checkPPOCR(root string) Check {

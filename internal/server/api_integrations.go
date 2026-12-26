@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"time"
 
@@ -43,7 +44,7 @@ var integrationFieldSpecs = map[string]integrationFieldMeta{
 	"SINGBOX_PATH":            {Label: "Шлях до sing-box.exe", Secret: false, Placeholder: "tools\\sing-box\\sing-box.exe"},
 	"HARDWARE_DEVICE":         {Label: "Пристрій прискорення", Secret: false, Placeholder: "auto / cpu / cuda"},
 	"DISK_MIN_FREE_GB":        {Label: "Поріг вільного місця (ГБ)", Secret: false, Placeholder: "15"},
-	"TTS_PROVIDER":            {Label: "Провайдер озвучки", Secret: false, Placeholder: "auto / kokoro / edge / piper"},
+	"TTS_PROVIDER":            {Label: "Провайдер озвучки", Secret: false, Placeholder: "auto / edge / local"},
 }
 
 type integrationKeyState struct {
@@ -96,6 +97,30 @@ func allowedKeysForCheck(check string) ([]string, bool) {
 	return all, true
 }
 
+func lookupConfigKey(cfg config.Config, key string) (string, bool) {
+	switch key {
+	case "TELEGRAM_BOT_TOKEN":
+		v := strings.TrimSpace(cfg.TelegramBotToken)
+		return v, v != ""
+	case "TELEGRAM_CHAT_ID":
+		v := strings.TrimSpace(cfg.TelegramChatID)
+		return v, v != ""
+	case "HARDWARE_DEVICE":
+		v := strings.TrimSpace(cfg.HardwareDevice)
+		return v, v != ""
+	case "DISK_MIN_FREE_GB":
+		if cfg.DiskMinFreeGB > 0 {
+			return strconv.Itoa(cfg.DiskMinFreeGB), true
+		}
+		return "", false
+	case "TTS_PROVIDER":
+		v := strings.TrimSpace(cfg.TTSProvider)
+		return v, v != ""
+	default:
+		return cfg.LookupSecret(key)
+	}
+}
+
 func buildIntegrationStates(cfg config.Config, keys []string) []integrationKeyState {
 	out := make([]integrationKeyState, 0, len(keys))
 	for _, key := range keys {
@@ -103,7 +128,7 @@ func buildIntegrationStates(cfg config.Config, keys []string) []integrationKeySt
 		if !ok {
 			continue
 		}
-		val, isSet := cfg.LookupSecret(key)
+		val, isSet := lookupConfigKey(cfg, key)
 		out = append(out, integrationKeyState{
 			Key:         key,
 			Label:       meta.Label,
