@@ -81,9 +81,9 @@ func (e *Engine) scheduleVariant(ctx context.Context, v db.Variant, cache map[st
 		e.warn(sum, "налаштування трекера", "err", err)
 		return
 	}
-	var offer string
+	var offer, resolved string
 	if tracking.Origin != "" {
-		offer, err = e.Store.VariantOffer(ctx, v.ID)
+		offer, resolved, err = e.Store.VariantOffer(ctx, v.ID)
 		if err != nil {
 			e.warn(sum, "не вдалося прочитати офер", "err", err)
 			return
@@ -147,7 +147,7 @@ func (e *Engine) scheduleVariant(ctx context.Context, v db.Variant, cache map[st
 			VariantID: v.ID, AccountID: acc.ID, Platform: acc.Platform,
 			CaptionText: capOut.CaptionText, ScheduledAt: db.FormatTime(sched),
 		}
-		if err = tracking.Attach(&pub, v.BrandID, brand.OfferURL, offer); err != nil {
+		if err = tracking.Attach(&pub, v.BrandID, offer, resolved); err != nil {
 			e.warn(sum, "не вдалося прив'язати офер", "variant_id", v.ID, "err", err)
 			continue
 		}

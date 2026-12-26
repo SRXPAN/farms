@@ -1,11 +1,13 @@
 package server
 
 import (
+	"context"
 	"net/http"
 	"time"
 
 	"farms/internal/feeds"
 	"farms/internal/models"
+	"farms/internal/pipeline"
 )
 
 func (s *Server) feedRoutes() {
@@ -16,6 +18,15 @@ func (s *Server) feedRoutes() {
 	s.mux.HandleFunc("POST /api/feeds/poll", s.pollFeeds)
 	s.mux.HandleFunc("POST /api/feeds/items/{id}/promote", s.promoteFeedItem)
 	s.mux.HandleFunc("POST /api/feeds/items/{id}/dismiss", s.dismissFeedItem)
+}
+
+// articleExtractor returns nil when the config is unreadable: promotion then keeps the headline only.
+func (s *Server) articleExtractor() feeds.ExtractFunc {
+	cfg, err := s.loadConfig()
+	if err != nil {
+		return nil
+	}
+	return pipeline.ArticleExtractor(s.opts.Root, cfg, s.opts.Store, s.opts.Logger)
 }
 
 func (s *Server) listFeeds(w http.ResponseWriter, r *http.Request) {
@@ -112,7 +123,7 @@ func (s *Server) pollFeeds(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
-	p := &feeds.Poller{}
+	p := &feeds.Poller{Extract: s.articleExtractor()}
 	rep, err := p.PollAll(r.Context(), s.opts.Store, true, body.AutoDraft)
 	if err != nil {
 		writeErr(w, 500, err)
@@ -127,6 +138,11 @@ func (s *Server) promoteFeedItem(w http.ResponseWriter, r *http.Request) {
 	if err != nil {
 		writeErr(w, 400, err)
 		return
+	}
+	// The reader may close the page meanwhile; the article is still worth keeping.
+	ctx := context.WithoutCancel(r.Context())
+	if it, iErr := s.opts.Store.GetFeedItem(ctx, id); iErr == nil {
+		(&feeds.Poller{Extract: s.articleExtractor()}).RecordArticleFact(ctx, s.opts.Store, it, time.Now())
 	}
 	writeJSON(w, 201, top)
 }

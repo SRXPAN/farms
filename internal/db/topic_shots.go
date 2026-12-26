@@ -19,6 +19,8 @@ type TopicShot struct {
 	TopicID     string        `json:"topic_id"`
 	SourceURL   string        `json:"source_url"`
 	SourceTitle string        `json:"source_title"`
+	Author      string        `json:"author,omitempty"` // empty = unknown
+	License     string        `json:"license_terms,omitempty"`
 	FilePath    string        `json:"file_path"`
 	ThumbPath   string        `json:"thumb_path"`
 	DurationMs  int64         `json:"duration_ms"`
@@ -61,8 +63,8 @@ func (s *Store) InsertTopicShotsWithin(ctx context.Context, topicID string, shot
 		for _, sh := range shots {
 			if sh.SharedFrom != "" {
 				var origin string
-				if err := conn.QueryRowContext(ctx, `SELECT coalesce(text_hint_json,'') FROM topic_shots
- WHERE id=? AND file_path=? AND thumb_path=? AND is_clean=1`, sh.SharedFrom, sh.FilePath, sh.ThumbPath).Scan(&origin); err != nil {
+				if err := conn.QueryRowContext(ctx, `SELECT coalesce(text_hint_json,''),author,license_terms FROM topic_shots
+ WHERE id=? AND file_path=? AND thumb_path=? AND is_clean=1`, sh.SharedFrom, sh.FilePath, sh.ThumbPath).Scan(&origin, &sh.Author, &sh.License); err != nil {
 					return fmt.Errorf("джерело шоту %s недоступне: %w", sh.SharedFrom, err)
 				}
 				sh.TextHint = scanShotHint(origin)
@@ -75,15 +77,16 @@ func (s *Store) InsertTopicShotsWithin(ctx context.Context, topicID string, shot
 			sh.CreatedAt = ts
 			sh.DHash = NormalizeHashHex(sh.DHash)
 			sh.PHash = NormalizeHashHex(sh.PHash)
+			sh.Author, sh.License = cleanCredit(sh.Author), cleanCredit(sh.License)
 			if _, known := existingIDs[sh.ID]; !known {
 				if _, dup := IsPerceptualDuplicate(sh.DHash, sh.PHash, existingHashes, maxDist); dup {
 					continue
 				}
 			}
 			res, err := conn.ExecContext(ctx, `
-INSERT INTO topic_shots(id, topic_id, source_url, source_title, file_path, thumb_path, duration_ms, created_at, source_key, dhash, phash, text_hint_json)
-VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-ON CONFLICT(topic_id, file_path) DO NOTHING`, sh.ID, topicID, sh.SourceURL, sh.SourceTitle, sh.FilePath, sh.ThumbPath, sh.DurationMs, ts, footageKey(sh.SourceURL), sh.DHash, sh.PHash, sh.TextHint.encoded())
+INSERT INTO topic_shots(id, topic_id, source_url, source_title, file_path, thumb_path, duration_ms, created_at, source_key, dhash, phash, text_hint_json, author, license_terms)
+VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+ON CONFLICT(topic_id, file_path) DO NOTHING`, sh.ID, topicID, sh.SourceURL, sh.SourceTitle, sh.FilePath, sh.ThumbPath, sh.DurationMs, ts, footageKey(sh.SourceURL), sh.DHash, sh.PHash, sh.TextHint.encoded(), sh.Author, sh.License)
 			if err != nil {
 				return err
 			}
@@ -113,7 +116,7 @@ ON CONFLICT(topic_id, file_path) DO NOTHING`, sh.ID, topicID, sh.SourceURL, sh.S
 
 const shotSelect = `
 SELECT id, topic_id, source_url, source_title, file_path, thumb_path, duration_ms, visual_tags, is_clean, manual,
-       COALESCE(last_used_at, ''), usage_count, created_at, dhash, phash, coalesce(text_hint_json,'')
+       COALESCE(last_used_at, ''), usage_count, created_at, dhash, phash, coalesce(text_hint_json,''), author, license_terms
 FROM topic_shots`
 
 func scanShot(r rowScanner) (TopicShot, error) {
@@ -122,7 +125,7 @@ func scanShot(r rowScanner) (TopicShot, error) {
 	var clean sql.NullInt64
 	var manual int
 	err := r.Scan(&sh.ID, &sh.TopicID, &sh.SourceURL, &sh.SourceTitle, &sh.FilePath, &sh.ThumbPath, &sh.DurationMs,
-		&tags, &clean, &manual, &sh.LastUsedAt, &sh.UsageCount, &sh.CreatedAt, &sh.DHash, &sh.PHash, &hint)
+		&tags, &clean, &manual, &sh.LastUsedAt, &sh.UsageCount, &sh.CreatedAt, &sh.DHash, &sh.PHash, &hint, &sh.Author, &sh.License)
 	if err != nil {
 		return sh, err
 	}

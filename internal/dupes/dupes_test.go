@@ -22,32 +22,30 @@ func ffmpegFor(t *testing.T) string {
 	return ""
 }
 
-// A re-encoded, downscaled copy matches its original; a different video does not.
-func TestFindReportsReencodedCopy(t *testing.T) {
-	ff := ffmpegFor(t)
-	dir := t.TempDir()
-	make := func(name string, args ...string) string {
-		t.Helper()
-		p := filepath.Join(dir, name)
-		full := append([]string{"-hide_banner", "-loglevel", "error"}, args...)
-		if out, err := exec.Command(ff, append(full, p)...).CombinedOutput(); err != nil {
-			t.Fatal(string(out))
-		}
-		return p
+func makeClip(t *testing.T, ff, dir, name string, args ...string) string {
+	t.Helper()
+	p := filepath.Join(dir, name)
+	full := append([]string{"-nostdin", "-hide_banner", "-loglevel", "error"}, args...)
+	if out, err := exec.Command(ff, append(full, "-an", p)...).CombinedOutput(); err != nil {
+		t.Fatal(string(out))
 	}
-	orig := make("orig.mp4", "-f", "lavfi", "-i", "mandelbrot=s=640x360:r=30", "-t", "4", "-pix_fmt", "yuv420p")
-	copyPath := make("copy.mp4", "-i", orig, "-vf", "scale=320:180", "-c:v", "libx264", "-crf", "30")
-	other := make("other.mp4", "-f", "lavfi", "-i", "life=s=640x360:r=30:mold=10:ratio=0.3", "-t", "4", "-pix_fmt", "yuv420p")
-	prints := map[Item][]uint64{}
-	for id, p := range map[string]string{"orig": orig, "copy": copyPath, "other": other} {
-		h, err := Fingerprint(context.Background(), ff, p, 8, 4)
-		if err != nil || len(h) != 8 {
-			t.Fatal(id, h, err)
+	return p
+}
+
+func TestFindComparesWithinKindOnly(t *testing.T) {
+	frames := func(seed uint64) []Frame {
+		out := make([]Frame, 6)
+		for i := range out {
+			out[i].Hi[0] = seed * (uint64(i) + 1) * 0x9E3779B97F4A7C15
 		}
-		prints[Item{Kind: "video", ID: id, Path: p}] = h
+		return out
 	}
-	pairs := Find(prints)
-	if len(pairs) != 1 || pairs[0].A.ID != "copy" || pairs[0].B.ID != "orig" {
-		t.Fatalf("only the re-encoded copy is a duplicate: %+v", pairs)
+	video, donor, other := Item{Kind: "video", ID: "a"}, Item{Kind: "source", ID: "a"}, Item{Kind: "video", ID: "b"}
+	pairs, err := find(context.Background(), MethodDHash, map[Item][]Frame{video: frames(1), donor: frames(1), other: frames(1)[:5]})
+	if err != nil || len(pairs) != 1 || pairs[0].A != video || pairs[0].B != other || pairs[0].Matches != 5 {
+		t.Fatalf("%+v %v", pairs, err)
+	}
+	if MethodDHash.informative(make([]Frame, 8)) != nil {
+		t.Fatal("black frames are not evidence")
 	}
 }

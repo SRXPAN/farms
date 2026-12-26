@@ -25,6 +25,10 @@ import (
 // Prompt.ID also selects the task class (see TaskClassOf) and therefore the hybrid route.
 type GenerateRequest struct {
 	Brands []string
+	// VariantID books the cost on an existing video. Job receives the key of the calls when the video
+	// does not exist yet; pass it to Store.LinkUsage after creation.
+	VariantID string
+	Job       *string
 	// ModelUsed receives the successful endpoint model, including fallback. Cache hits make no call.
 	ModelUsed          *string
 	SourceID           string
@@ -127,7 +131,7 @@ func CompleteJSON[T any](
 	validate func(T) (T, error),
 ) (T, bool, error) {
 	var zero T
-	ctx = context.WithValue(ctx, billingKey{}, req.Brands)
+	ctx = context.WithValue(ctx, billingKey{}, billing{req.Brands, req.VariantID})
 	baseVars := maps.Clone(req.Vars)
 	if baseVars == nil {
 		baseVars = map[string]string{}
@@ -146,6 +150,11 @@ func CompleteJSON[T any](
 	}
 	firstEp, _ := c.route(ctx, task)
 	cacheKey := CacheKey(req.Prompt, firstEp.Model+"\n"+baseRendered+imagesDigest(req.Images))
+	// Repeating the same prompt, also after a restart, spends the same daily job budget.
+	ctx = withJob(ctx, req.SourceID+"/"+cacheKey)
+	if req.Job != nil {
+		*req.Job = jobID(ctx)
+	}
 	if req.SourceID != "" && c.cache != nil {
 		if raw, ok := c.cache.LoadLLM(req.SourceID, cacheKey); ok {
 			var cached T
@@ -160,8 +169,6 @@ func CompleteJSON[T any](
 		}
 	}
 
-	// Repeating the same prompt, also after a restart, spends the same daily job budget.
-	ctx = withJob(ctx, req.SourceID+"/"+cacheKey)
 	maxCorrections := req.MaxSelfCorrections
 	if maxCorrections <= 0 {
 		maxCorrections = 2

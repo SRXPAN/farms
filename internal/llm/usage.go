@@ -13,7 +13,20 @@ import (
 	"farms/internal/db"
 )
 
-type billingKey struct{}
+type (
+	billingKey struct{}
+	billing    struct {
+		brands  []string
+		variant string
+	}
+)
+
+func jobID(ctx context.Context) string {
+	if job, _ := ctx.Value(jobKey{}).(*jobState); job != nil {
+		return job.id
+	}
+	return ""
+}
 
 func (c *Client) WithLedger(s *db.Store) *Client {
 	c.ledger = s
@@ -62,8 +75,8 @@ func (c *Client) account(ctx context.Context, ep config.LLMEndpoint, body []byte
 			Total  *int64 `json:"total_tokens"` // includes reasoning that some providers leave out of Output
 		} `json:"usage"`
 	}
-	brands, _ := ctx.Value(billingKey{}).([]string)
-	u := db.Usage{At: c.now(), Brands: brands, Model: ep.Model, Local: ep.IsLocal(), Success: status >= 200 && status < 300, Reservation: reserved}
+	bill, _ := ctx.Value(billingKey{}).(billing)
+	u := db.Usage{At: c.now(), Brands: bill.brands, Job: jobID(ctx), VariantID: bill.variant, Model: ep.Model, Local: ep.IsLocal(), Success: status >= 200 && status < 300, Reservation: reserved}
 	if unsent || status >= 400 { // nothing was generated, so the reservation returns to the budget
 		u.BilledTokens = new(int64)
 	}

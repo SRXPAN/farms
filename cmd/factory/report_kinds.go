@@ -5,7 +5,6 @@ import (
 	"errors"
 	"flag"
 	"fmt"
-	"os"
 	"path/filepath"
 	"sort"
 	"strconv"
@@ -13,7 +12,6 @@ import (
 
 	"farms/internal/db"
 	"farms/internal/dupes"
-	"farms/internal/outbox"
 	"farms/internal/toolchain"
 	"farms/internal/vmaf"
 )
@@ -96,58 +94,9 @@ func dupesReport(ctx context.Context, store *db.Store, root, framesFlag string) 
 	if err != nil || frames < 4 || frames > 32 {
 		return nil, "", errors.New("--frames: від 4 до 32")
 	}
-	ff, _, err := toolchain.Resolve(root).LookPath("ffmpeg")
+	files, missing, err := dupes.Library(ctx, store, root)
 	if err != nil {
 		return nil, "", err
 	}
-	media, err := store.ReportMedia(ctx)
-	if err != nil {
-		return nil, "", err
-	}
-	// After temp/ cleanup a finished video survives only in its Outbox package (like the gallery).
-	var ids []string
-	for _, m := range media {
-		if m.Kind == "video" {
-			ids = append(ids, m.ID)
-		}
-	}
-	packages := map[string]string{}
-	if pubs, err := store.ListVariantPackages(ctx, ids); err == nil {
-		for _, p := range pubs {
-			if dir, _, _, err := outbox.PackageDir(root, p); err == nil && packages[p.VariantID] == "" {
-				packages[p.VariantID] = filepath.Join(dir, "video.mp4")
-			}
-		}
-	}
-	prints, skipped := map[dupes.Item][]uint64{}, 0
-	for _, m := range media {
-		path := m.Path
-		if !filepath.IsAbs(path) {
-			path = filepath.Join(root, path)
-		}
-		if _, err := os.Stat(path); err != nil && packages[m.ID] != "" {
-			path = packages[m.ID]
-		}
-		if _, err := os.Stat(path); err != nil || m.DurationSec <= 0 {
-			skipped++
-			continue
-		}
-		h, err := dupes.Fingerprint(ctx, ff, path, frames, m.DurationSec)
-		if err != nil {
-			skipped++
-			continue
-		}
-		prints[dupes.Item{Kind: m.Kind, ID: m.ID, Path: path}] = h
-	}
-	pairs := dupes.Find(prints)
-	var b strings.Builder
-	fmt.Fprintf(&b, "Перевірено файлів: %d (пропущено без файлу або тривалості: %d)\n", len(prints), skipped)
-	for _, p := range pairs {
-		fmt.Fprintf(&b, "%s %s ≈ %s · збіг %d з %d кадрів\n", p.A.Kind, p.A.ID, p.B.ID, p.Matches, p.Frames)
-	}
-	if len(pairs) == 0 {
-		b.WriteString("Ймовірних копій не знайдено.\n")
-	}
-	b.WriteString("Лише звіт: файли не видаляються.\n")
-	return map[string]any{"checked": len(prints), "skipped": skipped, "pairs": pairs}, b.String(), nil
+	return scanDuplicates(ctx, root, files, missing, frames)
 }

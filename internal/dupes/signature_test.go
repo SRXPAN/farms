@@ -3,92 +3,75 @@ package dupes
 import (
 	"context"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"testing"
+	"time"
 )
 
-func makeSilentClip(t *testing.T, ff, out string, args ...string) string {
+func scanFixture(t *testing.T) (string, []File) {
 	t.Helper()
-	full := append([]string{"-hide_banner", "-loglevel", "error"}, args...)
-	full = append(full, "-an", out)
-	if b, err := exec.Command(ff, full...).CombinedOutput(); err != nil {
-		t.Fatalf("ffmpeg %v failed: %s", args, string(b))
+	ff, dir := ffmpegFor(t), t.TempDir()
+	orig := makeClip(t, ff, dir, "orig.mp4", "-f", "lavfi", "-i", "mandelbrot=s=480x270:r=24", "-t", "4", "-pix_fmt", "yuv420p")
+	files := []File{
+		{Item: Item{Kind: "video", ID: "orig", Path: orig}},
+		{Item: Item{Kind: "video", ID: "trimmed", Path: makeClip(t, ff, dir, "trimmed.mp4",
+			"-ss", "0.3", "-i", orig, "-t", "3.2", "-vf", "scale=320:180", "-c:v", "libx264", "-crf", "28")}},
+		{Item: Item{Kind: "video", ID: "other", Path: makeClip(t, ff, dir, "other.mp4",
+			"-f", "lavfi", "-i", "life=s=480x270:r=24:mold=10:ratio=0.3", "-t", "4", "-pix_fmt", "yuv420p")}},
+		{Item: Item{Kind: "video", ID: "still1", Path: makeClip(t, ff, dir, "still1.mp4",
+			"-f", "lavfi", "-i", "color=black:s=480x270:r=24", "-t", "3", "-pix_fmt", "yuv420p")}},
+		{Item: Item{Kind: "video", ID: "still2", Path: makeClip(t, ff, dir, "still2.mp4",
+			"-f", "lavfi", "-i", "color=black:s=320x180:r=24", "-t", "4", "-pix_fmt", "yuv420p")}},
 	}
-	return out
+	broken := filepath.Join(dir, "broken.mp4")
+	if err := os.WriteFile(broken, []byte("not a video"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	return ff, append(files, File{Item: Item{Kind: "video", ID: "broken", Path: broken}})
 }
 
-func TestSignatureAndFallbackSilentDuplicates(t *testing.T) {
-	ff := ffmpegFor(t)
-	ctx := context.Background()
-	dir := t.TempDir()
-
-	// Three silent synthetic MP4s: original, re-encoded/trimmed copy, and a distinct video.
-	orig := makeSilentClip(t, ff, filepath.Join(dir, "orig.mp4"),
-		"-f", "lavfi", "-i", "mandelbrot=s=480x270:r=24", "-t", "4", "-pix_fmt", "yuv420p")
-	trimmed := makeSilentClip(t, ff, filepath.Join(dir, "trimmed.mp4"),
-		"-ss", "0.3", "-i", orig, "-t", "3.2", "-vf", "scale=320:180", "-c:v", "libx264", "-crf", "28")
-	other := makeSilentClip(t, ff, filepath.Join(dir, "other.mp4"),
-		"-f", "lavfi", "-i", "life=s=480x270:r=24:mold=10:ratio=0.3", "-t", "4", "-pix_fmt", "yuv420p")
-
-	// 1. If MPEG-7 signature filter is available, verify direct silent matching & non-false-pairing.
-	if HasSignatureFilter(ctx, ff) {
-		sigOrig, err := ExtractSignatures(ctx, ff, orig)
-		if err != nil {
-			t.Fatalf("extract orig: %v", err)
+// Both methods find the silent trimmed copy only, never pair black clips, and keep every file. One
+// unreadable file does not move the rest of the run to the other method.
+func TestScanUsesOneMethodAndCachesIt(t *testing.T) {
+	ff, files := scanFixture(t)
+	cache := t.TempDir()
+	for _, m := range []Method{MethodSignature, MethodDHash} {
+		if m == MethodSignature && !HasSignatureFilter(context.Background(), ff) {
+			continue
 		}
-		sigTrim, err := ExtractSignatures(ctx, ff, trimmed)
-		if err != nil {
-			t.Fatalf("extract trimmed: %v", err)
-		}
-		sigOther, err := ExtractSignatures(ctx, ff, other)
-		if err != nil {
-			t.Fatalf("extract other: %v", err)
-		}
-		mCopy := min(MatchSignatures(sigOrig, sigTrim, MaxSigDiffRatio), MatchSignatures(sigTrim, sigOrig, MaxSigDiffRatio))
-		fCopy := min(len(sigOrig), len(sigTrim))
-		if mCopy*4 < fCopy*3 {
-			t.Fatalf("expected silent re-encoded/trimmed copy to match via MPEG-7 signature: %d/%d", mCopy, fCopy)
-		}
-		mOther := min(MatchSignatures(sigOrig, sigOther, MaxSigDiffRatio), MatchSignatures(sigOther, sigOrig, MaxSigDiffRatio))
-		fOther := min(len(sigOrig), len(sigOther))
-		if mOther*4 >= fOther*3 {
-			t.Fatalf("distinct silent videos falsely paired via MPEG-7 signature: %d/%d", mOther, fOther)
+		o := Options{FFmpeg: ff, CacheDir: cache, MinFrames: 8, forceDHash: m == MethodDHash}
+		for pass, cached := range []int{0, 5} { // the broken file is never cached
+			start := time.Now()
+			r, err := Scan(context.Background(), files, o)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if r.Method != m || r.Checked != 3 || r.Uniform != 2 || r.Skipped != 1 || r.Pending != 0 || r.Cached != cached {
+				t.Fatalf("%s pass %d: %+v", m, pass, r)
+			}
+			if len(r.Pairs) != 1 || r.Pairs[0].A.ID != "orig" || r.Pairs[0].B.ID != "trimmed" {
+				t.Fatalf("%s: only orig ~ trimmed: %+v", m, r.Pairs)
+			}
+			t.Log(m, pass, time.Since(start), r.Pairs[0].Matches, r.Pairs[0].Frames)
 		}
 	}
-
-	// 2. Verify FingerprintWithFallback + Find on silent clips.
-	prints := map[Item][]uint64{}
-	for id, p := range map[string]string{"orig": orig, "trimmed": trimmed, "other": other} {
-		dur, err := ProbeDuration(ctx, "", ff, p)
-		if err != nil || dur <= 0 {
-			t.Fatalf("probe %s: dur=%v err=%v", id, dur, err)
+	for _, f := range files {
+		if _, err := os.Stat(f.Path); err != nil {
+			t.Fatal("report only:", err)
 		}
-		h, method, err := FingerprintWithFallback(ctx, ff, p, 8, dur)
-		if err != nil || len(h) == 0 || (method != "signature" && method != "dhash") {
-			t.Fatalf("fingerprint %s: method=%q len=%d err=%v", id, method, len(h), err)
-		}
-		prints[Item{Kind: "video", ID: id, Path: p}] = h
 	}
-	pairs := Find(prints)
-	if len(pairs) != 1 || pairs[0].A.ID != "orig" || pairs[0].B.ID != "trimmed" {
-		t.Fatalf("expected only orig ~= trimmed, got: %+v", pairs)
-	}
+}
 
-	// 3. Verify graceful fallback when signature filter is unavailable.
-	h, method, err := FingerprintWithFallback(ctx, ff, orig, 8, 4)
-	if err != nil || len(h) == 0 {
-		t.Fatalf("fallback fingerprint failed: %v", err)
+// A spent budget returns promptly with the unread files counted, not reported as clean.
+func TestScanBudgetLeavesPending(t *testing.T) {
+	ff, files := scanFixture(t)
+	r, err := Scan(context.Background(), files, Options{FFmpeg: ff, MinFrames: 8, Budget: time.Nanosecond})
+	if err != nil || r.Pending != len(files) || r.Checked != 0 {
+		t.Fatalf("%+v %v", r, err)
 	}
-	_ = method
-	if HasSignatureFilter(ctx, "nonexistent-ffmpeg-binary-for-test") {
-		t.Fatal("expected missing binary to report no signature filter")
-	}
-
-	// 4. Report-only invariant: zero files deleted.
-	for _, p := range []string{orig, trimmed, other} {
-		if _, err := os.Stat(p); err != nil {
-			t.Fatalf("report-only check failed, file missing: %s (%v)", p, err)
-		}
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	if _, err := Scan(ctx, files, Options{FFmpeg: ff}); err == nil {
+		t.Fatal("a canceled scan is not a report")
 	}
 }

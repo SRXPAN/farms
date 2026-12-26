@@ -55,6 +55,7 @@ type Server struct {
 	gateway liveGateway
 	storage storageCache
 	mix     mixCache
+	dupes   dupesJob
 
 	digest      digest.Loop
 	watchdog    watchdogState

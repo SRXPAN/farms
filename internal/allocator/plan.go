@@ -32,7 +32,7 @@ func calculate(plan *db.AllocationPlan) {
 	}
 	plan.Decisions = make([]db.AllocationDecision, len(plan.Channels))
 	work := make([]channel, len(plan.Channels))
-	var pool, destinations []*channel
+	var pool, destinations, proven []*channel
 	for i, a := range plan.Channels {
 		p := policies[a.RegionCode]
 		m := pairs[market{a.RegionCode, a.Platform}]
@@ -92,6 +92,9 @@ func calculate(plan *db.AllocationPlan) {
 		c.replica = a.HealthStatus == "HEALTHY" && accepts(p, policies)
 		if c.budgeted && c.replica {
 			destinations = append(destinations, c)
+			if a.Published >= 15 {
+				proven = append(proven, c)
+			}
 		}
 		if a.Published < 15 {
 			c.note("Менше 15 публікацій")
@@ -143,8 +146,9 @@ func calculate(plan *db.AllocationPlan) {
 			total += d.NewLimit
 		}
 	}
-	reserve(destinations, split(total).replicas, day)
+	correction := steer(plan, work, destinations, proven, split(total).replicas, day)
 	plan.ShareReport = computeShareReport(plan, work)
+	plan.ShareReport.Correction = &correction
 }
 
 // guardNote explains why GeoROI leaves a mission-guarded channel as it is.

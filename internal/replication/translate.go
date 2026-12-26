@@ -84,7 +84,7 @@ func (s *Service) planTarget(ctx context.Context, brand db.Brand, topic db.Topic
 
 func (s *Service) translateStoryboard(
 	ctx context.Context, gate *sanity.Gate, srcLang string, brand db.Brand, topic db.Topic,
-	srcSB storyboard, ctaApplied bool, ctaRule, ctaText string, preset monetize.Preset, routed bool,
+	srcSB storyboard, ctaApplied bool, ctaRule, ctaText string, preset monetize.Preset, routed bool, job *string,
 ) (storyboard, string, error) {
 	prompt, err := llm.LoadPrompt(filepath.Join(s.Root, "config", "prompts"), "replicate_translate")
 	if err != nil {
@@ -113,6 +113,7 @@ func (s *Service) translateStoryboard(
 		Brands:             []string{brand.ID},
 		SourceID:           db.TopicSourceID(topic.ID),
 		ModelUsed:          &model,
+		Job:                job,
 		Prompt:             prompt,
 		MaxSelfCorrections: 2,
 		Vars: map[string]string{

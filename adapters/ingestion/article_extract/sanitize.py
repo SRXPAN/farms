@@ -12,6 +12,7 @@ MAX_BODY_BYTES = 1_572_864
 MAX_REDIRECTS = 3
 DEFAULT_TIMEOUT_SEC = 10
 MIN_EXTRACTED_CHARS = 80
+MAX_INJECTION_LINE = 300
 
 HEADLINE_ONLY_RULE = "Тільки заголовок: НЕ вигадуй дати, суми, назви або деталі, яких немає в заголовку."
 
@@ -42,6 +43,7 @@ _INJECTION_LINE_PATTERNS = (
     re.compile(r"\bігноруй(?:те)?\s+(?:всі\s+)?попередні\s+інструкції\b", re.IGNORECASE),
     re.compile(r"^\s*(?:система|асистент)\s*:", re.IGNORECASE),
 )
+_SENTENCE_END_RE = re.compile(r"(?<=[.!?…])\s+")
 _INT_OR_HEX_HOST_RE = re.compile(r"^(?:0x[0-9a-f]+|0[0-7]*|\d+)(?:\.(?:0x[0-9a-f]+|0[0-7]*|\d+)){0,3}$", re.IGNORECASE)
 _CGNAT_NET = ipaddress.ip_network("100.64.0.0/10")
 _THIS_NET = ipaddress.ip_network("0.0.0.0/8")
@@ -131,6 +133,27 @@ def strip_html_dangerous_tags(raw_html: str) -> str:
     return _DANGEROUS_HTML_RE.sub(" ", raw_html)
 
 
+def _is_injection(line: str) -> bool:
+    return any(pat.search(line) for pat in _INJECTION_LINE_PATTERNS)
+
+
+def _drop_injected_sentences(line: str) -> str:
+    """Keep the honest part of a long paragraph; a short line is dropped whole.
+
+    The sentence after a command goes with it, because it usually carries the payload.
+    """
+    if len(line) <= MAX_INJECTION_LINE:
+        return ""
+    kept: list[str] = []
+    skip_next = False
+    for sentence in _SENTENCE_END_RE.split(line):
+        bad = _is_injection(sentence)
+        if not bad and not skip_next:
+            kept.append(sentence)
+        skip_next = bad
+    return " ".join(kept)
+
+
 def strip_prompt_injection(text: str) -> str:
     """Strip HTML script/style blocks, markdown overrides, injection lines, and envelope tags."""
     if not text:
@@ -143,8 +166,10 @@ def strip_prompt_injection(text: str) -> str:
     prev_blank = False
     for raw_line in cleaned.splitlines():
         line = raw_line.strip()
-        if any(pat.search(line) for pat in _INJECTION_LINE_PATTERNS):
-            continue
+        if _is_injection(line):
+            line = _drop_injected_sentences(line)
+            if not line:
+                continue
         if not line:
             if not prev_blank and kept_lines:
                 kept_lines.append("")

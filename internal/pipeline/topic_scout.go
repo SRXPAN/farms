@@ -30,6 +30,8 @@ type scoutShot struct {
 	DurationMs  int64            `json:"duration_ms"`
 	SourceURL   string           `json:"source_url"`
 	SourceTitle string           `json:"source_title"`
+	Author      string           `json:"author"`
+	License     string           `json:"license_terms"`
 	DHash       string           `json:"dhash"`
 	PHash       string           `json:"phash"`
 }
@@ -162,7 +164,7 @@ func (e *Engine) scoutTopic(ctx context.Context, topicID string) (ScoutResult, e
 		if byNumber[s.N] == nil {
 			return res, fmt.Errorf("немає контрольних кадрів для шоту %d", s.N)
 		}
-		rows[i] = db.TopicShot{TextHint: s.TextHint, Vision: byNumber[s.N], Number: s.N, SourceURL: s.SourceURL, SourceTitle: s.SourceTitle, FilePath: s.FilePath,
+		rows[i] = db.TopicShot{TextHint: s.TextHint, Vision: byNumber[s.N], Number: s.N, SourceURL: s.SourceURL, SourceTitle: s.SourceTitle, Author: s.Author, License: s.License, FilePath: s.FilePath,
 			ThumbPath: s.ThumbPath, DurationMs: s.DurationMs, DHash: s.DHash, PHash: s.PHash}
 	}
 	inserted, err := e.Store.InsertTopicShotsWithin(ctx, t.ID, rows, e.now(), studio.HashDistance)

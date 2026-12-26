@@ -11,27 +11,25 @@
       "executable": "tools/scrcpy/scrcpy.exe",
       "download_url": "https://github.com/Genymobile/scrcpy/releases/download/v3.1/scrcpy-win64-v3.1.zip",
       "checksum_url": "https://github.com/Genymobile/scrcpy/releases/download/v3.1/SHA256SUMS.txt",
-      "sha256": "",
-      "verify_hash_prompt": true,
+      "sha256": "0c05ea395d95cfe36bee974eeb435a3db87ea5594ff738370d5dc3068a9538ca",
       "version_args": ["--version"],
       "required": false,
-      "notes": "Official Genymobile scrcpy release. Verify the downloaded archive SHA-256 against SHA256SUMS.txt before production use."
+      "notes": "SHA-256 is the value published in the release SHA256SUMS.txt. Update release_tag, both URLs and sha256 together."
     },
     {
       "id": "platform-tools",
       "name": "Android SDK Platform-Tools (Windows)",
       "source": "Google Android SDK",
       "license": "Apache-2.0",
-      "release_tag": "latest",
+      "release_tag": "37.0.3",
       "install_dir": "tools/platform-tools",
       "executable": "tools/platform-tools/adb.exe",
-      "download_url": "https://dl.google.com/android/repository/platform-tools-latest-windows.zip",
-      "checksum_url": "https://developer.android.com/tools/releases/platform-tools",
-      "sha256": "",
-      "verify_hash_prompt": true,
+      "download_url": "https://dl.google.com/android/repository/platform-tools_r37.0.3-win.zip",
+      "checksum_url": "https://dl.google.com/android/repository/repository2-3.xml",
+      "sha256": "89d108360a3bf2924d3bea837239edaccc22fd6ff5befd3787c4348a9fe4f09d",
       "version_args": ["version"],
       "required": false,
-      "notes": "Google distributes a rolling platform-tools-latest-windows.zip archive. Cross-check the printed SHA-256 against official release notes."
+      "notes": "Google publishes only SHA-1 (7fea85bc18d0480bc81d3603952d666f49496e5a, stable channel). SHA-256 was computed from the archive that matched it."
     }
   ]
 }

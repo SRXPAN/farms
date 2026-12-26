@@ -72,6 +72,7 @@ func (e *Engine) generateStories(ctx context.Context, topicID string, count int,
 		return res, err
 	}
 
+	meaning := e.newAngleVectors(t)
 	for i := 0; i < count; i++ {
 		if err := e.checkSpace(ctx); err != nil {
 			return res, err
@@ -153,6 +154,7 @@ func (e *Engine) generateStories(ctx context.Context, topicID string, count int,
 		if aErr != nil {
 			return res, aErr
 		}
+		meaning.load(ctx, angles)
 		var briefCamp *db.Campaign
 		if ded != nil {
 			briefCamp = &ded.Campaign
@@ -171,14 +173,18 @@ func (e *Engine) generateStories(ctx context.Context, topicID string, count int,
 			"max_words": fmt.Sprint(preset.MaxWords), "target_sec": fmt.Sprint(preset.TargetSec), "min_scenes": fmt.Sprint(preset.MinScenes),
 			"max_scenes": fmt.Sprint(min(preset.MaxScenes, len(pool))), "cta_rule": plan.rule(),
 		}
-		var model string
-		sb, _, gErr := llm.CompleteJSON(llm.WithRoute(ctx, studio.ScriptEngine), e.LLM, llm.GenerateRequest{Brands: []string{t.BrandID}, SourceID: db.TopicSourceID(t.ID), ModelUsed: &model, Prompt: prompt, Vars: vars},
+		var model, job string
+		sb, _, gErr := llm.CompleteJSON(llm.WithRoute(ctx, studio.ScriptEngine), e.LLM, llm.GenerateRequest{Brands: []string{t.BrandID}, SourceID: db.TopicSourceID(t.ID), ModelUsed: &model, Job: &job, Prompt: prompt, Vars: vars},
 			func(s topicStoryboard) (topicStoryboard, error) {
 				if err := plan.check(append(s.narration(), s.HookText, s.CaptionText)...); err != nil {
 					return s, err
 				}
 				s.CaptionText = plan.caption(s.CaptionText)
-				return e.validateStoryInMode(s, len(pool), t.Language, preset, angles, studio.AngleStrictness)
+				s, err := e.validateStoryInMode(s, len(pool), t.Language, preset, angles, studio.AngleStrictness)
+				if err != nil {
+					return s, err
+				}
+				return s, meaning.check(ctx, studio.AngleStrictness, s.AngleTitle, s.HookSummary)
 			})
 		if gErr != nil {
 			return res, fmt.Errorf("сценарій %d/%d: %w", i+1, count, gErr)
@@ -193,17 +199,20 @@ func (e *Engine) generateStories(ctx context.Context, topicID string, count int,
 			sb.ShotIDs[k] = pool[sc.Shot-1].ID
 		}
 		raw, _ := json.Marshal(sb)
-		v, cErr := e.Store.CreateStoryboard(ctx, t, db.Storyboard{VoiceID: brand.VoiceID, Script: string(raw),
+		campaignID := ""
+		if ded != nil {
+			campaignID = ded.Campaign.ID
+		}
+		v, cErr := e.Store.CreateStoryboard(ctx, t, db.Storyboard{CampaignID: campaignID, VoiceID: brand.VoiceID, Script: string(raw),
 			Preset: preset.ID, Route: route, Hold: hold, CTA: plan.cta, ShotIDs: sb.ShotIDs, AngleTitle: sb.AngleTitle, HookSummary: sb.HookSummary}, e.now())
 		if cErr != nil {
 			return res, cErr
 		}
-		if ded != nil {
-			if err := e.Store.SetVariantCampaign(ctx, v.ID, ded.Campaign.ID); err != nil {
-				return res, err
-			}
-		}
 		res.Created = append(res.Created, v.ID)
+		if err := e.Store.LinkUsage(ctx, job, v.ID); err != nil {
+			res.Warnings = append(res.Warnings, "Не збережено вартість сценарію: "+err.Error())
+		}
+		meaning.remember(ctx, v.ID)
 	}
 	return res, nil
 }

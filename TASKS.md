@@ -1,6 +1,6 @@
 # Беклог ферми
 
-Версія `1.0.0-rc6` на `main`. Остання міграція БД — `0029_llm_limits.sql`. Правила роботи — [CLAUDE.md](CLAUDE.md), код — [PROJECT_MAP.md](PROJECT_MAP.md).
+Версія `1.0.0-rc6` на `main`. Остання міграція БД — `0030_shot_credits_and_video_cost.sql`. Правила роботи — [CLAUDE.md](CLAUDE.md), код — [PROJECT_MAP.md](PROJECT_MAP.md).
 
 **Це єдиний список робіт.** Хто закрив пункт, переносить його в «Зроблено» в тому самому коміті (хеш або, для поточного коміту, його тема). Нові знахідки додавай сюди, а не в окремі звіти. Аудити в `temp/` (gitignored) — архів, усе відкрите з них уже тут.
 
@@ -10,6 +10,9 @@
 
 | Коміт | Що |
 |---|---|
+| `test(e2e): offline soak of the whole factory with real adapters and zero paid tokens` | Wave 6. `TestSoakOffline` (~57 с, `FARMS_MEDIA_SMOKE=1`): стрічка → Trafilatura → скаут і PP-OCR → сценарій (мок) → озвучка → монтаж → справжній збій QC (гучність і застиглий кадр) та самовиправлення → аварія й відновлення з 1 викликом сценарію → FastEmbed відсіює перефразований кут → 4 пакети Outbox із паспортом → `PublicationGuard` для P1–P4 → сторінка каналу. |
+| `feat(core): close the wave 1-5 audit gaps` | **#3** Trafilatura в усіх шляхах просування теми, HTML не потрапляє в промпт. **#2** FastEmbed порівнює кути за змістом. **Служба Windows** з протоколом SCM. **Ролик під клієнта:** один ролик рахується один раз, прив’язка в одній транзакції, трекер бере офер клієнта (раніше такий ролик не отримував слота). **#6, #13** звірені SHA-256. **BioPage** з власним посиланням на кожен офер. **GeoROI** коригує частку клонів. **#9** один метод `signature` для БД, теки та UI. **#7** автор і ліцензія шоту, вартість LLM на ролик (`0030`). **#12** справжні клієнти Meta і трекера через збійний проксі: 0 подвійних постів і доходів. |
+| `38b12dc` | Ліміт зовнішньої синхронізації завершує все дерево процесів разом із `restic`; `bench_vmaf.ps1` міряє різні монтажі, а не один файл кілька разів. |
 | `feat(core): production checkpoints, token shield, race-free locks and lag-free workbench` | Wave 0. **Контекст:** `CLAUDE.md` 98 → 16 КБ, правила перенесено в `docs/specs/`. **Гонки:** `go test -race` по всіх пакетах, 0 гонок; один `GPU_LOCK` на процес, звільнення динамічних локів, керована зупинка фонових задач і watchdog, TTL лізів рахується після черги на запис. **Чекпоінти:** озвучка й план монтажу перевикористовуються (тест: дві перезбірки, 1 виклик TTS і 1 LLM), запасний шот за тегами Vision, до двох самовиправлень після QC. **Щит токенів (`0029`):** резерв перед кожним платним запитом, денна межа й межа завдання, запобіжник на 15 хв, пауза без витрати ретраїв. **UI:** усунено витік закритих студій (12 циклів: 8035 → 1207 DOM-нод, 1190 → 266 слухачів), 240 подій за 2 с дають 11 перебудов графа замість 207. |
 | `feat(ui): fix integrations and doctor speed, add passport, facts, duplicates and changelog UI` | Прибрано застарілі папки аудитів у `temp/`, старі `.lock` у `AppData\Local\Frankenstein\data\`, 3 дублі ключів у `.env` та випадкове форматування `.serena/project.yml`. Виправлено баги `/api/integrations` (`lookupConfigKey` для `TELEGRAM_BOT_TOKEN`, `TELEGRAM_CHAT_ID`, `HARDWARE_DEVICE`, `DISK_MIN_FREE_GB`, `TTS_PROVIDER` + правильний placeholder `auto / edge / local`) і розпаралелено `doctor` пласким пулом `maxDoctorWorkers=4` (`32,65 с → 13,02 с`, `0 FAIL / 0 WARN`). Виведено в UI: «Паспорт ролика» + `SRT/VTT` + перемикач JSON (`GET /api/variants/{id}/passport`, `studio_passport.js`), факти статей `Trafilatura` у студії `Сценарій` (`GET /api/studio/script/facts`), блок «Останні оновлення» + чіпи нових модулів у `Система → Діагностика` (`GET /api/system/changelog`, `view_system_extras.js`), кнопки «Пошук дублів» (`GET /api/media/duplicates-report`) та «Очистити логи» (`POST /api/maintenance/logs/clean`) у `Система → Обслуговування`, українські назви нових перевірок `doctor` та «Останні зміни в коді» у вікні `desktop/ui/settings.html` (`cargo test` 22/22 pass). |
 | `feat(f5): optional whisper.cpp vulkan backend under gpu lock with cpu fallback and benchmark` | Wave 5 (F5): **#6 AMD `whisper.cpp` Vulkan** (`internal/config/whisper.go`, `internal/doctor/checks_whisper_vulkan.go` — `SKIP` без бінарника/моделі, `FAIL` при битому SHA-256; `internal/runner/whisper.go` `ExecuteWhisper` тримає `GPU_LOCK` виключно під час Vulkan і звільняє перед автоматичним fallback на `faster-whisper cpu/int8`, `TestExecuteWhisperVulkanGPULockAndCPUFallback`; `adapters/ingestion/faster_whisper/whisper_cpp.py` + `test_whisper_cpp.py`; `scripts/install_whisper_vulkan.ps1`, `scripts/bench_whisper_vulkan.ps1` для 12/45-хв порівняння й перевірки LM Studio). |
@@ -39,17 +42,7 @@
 ## Залишилося — код
 
 ### Відкрито
-Аудит коду хвиль 1–5 від 26.12.2026 знайшов прогалини в пунктах, які вважалися закритими:
-- [ ] **#3 Trafilatura:** адаптер не викликається, у промпт іде очищений регулярками HTML без межі розміру; автор і дата не зберігаються; ручне просування теми не пише фактів.
-- [ ] **#2 FastEmbed:** адаптер і `UpsertSemanticEmbedding` не мають виклику в конвеєрі, порівняння лише лексичне.
-- [ ] **Автозапуск `Service`:** `factory.exe daemon` не реалізує протокол служби Windows (помилка 1053).
-- [ ] **Ролик під клієнта:** доставлені ролики рахуються двічі, `campaign_id` пишеться окремою транзакцією, немає тестів.
-- [ ] **#6, #13:** модель whisper.cpp, її бінарник, `scrcpy` і Platform Tools приймаються без звіреного SHA-256.
-- [ ] **BioPage:** усі офери ведуть на `tracking_url` останньої публікації.
-- [ ] **GeoROI 70/20/10:** відхилення показується, але не коригується.
-- [ ] **#9:** FFmpeg `signature` працює лише з `--dir`, звіт БД і UI бере dHash.
-- [ ] **#7:** у паспорті немає автора й умов шоту, вартість LLM рахується на бренд, а не на ролик.
-- [ ] **#12:** chaos-тести не проганяють справжні клієнти Meta і трекера.
+Відкритих задач із кодом немає. Для `#6` проєкт whisper.cpp не публікує збірки Vulkan для Windows: потрібен власноруч зібраний `whisper-cli.exe`, до того працює faster-whisper.
 
 ## Розширення: 15 OSS-елементів
 
@@ -85,6 +78,10 @@
 - [ ] Перший план GeoROI звірити з виплатами, витратами, когортами 72 год. До того режим «Вручну».
 - [ ] Android (за потреби): `factory devices dump`, `scrcpy`, тестова публікація після `ALLOW_EXPERIMENTAL_ADB=true`. Після відправки ADB чекає ручного URL.
 - [ ] Зовнішні інтеграції за потреби: трекер, стоки, bgutil, синхронізація бекапів, автозапуск Windows після рестарту.
+- [ ] Служба `FarmWorkbench` або `AtLogOn`: старт, зупинка й рестарт Windows. Теку проєкту для служби мають змінювати лише адміністратори.
+- [ ] Реальний репозиторій `restic` і перевірка `restore_restic_verify.ps1`, живі адреси Healthchecks.
+- [ ] `bench_whisper_vulkan.ps1` на 12 і 45 хв мовлення поруч із LM Studio; `bench_vmaf.ps1 -MasterDir <тека>` на 10 реальних монтажах з AMF.
+- [ ] Пауза опитування у вікні «Налаштування» Frankenstein.exe, коли його сховано в трей.
 - [ ] Права на голоси й музику перед монетизацією (картки Lessac, Thorsten, Cori, Siwis, `data/assets/rights.json`).
 
 ## Відкладено

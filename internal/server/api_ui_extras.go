@@ -10,16 +10,11 @@ import (
 	"strings"
 	"time"
 
-	"farms/internal/dupes"
 	"farms/internal/models"
-	"farms/internal/outbox"
 	"farms/internal/toolchain"
 )
 
-const (
-	maxDupesScanItems = 60
-	maxFactPreviewLen = 600
-)
+const maxFactPreviewLen = 600
 
 var cleanableTempEntries = []string{
 	"ui_audit",
@@ -74,83 +69,6 @@ func (s *Server) handleScriptFacts(w http.ResponseWriter, r *http.Request) {
 			"extracted_text": preview,
 			"extracted_at":   fact.ExtractedAt,
 		},
-	})
-}
-
-func (s *Server) handleDuplicatesReport(w http.ResponseWriter, r *http.Request) {
-	start := time.Now()
-	ctx, cancel := context.WithTimeout(r.Context(), 15*time.Second)
-	defer cancel()
-
-	ff, _, err := toolchain.Resolve(s.opts.Root).LookPath("ffmpeg")
-	if err != nil {
-		writeJSON(w, http.StatusOK, map[string]any{
-			"total_checked": 0,
-			"skipped":       0,
-			"groups":        []any{},
-			"method":        "unavailable",
-			"duration_ms":   time.Since(start).Milliseconds(),
-			"note":          "FFmpeg не знайдено",
-		})
-		return
-	}
-	media, err := s.opts.Store.ReportMedia(ctx)
-	if err != nil {
-		writeErr(w, http.StatusInternalServerError, err)
-		return
-	}
-	if len(media) > maxDupesScanItems {
-		media = media[:maxDupesScanItems]
-	}
-	var ids []string
-	for _, m := range media {
-		if m.Kind == "video" {
-			ids = append(ids, m.ID)
-		}
-	}
-	packages := map[string]string{}
-	if pubs, err := s.opts.Store.ListVariantPackages(ctx, ids); err == nil {
-		for _, p := range pubs {
-			if dir, _, _, err := outbox.PackageDir(s.opts.Root, p); err == nil && packages[p.VariantID] == "" {
-				packages[p.VariantID] = filepath.Join(dir, "video.mp4")
-			}
-		}
-	}
-	prints := map[dupes.Item][]uint64{}
-	skipped := 0
-	for _, m := range media {
-		if ctx.Err() != nil {
-			break
-		}
-		p := m.Path
-		if !filepath.IsAbs(p) {
-			p = filepath.Join(s.opts.Root, p)
-		}
-		if _, statErr := os.Stat(p); statErr != nil && packages[m.ID] != "" {
-			p = packages[m.ID]
-		}
-		if _, statErr := os.Stat(p); statErr != nil || m.DurationSec <= 0 {
-			skipped++
-			continue
-		}
-		h, fErr := dupes.Fingerprint(ctx, ff, p, 8, m.DurationSec)
-		if fErr != nil {
-			skipped++
-			continue
-		}
-		prints[dupes.Item{Kind: m.Kind, ID: m.ID, Path: filepath.Base(p)}] = h
-	}
-	pairs := dupes.Find(prints)
-	if pairs == nil {
-		pairs = []dupes.Pair{}
-	}
-	writeJSON(w, http.StatusOK, map[string]any{
-		"total_checked": len(prints),
-		"skipped":       skipped,
-		"groups":        pairs,
-		"method":        "dhash-8f",
-		"duration_ms":   time.Since(start).Milliseconds(),
-		"read_only":     true,
 	})
 }
 

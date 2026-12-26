@@ -83,7 +83,7 @@ func seedSourceHit(t *testing.T, ctx context.Context, store *db.Store, root stri
 		ph := sha256.Sum256([]byte(fmt.Sprintf("p:%s:%d", query, i)))
 		toIns[i] = db.TopicShot{
 			SourceURL: "https://youtu.be/src123", SourceTitle: "Viral Clip", FilePath: fp,
-			ThumbPath: fp + ".jpg", DurationMs: 3000,
+			ThumbPath: fp + ".jpg", DurationMs: 3000, Author: "Ann Lee", License: "Pexels License",
 			DHash: hex.EncodeToString(dh[:8]), PHash: hex.EncodeToString(ph[:8]),
 		}
 	}
@@ -232,7 +232,7 @@ func TestClonePublicationIdempotencySanityRetryAndRunAuto(t *testing.T) {
 		return spanishJSON("Ángulo Uno ES")
 	})
 
-	svc := &Service{Root: root, Store: store, LLM: client, Sanity: gate, Now: func() time.Time { return now }}
+	svc := &Service{Root: root, Store: store, LLM: client.WithLedger(store), Sanity: gate, Now: func() time.Time { return now }}
 
 	// 1. ClonePublication happy path (en-US -> es-ES): share_footage topic, shot reuse, MUTATED variant.
 	res, err := svc.ClonePublication(ctx, pub1.ID, bES.ID)
@@ -248,7 +248,7 @@ func TestClonePublicationIdempotencySanityRetryAndRunAuto(t *testing.T) {
 		t.Fatalf("expected 6 cloned shots, got %d err=%v", len(clonedShots), err)
 	}
 	for i, sh := range clonedShots {
-		if sh.FilePath != srcShots1[i].FilePath || sh.IsClean == nil || !*sh.IsClean {
+		if sh.FilePath != srcShots1[i].FilePath || sh.IsClean == nil || !*sh.IsClean || sh.Author != "Ann Lee" || sh.License != "Pexels License" {
 			t.Fatalf("cloned shot %d mismatch: %+v", i, sh)
 		}
 	}
@@ -277,6 +277,12 @@ func TestClonePublicationIdempotencySanityRetryAndRunAuto(t *testing.T) {
 	ukRes, err := svc.ClonePublication(ctx, pub1.ID, bUK.ID)
 	if err != nil || !sawCorrection.Load() || ukRes.TargetVariantID == "" {
 		t.Fatalf("expected Sanity retry to succeed, sawCorrection=%v res=%+v err=%v", sawCorrection.Load(), ukRes, err)
+	}
+	// Both clones know their own calls, the rejected attempt included.
+	for id, want := range map[string]int{res.TargetVariantID: 1, ukRes.TargetVariantID: 2} {
+		if u, err := store.VideoUsage(ctx, id); err != nil || u.Calls != want {
+			t.Fatalf("LLM usage of the clone %s: %+v %v", id, u, err)
+		}
 	}
 
 	// 4. RunAuto: enabled rule clones pub2 only (pub1 already cloned, pubLow below threshold); disabled rule ignored.

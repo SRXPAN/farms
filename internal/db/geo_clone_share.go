@@ -21,6 +21,24 @@ type CloneShareReport struct {
 	TargetReplicasPct int     `json:"target_replicas_pct"`
 	TargetPulsePct    int     `json:"target_pulse_pct"`
 	DriftWarning      string  `json:"drift_warning,omitempty"`
+
+	Correction *ShareCorrection `json:"correction,omitempty"`
+}
+
+// ShareMinPublications is the smallest window output whose clone share may steer the slots.
+const ShareMinPublications = 10
+
+// ShareCorrection says how the measured clone share changed today's implicit replication slots.
+// Published and Replicas cover only the channels GeoROI steers itself, so they can be lower than
+// the totals of the whole report.
+type ShareCorrection struct {
+	Published int  `json:"published"`
+	Replicas  int  `json:"replicas"`
+	Planned   int  `json:"planned"` // replicas that 20% of Published would give
+	Required  int  `json:"required"`
+	Enough    bool `json:"enough"`
+	BaseSlots int  `json:"base_slots"`
+	Slots     int  `json:"slots"`
 }
 
 // AccountShareCount holds raw published and replicated output per GeoROI channel.
@@ -109,7 +127,7 @@ func BuildCloneShareReport(windowDays int, counts []AccountShareCount, leaders m
 		r.ReplicasPct = roundSharePct(r.Replicas, r.Total)
 		r.PulsePct = roundSharePct(r.Pulse, r.Total)
 	}
-	if r.Total >= 10 && math.Abs(r.ReplicasPct-float64(r.TargetReplicasPct)) >= 10.0 {
+	if r.Total >= ShareMinPublications && math.Abs(r.ReplicasPct-float64(r.TargetReplicasPct)) >= 10.0 {
 		r.DriftWarning = fmt.Sprintf(
 			"Відхилення частки реплік: факт %.1f%% (%d/%d) замість плану %d%% (лідери %.1f%%, пульс %.1f%%).",
 			r.ReplicasPct, r.Replicas, r.Total, r.TargetReplicasPct, r.LeadersPct, r.PulsePct,

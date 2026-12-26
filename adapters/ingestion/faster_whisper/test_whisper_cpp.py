@@ -56,6 +56,12 @@ class TestWhisperCpp(unittest.TestCase):
             whisper_cpp.verify_sha256(model, good)
             with self.assertRaises(ValueError):
                 whisper_cpp.verify_sha256(model, "0" * 64)
+            with self.assertRaises(ValueError):
+                whisper_cpp.verify_sha256(model, "")
+            with self.assertRaises(ValueError):
+                whisper_cpp.resolve_model({"whisper_cpp_model": str(model)}, root)
+            pinned = {"whisper_cpp_model": str(model), "whisper_cpp_sha256": good}
+            self.assertEqual(whisper_cpp.resolve_model(pinned, root), model.resolve())
             with self.assertRaises(FileNotFoundError):
                 whisper_cpp.resolve_binary({}, root)
             with self.assertRaises(FileNotFoundError):

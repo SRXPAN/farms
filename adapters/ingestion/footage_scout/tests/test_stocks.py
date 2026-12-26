@@ -38,6 +38,7 @@ def _start_mock_server():
                             "id": 1001,
                             "url": "https://www.pexels.com/video/1001/",
                             "duration": 12,
+                            "user": {"id": 7, "name": "Ann Lee", "url": "https://www.pexels.com/@ann"},
                             "video_files": [
                                 {"file_type": "video/mp4", "height": 1080, "link": "https://cdn.pexels.test/1001.mp4"},
                                 {"file_type": "video/mp4", "height": 2160, "link": "https://cdn.pexels.test/4k.mp4"},
@@ -93,11 +94,13 @@ def test_pexels_and_pixabay_parsing_and_https_download_guard(tmp_path: Path):
         assert len(px) == 1
         assert px[0]["id"] == "pexels_1001"
         assert px[0]["download_url"] == "https://cdn.pexels.test/1001.mp4"
+        assert px[0]["author"] == "Ann Lee" and px[0]["license_terms"].startswith("Pexels License")
 
         pb = stocks.search_pixabay("ai", "pb-key", 3, 1080, set(), base_url=f"{base}/pixabay")
         assert len(pb) == 1
         assert pb[0]["id"] == "pixabay_2002"
         assert pb[0]["download_url"] == "https://cdn.pixabay.test/2002.mp4"
+        assert pb[0]["author"] == "" and pb[0]["license_terms"].startswith("Pixabay Content License")
 
         # Exclude URL works
         assert stocks.search_pexels("ai", "px-key", 2, 1080, {"https://www.pexels.com/video/1001/"}, base_url=f"{base}/pexels") == []

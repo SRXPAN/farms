@@ -79,9 +79,9 @@ func TestPassportRestoresShotOrigin(t *testing.T) {
 		 ('t2','b1','New town','en-US','`+ts+`','`+ts+`')`,
 		`INSERT INTO topic_footage(topic_id,source_url,created_at) VALUES
 		 ('t2','https://pexels.example/v/1','2027-01-02T09:00:00.000Z')`,
-		`INSERT INTO topic_shots(id,topic_id,source_url,source_title,file_path,thumb_path,duration_ms,created_at) VALUES
-		 ('orig','t1','https://pexels.example/v/1','Street','`+filepath.ToSlash(shot)+`','',3000,'2027-01-01T00:00:00.000Z'),
-		 ('clone','t2','https://pexels.example/v/1','Street','`+filepath.ToSlash(shot)+`','',3000,'`+ts+`')`,
+		`INSERT INTO topic_shots(id,topic_id,source_url,source_title,author,license_terms,file_path,thumb_path,duration_ms,created_at) VALUES
+		 ('orig','t1','https://pexels.example/v/1','Street','','','`+filepath.ToSlash(shot)+`','',3000,'2027-01-01T00:00:00.000Z'),
+		 ('clone','t2','https://pexels.example/v/1','Street','Ann Lee','Pexels License','`+filepath.ToSlash(shot)+`','',3000,'`+ts+`')`,
 		`INSERT INTO sources(id,url,origin_platform,external_id,status,created_at,updated_at) VALUES
 		 ('src_t2','topic://t2','topic','t2','CLIPPED','`+ts+`','`+ts+`')`,
 		`INSERT INTO source_clips(id,source_id,start_ms,end_ms,status,created_at,updated_at) VALUES
@@ -97,9 +97,10 @@ func TestPassportRestoresShotOrigin(t *testing.T) {
 		 ('pub1','v1','acct1','youtube','`+ts+`','PUBLISHED','`+ts+`','`+ts+`')`,
 		`INSERT INTO variant_replications(id,source_publication_id,source_variant_id,target_brand_id,target_variant_id,target_language,status,created_at,updated_at) VALUES
 		 ('rep1','pub1','v1','b2','v2','es-ES','CREATED','2027-01-03T12:00:00.000Z','2027-01-03T12:00:00.000Z')`,
-		`INSERT INTO llm_usage(id,at,model,local,input_tokens,output_tokens,cost_micro,success) VALUES
-		 (1,'`+ts+`','gemini-flash',0,500,250,4200,1)`,
-		`INSERT INTO usage_share(usage_id,account_id,amount_micro) VALUES (1,'acct1',4200)`,
+		`INSERT INTO llm_usage(id,at,model,local,input_tokens,output_tokens,cost_micro,success,variant_id) VALUES
+		 (1,'`+ts+`','gemini-flash',0,500,250,4200,1,'v1'),
+		 (2,'`+ts+`','gemini-flash',0,900,900,9999,1,NULL)`,
+		`INSERT INTO usage_share(usage_id,account_id,amount_micro) VALUES (1,'acct1',4200),(2,'acct1',9999)`,
 	)
 
 	p, raw := writeAndReadPassport(t, s, root, "v1")
@@ -118,6 +119,9 @@ func TestPassportRestoresShotOrigin(t *testing.T) {
 	sh := p.Shots[0]
 	if sh.CloneOf != "orig" || sh.SourceURL != "https://pexels.example/v/1" || len(sh.SHA256) != 64 || sh.Missing {
 		t.Fatalf("shot origin: %+v", sh)
+	}
+	if sh.Author != "Ann Lee" || sh.LicenseTerms != "Pexels License" {
+		t.Fatalf("shot credit: %+v", sh)
 	}
 	if sh.CapturedAt != "2027-01-02T09:00:00.000Z" {
 		t.Fatalf("expected captured_at from topic_footage, got %q", sh.CapturedAt)

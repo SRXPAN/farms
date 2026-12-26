@@ -59,6 +59,15 @@ if ($Mode -in @('All', 'Service')) {
     } elseif ($PSCmdlet.ShouldProcess($ServiceName, 'Видалити службу Windows')) {
         if ($Stop) {
             & sc.exe stop $ServiceName | Out-Host
+            # Демон завершує поточні задачі сам. Примусова зупинка нижче — лише якщо він не встиг.
+            $service = Get-Service -Name $ServiceName -ErrorAction SilentlyContinue
+            if ($service) {
+                try {
+                    $service.WaitForStatus('Stopped', [TimeSpan]::FromSeconds(60))
+                } catch [System.ServiceProcess.TimeoutException] {
+                    Write-Warning "Служба '$ServiceName' не зупинилася за 60 с."
+                }
+            }
         }
         & sc.exe delete $ServiceName | Out-Host
         if ($LASTEXITCODE -ne 0) {

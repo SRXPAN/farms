@@ -53,15 +53,26 @@
       dupBtn.disabled = true;
       resultHost.replaceChildren(small('Сканування відео…'));
       try {
-        const res = await FW.get('media/duplicates-report');
+        let res = await FW.get('media/duplicates-report');
+        // The scan runs in the background; each request waits a few seconds and reports the progress.
+        while (res?.running) {
+          if (!resultHost.isConnected) return;
+          resultHost.replaceChildren(small('Сканування відео… ' + num(res.done || 0) + ' з ' + num(res.total || 0)));
+          res = await FW.get('media/duplicates-report');
+        }
         const groups = res?.groups || [];
+        const rest = (res?.pending ? ' · не встигли ' + num(res.pending) : '') + (res?.skipped ? ' · пропущено ' + num(res.skipped) : '');
+        if (res?.note) {
+          resultHost.replaceChildren(small(res.note));
+          return;
+        }
         if (!groups.length) {
-          resultHost.replaceChildren(FW.row(badge('OK', 'Чисто'),
-            small('Перевірено ' + num(res?.total_checked || 0) + ' · дублів не знайдено · ' + num(res?.duration_ms || 0) + ' мс')));
+          resultHost.replaceChildren(FW.row(res?.pending ? badge('WARN', 'Частково') : badge('OK', 'Чисто'),
+            small('Перевірено ' + num(res?.total_checked || 0) + ' · дублів не знайдено' + rest)));
         } else {
           resultHost.replaceChildren(
             FW.row(badge('WARN', 'Збіги: ' + num(groups.length)),
-              small('Перевірено ' + num(res?.total_checked || 0) + ' · лише звіт, файли не видаляються')),
+              small('Перевірено ' + num(res?.total_checked || 0) + rest + ' · лише звіт, файли не видаляються')),
             FW.lines(groups.slice(0, 10).map(g => FW.line(null,
               (g.a?.id || 'A') + ' ≈ ' + (g.b?.id || 'B'),
               'Збіг ' + num(g.matches || 0) + ' / ' + num(g.frames || 0))))

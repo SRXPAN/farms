@@ -96,6 +96,8 @@ def cut_video(
                 "duration_ms": round(length * 1000),
                 "source_url": video["url"],
                 "source_title": video["title"],
+                "author": str(video.get("author") or ""),
+                "license_terms": str(video.get("license_terms") or ""),
                 "dhash": dhash,
                 "phash": phash,
             }
@@ -178,6 +180,7 @@ def process_request(req: AdapterRequest) -> AdapterResult:
             if proc.returncode != 0 or not raw.exists():
                 emit_step(req, "RUNNING", pct, f"пропущено відео {i + 1}: {(proc.stderr or '').strip()[:160]}")
                 continue
+            video = {**video, **scout.parse_credit(proc.stdout)}
         emit_step(req, "RUNNING", pct + 40 / len(candidates), f"нарізка планів 2–5 с, відео {i + 1}")
         if "seen_hashes" in inspect.signature(cut_video).parameters:
             cut = cut_video(req, video, raw, shots_dir, thumbs_dir, next_n, seen_hashes=seen_hashes, stats=stats)

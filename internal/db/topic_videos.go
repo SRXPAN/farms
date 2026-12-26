@@ -34,6 +34,7 @@ type Storyboard struct {
 	CTA                     VideoCTA
 	AngleTitle, HookSummary string
 	ShotIDs                 []string
+	CampaignID              string // dedicated client campaign this video is made for
 	// Replica, when set, is recorded CREATED in the same transaction (a hit cloned to another brand).
 	Replica *VariantReplication
 }
@@ -72,6 +73,9 @@ VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, 'MUTATED', ?, ?, ?, ?)`,
 			return err
 		}
 		if err := saveGeoRoute(ctx, conn, v, b, now); err != nil {
+			return err
+		}
+		if err := bindCampaign(ctx, conn, v, b.CampaignID, now); err != nil {
 			return err
 		}
 		if err := reserveShots(ctx, conn, t.ID, v.ID, b.ShotIDs); err != nil {

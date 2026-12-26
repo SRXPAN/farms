@@ -97,14 +97,16 @@ WHERE feed_item_id=?`, strings.TrimSpace(feedItemID)).Scan(
 }
 
 // GetArticleFactByTopic returns the most recent sanitized article fact linked to a promoted topic.
-// Returns (nil, nil) when the topic has no feed article fact yet.
+// A topic promoted from a feed whose article was never read gets a headline_only fact, so the script still
+// receives the rule against invented details. Returns (nil, nil) for topics that did not come from a feed.
 func (s *Store) GetArticleFactByTopic(ctx context.Context, topicID string) (*ArticleFact, error) {
 	var f ArticleFact
 	var headlineOnly int
 	err := s.reader.QueryRowContext(ctx, `
-SELECT f.feed_item_id, f.source_url, f.domain, f.title, f.author, f.published_date, f.extracted_text, f.headline_only, f.extracted_at
-FROM feed_article_facts f
-JOIN feed_items i ON i.id=f.feed_item_id
+SELECT i.id, COALESCE(f.source_url, i.url, ''), COALESCE(f.domain, ''), COALESCE(f.title, i.title), COALESCE(f.author, ''),
+	COALESCE(f.published_date, ''), COALESCE(f.extracted_text, ''), COALESCE(f.headline_only, 1), COALESCE(f.extracted_at, '')
+FROM feed_items i
+LEFT JOIN feed_article_facts f ON f.feed_item_id=i.id
 WHERE i.topic_id=?
 ORDER BY f.extracted_at DESC
 LIMIT 1`, strings.TrimSpace(topicID)).Scan(
@@ -165,4 +167,13 @@ LIMIT ?`, strings.ToLower(strings.TrimSpace(domain)), limit)
 		out = append(out, f)
 	}
 	return out, rows.Err()
+}
+
+// GetFeedItem loads the fields of one feed event that article extraction needs.
+func (s *Store) GetFeedItem(ctx context.Context, id string) (FeedItem, error) {
+	var it FeedItem
+	err := s.reader.QueryRowContext(ctx, `
+SELECT id, feed_id, brand_id, title, url, COALESCE(topic_id, '') FROM feed_items WHERE id=?`, id).
+		Scan(&it.ID, &it.FeedID, &it.BrandID, &it.Title, &it.URL, &it.TopicID)
+	return it, err
 }

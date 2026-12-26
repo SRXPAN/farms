@@ -129,7 +129,7 @@ func TestPreviewRechecksLocksAndWeeklyBoundary(t *testing.T) {
 		}
 		lanes, err := s.CloneLanes(ctx, now)
 		check(t, err)
-		if len(lanes) != 1 || lanes[0].Remaining != 1 || lanes[0].AccountID != a.ID || lanes[0].FormatSec != 70 {
+		if len(lanes) != 1 || lanes[0].Remaining != got.ShareReport.Correction.Slots || lanes[0].Remaining < 1 || lanes[0].Remaining > 2 || lanes[0].AccountID != a.ID || lanes[0].FormatSec != 70 {
 			t.Fatal(lanes, got.Decisions[0])
 		}
 	}

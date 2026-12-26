@@ -74,68 +74,50 @@ func runMedia(args []string, stdout, stderr io.Writer) int {
 
 // dirDuplicatesReport scans a directory for duplicate videos without deleting anything (OSS #9).
 func dirDuplicatesReport(ctx context.Context, root, dir string, frames int) (any, string, error) {
-	tc := toolchain.Resolve(root)
-	ff, _, err := tc.LookPath("ffmpeg")
-	if err != nil {
-		return nil, "", errors.New("ffmpeg не знайдено: " + err.Error())
-	}
-	ffprobe, _, _ := tc.LookPath("ffprobe")
-	sigAvailable := dupes.HasSignatureFilter(ctx, ff)
-
-	var files []string
-	err = filepath.WalkDir(dir, func(p string, d fs.DirEntry, walkErr error) error {
+	var files []dupes.File
+	err := filepath.WalkDir(dir, func(p string, d fs.DirEntry, walkErr error) error {
 		if walkErr != nil {
 			return walkErr
 		}
-		if d.IsDir() {
-			return nil
-		}
-		if mediaVideoExts[strings.ToLower(filepath.Ext(d.Name()))] {
-			files = append(files, p)
+		if d.Type().IsRegular() && mediaVideoExts[strings.ToLower(filepath.Ext(d.Name()))] {
+			rel, err := filepath.Rel(dir, p)
+			if err != nil {
+				rel = filepath.Base(p)
+			}
+			files = append(files, dupes.File{Item: dupes.Item{Kind: "video", ID: filepath.ToSlash(rel), Path: p}})
 		}
 		return nil
 	})
 	if err != nil {
 		return nil, "", err
 	}
+	return scanDuplicates(ctx, root, files, 0, frames)
+}
 
-	prints := map[dupes.Item][]uint64{}
-	methods := map[string]int{}
-	skipped := 0
-	for _, p := range files {
-		dur, derr := dupes.ProbeDuration(ctx, ffprobe, ff, p)
-		if derr != nil || dur <= 0 {
-			skipped++
-			continue
-		}
-		h, method, ferr := dupes.FingerprintWithFallback(ctx, ff, p, frames, dur)
-		if ferr != nil {
-			skipped++
-			continue
-		}
-		rel, rerr := filepath.Rel(dir, p)
-		if rerr != nil {
-			rel = filepath.Base(p)
-		}
-		prints[dupes.Item{Kind: "video", ID: filepath.ToSlash(rel), Path: p}] = h
-		methods[method]++
+// scanDuplicates is the shared end of the library and the folder report.
+func scanDuplicates(ctx context.Context, root string, files []dupes.File, missing, frames int) (any, string, error) {
+	tc := toolchain.Resolve(root)
+	ff, _, err := tc.LookPath("ffmpeg")
+	if err != nil {
+		return nil, "", errors.New("ffmpeg не знайдено: " + err.Error())
 	}
-	pairs := dupes.Find(prints)
+	ffprobe, _, _ := tc.LookPath("ffprobe")
+	r, err := dupes.Scan(ctx, files, dupes.Options{FFmpeg: ff, FFprobe: ffprobe, CacheDir: dupes.CacheDir(root), MinFrames: frames})
+	if err != nil {
+		return nil, "", err
+	}
+	r.Skipped += missing
 	var b strings.Builder
-	fmt.Fprintf(&b, "Перевірено файлів: %d (пропущено: %d, фільтр signature: %v)\n", len(prints), skipped, sigAvailable)
-	for _, p := range pairs {
-		fmt.Fprintf(&b, "%s ≈ %s · збіг %d з %d кадрів\n", p.A.ID, p.B.ID, p.Matches, p.Frames)
+	fmt.Fprintf(&b, "Перевірено файлів: %d · метод %s (без файлу або пошкоджено: %d, нерухома картинка: %d)\n", r.Checked, r.Method, r.Skipped, r.Uniform)
+	if r.Pending > 0 {
+		fmt.Fprintf(&b, "Ліміт часу: ще не перевірено %d. Повторний запуск продовжить з цього місця.\n", r.Pending)
 	}
-	if len(pairs) == 0 {
+	for _, p := range r.Pairs {
+		fmt.Fprintf(&b, "%s %s ≈ %s · збіг %d з %d кадрів\n", p.A.Kind, p.A.ID, p.B.ID, p.Matches, p.Frames)
+	}
+	if len(r.Pairs) == 0 {
 		b.WriteString("Ймовірних копій не знайдено.\n")
 	}
 	b.WriteString("Лише звіт: файли не видаляються.\n")
-	return map[string]any{
-		"dir":              dir,
-		"signature_filter": sigAvailable,
-		"checked":          len(prints),
-		"skipped":          skipped,
-		"methods":          methods,
-		"pairs":            pairs,
-	}, b.String(), nil
+	return r, b.String(), nil
 }

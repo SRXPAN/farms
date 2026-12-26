@@ -7,11 +7,13 @@ stdout: JSONL PipelineEvents (when job_id is given) + final AdapterResult.
 from __future__ import annotations
 
 import json
+import re
 import sys
 import urllib.error
 import urllib.request
 from collections.abc import Callable
 from datetime import UTC, datetime
+from html import unescape
 from typing import Any, Literal
 from urllib.parse import urljoin, urlparse
 
@@ -168,6 +170,30 @@ def fetch_html_safe(
         return body.decode("utf-8", errors="replace"), current
 
 
+_META_TAG_RE = re.compile(r"<meta\b[^>]*>", re.IGNORECASE)
+_META_AUTHOR_RE = re.compile(r"""\bname\s*=\s*["']?author["'\s]""", re.IGNORECASE)
+_META_CONTENT_RE = re.compile(r"""\bcontent\s*=\s*(?:"([^"]*)"|'([^']*)')""", re.IGNORECASE)
+
+
+def read_metadata(html: str, source_url: str = "") -> dict[str, str]:
+    """Read author and date from the original page, JSON-LD included; values are untrusted text."""
+    author = date = ""
+    if html.strip():
+        try:
+            doc = trafilatura.extract_metadata(html, default_url=source_url or None)
+        except Exception:  # noqa: BLE001 — broken markup only costs the metadata
+            doc = None
+        if doc is not None:
+            author, date = str(doc.author or ""), str(doc.date or "")
+    if not author:  # trafilatura ignores one-word authors such as "Reuters"
+        for tag in _META_TAG_RE.findall(html):
+            content = _META_CONTENT_RE.search(tag)
+            if content and _META_AUTHOR_RE.search(tag):
+                author = unescape(content.group(1) or content.group(2) or "").strip()
+                break
+    return {"author": " ".join(author.split())[:200], "date": date[:40]}
+
+
 def extract_article_facts(
     html: str,
     source_url: str = "",
@@ -199,6 +225,11 @@ def extract_article_facts(
             author = str(parsed.get("author") or "")
             published_date = str(parsed.get("date") or "")
             text = str(parsed.get("text") or "")
+
+    # The cleaned HTML has no <script>, so the author and date of JSON-LD pages come from the original.
+    meta = read_metadata(html, source_url)
+    author = author or meta["author"]
+    published_date = published_date or meta["date"]
 
     title = strip_prompt_injection(title or fallback_title)
     author = strip_prompt_injection(author)

@@ -12,6 +12,7 @@ from typing import Any
 
 from protocol import direct_env
 
+CREDIT_TEMPLATE = "credit:%(.{channel,uploader,license})j"
 LIVE_STATES = {"is_live", "is_upcoming", "post_live"}
 
 
@@ -46,6 +47,22 @@ def run_ytdlp(
         if proc.returncode == 0:
             return proc
     return _exec_ytdlp(args, timeout=timeout)
+
+
+def parse_credit(stdout: str | None) -> dict[str, str]:
+    """Author and licence from the download output. A field that the platform did not state is absent."""
+    for line in (stdout or "").splitlines():
+        if not line.startswith("credit:"):
+            continue
+        try:
+            info = json.loads(line.removeprefix("credit:"))
+        except json.JSONDecodeError:
+            return {}
+        if not isinstance(info, dict):
+            return {}
+        found = {"author": info.get("channel") or info.get("uploader"), "license_terms": info.get("license")}
+        return {k: str(v).strip() for k, v in found.items() if v and str(v).strip()}
+    return {}
 
 
 def classify_error(stderr: str) -> str:
@@ -102,7 +119,8 @@ def search_candidates(
                 continue
             seen.add(vid)
             out.append(
-                {"id": vid, "title": str(entry.get("title") or ""), "duration": float(dur), "url": url, "query": term}
+                {"id": vid, "title": str(entry.get("title") or ""), "duration": float(dur), "url": url, "query": term,
+                 "author": str(entry.get("channel") or entry.get("uploader") or "").strip()}
             )
     return out, last_err
 
@@ -113,5 +131,6 @@ def download_video_only(
     """Video-only stream (bv*): the original soundtrack is never downloaded at all."""
     effective_pot = pot_url.strip() or resolve_pot_url()
     fmt = f"bv*[height<={max_height}][ext=mp4]/bv*[height<={max_height}]"
-    args = ["-f", fmt, "-o", str(dest), url]
+    # One line with the credit fields of the full page; search results do not carry the licence.
+    args = ["-f", fmt, "--print", "after_move:" + CREDIT_TEMPLATE, "-o", str(dest), url]
     return run_ytdlp(args, timeout=900, pot_url=effective_pot) if effective_pot else run_ytdlp(args, timeout=900)

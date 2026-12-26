@@ -2,10 +2,8 @@ package db
 
 import (
 	"context"
-	"database/sql"
 	"encoding/json"
 	"errors"
-	"fmt"
 	"net/url"
 	"strings"
 )
@@ -23,6 +21,7 @@ type VideoPassport struct {
 	ReplicationOrigin *PassportReplication `json:"replication_origin,omitempty"`
 	ScriptModel       string               `json:"script_model"`
 	LLMCost           string               `json:"llm_cost"`
+	LLMUsage          VideoUsage           `json:"llm_usage"`
 	Voice             string               `json:"voice"`
 	TTSEngine         string               `json:"tts_engine"`
 	Encoder           string               `json:"encoder"`
@@ -75,7 +74,6 @@ func (s *Store) BuildVideoPassport(ctx context.Context, variantID string) (Video
 		Shots:       []PassportShot{},
 		Audio:       []map[string]any{},
 		QCChecks:    []map[string]any{},
-		LLMCost:     "невідома: витрати LLM обліковуються по каналах, не по ролику",
 	}
 	var manifest, script, report string
 	err := s.reader.QueryRowContext(ctx, `SELECT v.brand_id, coalesce(v.render_manifest,'{}'), coalesce(v.script_json,'{}'),
@@ -107,7 +105,10 @@ func (s *Store) BuildVideoPassport(ctx context.Context, variantID string) (Video
 	if m.Audio != nil {
 		p.Audio = m.Audio
 	}
-	p.LLMCost = s.passportLLMCost(ctx, p.BrandID)
+	if p.LLMUsage, err = s.VideoUsage(ctx, variantID); err != nil {
+		return p, err
+	}
+	p.LLMCost = p.LLMUsage.String()
 	p.ReplicationOrigin = s.passportReplicationOrigin(ctx, variantID)
 
 	var sb struct {
@@ -130,15 +131,21 @@ func (s *Store) BuildVideoPassport(ctx context.Context, variantID string) (Video
 			LicenseTerms: strings.TrimSpace(c.LicenseTerms),
 			CapturedAt:   strings.TrimSpace(c.CapturedAt),
 		}
-		var captured string
+		var captured, author, license string
 		err := s.reader.QueryRowContext(ctx, `SELECT sh.source_url, sh.source_title, sh.file_path,
  coalesce((SELECT o.id FROM topic_shots o WHERE o.file_path=sh.file_path AND o.id!=sh.id AND o.created_at<=sh.created_at
   ORDER BY o.created_at, o.id LIMIT 1),''),
- coalesce((SELECT tf.created_at FROM topic_footage tf WHERE tf.topic_id=sh.topic_id AND tf.source_url=sh.source_url LIMIT 1),'')
+ coalesce((SELECT tf.created_at FROM topic_footage tf WHERE tf.topic_id=sh.topic_id AND tf.source_url=sh.source_url LIMIT 1),''), sh.author, sh.license_terms
  FROM topic_shots sh WHERE sh.id=?`, c.Shot).
-			Scan(&shot.SourceURL, &shot.SourceTitle, &shot.FilePath, &shot.CloneOf, &captured)
+			Scan(&shot.SourceURL, &shot.SourceTitle, &shot.FilePath, &shot.CloneOf, &captured, &author, &license)
 		shot.Missing = err != nil
 		shot.SourceURL = sanitizeSourceURL(shot.SourceURL)
+		if shot.Author == "" {
+			shot.Author = author
+		}
+		if shot.LicenseTerms == "" {
+			shot.LicenseTerms = license
+		}
 		if shot.CapturedAt == "" && captured != "" {
 			shot.CapturedAt = captured
 		}
@@ -206,35 +213,6 @@ func (s *Store) passportReplicationOrigin(ctx context.Context, variantID string)
 		return nil
 	}
 	return &r
-}
-
-// passportLLMCost attributes real micro-USD totals from llm_usage via usage_share and
-// platform_accounts (llm_usage has no brand_id, source_id, or prompt_id columns).
-func (s *Store) passportLLMCost(ctx context.Context, brandID string) string {
-	if strings.TrimSpace(brandID) == "" {
-		return "невідома: не вказано бренд для атрибуції llm_usage"
-	}
-	var count, totalMicro, unknown, localCount int64
-	err := s.reader.QueryRowContext(ctx, `SELECT count(*), coalesce(sum(us.amount_micro),0),
- coalesce(sum(CASE WHEN us.amount_micro IS NULL THEN 1 ELSE 0 END),0),
- coalesce(sum(CASE WHEN u.local=1 THEN 1 ELSE 0 END),0)
- FROM usage_share us
- JOIN llm_usage u ON u.id = us.usage_id
- JOIN platform_accounts a ON a.id = us.account_id
- WHERE a.brand_id = ?`, brandID).Scan(&count, &totalMicro, &unknown, &localCount)
-	if err != nil || errors.Is(err, sql.ErrNoRows) || count == 0 {
-		return "невідома: немає записів llm_usage для цього бренду (облік ведеться по каналах, не по ролику)"
-	}
-	if unknown == count {
-		if localCount == count {
-			return "0 micro-USD (лише локальна модель; облік по бренду, не по ролику)"
-		}
-		return fmt.Sprintf("невідома: %d запис(ів) llm_usage без визначеної ціни (облік по каналах, не по ролику)", unknown)
-	}
-	if unknown > 0 {
-		return fmt.Sprintf("%d micro-USD (частково: ще %d запис(ів) без ціни; облік по бренду, не по ролику)", totalMicro, unknown)
-	}
-	return fmt.Sprintf("%d micro-USD (атрибутовано бренду через usage_share; облік по бренду, не по ролику)", totalMicro)
 }
 
 var sensitiveQueryKeys = map[string]struct{}{

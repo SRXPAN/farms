@@ -2,6 +2,8 @@ package runner
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 
 	"farms/internal/models"
 	"farms/internal/orchestrator"
@@ -22,6 +24,10 @@ type WhisperOptions struct {
 // BEFORE any automatic faster-whisper cpu/int8 fallback executes (protecting shared VRAM).
 func (r *Runner) ExecuteWhisper(ctx context.Context, call Call, opts WhisperOptions) (Outcome, error) {
 	if opts.Backend != "whisper_cpp_vulkan" {
+		return r.ExecuteWithCPUFallback(ctx, call, opts.AllowCUDA)
+	}
+	if !validSHA256(opts.ModelSHA256) {
+		r.logger.Warn("whisper.cpp пропущено: SHA-256 моделі немає в config/models_manifest.json, працює faster-whisper")
 		return r.ExecuteWithCPUFallback(ctx, call, opts.AllowCUDA)
 	}
 	vulkanCall := prepareVulkanCall(call, opts)
@@ -50,6 +56,11 @@ func (r *Runner) ExecuteWhisper(ctx context.Context, call Call, opts WhisperOpti
 	return mergeDoneItems(out, cpuOut), cpuErr
 }
 
+func validSHA256(s string) bool {
+	raw, err := hex.DecodeString(s)
+	return err == nil && len(raw) == sha256.Size
+}
+
 func prepareVulkanCall(src Call, opts WhisperOptions) Call {
 	cloned := src
 	cloned.Manifest.GPURequired = true
@@ -64,9 +75,7 @@ func prepareVulkanCall(src Call, opts WhisperOptions) Call {
 	if opts.ModelPath != "" {
 		payload["whisper_cpp_model"] = opts.ModelPath
 	}
-	if opts.ModelSHA256 != "" {
-		payload["whisper_cpp_sha256"] = opts.ModelSHA256
-	}
+	payload["whisper_cpp_sha256"] = opts.ModelSHA256
 	if opts.ProjectRoot != "" {
 		payload["project_root"] = opts.ProjectRoot
 	}

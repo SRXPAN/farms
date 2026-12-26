@@ -5,7 +5,7 @@
 .DESCRIPTION
     Reads config/tools_manifest.json. By default checks existing binaries under tools/scrcpy/ and
     tools/platform-tools/. Supports -VerifyOnly, -WhatIf, and -Download (with safe zip extraction
-    and SHA-256 reporting/verification).
+    and mandatory SHA-256 verification: a tool without a pinned sha256 is refused).
 #>
 [CmdletBinding(SupportsShouldProcess = $true)]
 param(
@@ -105,6 +105,13 @@ foreach ($tool in $data.tools) {
         continue
     }
 
+    $expected = "$($tool.sha256)".Trim().ToLowerInvariant()
+    if ($expected -notmatch '^[0-9a-f]{64}$') {
+        Write-Output "FAIL    $($tool.id): no pinned sha256 in $Manifest; installation refused (see $($tool.checksum_url))"
+        $failed++
+        continue
+    }
+
     $targetDesc = "$($tool.download_url) -> $installDir"
     if (-not $PSCmdlet.ShouldProcess($targetDesc, "Download and install $($tool.name)")) {
         continue
@@ -121,15 +128,10 @@ foreach ($tool in $data.tools) {
         $hash = (Get-FileHash -LiteralPath $zipPath -Algorithm SHA256).Hash.ToLowerInvariant()
         Write-Output "SHA256  $($tool.id): $hash"
 
-        if ($tool.sha256) {
-            $expected = $tool.sha256.ToLowerInvariant()
-            if ($hash -ne $expected) {
-                throw "SHA-256 mismatch for $($tool.id): got $hash expected $expected"
-            }
-            Write-Output "VERIFY  $($tool.id): SHA-256 matches manifest."
-        } elseif ($tool.verify_hash_prompt) {
-            Write-Output "NOTICE  $($tool.id): Manifest sha256 is empty; verify against $($tool.checksum_url)"
+        if ($hash -ne $expected) {
+            throw "SHA-256 mismatch for $($tool.id): got $hash expected $expected"
         }
+        Write-Output "VERIFY  $($tool.id): SHA-256 matches manifest."
 
         Expand-ZipSafely -ZipPath $zipPath -DestDir $stageDir
         $topItems = @(Get-ChildItem -LiteralPath $stageDir)

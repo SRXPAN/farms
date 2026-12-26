@@ -28,7 +28,7 @@ type ChannelBuildResult struct {
 	Handle      string `json:"handle"`
 	Path        string `json:"path"`
 	OffersCount int    `json:"offers_count"`
-	AttrSource  string `json:"attr_source"` // tracking_url | variant_id | brand_offer
+	AttrSource  string `json:"attr_source"` // strongest link on the page: tracking_url | variant_id | brand_offer
 }
 
 // BuildChannel renders and atomically writes data/bio_pages/<brand_slug>/channels/<account_id>/index.html.
@@ -109,21 +109,19 @@ func buildChannelOfferViews(brandSlug string, attr db.ChannelAttribution, offers
 	trackingURL, hasTracking := sanitizeHTTPSURL(attr.TrackingURL)
 	variantID := strings.TrimSpace(attr.VariantID)
 	attrSource := "brand_offer"
-	if hasTracking {
-		attrSource = "tracking_url"
-	} else if variantID != "" {
-		attrSource = "variant_id"
-	}
 	for _, o := range offers {
 		cleanURL, ok := sanitizeHTTPSURL(o.URL)
 		if !ok {
 			continue
 		}
+		promoted := sameOffer(cleanURL, attr.ResolvedOfferURL)
 		var target string
 		switch {
-		case hasTracking:
+		case hasTracking && promoted:
 			target = trackingURL
-		case variantID != "":
+			attrSource = "tracking_url"
+		// An organic video promoted nothing: its page still credits the channel's latest video.
+		case !hasTracking && variantID != "" && (promoted || strings.TrimSpace(attr.ResolvedOfferURL) == ""):
 			if opts.SignURL != nil {
 				if signed, err := opts.SignURL(cleanURL, attr.PubID, variantID, platform); err == nil {
 					if safeSigned, ok := sanitizeHTTPSURL(signed); ok {
@@ -138,6 +136,7 @@ func buildChannelOfferViews(brandSlug string, attr db.ChannelAttribution, offers
 				}
 				target = tagged
 			}
+			attrSource = "variant_id"
 		default:
 			contentID := strings.TrimSpace(o.ID)
 			if contentID == "" {
@@ -157,6 +156,17 @@ func buildChannelOfferViews(brandSlug string, attr db.ChannelAttribution, offers
 		})
 	}
 	return views, attrSource
+}
+
+// sameOffer reports whether a video's resolved link leads to this offer. Both links get the same
+// tags, so only the owner's own part of the address is compared.
+func sameOffer(offerURL, resolved string) bool {
+	if strings.TrimSpace(resolved) == "" {
+		return false
+	}
+	a, errA := monetize.OfferURL(offerURL, "x", "x", "x")
+	b, errB := monetize.OfferURL(resolved, "x", "x", "x")
+	return errA == nil && errB == nil && a == b
 }
 
 func channelSubtitle(handle, niche string) string {

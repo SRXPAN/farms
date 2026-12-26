@@ -5,8 +5,8 @@ import (
 	"context"
 	"encoding/xml"
 	"errors"
+	"fmt"
 	"io"
-	"math"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -16,13 +16,11 @@ import (
 	"time"
 )
 
-// FrameSignature holds one frame's MPEG-7 ternary spatial descriptor (380 symbols: 0, 1, or 2).
-type FrameSignature []uint8
-
 const (
-	// MaxSigDiffRatio is the maximum symbol mismatch fraction for two MPEG-7 frames to match.
-	MaxSigDiffRatio = 0.25
-	sigFileName     = "sig.xml"
+	sampleEvery = 0.5 // seconds between sampled frames of a short file
+	maxSamples  = 240 // longer files are sampled more sparsely
+	longFile    = 600 // seconds; above this only key frames are decoded
+	sigFileName = "sig.xml"
 )
 
 var (
@@ -38,154 +36,103 @@ func HasSignatureFilter(ctx context.Context, ffmpeg string) bool {
 	ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
 	defer cancel()
 	out, err := exec.CommandContext(ctx, ffmpeg, "-hide_banner", "-filters").Output()
-	if err != nil {
-		return false
+	return err == nil && reSigFilter.Match(out)
+}
+
+// extract describes sampled frames of one file. Audio is always dropped, so silent shots work too.
+func extract(ctx context.Context, m Method, ffmpeg, path string, duration float64, minFrames int) ([]Frame, error) {
+	if duration <= 0 {
+		return nil, errors.New("невідома тривалість")
 	}
-	return reSigFilter.Match(out)
-}
-
-type mpeg7Doc struct {
-	Frames []string `xml:"DescriptionUnit>Descriptor>VideoSignatureRegion>VideoFrame>FrameSignature"`
-}
-
-// ExtractSignatures runs FFmpeg's video-only MPEG-7 signature filter (-an) and parses frame descriptors.
-// Audio is always stripped so silent topic shots behave identically to audio-bearing videos.
-func ExtractSignatures(ctx context.Context, ffmpeg, path string) ([]FrameSignature, error) {
-	absPath, err := filepath.Abs(path)
+	path, err := filepath.Abs(path)
 	if err != nil {
 		return nil, err
 	}
-	tmpDir, err := os.MkdirTemp("", "dupes_sig_*")
+	samples := min(maxSamples, max(minFrames, int(duration/sampleEvery)))
+	args := []string{"-nostdin", "-hide_banner", "-loglevel", "error", "-threads", "2"}
+	if duration > longFile {
+		args = append(args, "-skip_frame", "nokey")
+	}
+	args = append(args, "-i", path, "-an", "-vf")
+	rate := fmt.Sprintf("fps=%.6f,", float64(samples)/duration)
+	if m == MethodDHash {
+		out, err := exec.CommandContext(ctx, ffmpeg, append(args, rate+"scale=9:8:flags=area,format=gray",
+			"-frames:v", strconv.Itoa(samples), "-f", "rawvideo", "-")...).Output()
+		if err != nil {
+			return nil, err
+		}
+		return dhashFrames(out)
+	}
+	tmp, err := os.MkdirTemp("", "dupes_sig_*")
 	if err != nil {
 		return nil, err
 	}
-	defer os.RemoveAll(tmpDir)
-
-	ctx, cancel := context.WithTimeout(ctx, 3*time.Minute)
-	defer cancel()
-	cmd := exec.CommandContext(ctx, ffmpeg, "-hide_banner", "-loglevel", "error",
-		"-i", absPath, "-an",
-		"-vf", "signature=format=xml:filename="+sigFileName,
-		"-f", "null", "-")
-	cmd.Dir = tmpDir
+	defer os.RemoveAll(tmp)
+	cmd := exec.CommandContext(ctx, ffmpeg, append(args, rate+"scale=256:256,signature=format=xml:filename="+sigFileName, "-f", "null", "-")...)
+	cmd.Dir = tmp
 	if out, err := cmd.CombinedOutput(); err != nil {
 		return nil, errors.New("ffmpeg signature: " + strings.TrimSpace(string(out)))
 	}
-	xmlBytes, err := os.ReadFile(filepath.Join(tmpDir, sigFileName))
+	raw, err := os.ReadFile(filepath.Join(tmp, sigFileName))
 	if err != nil {
 		return nil, err
 	}
-	return parseSignatureXML(xmlBytes)
+	return parseSignatureXML(raw)
 }
 
-func parseSignatureXML(data []byte) ([]FrameSignature, error) {
-	var doc mpeg7Doc
-	dec := xml.NewDecoder(bytes.NewReader(data))
-	dec.CharsetReader = func(charset string, input io.Reader) (io.Reader, error) {
-		switch strings.ToUpper(strings.TrimSpace(charset)) {
-		case "ASCII", "US-ASCII", "UTF-8", "":
-			return input, nil
-		default:
-			return nil, errors.New("unsupported xml charset: " + charset)
+func dhashFrames(raw []byte) ([]Frame, error) {
+	var out []Frame
+	for ; len(raw) >= 72; raw = raw[72:] {
+		var h uint64
+		for y := 0; y < 8; y++ {
+			for x := 0; x < 8; x++ {
+				h <<= 1
+				if raw[y*9+x] > raw[y*9+x+1] {
+					h |= 1
+				}
+			}
 		}
+		out = append(out, Frame{Hi: [6]uint64{h}})
 	}
+	if len(out) == 0 {
+		return nil, errors.New("кадри не прочитано")
+	}
+	return out, nil
+}
+
+func parseSignatureXML(data []byte) ([]Frame, error) {
+	var doc struct {
+		Frames []string `xml:"DescriptionUnit>Descriptor>VideoSignatureRegion>VideoFrame>FrameSignature"`
+	}
+	dec := xml.NewDecoder(bytes.NewReader(data))
+	dec.CharsetReader = func(_ string, input io.Reader) (io.Reader, error) { return input, nil } // FFmpeg declares ASCII
 	if err := dec.Decode(&doc); err != nil {
 		return nil, err
 	}
-	out := make([]FrameSignature, 0, len(doc.Frames))
+	out := make([]Frame, 0, len(doc.Frames))
 	for _, raw := range doc.Frames {
-		fields := strings.Fields(raw)
-		if len(fields) == 0 {
-			continue
+		symbols := strings.Fields(raw)
+		if len(symbols) != signatureSymbols {
+			return nil, fmt.Errorf("MPEG-7: %d символів замість %d", len(symbols), signatureSymbols)
 		}
-		sig := make(FrameSignature, len(fields))
-		for i, f := range fields {
-			v, err := strconv.Atoi(f)
-			if err != nil {
-				return nil, err
+		var f Frame
+		for i, s := range symbols {
+			switch s {
+			case "0":
+				f.Lo[i/64] |= 1 << (i % 64)
+			case "1":
+			case "2":
+				f.Hi[i/64] |= 1 << (i % 64)
+			default:
+				return nil, errors.New("MPEG-7: невідомий символ")
 			}
-			sig[i] = uint8(v)
 		}
-		out = append(out, sig)
+		out = append(out, f)
 	}
 	if len(out) == 0 {
 		return nil, errors.New("порожній MPEG-7 підпис")
 	}
 	return out, nil
-}
-
-// MatchSignatures counts how many frames of a have a near-identical MPEG-7 descriptor in b.
-func MatchSignatures(a, b []FrameSignature, maxDiffRatio float64) int {
-	if len(a) == 0 || len(b) == 0 {
-		return 0
-	}
-	matched := 0
-	for _, sa := range a {
-		for _, sb := range b {
-			n := min(len(sa), len(sb))
-			if n == 0 {
-				continue
-			}
-			maxDiff := int(math.Floor(float64(n) * maxDiffRatio))
-			diff := 0
-			for i := 0; i < n; i++ {
-				if sa[i] != sb[i] {
-					diff++
-					if diff > maxDiff {
-						break
-					}
-				}
-			}
-			if diff <= maxDiff {
-				matched++
-				break
-			}
-		}
-	}
-	return matched
-}
-
-// SignatureToHashes projects sampled MPEG-7 frames into 64-bit hashes compatible with Find.
-// Each bit tests whether the sampled descriptor region carries a positive gradient (symbol == 2).
-func SignatureToHashes(sigs []FrameSignature, frames int) []uint64 {
-	if len(sigs) == 0 || frames <= 0 {
-		return nil
-	}
-	count := min(frames, len(sigs))
-	out := make([]uint64, 0, count)
-	for i := 0; i < count; i++ {
-		idx := i * len(sigs) / count
-		sig := sigs[idx]
-		if len(sig) == 0 {
-			continue
-		}
-		var h uint64
-		for b := 0; b < 64; b++ {
-			h <<= 1
-			if sig[b*len(sig)/64] == 2 {
-				h |= 1
-			}
-		}
-		out = append(out, h)
-	}
-	return out
-}
-
-// FingerprintWithFallback computes a video-only fingerprint: tries FFmpeg's MPEG-7 signature
-// filter first when available, and safely falls back to the 64-bit dHash Fingerprint otherwise.
-func FingerprintWithFallback(ctx context.Context, ffmpeg, path string, frames int, duration float64) ([]uint64, string, error) {
-	if HasSignatureFilter(ctx, ffmpeg) {
-		if sigs, err := ExtractSignatures(ctx, ffmpeg, path); err == nil {
-			if h := SignatureToHashes(sigs, frames); len(h) > 0 && distinct(h)*2 >= len(h) {
-				return h, "signature", nil
-			}
-		}
-	}
-	h, err := Fingerprint(ctx, ffmpeg, path, frames, duration)
-	if err != nil {
-		return nil, "", err
-	}
-	return h, "dhash", nil
 }
 
 // ProbeDuration returns a video's duration in seconds using ffprobe when available, else ffmpeg stderr.
@@ -202,7 +149,7 @@ func ProbeDuration(ctx context.Context, ffprobe, ffmpeg, path string) (float64, 
 		}
 	}
 	var stderr bytes.Buffer
-	cmd := exec.CommandContext(ctx, ffmpeg, "-hide_banner", "-i", path)
+	cmd := exec.CommandContext(ctx, ffmpeg, "-nostdin", "-hide_banner", "-i", path)
 	cmd.Stderr = &stderr
 	_ = cmd.Run()
 	m := reDuration.FindStringSubmatch(stderr.String())

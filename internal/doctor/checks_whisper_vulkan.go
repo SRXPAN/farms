@@ -9,15 +9,15 @@ import (
 	"strings"
 
 	"farms/internal/config"
-	"farms/internal/toolchain"
 )
 
-// ResolveWhisperCpp finds the optional whisper.cpp binary under override, tools/whisper-cpp, or PATH.
+// ResolveWhisperCpp finds the optional whisper.cpp binary where the adapter
+// looks for it: the override, then tools/whisper-cpp.
 func ResolveWhisperCpp(root, override string) string {
 	candidates := []string{}
 	if strings.TrimSpace(override) != "" {
 		p := override
-		if !filepath.IsAbs(p) && strings.ContainsAny(p, `/\`) {
+		if !filepath.IsAbs(p) {
 			p = filepath.Join(root, p)
 		}
 		candidates = append(candidates, p)
@@ -33,34 +33,6 @@ func ResolveWhisperCpp(root, override string) string {
 			return cand
 		}
 	}
-	layout := toolchain.Resolve(root)
-	for _, name := range []string{"whisper-cli", "whisper-cpp"} {
-		if p, _, err := layout.LookPath(name); err == nil {
-			return p
-		}
-	}
-	return ""
-}
-
-// ResolveWhisperModel finds the optional GGML whisper model path.
-func ResolveWhisperModel(root, override string) string {
-	if strings.TrimSpace(override) != "" {
-		p := override
-		if !filepath.IsAbs(p) {
-			p = filepath.Join(root, p)
-		}
-		if st, err := os.Stat(p); err == nil && !st.IsDir() {
-			if abs, aErr := filepath.Abs(p); aErr == nil {
-				return abs
-			}
-			return p
-		}
-		return ""
-	}
-	def := filepath.Join(root, "tools", "models", "whisper", "ggml-small.bin")
-	if st, err := os.Stat(def); err == nil && !st.IsDir() {
-		return def
-	}
 	return ""
 }
 
@@ -72,33 +44,32 @@ func checkWhisperVulkan(root string, cfg config.Config) Check {
 		return c
 	}
 	bin := ResolveWhisperCpp(root, wc.Binary)
-	model := ResolveWhisperModel(root, wc.ModelPath)
-
-	// Verify SHA-256 whenever a manifest entry matches the model file on disk.
-	if model != "" {
-		if manifest, mErr := toolchain.LoadModelManifest(root); mErr == nil {
-			for _, entry := range manifest.Models {
-				target := filepath.Join(root, filepath.FromSlash(entry.Path))
-				if filepath.Clean(target) != filepath.Clean(model) || entry.SHA256 == "" {
-					continue
-				}
-				if got, hErr := hashFileHex(model); hErr != nil || !strings.EqualFold(got, entry.SHA256) {
-					c.Status = StatusFAIL
-					c.Detail = "не збігається SHA-256 для моделі whisper.cpp: " + filepath.Base(model)
-					return c
-				}
-			}
+	model := wc.ModelFile(root)
+	if st, err := os.Stat(model); err != nil || st.IsDir() {
+		model = ""
+	}
+	pinned := wc.PinnedModelSHA256(root)
+	if model != "" && pinned != "" {
+		if got, err := hashFileHex(model); err != nil || got != pinned {
+			c.Status = StatusFAIL
+			c.Detail = "не збігається SHA-256 для моделі whisper.cpp: " + filepath.Base(model) + "; працює резерв faster-whisper"
+			return c
 		}
 	}
 
 	if wc.Backend != config.WhisperBackendVulkan && (bin == "" || model == "") {
 		c.Status = StatusSKIP
-		c.Detail = "опціонально (дефолт: faster-whisper cpu/int8); встановлення: scripts/install_whisper_vulkan.ps1"
+		c.Detail = "опціонально (дефолт: faster-whisper cpu/int8); підготовка: scripts/install_whisper_vulkan.ps1"
 		return c
 	}
 	if bin == "" || model == "" {
 		c.Status = StatusWARN
 		c.Detail = "WHISPER_BACKEND=whisper_cpp_vulkan, але бінарник або модель відсутні; працює резерв faster-whisper cpu/int8"
+		return c
+	}
+	if pinned == "" {
+		c.Status = StatusWARN
+		c.Detail = "SHA-256 моделі whisper.cpp немає в config/models_manifest.json; модель не використовується, працює резерв faster-whisper"
 		return c
 	}
 	c.Status = StatusOK

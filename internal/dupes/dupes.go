@@ -1,17 +1,13 @@
-// Package dupes finds copies among finished videos and long donor sources (OSS #9). It samples a
-// few frames per file, takes a 64-bit difference hash of each and compares the sequences, so a
-// re-encoded or slightly trimmed copy still matches. Report only: nothing is deleted, and audio is
-// never used (topic shots are silent).
+// Package dupes finds copies among finished videos and long donor sources (OSS #9). It samples
+// frames of each file, describes each frame and compares the sets, so a re-encoded or trimmed copy
+// still matches. One run uses one method for every file, because descriptors of different methods
+// cannot be compared. Report only: nothing is deleted, and audio is never used (topic shots are silent).
 package dupes
 
 import (
 	"context"
-	"errors"
-	"fmt"
 	"math/bits"
-	"os/exec"
 	"sort"
-	"time"
 )
 
 // Item is one file to compare.
@@ -29,88 +25,110 @@ type Pair struct {
 	Frames  int  `json:"frames"`
 }
 
-// MaxDistance is the Hamming distance under which two frame hashes are the same picture.
-const MaxDistance = 10
+// Method names the frame descriptor of a whole run.
+type Method string
 
-// Fingerprint samples frames evenly over the file and hashes each 9x8 grey thumbnail.
-func Fingerprint(ctx context.Context, ffmpeg, path string, frames int, duration float64) ([]uint64, error) {
-	if duration <= 0 {
-		return nil, errors.New("невідома тривалість")
-	}
-	ctx, cancel := context.WithTimeout(ctx, 3*time.Minute)
-	defer cancel()
-	rate := float64(frames) / duration
-	out, err := exec.CommandContext(ctx, ffmpeg, "-hide_banner", "-loglevel", "error", "-i", path, "-an",
-		"-vf", fmt.Sprintf("fps=%.6f,scale=9:8:flags=area,format=gray", rate), "-frames:v", fmt.Sprint(frames),
-		"-f", "rawvideo", "-").Output()
-	if err != nil {
-		return nil, err
-	}
-	var hashes []uint64
-	for off := 0; off+72 <= len(out); off += 72 {
-		var h uint64
-		for y := 0; y < 8; y++ {
-			for x := 0; x < 8; x++ {
-				h <<= 1
-				if out[off+y*9+x] > out[off+y*9+x+1] {
-					h |= 1
-				}
-			}
-		}
-		hashes = append(hashes, h)
-	}
-	if len(hashes) == 0 {
-		return nil, errors.New("кадри не прочитано")
-	}
-	return hashes, nil
+const (
+	MethodSignature Method = "signature" // FFmpeg MPEG-7 video signature
+	MethodDHash     Method = "dhash"     // 64-bit difference hash, for an FFmpeg without the filter
+
+	signatureSymbols = 380
+	minDistinct      = 4 // fewer different frames than this is a still picture, not evidence of a copy
+)
+
+// Frame is one descriptor. A signature has 380 ternary symbols: Hi marks symbol 2 and Lo symbol 0.
+// A dHash uses only Hi[0].
+type Frame struct {
+	Hi, Lo [6]uint64
 }
 
-// Matches counts frames of a that have a near twin anywhere in b (order-free, so a trimmed copy matches).
-func Matches(a, b []uint64) int {
+func (f Frame) distance(g Frame) int {
 	n := 0
-	for _, x := range a {
-		for _, y := range b {
-			if bits.OnesCount64(x^y) <= MaxDistance {
-				n++
-				break
-			}
-		}
+	for i := range f.Hi {
+		n += bits.OnesCount64((f.Hi[i] ^ g.Hi[i]) | (f.Lo[i] ^ g.Lo[i]))
 	}
 	return n
 }
 
-// Find compares every pair of the same kind and keeps those where most sampled frames match.
-// Uniform frames (black, single colour) hash alike, so files with fewer than half distinct hashes
-// are skipped instead of reported.
-func Find(prints map[Item][]uint64) []Pair {
-	items := make([]Item, 0, len(prints))
-	for it, h := range prints {
-		if distinct(h)*2 >= len(h) {
-			items = append(items, it)
+// maxDistance is the difference under which two frames show the same picture.
+func (m Method) maxDistance() int {
+	if m == MethodSignature {
+		return signatureSymbols / 4
+	}
+	return 10
+}
+
+// flat reports a frame without detail (black, one colour). Such frames look alike in any video.
+func (m Method) flat(f Frame) bool {
+	n := f.distance(Frame{})
+	if m == MethodSignature {
+		return n < signatureSymbols/10
+	}
+	return n == 0
+}
+
+// informative drops flat frames and returns nil when too little is left to compare.
+func (m Method) informative(frames []Frame) []Frame {
+	seen := map[Frame]bool{}
+	var out []Frame
+	for _, f := range frames {
+		if !m.flat(f) {
+			out = append(out, f)
+			seen[f] = true
 		}
 	}
-	sort.Slice(items, func(i, j int) bool { return items[i].Kind+items[i].ID < items[j].Kind+items[j].ID })
-	var out []Pair
-	for i := range items {
-		for j := i + 1; j < len(items); j++ {
-			a, b := items[i], items[j]
-			if a.Kind != b.Kind {
-				continue
-			}
-			ha, hb := prints[a], prints[b]
-			m := min(Matches(ha, hb), Matches(hb, ha))
-			if frames := min(len(ha), len(hb)); m*4 >= frames*3 {
-				out = append(out, Pair{A: a, B: b, Matches: m, Frames: frames})
-			}
-		}
+	if len(seen) < minDistinct {
+		return nil
 	}
 	return out
 }
 
-func distinct(h []uint64) int {
-	seen := map[uint64]bool{}
-	for _, x := range h {
-		seen[x] = true
+// matches counts the frames of each side that have a near twin anywhere in the other one. The order
+// is ignored, so a trimmed copy matches. The smaller count is returned.
+func (m Method) matches(a, b []Frame) int {
+	limit, inA := m.maxDistance(), 0
+	hit := make([]bool, len(b))
+	for _, x := range a {
+		found := false
+		for j, y := range b {
+			if (!found || !hit[j]) && x.distance(y) <= limit {
+				found, hit[j] = true, true
+			}
+		}
+		if found {
+			inA++
+		}
 	}
-	return len(seen)
+	inB := 0
+	for _, h := range hit {
+		if h {
+			inB++
+		}
+	}
+	return min(inA, inB)
+}
+
+// find compares every pair of the same kind and keeps those where most sampled frames match.
+func find(ctx context.Context, m Method, prints map[Item][]Frame) ([]Pair, error) {
+	items := make([]Item, 0, len(prints))
+	for it := range prints {
+		items = append(items, it)
+	}
+	sort.Slice(items, func(i, j int) bool { return items[i].Kind+items[i].ID < items[j].Kind+items[j].ID })
+	out := []Pair{}
+	for i, a := range items {
+		if ctx.Err() != nil {
+			return out, ctx.Err()
+		}
+		for _, b := range items[i+1:] {
+			if a.Kind != b.Kind {
+				continue
+			}
+			n, frames := m.matches(prints[a], prints[b]), min(len(prints[a]), len(prints[b]))
+			if n*4 >= frames*3 {
+				out = append(out, Pair{A: a, B: b, Matches: n, Frames: frames})
+			}
+		}
+	}
+	return out, nil
 }

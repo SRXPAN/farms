@@ -183,7 +183,7 @@ func (l *Loop) cycle(ctx context.Context) {
 	}
 	l.report(ctx, "channels", c.Poll(ctx))
 	if ctx.Err() == nil {
-		if rep, fErr := (&feeds.Poller{}).PollAll(ctx, o.Store, false, true); fErr != nil {
+		if rep, fErr := (&feeds.Poller{Extract: pipeline.ArticleExtractor(o.Root, o.Config, o.Store, o.Logger)}).PollAll(ctx, o.Store, false, true); fErr != nil {
 			l.report(ctx, "feeds", fErr)
 		} else if len(rep.Errors) > 0 && l.Warn != nil {
 			l.Warn("Feeds · часткові помилки: " + rep.Errors[0])

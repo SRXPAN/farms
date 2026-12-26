@@ -26,7 +26,24 @@ import (
 	"farms/internal/toolchain"
 )
 
+// growthHooks lets the Windows service observe readiness and drop the console log mirror.
+type growthHooks struct {
+	ready     func()
+	logMirror io.Writer
+}
+
 func growthCLI(args []string, out, stderr io.Writer) int {
+	if args[0] == "daemon" {
+		if code, handled := runDaemonService(args); handled {
+			return code
+		}
+	}
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer stop()
+	return growthRun(ctx, growthHooks{logMirror: stderr}, args, out, stderr)
+}
+
+func growthRun(ctx context.Context, hooks growthHooks, args []string, out, stderr io.Writer) int {
 	cmd := args[0]
 	args = args[1:]
 	if cmd != "daemon" && cmd != "reply" {
@@ -58,8 +75,6 @@ func growthCLI(args []string, out, stderr io.Writer) int {
 	if err != nil {
 		return fail(err)
 	}
-	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
-	defer stop()
 	if cmd == "meta create" || cmd == "meta status" || cmd == "meta publish" {
 		client, e := meta.New(cfg, fs.Arg(0))
 		if e != nil {
@@ -108,7 +123,7 @@ func growthCLI(args []string, out, stderr io.Writer) int {
 	}
 	defer store.Close()
 	bot := telegram.FromConfig(cfg)
-	logger, closer, e := events.NewLogger(filepath.Join(abs, "logs", "factory.log"), events.NewRedactor(cfg.SecretValues("META_ACCESS_TOKEN")...), stderr)
+	logger, closer, e := events.NewLogger(filepath.Join(abs, "logs", "factory.log"), events.NewRedactor(cfg.SecretValues("META_ACCESS_TOKEN")...), hooks.logMirror)
 	if e != nil {
 		logger = slog.New(slog.NewTextHandler(io.Discard, nil))
 	} else {
@@ -123,6 +138,11 @@ func growthCLI(args []string, out, stderr io.Writer) int {
 		srv, e := server.New(server.Options{Owner: owner, Root: abs, EnvPath: path, Store: store, LockPath: lock, Logger: logger, Version: Version})
 		if e != nil {
 			return fail(e)
+		}
+		if hooks.ready != nil {
+			// Daemon rejects an unusable configuration at once, so a service must not report Running before that.
+			timer := time.AfterFunc(time.Second, hooks.ready)
+			defer timer.Stop()
 		}
 		err = srv.Daemon(ctx)
 	case "metrics collect":

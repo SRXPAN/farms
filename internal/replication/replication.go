@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"log/slog"
 	"path/filepath"
 	"strings"
 	"time"
@@ -163,8 +164,9 @@ func (s *Service) clonePublication(ctx context.Context, sourcePubID, targetBrand
 			return fail(err)
 		}
 	}
+	var job string
 	translated, model, err := s.translateStoryboard(ctx, gate, srcVar.Language, targetBrand, tgtTopic, srcSB,
-		cta.Applied, ctaRule, ctaText, preset, route.Preset != "")
+		cta.Applied, ctaRule, ctaText, preset, route.Preset != "", &job)
 	if err != nil {
 		return fail(err)
 	}
@@ -200,6 +202,10 @@ func (s *Service) clonePublication(ctx context.Context, sourcePubID, targetBrand
 	}
 	if err != nil {
 		return fail(err)
+	}
+	// The clone exists already; without the link its cost stays unknown.
+	if err := s.Store.LinkUsage(ctx, job, targetVar.ID); err != nil {
+		slog.WarnContext(ctx, "вартість клону не збережено", "variant_id", targetVar.ID, "err", err)
 	}
 	return CloneResult{
 		ReplicationID: rep.ID, SourcePubID: sourcePubID, TargetBrandID: targetBrandID,

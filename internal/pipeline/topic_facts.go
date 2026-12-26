@@ -10,21 +10,24 @@ import (
 // HeadlineOnlyRule instructs the storyboard writer never to fabricate facts absent from the headline.
 const HeadlineOnlyRule = "Тільки заголовок: НЕ вигадуй дати, суми, назви або деталі, яких немає в заголовку."
 
+// maxFactPromptBytes bounds the article body inside one storyboard prompt.
+const maxFactPromptBytes = 4 << 10
+
 // FormatFactsForPrompt wraps sanitized primary-source article facts in a data-only <article_facts> block.
 // When extraction is absent or headline-only, it explicitly forbids inventing dates, sums, or proper names.
 func FormatFactsForPrompt(fact *db.ArticleFact, fallbackHeadline string) string {
 	var title, domain, author, publishedDate, body string
 	headlineOnly := true
 	if fact != nil {
-		title = feeds.SanitizeArticleText(fact.Title)
-		domain = feeds.SanitizeArticleText(fact.Domain)
-		author = feeds.SanitizeArticleText(fact.Author)
-		publishedDate = feeds.SanitizeArticleText(fact.PublishedDate)
-		body = feeds.SanitizeArticleText(fact.ExtractedText)
+		title = feeds.FactField(fact.Title)
+		domain = feeds.FactField(fact.Domain)
+		author = feeds.FactField(fact.Author)
+		publishedDate = feeds.FactField(fact.PublishedDate)
+		body = feeds.TruncateText(feeds.SanitizeArticleText(fact.ExtractedText), maxFactPromptBytes)
 		headlineOnly = fact.HeadlineOnly || feeds.IsHeadlineOnly(body)
 	}
 	if title == "" {
-		title = feeds.SanitizeArticleText(fallbackHeadline)
+		title = feeds.FactField(fallbackHeadline)
 	}
 
 	var b strings.Builder

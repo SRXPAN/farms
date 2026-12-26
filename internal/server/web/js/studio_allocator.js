@@ -101,8 +101,21 @@
       shareRow('Лідери', report.leaders || 0, report.leaders_pct, report.target_leaders_pct || 70),
       shareRow('Репліки', report.replicas || 0, report.replicas_pct, report.target_replicas_pct || 20),
       shareRow('Пульс', report.pulse || 0, report.pulse_pct, report.target_pulse_pct || 10),
-      report.drift_warning ? K.note(report.drift_warning, 'warn') : null);
+      report.drift_warning ? K.note(report.drift_warning, 'warn') : null,
+      shareCorrection(report.correction));
     return rows;
+  }
+
+  // What the measured share did to today's slots, on the channels the allocator steers itself.
+  function shareCorrection(c) {
+    if (!c) return null;
+    if (!c.enough) {
+      return FW.small(`Слоти клонів зміняться за фактом від ${c.required} публікацій на каналах автопідбору. Зараз ${c.published}.`);
+    }
+    return box('geo-correction',
+      box('geo-row', el('b', {}, 'Слоти клонів сьогодні'),
+        el('small', { class: 'num' }, c.base_slots + ' → ' + c.slots)),
+      FW.small(`Канали автопідбору: публікацій ${c.published}, реплік ${c.replicas}, за планом ${c.planned}`));
   }
 
   function decisions(plan, history = false) {

@@ -207,6 +207,7 @@ func (e *Engine) ensureTranscript(ctx context.Context, manifest models.AdapterMa
 		AllowCUDA:   e.Hardware.EffectiveDevice == "cuda",
 		BinaryPath:  whisperCfg.Binary,
 		ModelPath:   whisperCfg.ModelPath,
+		ModelSHA256: whisperCfg.PinnedModelSHA256(e.Root),
 		ProjectRoot: e.Root,
 	})
 	if execErr != nil {

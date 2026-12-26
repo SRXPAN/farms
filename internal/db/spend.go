@@ -15,6 +15,7 @@ type Usage struct {
 	Reservation          int64
 	BilledTokens         *int64
 	Brands               []string
+	Job, VariantID       string // the video is unknown while its script is being written
 	Model                string
 	Input, Output, Micro *int64
 	Local, Success       bool
@@ -41,8 +42,8 @@ func (s *Store) CheckBudget(ctx context.Context, now time.Time, capMicro int64) 
 // Freeze cost allocation at call time. Never divide again when a new account is added.
 func (s *Store) RecordUsage(ctx context.Context, u Usage) error {
 	return s.WithWriteTx(ctx, func(c *sql.Conn) error {
-		result, err := c.ExecContext(ctx, `INSERT INTO llm_usage(at,model,local,input_tokens,output_tokens,cost_micro,success)
-   VALUES(?,?,?,?,?,?,?)`, FormatTime(u.At), u.Model, u.Local, u.Input, u.Output, u.Micro, u.Success)
+		result, err := c.ExecContext(ctx, `INSERT INTO llm_usage(at,model,local,input_tokens,output_tokens,cost_micro,success,job,variant_id)
+   VALUES(?,?,?,?,?,?,?,?,nullif(?,''))`, FormatTime(u.At), u.Model, u.Local, u.Input, u.Output, u.Micro, u.Success, u.Job, u.VariantID)
 		if err != nil {
 			return err
 		}

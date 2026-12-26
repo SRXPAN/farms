@@ -15,8 +15,8 @@ from typing import Any
 
 def verify_sha256(path: Path, expected_sha256: str) -> None:
     expected = expected_sha256.strip().lower()
-    if not expected:
-        return
+    if len(expected) != 64:
+        raise ValueError(f"whisper.cpp model has no pinned SHA-256 (config/models_manifest.json): {path.name}")
     h = hashlib.sha256()
     with path.open("rb") as fh:
         for chunk in iter(lambda: fh.read(1 << 20), b""):

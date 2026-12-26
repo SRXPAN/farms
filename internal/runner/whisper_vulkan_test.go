@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"strings"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -12,6 +13,38 @@ import (
 	"farms/internal/models"
 	"farms/internal/orchestrator"
 )
+
+func TestExecuteWhisperWithoutPinnedHashNeverStartsVulkan(t *testing.T) {
+	dir := t.TempDir()
+	script := filepath.Join(dir, "mock.py")
+	pyCode := `import json, sys
+req = json.loads(sys.stdin.read())
+p = req.get("payload") or {}
+print(json.dumps({"type":"result","ok":p.get("backend") != "whisper_cpp_vulkan" and p.get("device") == "cpu","error_code":"TRANSIENT_ERROR","error_reason":"vulkan started"}), flush=True)
+`
+	if err := os.WriteFile(script, []byte(pyCode), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	py := filepath.Join("..", "..", "adapters", "ingestion", "faster_whisper", ".venv", "Scripts", "python.exe")
+	if _, err := os.Stat(py); err != nil {
+		py = "python"
+	}
+	call := Call{
+		Manifest: models.AdapterManifest{
+			Name: "faster-whisper", Stage: models.StageIngestion, Runtime: "uv-python",
+			EntryCommand: []string{py, script}, SchemaVersion: "1.1", MinToolVersion: "1.0.0",
+			TimeoutSec: 15, IdleTimeoutSec: 10,
+		},
+		AdapterDir: dir,
+		Request:    models.AdapterRequest{JobID: "job_nohash", Stage: models.StageIngestion, SchemaVersion: "1.1", Workdir: dir},
+	}
+	r := New(orchestrator.NewPools(1, 2, 2), nil, nil, nil)
+	for _, hash := range []string{"", "abc", strings.Repeat("zz", 32)} {
+		if _, err := r.ExecuteWhisper(context.Background(), call, WhisperOptions{Backend: "whisper_cpp_vulkan", ModelSHA256: hash}); err != nil {
+			t.Fatalf("hash %q: %v", hash, err)
+		}
+	}
+}
 
 func TestExecuteWhisperVulkanGPULockAndCPUFallback(t *testing.T) {
 	dir := t.TempDir()
@@ -80,6 +113,7 @@ else:
 
 	out, execErr := r.ExecuteWhisper(context.Background(), call, WhisperOptions{
 		Backend:     "whisper_cpp_vulkan",
+		ModelSHA256: strings.Repeat("ab", 32),
 		ProjectRoot: dir,
 	})
 	finished.Store(true)

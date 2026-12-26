@@ -50,7 +50,8 @@ func helperTopicScout(req models.AdapterRequest) {
 		_ = os.WriteFile(mp4, []byte("silent-shot"), 0o644)
 		_ = os.WriteFile(thumb, []byte("jpg"), 0o644)
 		shots = append(shots, map[string]any{"n": start + i, "file_path": mp4, "thumb_path": thumb, "duration_ms": 3000,
-			"source_url": "https://youtu.be/gta6", "source_title": "GTA 6 Trailer 2"})
+			"source_url": "https://youtu.be/gta6", "source_title": "GTA 6 Trailer 2",
+			"author": "Rockstar Games", "license_terms": "CC BY"})
 	}
 	sheet := filepath.Join(filepath.Dir(dir), "sheets", "sheet_0001.jpg")
 	_ = os.MkdirAll(filepath.Dir(sheet), 0o755)
@@ -175,7 +176,7 @@ func TestTopicAutopilotEndToEnd(t *testing.T) {
 	}
 	cache := llm.NewCache(filepath.Join(root, "data", "cache"))
 	eng := &Engine{Root: root, Config: cfg, Store: store, Runner: runner.New(orchestrator.NewPools(1, 2, 2), nil, nil, nil),
-		LLM: llm.NewClient(cfg, cache, nil), Cache: cache, Sanity: gate, Recipes: cat, Layout: toolchain.Resolve(root),
+		LLM: llm.NewClient(cfg, cache, nil).WithLedger(store), Cache: cache, Sanity: gate, Recipes: cat, Layout: toolchain.Resolve(root),
 		Hardware: toolchain.HardwareProfile{EffectiveDevice: "cpu", VideoEncoder: "libx264"}, Now: func() time.Time { return regressNow },
 		RunCmd: func(_ context.Context, name string, _ ...string) (string, error) {
 			if name == "ffprobe" {
@@ -191,6 +192,14 @@ func TestTopicAutopilotEndToEnd(t *testing.T) {
 	gen, err := eng.generateTopicVideos(ctx, topic.ID, 2)
 	if err != nil || len(gen.Created) != 2 {
 		t.Fatalf("generate: %+v err=%v", gen, err)
+	}
+	for _, id := range gen.Created { // each script knows its own call, Vision stays shared
+		if u, err := store.VideoUsage(ctx, id); err != nil || u.Calls != 1 {
+			t.Fatalf("LLM usage of %s: %+v %v", id, u, err)
+		}
+	}
+	if all, err := store.ListTopicShots(ctx, topic.ID); err != nil || all[0].Author != "Rockstar Games" || all[0].License != "CC BY" {
+		t.Fatalf("shot credit is lost: %+v %v", all[0], err)
 	}
 	if !strings.Contains(prompts[len(prompts)-1], "Angle 1") {
 		t.Error("the second storyboard prompt must list the already used angle (topic memory)")

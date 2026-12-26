@@ -272,6 +272,11 @@ VALUES(?, ?, ?, ?, 'manual_outbox', ?, 'manual_outbox', ?, ?)`, id, brand.ID, pl
 	seedPubForAttr(t, store, brand.ID, "acc_track", "youtube", "c1_draft", "DRAFT_UPLOADED",
 		"", db.FormatTime(now.Add(time.Minute)))
 
+	if _, err := store.Writer().Exec(`UPDATE variants SET resolved_offer_url=? WHERE id='var_c1_pub'`,
+		"https://offer.example.com/buy?ref=1&utm_source=youtube&utm_campaign=t&utm_content=var_c1_pub"); err != nil {
+		t.Fatal(err)
+	}
+
 	// Case 2: No tracking_url -> falls back to variant_id UTM tagging.
 	varID := seedPubForAttr(t, store, brand.ID, "acc_var", "tiktok", "c2_exp", "EXPORTED",
 		"http://insecure.example.com/bad", db.FormatTime(now))

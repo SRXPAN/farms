@@ -18,6 +18,9 @@ from typing import Any
 
 USER_AGENT = "FarmOrchestrator/1.0 (+local-footage-scout)"
 MAX_STOCK_BYTES = 150 << 20
+# Both libraries publish one licence for all their videos.
+PEXELS_LICENSE = "Pexels License · https://www.pexels.com/license/"
+PIXABAY_LICENSE = "Pixabay Content License · https://pixabay.com/service/license-summary/"
 
 
 def _fetch_json(url: str, headers: dict[str, str] | None = None, timeout: int = 15) -> dict[str, Any]:
@@ -74,6 +77,8 @@ def search_pexels(
                 "title": f"Pexels B-roll: {query} #{vid_id}",
                 "duration": dur,
                 "source": "pexels",
+                "author": str((v.get("user") or {}).get("name") or "").strip(),
+                "license_terms": PEXELS_LICENSE,
             }
         )
     return out
@@ -127,6 +132,8 @@ def search_pixabay(
                 "title": f"Pixabay B-roll: {tags}",
                 "duration": dur,
                 "source": "pixabay",
+                "author": str(hit.get("user") or "").strip(),
+                "license_terms": PIXABAY_LICENSE,
             }
         )
     return out

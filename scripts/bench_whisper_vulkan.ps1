@@ -40,6 +40,9 @@ $py = Join-Path $Root 'adapters\ingestion\faster_whisper\.venv\Scripts\python.ex
 $wcpp = Join-Path $Root 'tools\whisper-cpp\whisper-cli.exe'
 $ggml = Join-Path $Root 'tools\models\whisper\ggml-small.bin'
 
+# Never benchmark an unverified model: this throws on a missing or wrong pinned hash.
+& (Join-Path $PSScriptRoot 'install_whisper_vulkan.ps1') -VerifyOnly -Root $Root
+
 function Test-LMStudioLatency([string]$Url) {
     if (-not $Url) { return 'skipped' }
     $sw = [Diagnostics.Stopwatch]::StartNew()
@@ -83,7 +86,7 @@ foreach ($case in @(@{ Label = '12m'; Path = $Audio12m }, @{ Label = '45m'; Path
         $sw.Stop()
         $results += [PSCustomObject]@{ Case = $case.Label; Backend = 'whisper_cpp_vulkan'; Seconds = [Math]::Round($sw.Elapsed.TotalSeconds, 2); ExitCode = $LASTEXITCODE }
     } else {
-        Write-Output "SKIP whisper_cpp_vulkan: binary or ggml-small.bin absent (run scripts\install_whisper_vulkan.ps1 -Download)"
+        Write-Output "SKIP whisper_cpp_vulkan: binary or ggml-small.bin absent (see scripts\install_whisper_vulkan.ps1)"
     }
     Write-Output "LM Studio health after:  $(Test-LMStudioLatency $LMStudioURL)"
 }

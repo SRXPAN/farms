@@ -123,8 +123,11 @@ func mirrorEvent(ctx context.Context, c *sql.Conn, origin string, e TrackerEvent
 	return nil
 }
 
-func (s *Store) VariantOffer(ctx context.Context, id string) (string, error) {
-	var offer string
-	err := s.reader.QueryRowContext(ctx, `SELECT CASE WHEN cta_applied=1 THEN resolved_offer_url ELSE '' END FROM variants WHERE id=?`, id).Scan(&offer)
-	return offer, err
+// VariantOffer returns the offer address a video was sold with (the client's one for a video made for a
+// campaign, else the brand's current one) and the tagged link rendered into its CTA.
+func (s *Store) VariantOffer(ctx context.Context, id string) (offer, resolved string, err error) {
+	err = s.reader.QueryRowContext(ctx, `SELECT CASE WHEN v.campaign_id IS NULL THEN b.offer_url ELSE coalesce(c.offer_url,'') END,
+ CASE WHEN v.cta_applied=1 THEN v.resolved_offer_url ELSE '' END
+FROM variants v JOIN brands b ON b.id=v.brand_id LEFT JOIN channel_campaigns c ON c.id=v.campaign_id WHERE v.id=?`, id).Scan(&offer, &resolved)
+	return offer, resolved, err
 }

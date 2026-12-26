@@ -73,21 +73,16 @@ func (s *Server) nearestTopicForScript(r *http.Request, brandID, topicID, varian
 		}
 		filtered = append(filtered, a)
 	}
+	// The candidate is the variant's own angle, so both sides come from one model. A retitled draft has
+	// no current vector and is compared by words.
 	var candVec []float32
-	usedVecs := map[string][]float32{}
-	if vecs, err := s.opts.Store.ListSemanticEmbeddings(ctx, brandID, "angle", ""); err == nil {
-		for _, sv := range vecs {
-			usedVecs[sv.EntityID] = sv.Vector
-		}
+	usedVecs, err := pipeline.AngleVectors(ctx, s.opts.Store, brandID, used)
+	if err != nil {
+		usedVecs = nil
 	}
-	if variantID != "" {
-		if vecs, err := s.opts.Store.ListSemanticEmbeddings(ctx, brandID, "variant", ""); err == nil {
-			for _, sv := range vecs {
-				if sv.EntityID == variantID {
-					candVec = sv.Vector
-					break
-				}
-			}
+	for _, a := range used {
+		if variantID != "" && a.VariantID == variantID && strings.EqualFold(strings.TrimSpace(a.AngleTitle), strings.TrimSpace(title)) {
+			candVec = usedVecs[a.ID]
 		}
 	}
 	match := pipeline.FindNearestAngle(title, hook, filtered, candVec, usedVecs, pipeline.SemanticOpts{AllowReplication: false})
