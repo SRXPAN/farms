@@ -34,10 +34,26 @@ type WatchdogRuntime struct {
 	Restarts  int    `json:"restarts"`
 }
 
-var (
-	singboxStates sync.Map
-	watchdogLoops sync.Map
-)
+var singboxStates sync.Map
+
+// One heartbeat loop per server. Serialize replacement, stop and shutdown.
+type watchdogState struct {
+	mu     sync.Mutex
+	stop   func()
+	closed bool
+}
+
+func (s *Server) shutdownWatchdog() {
+	w := &s.watchdog
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	w.closed = true
+	if w.stop != nil {
+		w.stop()
+		w.stop = nil
+		_ = s.writeWatchdogHeartbeat(time.Time{})
+	}
+}
 
 func (s *Server) singboxStatus() SingBoxRuntime {
 	var st SingBoxRuntime

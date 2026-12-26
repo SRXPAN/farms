@@ -19,13 +19,14 @@ const (
 
 // StageLease holds an independent per-stage OS lock plus a SQLite lease with periodic heartbeat.
 type StageLease struct {
-	store *Store
-	file  *DaemonLock
-	stage string
-	owner string
-	stop  context.CancelFunc
-	done  chan struct{}
-	once  sync.Once
+	store      *Store
+	file       *DaemonLock
+	stage      string
+	owner      string
+	stop       context.CancelFunc
+	done       chan struct{}
+	once       sync.Once
+	releaseErr error
 }
 
 func validStage(stage string) bool {
@@ -59,6 +60,7 @@ func (s *Store) AcquireStageLease(ctx context.Context, lockPath, stage string, t
 	owner := fmt.Sprintf("pid-%d-%d", os.Getpid(), now.UnixNano())
 	acquired := false
 	err = s.WithWriteTx(ctx, func(c *sql.Conn) error {
+		now = time.Now().UTC() // The single writer may have been occupied longer than the TTL.
 		ts := FormatTime(now)
 		exp := FormatTime(now.Add(ttl))
 		var curOwner, curExp string
@@ -118,9 +120,9 @@ func (l *StageLease) heartbeat(ctx context.Context, interval, ttl time.Duration)
 		case <-ctx.Done():
 			return
 		case <-ticker.C:
-			now := time.Now().UTC()
 			hbCtx, cancel := context.WithTimeout(ctx, 5*time.Second)
 			_ = l.store.WithWriteTx(hbCtx, func(c *sql.Conn) error {
+				now := time.Now().UTC()
 				_, err := c.ExecContext(hbCtx,
 					`UPDATE stage_leases SET heartbeat_at=?, expires_at=? WHERE stage=? AND owner_id=?`,
 					FormatTime(now), FormatTime(now.Add(ttl)), l.stage, l.owner)
@@ -136,7 +138,6 @@ func (l *StageLease) Release() error {
 	if l == nil {
 		return nil
 	}
-	var releaseErr error
 	l.once.Do(func() {
 		l.stop()
 		<-l.done
@@ -147,9 +148,9 @@ func (l *StageLease) Release() error {
 			return err
 		})
 		fileErr := l.file.Release()
-		releaseErr = errors.Join(dbErr, fileErr)
+		l.releaseErr = errors.Join(dbErr, fileErr)
 	})
-	return releaseErr
+	return l.releaseErr
 }
 
 // StageLeaseInfo describes the current or expired SQLite lease row for a pipeline stage.

@@ -101,7 +101,7 @@ func (e *Engine) processPendingVariants(ctx context.Context, bootID string, sum 
 			if errors.Is(gErr, sanity.ErrContentRejected) {
 				code = models.CoreErrContentRejected
 			}
-			_, _ = e.Store.RecordFailure(ctx, db.TableVariants, v.ID, "MUTATING", code, gErr.Error(), e.now())
+			e.llmFailure(ctx, db.TableVariants, v.ID, "MUTATING", code, gErr)
 			continue
 		}
 		scriptRaw, _ := json.Marshal(capOut)

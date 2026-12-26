@@ -61,20 +61,24 @@
     let text = '';
     const search = FW.search('Пошук', value => { text = value.toLowerCase(); draw(); });
     const limit = compact ? 60 : 400;
+    const tone = it => FW.tone(it.level === 'warning' ? 'warn' : it.level);
+    const row = it => box('event ' + tone(it), el('time', { title: FW.date(it.stamp) }, it.time), el('i', { class: 'dot ' + tone(it) }), el('span', {}, it.title));
+    const shown = it => {
+      if (match && !match(it)) return false;
+      if (filter.value && filter.value !== (it.level === 'warning' ? 'warn' : it.level)) return false;
+      return !text || [it.title, it.event.entity_id, it.event.job_id, it.event.step_label, it.event.message]
+        .join(' ').toLowerCase().includes(text);
+    };
     host.addEntry = it => {
-      const key = it.level === 'warning' ? 'warn' : it.level;
-      if (match && !match(it)) return;
-      if (filter.value && filter.value !== key) return;
-      if (text && ![it.title, it.event.entity_id, it.event.job_id, it.event.step_label, it.event.message]
-        .join(' ').toLowerCase().includes(text)) return;
+      if (!shown(it)) return;
       const follow = host.scrollHeight - host.scrollTop - host.clientHeight < 32;
-      host.append(box('event ' + FW.tone(key), el('time', { title: FW.date(it.stamp) }, it.time), el('i', { class: 'dot ' + FW.tone(key) }), el('span', {}, it.title)));
+      host.append(row(it));
       if (host.childElementCount > limit) host.firstElementChild.remove();
       if (follow) host.scrollTop = host.scrollHeight;
     };
+    // One insertion: measuring the scroll position after every row would reflow the list hundreds of times.
     function draw() {
-      host.replaceChildren();
-      FW.live.forEach(host.addEntry);
+      host.replaceChildren(...FW.live.filter(shown).slice(-limit).map(row));
       requestAnimationFrame(() => { host.scrollTop = host.scrollHeight; });
     }
     draw();

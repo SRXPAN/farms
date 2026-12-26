@@ -51,6 +51,8 @@ func (c *Client) TestCompletion(ctx context.Context, target string) (TestResult,
 	}
 	res := TestResult{Role: ep.Role, Provider: ep.Provider, Model: ep.Model, BaseURL: ep.BaseURL, Local: ep.IsLocal()}
 	start := time.Now()
+	// The owner's test is allowed during a pause, and a good answer ends it.
+	ctx = withJob(context.WithValue(ctx, manualKey{}, true), "test")
 	raw, err := c.callEndpoint(ctx, ep, TaskStrict, `Reply with ONLY this JSON object and nothing else: {"ok": true}`, nil)
 	res.LatencyMs = time.Since(start).Milliseconds()
 	if err != nil {
@@ -63,5 +65,6 @@ func (c *Client) TestCompletion(ctx context.Context, target string) (TestResult,
 	if jErr := json.Unmarshal([]byte(cleanModelJSON(raw)), &parsed); jErr != nil || !parsed.OK {
 		return res, errors.New("модель відповіла, але не повернула очікуваний JSON {\"ok\": true}")
 	}
+	c.jobFinished(ctx, true)
 	return res, nil
 }

@@ -1,0 +1,38 @@
+# SQLite, стани, блокування, відновлення
+
+[Правила й гейт](../../CLAUDE.md) · [Карта коду](index.md) · [§5.15, місії](delivery.md)
+
+## 3. ДАНІ ТА МАШИНИ СТАНІВ (`data/factory.db`)
+
+### 3.1. Правила SQLite
+- SQLite — єдине джерело правди для станів і розкладу (`scheduled_at`); жодних окремих планувальників.
+- **Writer:** `SetMaxOpenConns(1)`; сирий `db.BeginTx` заборонено — усі записи через `WithWriteTx` з явним `BEGIN IMMEDIATE`. **Reader:** `MaxOpenConns=4`, `PRAGMA query_only=1`, короткі тайм-аути, обов'язкове закриття `sql.Rows`; періодичний `wal_checkpoint(PASSIVE)`.
+- DSN: `journal_mode(WAL)`, `foreign_keys(1)`, `busy_timeout(10000)`.
+- Час — лише UTC `2006-01-02T15:04:05.000Z` (рядкове порівняння в SQL).
+- **CAS-захват:** `UPDATE ... SET status=?, worker_boot_id=?, locked_at=? WHERE id=? AND status=? RETURNING ...`; відкрита транзакція під час роботи адаптера заборонена.
+- Зміни схеми — лише версіоновані міграції (`schema_migrations`). Таблиці наступних фаз додаються міграціями своєї фази.
+
+Початкові обмеження до міграції `0012` наведено для перевірки сумісності. Від `0012` два часткові індекси замінено на унікальний `(variant_id, account_id) WHERE status != 'SUPERSEDED'`. Бренд може мати кілька акаунтів на платформі. Решта правил чинні. Див. [§5.9](operations.md).
+
+- Ключові інваріанти схеми: `UNIQUE(origin_platform, external_id)`, `UNIQUE(source_id, start_ms, end_ms)` (цілі мс), `UNIQUE(clip_id, brand_id)`, частковий унікальний `(variant_id, platform) WHERE status != 'SUPERSEDED'`, частковий унікальний `(brand_id, platform) WHERE account_status != 'BANNED'`, `UNIQUE(platform, handle)`; паролі/URL проксі в БД не зберігаються (`secret_ref`).
+
+### 3.2. Машини станів
+- `sources`: `PENDING -> DOWNLOADING -> TRIAGED -> TRANSCRIBING -> CLIPPED | FAILED | QUARANTINE`
+- `source_clips`: `PENDING -> CUTTING -> READY | FAILED | QUARANTINE`
+- `variants`: `PENDING -> MUTATING -> MUTATED -> RENDERING -> RENDERED -> VALIDATING -> REVIEW_BUFFER | READY | FAILED | QUARANTINE` (Sanity Gate — у кінці `MUTATING`)
+- `publications`: `SCHEDULED -> PUBLISHING -> PUBLISHED | DRAFT_UPLOADED | ACTION_REQUIRED | FAILED | NEEDS_HUMAN | QUARANTINE | SUPERSEDED`; для `manual_outbox`: `SCHEDULED -> EXPORTED -> PUBLISHED | SUPERSEDED` (або `SCHEDULED -> FAILED` при битому пакеті)
+- З `ACTION_REQUIRED` оператор може перевести слот у `PUBLISHED`, `SCHEDULED` або кінцевий `CANCELLED`.
+- З `BANNED` канал виходить лише формою «Змінити / Після бану» (`RecoverChannel`, §5.15): `ACTIVE` або `WARMING_UP` з дня 1.
+- `platform_accounts`: `NEW -> WARMING_UP -> ACTIVE -> COOLDOWN -> NEEDS_HUMAN | BANNED` (`manual_outbox` створюється одразу `ACTIVE`)
+
+**Переходи:** ідемпотентність — CAS + унікальні ключі. `TRANSIENT_ERROR`/`TIMEOUT` з `retry_count < 3` (і `commit_point_reached == 0`) -> попередній спокійний чекпоінт (`PENDING`, `TRIAGED`, `MUTATED`, `RENDERED`) з `next_retry_at` (backoff); `>= 3` -> `QUARANTINE`. `FAILED` — термінальні відмови; `NEEDS_HUMAN` ніколи не ретраїться автоматично. `commit_point_reached = 1` (перед кліком Publish) -> будь-який збій = `NEEDS_HUMAN (VERIFY_IF_PUBLISHED)`, без сліпого перезаливу. Ручний `factory retry` / кнопка Retry повертає `FAILED|QUARANTINE|NEEDS_HUMAN` у чекпоінт.
+
+---
+
+## 4. КОНКУРЕНТНІСТЬ І WINDOWS-СТІЙКІСТЬ
+- **5 семафорів:** `GPU_LOCK=1` на весь процес, спільний для всіх пулів (ML-адаптери з `gpu_required` і **локальна** LLM), `CPU_RENDER_POOL=2` (FFmpeg) — ексклюзивні, ніколи не тримаються разом з іншими локами; `BROWSER_POOL=2`, `ADB_DEVICE_LOCKS[serial]`, `PROXY_LOCKS[id]` — вкладено лише в порядку `BROWSER_POOL -> ADB_DEVICE_LOCKS -> PROXY_LOCKS` через `AcquireOrdered` з тайм-аутом і звільненням у зворотному порядку. Тайм-аут очікування слота не збільшує `retry_count`.
+- **Single-instance (`data/factory.lock`, `LockFileEx`):** кожен прохід конвеєра (`factory run` і кнопки Run/Dry-Run у Workbench — спільний `pipeline.RunPass`) бере лок на час проходу -> CLI і UI ніколи не обробляють задачі одночасно. Короткі команди (`brand`, `account` крім login, `source`, `status`, `retry`, `outbox`, `publish confirm`, `doctor`, `map`) лок не беруть.
+- **`recover_stuck_jobs()`** на старті проходу, а також одразу після запуску `factory ui` / `factory daemon` (§5.4): `worker_boot_id != current` або `locked_at` старше 30 хв для `-ING` станів -> спокійний чекпоінт, чистка `*.part`; `QUARANTINE`/`NEEDS_HUMAN` не чіпає; `PUBLISHING` з `commit_point_reached = 1` -> `NEEDS_HUMAN (VERIFY_IF_PUBLISHED)`.
+- **Логи:** `slog` -> `logs/factory.log` (ротація 10 MB / 7 днів, редагування секретів); `pipeline_events` — TTL 14 днів, тротлінг прогресу (>= 5% або зміна статусу).
+
+Спільний `factory.lock` стосується ручних проходів. Планувальник працює з окремими локами етапів за [§5.9](operations.md). Для повного `RecoverStartup` потрібні також `collect`, `produce`, `publish`. Під час `RecoverProduction` заборонено змінювати доставки й телефони. До загального відновлення виконай спеціальну обробку браузера й ADB за [§5.6](delivery.md).

@@ -42,6 +42,7 @@ func (s *Server) Daemon(ctx context.Context) error {
 	}
 	stop := s.startMaintenance(ctx)
 	<-ctx.Done()
+	s.run.shutdown()
 	stop()
 	s.run.wait()
 	return nil
@@ -83,6 +84,9 @@ func (s *Server) growthCommand(ctx context.Context, cmd string, args []string) s
 // setAutopilot saves the switch before applying it (AUTOPILOT_PERSIST), so a restart never comes
 // back in a state the owner did not choose. A failed write changes nothing and is reported.
 func (s *Server) setAutopilot(ctx context.Context, on bool) error {
+	// Telegram and Workbench may toggle the same persisted switch concurrently.
+	s.autopilotMu.Lock()
+	defer s.autopilotMu.Unlock()
 	if s.loop.Settings.Persist {
 		val := "false"
 		if on {

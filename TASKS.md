@@ -1,6 +1,6 @@
 # Беклог ферми
 
-Версія `1.0.0-rc6` на `main`. Остання міграція БД — `0028_f2_semantic_memory_and_facts.sql`. Правила роботи — [CLAUDE.md](CLAUDE.md), код — [PROJECT_MAP.md](PROJECT_MAP.md).
+Версія `1.0.0-rc6` на `main`. Остання міграція БД — `0029_llm_limits.sql`. Правила роботи — [CLAUDE.md](CLAUDE.md), код — [PROJECT_MAP.md](PROJECT_MAP.md).
 
 **Це єдиний список робіт.** Хто закрив пункт, переносить його в «Зроблено» в тому самому коміті (хеш або, для поточного коміту, його тема). Нові знахідки додавай сюди, а не в окремі звіти. Аудити в `temp/` (gitignored) — архів, усе відкрите з них уже тут.
 
@@ -10,6 +10,7 @@
 
 | Коміт | Що |
 |---|---|
+| `feat(core): production checkpoints, token shield, race-free locks and lag-free workbench` | Wave 0. **Контекст:** `CLAUDE.md` 98 → 16 КБ, правила перенесено в `docs/specs/`. **Гонки:** `go test -race` по всіх пакетах, 0 гонок; один `GPU_LOCK` на процес, звільнення динамічних локів, керована зупинка фонових задач і watchdog, TTL лізів рахується після черги на запис. **Чекпоінти:** озвучка й план монтажу перевикористовуються (тест: дві перезбірки, 1 виклик TTS і 1 LLM), запасний шот за тегами Vision, до двох самовиправлень після QC. **Щит токенів (`0029`):** резерв перед кожним платним запитом, денна межа й межа завдання, запобіжник на 15 хв, пауза без витрати ретраїв. **UI:** усунено витік закритих студій (12 циклів: 8035 → 1207 DOM-нод, 1190 → 266 слухачів), 240 подій за 2 с дають 11 перебудов графа замість 207. |
 | `feat(ui): fix integrations and doctor speed, add passport, facts, duplicates and changelog UI` | Прибрано застарілі папки аудитів у `temp/`, старі `.lock` у `AppData\Local\Frankenstein\data\`, 3 дублі ключів у `.env` та випадкове форматування `.serena/project.yml`. Виправлено баги `/api/integrations` (`lookupConfigKey` для `TELEGRAM_BOT_TOKEN`, `TELEGRAM_CHAT_ID`, `HARDWARE_DEVICE`, `DISK_MIN_FREE_GB`, `TTS_PROVIDER` + правильний placeholder `auto / edge / local`) і розпаралелено `doctor` пласким пулом `maxDoctorWorkers=4` (`32,65 с → 13,02 с`, `0 FAIL / 0 WARN`). Виведено в UI: «Паспорт ролика» + `SRT/VTT` + перемикач JSON (`GET /api/variants/{id}/passport`, `studio_passport.js`), факти статей `Trafilatura` у студії `Сценарій` (`GET /api/studio/script/facts`), блок «Останні оновлення» + чіпи нових модулів у `Система → Діагностика` (`GET /api/system/changelog`, `view_system_extras.js`), кнопки «Пошук дублів» (`GET /api/media/duplicates-report`) та «Очистити логи» (`POST /api/maintenance/logs/clean`) у `Система → Обслуговування`, українські назви нових перевірок `doctor` та «Останні зміни в коді» у вікні `desktop/ui/settings.html` (`cargo test` 22/22 pass). |
 | `feat(f5): optional whisper.cpp vulkan backend under gpu lock with cpu fallback and benchmark` | Wave 5 (F5): **#6 AMD `whisper.cpp` Vulkan** (`internal/config/whisper.go`, `internal/doctor/checks_whisper_vulkan.go` — `SKIP` без бінарника/моделі, `FAIL` при битому SHA-256; `internal/runner/whisper.go` `ExecuteWhisper` тримає `GPU_LOCK` виключно під час Vulkan і звільняє перед автоматичним fallback на `faster-whisper cpu/int8`, `TestExecuteWhisperVulkanGPULockAndCPUFallback`; `adapters/ingestion/faster_whisper/whisper_cpp.py` + `test_whisper_cpp.py`; `scripts/install_whisper_vulkan.ps1`, `scripts/bench_whisper_vulkan.ps1` для 12/45-хв порівняння й перевірки LM Studio). |
 | `feat(f4): external healthchecks pings, restic off-drive backup, toxiproxy chaos harness and android tools` | Wave 4 (F4): **#10 Healthchecks** (`internal/healthchecks/ping.go` + `ping_test.go`, порожні `POST`-пінги після кожного тіку планувальника й після успішного бекапу, `HEALTHCHECKS_*_URL` замасковані в `SecretValues()` й `api_integrations.go`, `SKIP` у `doctor` без URL); **#11 Restic** (`internal/backup/sync.go` передає `RESTIC_REPOSITORY`/`RESTIC_PASSWORD_FILE` без пароля в `argv`, `scripts/backup_restic.ps1`, `scripts/restore_restic_verify.ps1`, `internal/backup/restic_test.go` з `PRAGMA quick_check`); **#12 Стрес-тест мережі Toxiproxy** (`tests/chaos_toxiproxy/` pure-Go loopback `FaultProxy` + `scripts/run_chaos_toxiproxy.ps1`: доведено 0 подвійних публікацій, 0 подвійного доходу, 0 втрачених задач при latency / reset / drop-after-accept); **#13 Офіційний `scrcpy` + Platform Tools** (`config/tools_manifest.json`, `scripts/install_android_tools.ps1` із `-VerifyOnly`/`-WhatIf`/`-Download`, `BuildScrcpyCommand`, `internal/devices/lifecycle_test.go`: `scan → screen → dump_ui`, скасування до відправки, перепідключення USB). |
@@ -38,7 +39,17 @@
 ## Залишилося — код
 
 ### Відкрито
-- Немає відкритих базових пунктів (Wave 1 закрито; `go test -race` чекає встановлення MinGW-w64 GCC — `scripts/test_race.ps1`).
+Аудит коду хвиль 1–5 від 26.12.2026 знайшов прогалини в пунктах, які вважалися закритими:
+- [ ] **#3 Trafilatura:** адаптер не викликається, у промпт іде очищений регулярками HTML без межі розміру; автор і дата не зберігаються; ручне просування теми не пише фактів.
+- [ ] **#2 FastEmbed:** адаптер і `UpsertSemanticEmbedding` не мають виклику в конвеєрі, порівняння лише лексичне.
+- [ ] **Автозапуск `Service`:** `factory.exe daemon` не реалізує протокол служби Windows (помилка 1053).
+- [ ] **Ролик під клієнта:** доставлені ролики рахуються двічі, `campaign_id` пишеться окремою транзакцією, немає тестів.
+- [ ] **#6, #13:** модель whisper.cpp, її бінарник, `scrcpy` і Platform Tools приймаються без звіреного SHA-256.
+- [ ] **BioPage:** усі офери ведуть на `tracking_url` останньої публікації.
+- [ ] **GeoROI 70/20/10:** відхилення показується, але не коригується.
+- [ ] **#9:** FFmpeg `signature` працює лише з `--dir`, звіт БД і UI бере dHash.
+- [ ] **#7:** у паспорті немає автора й умов шоту, вартість LLM рахується на бренд, а не на ролик.
+- [ ] **#12:** chaos-тести не проганяють справжні клієнти Meta і трекера.
 
 ## Розширення: 15 OSS-елементів
 

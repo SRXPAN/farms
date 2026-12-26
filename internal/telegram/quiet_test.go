@@ -9,6 +9,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -17,19 +18,26 @@ import (
 	"farms/migrations"
 )
 
-func recorder(t *testing.T, quiet string) (*Bot, *[]string) {
+func recorder(t *testing.T, quiet string) (*Bot, func() []string) {
 	t.Helper()
+	var mu sync.Mutex
 	var texts []string
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		var p struct{ Text string }
 		_ = json.NewDecoder(r.Body).Decode(&p)
+		mu.Lock()
 		texts = append(texts, p.Text)
+		mu.Unlock()
 		fmt.Fprint(w, `{"ok":true,"result":true}`)
 	}))
 	t.Cleanup(srv.Close)
 	b := FromConfig(config.Config{TelegramBotToken: "secret", TelegramChatID: "77", Extras: map[string]string{"TELEGRAM_QUIET_MODE": quiet}})
 	b.base = srv.URL
-	return b, &texts
+	return b, func() []string {
+		mu.Lock()
+		defer mu.Unlock()
+		return slices.Clone(texts)
+	}
 }
 
 func TestQuietModeKeepsCriticalAlerts(t *testing.T) {
@@ -40,10 +48,10 @@ func TestQuietModeKeepsCriticalAlerts(t *testing.T) {
 		for _, key := range keys {
 			b.Notify(ctx, key, key, "")
 		}
-		if len(*texts) != want || !slices.Equal(*texts, keys[:want]) {
-			t.Errorf("quiet=%q: %v", quiet, *texts)
+		if got := texts(); !slices.Equal(got, keys[:want]) {
+			t.Errorf("quiet=%q: %v", quiet, got)
 		}
-		if err := b.Send(ctx, "report"); err != nil || (*texts)[len(*texts)-1] != "report" {
+		if err := b.Send(ctx, "report"); err != nil || !slices.Equal(texts(), append(slices.Clone(keys[:want]), "report")) {
 			t.Errorf("quiet=%q: the report was not delivered: %v", quiet, err)
 		}
 	}
@@ -84,13 +92,13 @@ func TestFailedQualityControlIsReported(t *testing.T) {
 	}
 	for quiet, want := range map[string]int{"true": 1, "false": 2} {
 		b, texts := recorder(t, quiet)
-		if err = b.Changes(ctx, s, now.Add(-time.Minute)); err != nil || len(*texts) != want {
-			t.Fatal(quiet, *texts, err)
+		if err = b.Changes(ctx, s, now.Add(-time.Minute)); err != nil || len(texts()) != want {
+			t.Fatal(quiet, texts(), err)
 		}
-		if !slices.ContainsFunc(*texts, func(m string) bool {
+		if !slices.ContainsFunc(texts(), func(m string) bool {
 			return strings.HasPrefix(m, "QC FAIL") && strings.Contains(m, "немає аудіодоріжки")
 		}) {
-			t.Fatal(*texts)
+			t.Fatal(texts())
 		}
 	}
 }

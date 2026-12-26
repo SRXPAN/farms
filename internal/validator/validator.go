@@ -45,6 +45,7 @@ type Media struct {
 	AudioSec, VideoStart, AudioStart float64
 	OpeningBlackSec                  float64
 	Frozen                           bool
+	FreezeAt, OpeningAt, BlackAt     float64 // seconds, relative to the rendered timeline
 	HasAudio                         bool
 	// Loudness is nil when no samples were measured, for example in a digitally silent track.
 	PeakDB, MeanDB *float64
@@ -60,6 +61,7 @@ var (
 	lufsRe    = regexp.MustCompile(`\bI:\s*(-?\d+(?:\.\d+)?) LUFS`)
 	openingRe = regexp.MustCompile(`black_start:\s*(-?[\d.]+)\s+black_end:\s*([\d.]+)\s+black_duration:\s*([\d.]+)`)
 	blackRe   = regexp.MustCompile(`black_duration:\s*(\d+(?:\.\d+)?)`)
+	freezeRe  = regexp.MustCompile(`freeze_start:\s*(-?\d+(?:\.\d+)?(?:[eE][+-]?\d+)?)`)
 )
 
 // Probe measures a finished video. An error means the tools could not run at all (missing binary,
@@ -104,11 +106,22 @@ func ProbeWithFreeze(ctx context.Context, run RunFunc, path string, freezeSec fl
 		return m, nil
 	}
 	m.Frozen = strings.Contains(out, "freeze_start:")
+	if hit := freezeRe.FindStringSubmatch(out); len(hit) == 2 {
+		m.FreezeAt, _ = strconv.ParseFloat(hit[1], 64)
+	}
+	var longest, longestOpening float64
 	for _, hit := range openingRe.FindAllStringSubmatch(out, -1) {
 		start, _ := strconv.ParseFloat(hit[1], 64)
 		length, _ := strconv.ParseFloat(hit[3], 64)
-		if start <= 0.04 {
-			m.OpeningBlackSec += length
+		if length > longest {
+			longest, m.BlackAt = length, max(start, 0)
+		}
+		if start < 2 {
+			visible := min(length, 2-max(0, start))
+			m.OpeningBlackSec += visible
+			if visible > longestOpening {
+				longestOpening, m.OpeningAt = visible, max(start, 0)
+			}
 		}
 	}
 	m.PeakDB, m.MeanDB, m.LUFS = level(peakRe, out), level(meanRe, out), level(lufsRe, out)

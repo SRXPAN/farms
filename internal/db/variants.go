@@ -139,9 +139,11 @@ func (s *Store) SaveRenderManifest(ctx context.Context, id, videoPath, coverPath
 		var brand string
 		err := conn.QueryRowContext(ctx, `
 UPDATE variants
-SET render_manifest=?,tts_duration_sec=json_extract(?,'$.tts_seconds'),video_path = ?, cover_path = ?, duration_sec = ?, status = 'RENDERED', qc_status = 'PENDING', qc_report = '{}',
+SET render_manifest=CASE WHEN json_type(render_manifest,'$.qc_repairs')='array'
+    THEN json_set(?, '$.qc_repairs',json_extract(render_manifest,'$.qc_repairs')) ELSE ? END,
+    tts_duration_sec=json_extract(?,'$.tts_seconds'),video_path = ?, cover_path = ?, duration_sec = ?, status = 'RENDERED', qc_status = 'PENDING', qc_report = '{}',
     worker_boot_id = NULL, locked_at = NULL, error_code = NULL, error_reason = NULL, updated_at = ?
-WHERE id = ? AND status = 'RENDERING' RETURNING brand_id`, manifest, manifest, videoPath, cov, durationSec, FormatTime(now), id).Scan(&brand)
+WHERE id = ? AND status = 'RENDERING' RETURNING brand_id`, manifest, manifest, manifest, videoPath, cov, durationSec, FormatTime(now), id).Scan(&brand)
 		if errors.Is(err, sql.ErrNoRows) {
 			return errVariantState
 		}

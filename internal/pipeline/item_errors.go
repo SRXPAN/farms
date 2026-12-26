@@ -1,6 +1,10 @@
 package pipeline
 
 import (
+	"context"
+	"time"
+
+	"farms/internal/db"
 	"farms/internal/models"
 	"farms/internal/runner"
 )
@@ -34,4 +38,16 @@ func itemFailure(out runner.Outcome, itemID string) error {
 		return adapterItemError{code: code, reason: reason}
 	}
 	return nil
+}
+
+const llmPause = 15 * time.Minute
+
+// llmFailure records why an LLM step stopped. A pause by our own token shield is not a failed
+// attempt: the job waits at its checkpoint and spends no retry.
+func (e *Engine) llmFailure(ctx context.Context, table db.EntityTable, id, active string, code models.CoreErrorCode, err error) {
+	if db.LLMPaused(err) {
+		_ = e.Store.DeferJob(ctx, table, id, active, err.Error(), e.now(), e.now().Add(llmPause))
+		return
+	}
+	_, _ = e.Store.RecordFailure(ctx, table, id, active, code, err.Error(), e.now())
 }

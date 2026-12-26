@@ -83,6 +83,9 @@ type Measure struct {
 	OpeningBlack float64  `json:"opening_black_sec"`
 	BlackSec     float64  `json:"black_sec"`
 	Frozen       bool     `json:"frozen"`
+	OpeningAt    float64  `json:"opening_at_sec,omitempty"`
+	FreezeAt     float64  `json:"freeze_at_sec,omitempty"`
+	BlackAt      float64  `json:"black_at_sec,omitempty"`
 	AudioSec     float64  `json:"audio_sec"`
 	VideoSec     float64  `json:"video_sec"`
 	StartGapMs   int64    `json:"start_gap_ms"`
@@ -114,6 +117,7 @@ func Inspect(ctx context.Context, run validator.RunFunc, video, subs string, l L
 	}
 	r.DurationSec = m.DurationSec
 	r.Measure = &Measure{PeakDB: m.PeakDB, MeanDB: m.MeanDB, LUFS: m.LUFS, OpeningBlack: m.OpeningBlackSec, BlackSec: m.BlackSec, Frozen: m.Frozen,
+		OpeningAt: m.OpeningAt, FreezeAt: m.FreezeAt, BlackAt: m.BlackAt,
 		AudioSec: m.AudioSec, VideoSec: m.VideoSec, HasAudio: m.HasAudio, Width: m.Width, Height: m.Height,
 		StartGapMs: int64(math.Round(math.Abs(m.AudioStart-m.VideoStart) * 1000)),
 		EndGapMs:   int64(math.Round(math.Abs(m.VideoStart+m.VideoSec-m.AudioStart-m.AudioSec) * 1000))}

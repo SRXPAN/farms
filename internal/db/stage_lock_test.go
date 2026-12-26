@@ -5,12 +5,56 @@ import (
 	"database/sql"
 	"errors"
 	"path/filepath"
+	"sync"
 	"testing"
 	"time"
 
 	"farms/internal/db"
 	"farms/migrations"
 )
+
+func TestLeaseConcurrentReleaseAndReacquire(t *testing.T) {
+	s, path := openStageLeaseTestStore(t)
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	l, err := s.AcquireStageLease(ctx, path, db.StageProduce, time.Second)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var wg sync.WaitGroup
+	for range 12 {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			if err := l.Release(); err != nil {
+				t.Error(err)
+			}
+		}()
+	}
+	wg.Wait()
+	next, err := s.AcquireStageLease(ctx, path, db.StageProduce, time.Second)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err = next.Release(); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestStageLeaseReleaseErrorRetained(t *testing.T) {
+	s, path := openStageLeaseTestStore(t)
+	l, err := s.AcquireStageLease(context.Background(), path, db.StageProduce, time.Minute)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err = s.Close(); err != nil {
+		t.Fatal(err)
+	}
+	first, second := l.Release(), l.Release()
+	if first == nil || second != first {
+		t.Fatal("release lost first error", first, second)
+	}
+}
 
 func openStageLeaseTestStore(t *testing.T) (*db.Store, string) {
 	t.Helper()

@@ -195,7 +195,7 @@
       host.replaceChildren(K.note('Завантаження параметрів перезбірки…'));
       try {
         let { enabled } = await FW.get(path);
-        const row = K.toggle('Авто-перезбірка при браку (×1)', enabled, async next => {
+        const row = K.toggle('Автоматична перезбірка (до 2 спроб)', enabled, async next => {
           button.disabled = true;
           try { enabled = (await FW.send(path, { enabled: next }, 'Параметри перезбірки збережено', 'PUT')).enabled; }
           catch (error) { FW.toast(FW.errorText(error), 'bad'); }

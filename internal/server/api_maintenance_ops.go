@@ -40,16 +40,13 @@ func (s *Server) handleWatchdogToggle(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusBadRequest, errors.New("action має бути start або stop"))
 		return
 	}
-	if prev, ok := watchdogLoops.LoadAndDelete(s); ok {
-		if stop, ok := prev.(func()); ok && stop != nil {
-			stop()
-		}
+	if err := s.setWatchdog(action == "start"); err != nil {
+		writeErr(w, http.StatusConflict, err)
+		return
 	}
 	if action == "start" {
-		s.startWatchdogLoop()
 		s.feed.add("info", "Watchdog запущено")
 	} else {
-		_ = s.writeWatchdogHeartbeat(time.Time{})
 		s.feed.add("info", "Watchdog зупинено")
 	}
 	writeJSON(w, http.StatusOK, map[string]any{
@@ -58,8 +55,26 @@ func (s *Server) handleWatchdogToggle(w http.ResponseWriter, r *http.Request) {
 	})
 }
 
-func (s *Server) startWatchdogLoop() {
-	_ = s.writeWatchdogHeartbeat(time.Now().UTC())
+func (s *Server) setWatchdog(start bool) error {
+	w := &s.watchdog
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	if w.closed {
+		return errors.New("сервер зупиняється")
+	}
+	if w.stop != nil {
+		if start {
+			return nil
+		}
+		w.stop()
+		w.stop = nil
+	}
+	if !start {
+		return s.writeWatchdogHeartbeat(time.Time{})
+	}
+	if err := s.writeWatchdogHeartbeat(time.Now().UTC()); err != nil {
+		return err
+	}
 	ctx, cancel := context.WithCancel(context.Background())
 	var wg sync.WaitGroup
 	wg.Add(1)
@@ -76,7 +91,8 @@ func (s *Server) startWatchdogLoop() {
 			}
 		}
 	}()
-	watchdogLoops.Store(s, func() { cancel(); wg.Wait() })
+	w.stop = func() { cancel(); wg.Wait() }
+	return nil
 }
 
 func (s *Server) writeWatchdogHeartbeat(stamp time.Time) error {
@@ -139,7 +155,7 @@ func (s *Server) handleTelegramTest(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusBadRequest, errors.New("Telegram не налаштований (.env)"))
 		return
 	}
-	s.bot = bot
+	// A diagnostic test must not replace the client used concurrently by the scheduler and digest.
 	ctx, cancel := context.WithTimeout(r.Context(), 12*time.Second)
 	defer cancel()
 	if err := bot.Send(ctx, "Frankenstein · тестове сповіщення працює"); err != nil {

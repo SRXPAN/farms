@@ -3,7 +3,6 @@ package pipeline
 import (
 	"context"
 	"encoding/json"
-	"fmt"
 	"path/filepath"
 	"strings"
 
@@ -62,7 +61,8 @@ func (e *Engine) renderTopicVariant(ctx context.Context, bootID string, v db.Var
 		fail(code, reason)
 		return
 	}
-	segments, used, sErr := e.topicSegments(ctx, v.ID, sb, voice.spans)
+	repairs := repairsOf(v)
+	segments, used, sErr := e.topicSegments(ctx, v.ID, sb, voice.spans, workdir, repairs.rejected())
 	if sErr != nil {
 		fail(models.CoreErrInvalidMedia, sErr.Error())
 		return
@@ -86,7 +86,7 @@ func (e *Engine) renderTopicVariant(ctx context.Context, bootID string, v db.Var
 	for k, val := range map[string]any{
 		"mode": "multi_scene", "scenes": scenes, "audio_path": voice.audioPath, "words_path": voice.wordsPath,
 		"hook_text": sb.HookText, "project_root": e.Root, "ffmpeg_encoder": encoder,
-		"detected_encoder": e.Hardware.VideoEncoder, "voice_lufs": studio.VoiceLUFS,
+		"detected_encoder": e.Hardware.VideoEncoder, "voice_lufs": repairs.lufs(studio.VoiceLUFS),
 	} {
 		extras[k] = val
 	}
@@ -142,57 +142,6 @@ func (e *Engine) renderTopicVariant(ctx context.Context, bootID string, v db.Var
 		return
 	}
 	sum.VariantsRendered++
-}
-
-// topicSegments turns scene spans into shot segments. A scene longer than its shot is continued
-// with further clean shots not used elsewhere in this video (instead of a long visible loop).
-func (e *Engine) topicSegments(ctx context.Context, variant string, sb topicStoryboard, spans []span) ([]segment, []string, error) {
-	pool, err := e.Store.EditorialShots(ctx, sb.TopicID, variant)
-	if err != nil {
-		return nil, nil, err
-	}
-	byID := make(map[string]db.TopicShot, len(pool))
-	for _, sh := range pool {
-		byID[sh.ID] = sh
-	}
-	inVideo := map[string]bool{}
-	for _, id := range sb.ShotIDs {
-		inVideo[id] = true
-	}
-	spare := make([]db.TopicShot, 0, len(pool))
-	for _, sh := range pool {
-		if !inVideo[sh.ID] {
-			spare = append(spare, sh)
-		}
-	}
-	var segs []segment
-	var used []string
-	take := func(sh db.TopicShot, ms int64, scene int) {
-		segs = append(segs, segment{Scene: scene, SourceMs: sh.DurationMs, ShotID: sh.ID, ShotPath: sh.FilePath, DurationMs: ms})
-		used = append(used, sh.ID)
-	}
-	for i, sp := range spans {
-		sh, ok := byID[sb.ShotIDs[i]]
-		if !ok { // shot deleted or marked bad after the storyboard was written
-			if len(spare) == 0 {
-				return nil, nil, fmt.Errorf("шот сцени %d більше недоступний, а запасних чистих шотів немає", i+1)
-			}
-			sh, spare = spare[0], spare[1:]
-		}
-		remaining := sp.EndMs - sp.StartMs
-		for remaining > 0 {
-			chunk := min(remaining, max(sh.DurationMs, minSegmentMs))
-			if remaining-chunk < minSegmentMs || len(spare) == 0 {
-				chunk = remaining // short tail or no spare shots: let the renderer loop this shot
-			}
-			take(sh, chunk, i+1)
-			remaining -= chunk
-			if remaining > 0 {
-				sh, spare = spare[0], spare[1:]
-			}
-		}
-	}
-	return segs, used, nil
 }
 
 func coreOr(code models.CoreErrorCode) models.CoreErrorCode {

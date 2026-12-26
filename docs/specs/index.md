@@ -1,0 +1,59 @@
+# Карта коду, тестів і джерел правил
+
+[Головна інструкція](../../CLAUDE.md) · [Беклог](../../TASKS.md) · [Модулі](../../PROJECT_MAP.md)
+
+Усі специфікації є розділами [CLAUDE.md](../../CLAUDE.md) і спільні для Claude Code, Codex та Antigravity. [AGENTS.md](../../AGENTS.md) веде до головної інструкції. Єдиний беклог розташований у [TASKS.md](../../TASKS.md). Архівні звіти в `temp/` не визначають поточний стан.
+
+Локальна ферма створює вертикальні відео для кількох брендів і керує їх розкладом, публікацією та аналітикою. Версію збірки показує `factory version`.
+
+- **Ядро на Go (`go 1.23+`)** — єдиний `factory.exe`: SQLite (`modernc.org/sqlite`), оркестратор рецептів, черги, Content Sanity Gate, валідатор, диспетчер процесів (Windows Job Objects), локальний Workbench UI.
+- **Ізольовані адаптери (`adapters/<stage>/<name>/`)** — не пишемо з нуля те, що вирішили open-source інструменти (`yt-dlp`, `faster-whisper`, FFmpeg/libass, `ExifTool`…). Кожен живе у власному середовищі (`binary` або `uv` + Python 3.11) і говорить із ядром лише через JSON/JSONL-контракт.
+- **Local-First.** Оркестрація, черги, SQLite, медіа та рендер працюють локально. Зовнішні виклики залежать від обраних джерел, провайдерів, каналів публікації й інтеграцій. Локальні Piper та Kokoro працюють на CPU, `edge-tts` потребує мережі.
+- **Режими продукту.** `topic_autopilot` створює відео за темою з Vision, пам’яттю сюжетів, озвучкою та монтажем за сценами (§2.6). `long_talking_basic` нарізає інтерв’ю й подкасти зі збереженням мови донора. Обидва рецепти використовують спільне ядро.
+- **Залізо (Windows 10):** AMD Radeon RX 6600 XT -> `HARDWARE_DEVICE=auto` дає ML на CPU (`faster-whisper` CTranslate2 `cpu/int8`, локальні моделі в `tools/models/`), кодер `h264_amf` з fallback на `libx264`. NVIDIA — опціонально: `cuda` + `h264_nvenc` (`NVENC` не займає `GPU_LOCK`); для Blackwell (`sm_120`) `torch>=2.7` з індексу `cu128`, драйвер `>= 570` (перевіряє `factory doctor`).
+
+| Розділ | Тема |
+|---|---|
+| [§2.2–§2.6](production.md) | Інгест, рецепти, LLM, рендер, публікація |
+| [§3–§4](storage.md) | SQLite, стани, блокування, відновлення |
+| [§5, §5.3, §5.12, §5.14](workbench.md) | Workbench, студії, Windows |
+| [§5.1–§5.2, §5.4, §5.9](operations.md) | Бекапи, Telegram, автопілот, запуск |
+| [§5.5–§5.6, §5.15](delivery.md) | Android, QC, місії, паспорт каналу |
+| [§5.7, §5.10](editorial.md) | Джерела, Vision, озвучка, монтаж, права |
+| [§5.8, §5.11, §5.13](growth.md) | Когорти, Shield, облік, реплікація, GeoROI |
+| [§6](testing.md) | Обов’язкове покриття тестами |
+
+### 0.2. Задача -> де дивитися
+| Задача | Код | Спека | Тести |
+|---|---|---|---|
+| Стани, CAS, ретраї, відновлення | `internal/db/` (`claim.go`, `startup.go`, `stage_lock.go`), `internal/pipeline/bootstrap.go` | §3, §4 | `internal/db`, `internal/pipeline` |
+| Протокол адаптерів | `internal/runner/`, `contracts/*.schema.json` | §2.1 | `internal/runner`, pytest адаптера |
+| Інгест, тріаж, транскрипт | `adapters/ingestion/{yt_dlp,faster_whisper}`, `internal/triage/`, `internal/pipeline/stages_ingest.go` | §2.2 | pytest адаптера |
+| LLM, промпти, Sanity | `internal/llm/`, `config/prompts/`, `internal/sanity/`, `config/{sanity,blacklist}/` | §2.4 | `internal/llm`, `internal/sanity` |
+| Теми, Scout, Vision, сценарій | `internal/pipeline/topic_*.go`, `adapters/ingestion/footage_scout/`, `internal/feeds/` | §2.6, §5.7, §5.10 | `internal/pipeline`, pytest |
+| Озвучка | `adapters/mutator/tts/`, `internal/pipeline/languages.go`, `tools/models/{piper,kokoro}` | §5.7, §5.10 | pytest `tts` |
+| Монтаж | `adapters/renderer/ffmpeg_stable_ts/`, `internal/pipeline/topic_render.go`, `internal/audioassets/` | §2.4, §5.10 | pytest рендера, `TestM2OfflineRender` |
+| QC | `internal/qc/`, `internal/validator/`, `internal/pipeline/stage_qc.go` | §2.4, §5.6 | `internal/qc`, `internal/validator` |
+| Публікація | `internal/publisher/`, `internal/outbox/`, `internal/meta/`, `adapters/publisher/camoufox_browser/` | §2.5, §5.6 | `internal/publisher`, pytest |
+| Android | `internal/devices/`, `adapters/publisher/adb_android/`, `config/android_profiles/`, `docs/NEW_PHONE_RUNBOOK.md` | §5.5 | `internal/devices` |
+| Планувальник, автопілот, прогрів | `internal/scheduler/`, `internal/orchestrator/` | §5.2, §5.9 | `internal/scheduler`, `internal/orchestrator` |
+| Аналітика, Shield, економіка | `internal/analytics/`, `internal/shield/`, `internal/tracker/`, `internal/db/economics.go`, `scripts/tracker_worker/` | §5.8 | Go + `node --test` |
+| GeoROI, реплікація | `internal/allocator/`, `internal/regions/`, `internal/replication/`, `internal/db/geo_*.go` | §5.11, §5.13 | `internal/allocator`, `internal/replication` |
+| Обслуговування, Telegram | `internal/diskguard/`, `internal/backup/`, `internal/telegram/`, `internal/digest/` | §5.1 | ці пакети |
+| Workbench UI | `internal/server/api_*.go`, `internal/server/web/{js,styles}/` | §5, §5.3, §5.12 | `tests/workbench_*.py`, `node --test` |
+| Doctor, конфіг | `internal/doctor/`, `internal/config/`, `.env.example` | — | `internal/doctor`, `internal/config` |
+| Нативна оболонка Windows | `desktop/src-tauri/src/`, `desktop/ui/`, `internal/server/api_health.go`, `scripts/build_desktop.ps1` | §5.14, `docs/DESKTOP_BUILD.md` | `cargo test` у `desktop/src-tauri`, `internal/server` |
+| Місії, пріоритети, паспорт каналу, бан | `internal/db/{missions,campaigns,passport,proxy_states,ban_recovery,mission_queue,isolation_guard}.go`, `internal/server/api_missions.go`, `web/js/{missions_kit,passport_card,ban_recovery,mission_nodes}.js` | §5.15 | `internal/db`, `internal/publisher`, `internal/server` |
+| Схема БД | `migrations/*.sql` (остання названа в `TASKS.md`) | §3 | `internal/db` |
+
+### 0.3. Джерела правди (не дублювати їх у цьому файлі)
+| Що | Де |
+|---|---|
+| Що зроблено й що залишилося | `TASKS.md` |
+| Пакети, контракти, адаптери, міграції, рецепти | `PROJECT_MAP.md` (авто-секція, `factory map`) |
+| Схема БД | `migrations/*.sql` |
+| Змінні середовища та дефолти | `.env.example` (+ `internal/config`) |
+| IPC-контракти | `contracts/*.schema.json` |
+| Інструкція оператора для телефону | `docs/NEW_PHONE_RUNBOOK.md` (вбудована в Workbench) |
+| Відкладені ідеї | `docs/future_phases.md` |
+| Ігнор і переноси рядків | `.gitignore`, `.gitattributes` |

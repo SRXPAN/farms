@@ -56,7 +56,9 @@ type Server struct {
 	storage storageCache
 	mix     mixCache
 
-	digest digest.Loop
+	digest      digest.Loop
+	watchdog    watchdogState
+	autopilotMu sync.Mutex
 
 	stopMu sync.Mutex
 	stop   context.CancelFunc // cancels the running Serve; set while it accepts requests
@@ -198,7 +200,12 @@ func (s *Server) Serve(ctx context.Context, ln net.Listener, onReady func(url st
 	}
 	s.feed.add("info", "Workbench запущено: "+url)
 	stop := s.startMaintenance(ctx)
-	defer func() { stop(); s.run.wait() }()
+	defer func() {
+		cancel()
+		s.run.shutdown()
+		stop()
+		s.run.wait()
+	}()
 	errCh := make(chan error, 1)
 	go func() { errCh <- srv.Serve(ln) }()
 	if onReady != nil {
@@ -208,7 +215,9 @@ func (s *Server) Serve(ctx context.Context, ln net.Listener, onReady func(url st
 	case <-ctx.Done():
 		shutdownCtx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 		defer cancel()
-		_ = srv.Shutdown(shutdownCtx)
+		if err := srv.Shutdown(shutdownCtx); err != nil {
+			_ = srv.Close()
+		}
 		return nil
 	case err := <-errCh:
 		if errors.Is(err, http.ErrServerClosed) {

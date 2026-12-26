@@ -51,7 +51,7 @@ func (c *Client) checkBudget(ctx context.Context, ep config.LLMEndpoint) error {
 	return err
 }
 
-func (c *Client) account(ctx context.Context, ep config.LLMEndpoint, body []byte, status int) error {
+func (c *Client) account(ctx context.Context, ep config.LLMEndpoint, body []byte, status int, reserved int64, unsent bool) error {
 	if c.ledger == nil {
 		return nil
 	}
@@ -59,22 +59,31 @@ func (c *Client) account(ctx context.Context, ep config.LLMEndpoint, body []byte
 		Usage struct {
 			Input  *int64 `json:"prompt_tokens"`
 			Output *int64 `json:"completion_tokens"`
+			Total  *int64 `json:"total_tokens"` // includes reasoning that some providers leave out of Output
 		} `json:"usage"`
 	}
 	brands, _ := ctx.Value(billingKey{}).([]string)
-	u := db.Usage{At: c.now(), Brands: brands, Model: ep.Model, Local: ep.IsLocal(), Success: status >= 200 && status < 300}
+	u := db.Usage{At: c.now(), Brands: brands, Model: ep.Model, Local: ep.IsLocal(), Success: status >= 200 && status < 300, Reservation: reserved}
+	if unsent || status >= 400 { // nothing was generated, so the reservation returns to the budget
+		u.BilledTokens = new(int64)
+	}
 	in, out, priced := c.rates(ep.Model)
 	if json.Unmarshal(body, &result) == nil {
 		a, b := result.Usage.Input, result.Usage.Output
 		if a != nil && b != nil && *a >= 0 && *b >= 0 && *a < 100000000 && *b < 100000000 {
 			u.Input, u.Output = a, b
+			used := *a + *b
+			if t := result.Usage.Total; t != nil && *t > used && *t < 200000000 {
+				used = *t
+			}
+			u.BilledTokens = &used
 			if priced {
 				cost := int64(math.Round(float64(*a)*in + float64(*b)*out))
 				u.Micro = &cost
 			}
 		}
 	}
-	if u.Local {
+	if u.Local || unsent {
 		u.Micro = new(int64)
 	}
 	// Cancellation doesn't erase a request already sent to a provider.

@@ -160,6 +160,8 @@ func CompleteJSON[T any](
 		}
 	}
 
+	// Repeating the same prompt, also after a restart, spends the same daily job budget.
+	ctx = withJob(ctx, req.SourceID+"/"+cacheKey)
 	maxCorrections := req.MaxSelfCorrections
 	if maxCorrections <= 0 {
 		maxCorrections = 2
@@ -203,9 +205,11 @@ func CompleteJSON[T any](
 				}
 			}
 		}
+		c.jobFinished(ctx, true)
 		return parsed, false, nil
 	}
 
+	c.jobFinished(ctx, false)
 	if lastErr != nil {
 		return zero, false, fmt.Errorf("%w: %v", sanity.ErrContentRejected, lastErr)
 	}

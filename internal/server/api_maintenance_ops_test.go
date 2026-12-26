@@ -6,11 +6,62 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"sync"
 	"testing"
 	"time"
 
 	"farms/internal/db"
+	"farms/internal/pipeline"
 )
+
+func TestWatchdogReplacesAndJoinsOnShutdown(t *testing.T) {
+	s, _, _ := newTestServer(t)
+	var wg sync.WaitGroup
+	for i := range 12 {
+		wg.Add(1)
+		go func(start bool) {
+			defer wg.Done()
+			if err := s.setWatchdog(start); err != nil {
+				t.Error(err)
+			}
+		}(i%3 != 0)
+	}
+	wg.Wait()
+	if err := s.setWatchdog(true); err != nil {
+		t.Fatal(err)
+	}
+	s.shutdownWatchdog()
+	s.shutdownWatchdog()
+	if s.watchdog.stop != nil || s.readWatchdogStatus(time.Now()).Active {
+		t.Fatal("orphaned watchdog")
+	}
+	if err := s.setWatchdog(true); err == nil {
+		t.Fatal("late start after shutdown")
+	}
+}
+
+func TestJobCanceledOnlyOnServerShutdown(t *testing.T) {
+	s, _, _ := newTestServer(t)
+	exited := make(chan struct{})
+	job := func(ctx context.Context) (*pipeline.RunSummary, string, error) {
+		defer close(exited)
+		<-ctx.Done()
+		return nil, "", ctx.Err()
+	}
+	if _, err := s.startJob("test", true, job); err != nil {
+		t.Fatal(err)
+	}
+	s.run.shutdown()
+	select {
+	case <-exited:
+	case <-time.After(5 * time.Second):
+		t.Fatal("job outlived server")
+	}
+	s.run.wait()
+	if _, err := s.startJob("late", true, job); err == nil {
+		t.Fatal("late start during shutdown")
+	}
+}
 
 func TestMaintenanceOpsEndpoints(t *testing.T) {
 	s, store, root := newTestServer(t)

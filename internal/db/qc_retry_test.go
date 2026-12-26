@@ -31,7 +31,7 @@ func TestQCRebuildLeaseAndLimit(t *testing.T) {
 	}
 	queue := func(boot string, want bool) {
 		t.Helper()
-		if ok, err := s.QueueQCRebuild(ctx, v.ID, boot, "{}", `{"reasons":["opening"]}`, now); err != nil || ok != want {
+		if ok, err := s.QueueQCRebuild(ctx, v.ID, boot, "{}", `{"reasons":["opening"]}`, now, QCRepair{Rejected: []string{"shot_bad"}}); err != nil || ok != want {
 			t.Fatal(err, ok)
 		}
 	}
@@ -40,11 +40,11 @@ func TestQCRebuildLeaseAndLimit(t *testing.T) {
 	if err := s.SetQCAutoRetry(ctx, b.ID, true, now); err != nil {
 		t.Fatal(err)
 	}
-	if ok, err := s.QueueQCRebuild(ctx, v.ID, "stale", "{}", "{}", now); err != errVariantState || ok {
+	if ok, err := s.QueueQCRebuild(ctx, v.ID, "stale", "{}", "{}", now, QCRepair{}); err != errVariantState || ok {
 		t.Fatal(err, ok)
 	}
 	queue("worker", true)
-	if ok, err := s.QueueQCRebuild(ctx, v.ID, "worker", "{}", "{}", now); err != errVariantState || ok {
+	if ok, err := s.QueueQCRebuild(ctx, v.ID, "worker", "{}", "{}", now, QCRepair{}); err != errVariantState || ok {
 		t.Fatal(err, ok)
 	}
 	view, err := s.GetVariantView(ctx, v.ID)
@@ -54,6 +54,8 @@ func TestQCRebuildLeaseAndLimit(t *testing.T) {
 	if _, err := s.CompleteVariantQC(ctx, v.ID, QCPassed, true, "{}", 38, now); err == nil {
 		t.Fatal("accepted obsolete QC")
 	}
+	validate()
+	queue("worker", true)
 	validate()
 	queue("worker", false)
 	if status, err := s.CompleteVariantQC(ctx, v.ID, QCFailed, true, "{}", 38, now); err != nil || status != "REVIEW_BUFFER" {

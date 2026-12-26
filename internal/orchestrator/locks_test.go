@@ -26,6 +26,46 @@ func TestExclusivePoolsRejectCombinations(t *testing.T) {
 	}
 }
 
+func TestProcessGPUSerializesSeparateProductionPools(t *testing.T) {
+	a, b := NewPools(1, 2, 2), NewPools(0, 0, 0)
+	release, err := a.AcquireOrdered(context.Background(), GPULock())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer release()
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Millisecond)
+	defer cancel()
+	if unexpected, err := b.AcquireOrdered(ctx, GPULock()); !errors.Is(err, context.DeadlineExceeded) {
+		if unexpected != nil {
+			unexpected()
+		}
+		t.Fatal("second GPU consumer ran concurrently", err)
+	}
+	release()
+	if GPUInUse() {
+		t.Fatal("GPU leaked")
+	}
+	free, err := b.AcquireOrdered(context.Background(), GPULock())
+	if err != nil {
+		t.Fatal(err)
+	}
+	free()
+}
+
+func TestCanceledReservationsAreReclaimed(t *testing.T) {
+	p := NewPools(1, 2, 2)
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	for range 200 {
+		if release, err := p.AcquireOrdered(ctx, ADBDeviceLock("d"), ProxyLock("proxy")); release != nil || !errors.Is(err, context.Canceled) {
+			t.Fatalf("canceled job got a slot: %v", err)
+		}
+	}
+	if len(p.keyed) != 0 {
+		t.Fatal("canceled reservations retained", len(p.keyed))
+	}
+}
+
 func TestAcquireOrderedNoDeadlockUnderContention(t *testing.T) {
 	pools := NewPools(1, 2, 2)
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
@@ -54,6 +94,9 @@ func TestAcquireOrderedNoDeadlockUnderContention(t *testing.T) {
 		}(i)
 	}
 	wg.Wait()
+	if len(pools.keyed) != 0 {
+		t.Fatal("leaked dynamic locks", len(pools.keyed))
+	}
 }
 
 func TestAcquireOrderedTimeoutRollsBackPartialLocks(t *testing.T) {

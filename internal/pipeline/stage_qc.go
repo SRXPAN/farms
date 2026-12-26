@@ -14,15 +14,17 @@ import (
 // processRenderedVariants checks finished files. Videos that pass and belong to a brand or topic
 // with auto_approve_policy=qc_pass become READY, everything else waits in REVIEW_BUFFER.
 func (e Engine) processRenderedVariants(ctx context.Context, bootID string) error {
-	rebuild := map[string]bool{}
-	if err := e.validateRenderedPass(ctx, bootID, rebuild); err != nil || len(rebuild) == 0 {
-		return err
-	}
-	// A scoped or manual pass may have no future tick. Re-render only the
-	// variants we just queued, then validate the new files exactly once.
-	e.scope = rebuild
-	if err := e.processMutatedVariants(ctx, bootID, &RunSummary{}); err != nil {
-		return err
+	// A scoped or manual pass may have no future tick. Re-render only the variants we just queued,
+	// at most MaxQCRepairs times, then give the final verdict.
+	for range db.MaxQCRepairs {
+		rebuild := map[string]bool{}
+		if err := e.validateRenderedPass(ctx, bootID, rebuild); err != nil || len(rebuild) == 0 {
+			return err
+		}
+		e.scope = rebuild
+		if err := e.processMutatedVariants(ctx, bootID, &RunSummary{}); err != nil {
+			return err
+		}
 	}
 	return e.validateRenderedPass(ctx, bootID, nil)
 }
@@ -92,8 +94,12 @@ func (e *Engine) checkQuality(ctx context.Context, v db.Variant, bootID string, 
 		return err
 	}
 	if rebuild != nil && rep.Status() == db.QCFailed {
-		if script, repairable := repairScript(v, rep); repairable {
-			queued, err := e.Store.QueueQCRebuild(ctx, v.ID, bootID, script, string(raw), e.now())
+		script, repair, repairable, err := e.planRepair(ctx, v, rep, manifest)
+		if err != nil {
+			return err
+		}
+		if repairable {
+			queued, err := e.Store.QueueQCRebuild(ctx, v.ID, bootID, script, string(raw), e.now(), repair)
 			if err != nil {
 				return err
 			}

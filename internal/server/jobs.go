@@ -14,6 +14,8 @@ import (
 type runState struct {
 	mu         sync.Mutex
 	wg         sync.WaitGroup
+	closing    bool
+	cancel     context.CancelFunc
 	running    bool
 	kind       string
 	dryRun     bool
@@ -49,6 +51,16 @@ func (rs *runState) isRunning() bool {
 
 func (rs *runState) wait() { rs.wg.Wait() }
 
+// Exclude late requests before Wait. A tab closing cannot interrupt a job, server shutdown can.
+func (rs *runState) shutdown() {
+	rs.mu.Lock()
+	defer rs.mu.Unlock()
+	rs.closing = true
+	if rs.cancel != nil {
+		rs.cancel()
+	}
+}
+
 // jobFunc returns an optional pipeline summary and a one-line human result.
 type jobFunc func(ctx context.Context) (*pipeline.RunSummary, string, error)
 
@@ -57,6 +69,10 @@ type jobFunc func(ctx context.Context) (*pipeline.RunSummary, string, error)
 func (s *Server) startJob(kind string, dryRun bool, fn jobFunc) (runSnapshot, error) {
 	rs := s.run
 	rs.mu.Lock()
+	if rs.closing {
+		rs.mu.Unlock()
+		return runSnapshot{}, fmt.Errorf("сервер зупиняється")
+	}
 	if rs.running {
 		busy := rs.kind
 		rs.mu.Unlock()
@@ -66,13 +82,17 @@ func (s *Server) startJob(kind string, dryRun bool, fn jobFunc) (runSnapshot, er
 	rs.summary, rs.message, rs.lastErr = nil, "", ""
 	rs.startedAt, rs.finishedAt = time.Now().UTC().Format(time.RFC3339Nano), ""
 	rs.wg.Add(1)
+	ctx, cancel := context.WithCancel(context.Background())
+	rs.cancel = cancel
 	rs.mu.Unlock()
 
 	s.feed.add("info", kind+" запущено")
 	go func() {
 		defer rs.wg.Done()
-		sum, msg, err := fn(context.Background())
+		defer cancel()
+		sum, msg, err := fn(ctx)
 		rs.mu.Lock()
+		rs.cancel = nil
 		rs.running, rs.summary, rs.message = false, sum, msg
 		rs.finishedAt = time.Now().UTC().Format(time.RFC3339)
 		if err != nil {

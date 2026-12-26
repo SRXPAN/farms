@@ -116,7 +116,7 @@ func (c *Client) complete(ctx context.Context, promptID, prompt string, images [
 	}
 	out, err2 := c.callEndpoint(ctx, *second, task, prompt, images)
 	if err2 != nil {
-		return "", "", fmt.Errorf("%v; fallback %s: %w", err, second.Role, err2)
+		return "", "", fmt.Errorf("%w; fallback %s: %w", err, second.Role, err2)
 	}
 	return out, second.Model, nil
 }

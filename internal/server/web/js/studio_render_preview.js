@@ -55,9 +55,13 @@
     ctx.smSubtitleSync = () => applySubtitleStyles(ctx);
     applySubtitleStyles(ctx);
     if (typeof ResizeObserver === 'function') {
-      const ro = new ResizeObserver(() => applySubtitleStyles(ctx));
-      ro.observe(frame);
-      ctx.cleanup?.(() => ro.disconnect());
+      // Every redraw of the column brings a new frame: one observer per studio follows the latest.
+      if (!ctx._subObserver) {
+        ctx._subObserver = new ResizeObserver(() => applySubtitleStyles(ctx));
+        ctx.cleanup?.(() => ctx._subObserver.disconnect());
+      }
+      ctx._subObserver.disconnect();
+      ctx._subObserver.observe(frame);
     }
     requestAnimationFrame(() => applySubtitleStyles(ctx));
     return sub;

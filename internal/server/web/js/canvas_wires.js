@@ -94,12 +94,15 @@
       },
       draw(cards) {
         const at = new Map(cards.map(c => [c.id, c]));
-        for (const { edge, base, flow } of wires.values()) {
+        for (const wire of wires.values()) {
+          const { edge } = wire;
           const a = at.get(edge.from), b = at.get(edge.to);
           if (!a || !b) continue;
           const d = edge.id === LOOP ? loop(a, b, floorOf(cards)) : curve(a, b, cards);
-          base.setAttribute('d', d);
-          flow.setAttribute('d', d);
+          if (d === wire.d) continue;
+          wire.d = d;
+          wire.base.setAttribute('d', d);
+          wire.flow.setAttribute('d', d);
         }
       },
       paint(state, selected, hovered = null) {

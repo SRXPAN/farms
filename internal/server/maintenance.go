@@ -202,5 +202,5 @@ func (s *Server) startMaintenance(parent context.Context) func() {
 			}
 		}
 	})
-	return func() { cancel(); stopSingBox(); wg.Wait() }
+	return func() { cancel(); s.shutdownWatchdog(); stopSingBox(); wg.Wait() }
 }

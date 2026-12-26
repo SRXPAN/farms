@@ -3,7 +3,9 @@ package pipeline
 import (
 	"context"
 	"encoding/json"
+	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -14,11 +16,17 @@ import (
 func TestRepairableQCOnly(t *testing.T) {
 	for _, name := range []string{"opening", "freeze", "audio", "sync"} {
 		report := qc.Report{Checks: []qc.Check{{Name: name}, {Name: "duration", OK: true}}}
-		if _, ok := repairScript(db.Variant{}, report); !ok {
+		e := &Engine{}
+		if _, _, ok, err := e.planRepair(context.Background(), db.Variant{}, report, renderManifest{}); err != nil || !ok {
 			t.Errorf("%s unexpectedly skipped", name)
 		}
+		// A donor clip has nothing left to change after one CPU encode.
+		again := db.Variant{RenderManifest: `{"qc_repairs":[{}]}`}
+		if _, _, ok, _ := e.planRepair(context.Background(), again, report, renderManifest{}); ok {
+			t.Errorf("%s encoded twice without a change", name)
+		}
 		report.Checks[1].OK = false
-		if _, ok := repairScript(db.Variant{}, report); ok {
+		if _, _, ok, _ := e.planRepair(context.Background(), db.Variant{}, report, renderManifest{}); ok {
 			t.Errorf("%s with invalid duration accepted", name)
 		}
 	}
@@ -30,11 +38,13 @@ func TestQCRebuildMontageAndSecondVerdict(t *testing.T) {
 		failAgain bool
 		status    string
 		exports   int
+		checks    int
 	}{
-		{"passes", false, "READY", 1}, {"fails", true, "REVIEW_BUFFER", 0},
+		{"passes", false, "READY", 1, 2}, {"fails", true, "REVIEW_BUFFER", 0, 1 + db.MaxQCRepairs},
 	} {
 		t.Run(test.name, func(t *testing.T) {
-			f := newMoneyFarm(t, func(string, int) string { return storyReply("New map", plainCaption, 13) })
+			llmCalls := 0
+			f := newMoneyFarm(t, func(string, int) string { llmCalls++; return storyReply("New map", plainCaption, 13) })
 			f.measured = "64.6"
 			ctx := context.Background()
 			if err := f.Store.SetQCAutoRetry(ctx, f.topic.BrandID, true, regressNow); err != nil {
@@ -72,7 +82,7 @@ func TestQCRebuildMontageAndSecondVerdict(t *testing.T) {
 				return out, err
 			}
 			sum, err := f.runScoped(ctx, "boot", gen.Created, false)
-			if err != nil || calls != 2 || sum.PublicationsExported != test.exports {
+			if err != nil || calls != test.checks || sum.PublicationsExported != test.exports {
 				t.Fatal(err, calls, sum)
 			}
 			final, err := f.Store.GetVariantView(ctx, id)
@@ -80,8 +90,17 @@ func TestQCRebuildMontageAndSecondVerdict(t *testing.T) {
 				t.Fatal(err, final)
 			}
 			var manifest renderManifest
-			if err := json.Unmarshal([]byte(final.RenderManifest), &manifest); err != nil || len(manifest.Cuts) == 0 || manifest.Cuts[0].Shot != original.ShotIDs[1] {
-				t.Fatal(err, manifest.Cuts)
+			if err := json.Unmarshal([]byte(final.RenderManifest), &manifest); err != nil || len(manifest.Cuts) == 0 || slices.Contains(original.ShotIDs, manifest.Cuts[0].Shot) {
+				t.Fatal("the defective opening must be replaced by a spare shot", err, manifest.Cuts)
+			}
+			for i, id := range original.ShotIDs[1:] { // the other scenes keep their shots
+				if !slices.ContainsFunc(manifest.Cuts, func(c renderCut) bool { return c.Scene == i+2 && c.Shot == id }) {
+					t.Fatal("scene reshuffled", i+2, manifest.Cuts)
+				}
+			}
+			spoken, _ := os.ReadFile(filepath.Join(f.Root, "temp", db.TopicSourceID(f.topic.ID), id, "tts.calls"))
+			if string(spoken) != "." || llmCalls != 1 {
+				t.Fatalf("a rebuild must reuse the checkpoints: tts=%q llm=%d", spoken, llmCalls)
 			}
 			req := readRequest(t, filepath.Join(f.Root, "temp", db.TopicSourceID(f.topic.ID), id, "request.json"))
 			if req["ffmpeg_encoder"] != "libx264" {

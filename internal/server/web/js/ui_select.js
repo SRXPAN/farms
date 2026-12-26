@@ -94,10 +94,11 @@
       else if (e.key === 'Tab') closeOpen(false);
     };
     const onScroll = e => { if (!menu.contains(e.target)) closeOpen(false); };
+    const onResize = () => closeOpen(false);
     document.addEventListener('pointerdown', onDocDown, true);
     document.addEventListener('keydown', onKey, true);
     window.addEventListener('scroll', onScroll, true);
-    window.addEventListener('resize', () => closeOpen(false), { once: true });
+    window.addEventListener('resize', onResize);
 
     openMenu = {
       menu, btn,
@@ -105,6 +106,7 @@
         document.removeEventListener('pointerdown', onDocDown, true);
         document.removeEventListener('keydown', onKey, true);
         window.removeEventListener('scroll', onScroll, true);
+        window.removeEventListener('resize', onResize);
       }
     };
     const active = items.find(x => x.classList.contains('is-selected') && !x.disabled) || items.find(x => !x.disabled);

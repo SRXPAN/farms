@@ -12,6 +12,8 @@ import (
 
 // Usage stores billable attempts only, never prompts, responses, keys, or endpoint URLs.
 type Usage struct {
+	Reservation          int64
+	BilledTokens         *int64
 	Brands               []string
 	Model                string
 	Input, Output, Micro *int64
@@ -28,10 +30,10 @@ func (s *Store) CheckBudget(ctx context.Context, now time.Time, capMicro int64) 
 		return err
 	}
 	if unknown > 0 {
-		return errors.New("ліміт LLM: уточніть невідомі витрати")
+		return ErrUnknownCost
 	}
 	if used >= capMicro {
-		return errors.New("місячний ліміт LLM досягнуто")
+		return ErrMonthlyCap
 	}
 	return nil
 }
@@ -46,6 +48,9 @@ func (s *Store) RecordUsage(ctx context.Context, u Usage) error {
 		}
 		id, err := result.LastInsertId()
 		if err != nil {
+			return err
+		}
+		if err := reconcileReservation(ctx, c, id, u); err != nil {
 			return err
 		}
 		var accounts []string

@@ -119,10 +119,19 @@ func TestMaintenanceGPUTracksOnlyAcquiredLocks(t *testing.T) {
 	}
 	hold(orchestrator.CPURenderLock())
 	check(false)
-	a, b := hold(orchestrator.GPULock()), hold(orchestrator.GPULock())
+	a := hold(orchestrator.GPULock())
+	check(true)
+	// There is one physical GPU: a second pool waits, and its queued request is not a holder.
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Millisecond)
+	defer cancel()
+	if _, err := orchestrator.NewPools(1, 1, 1).AcquireOrdered(ctx, orchestrator.GPULock()); err == nil {
+		t.Fatal("two pools hold the GPU at once")
+	}
 	check(true)
 	a()
 	a()
+	check(false)
+	b := hold(orchestrator.GPULock())
 	check(true)
 	b()
 	check(false)

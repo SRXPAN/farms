@@ -8,12 +8,15 @@
   FW.createEngine = ({ viewport, world, onMove, onDrop, onPick, onDouble, onScale, onResize }) => {
     const view = { x: 0, y: 0, k: 1 };
     let touched = false; // the operator chose a viewpoint
-    let gliding = 0;
+    let gliding = 0, painted = 0;
 
     function apply() {
       world.style.transform = `translate(${view.x}px, ${view.y}px) scale(${view.k})`;
-      const cell = 24 * view.k * (view.k < 0.6 ? 2 : 1);
-      viewport.style.backgroundSize = `${cell}px ${cell}px`;
+      if (view.k !== painted) {
+        painted = view.k;
+        const cell = 24 * view.k * (view.k < 0.6 ? 2 : 1);
+        viewport.style.backgroundSize = `${cell}px ${cell}px`;
+      }
       viewport.style.backgroundPosition = `${view.x}px ${view.y}px`;
       onScale(view.k);
     }
@@ -35,13 +38,24 @@
       apply();
     }
 
+    // A wheel can fire several times per frame: the deltas add up and the view is painted once.
+    let wheel = null;
+    function flushWheel() {
+      if (!wheel) return;
+      const { raf, delta, x, y } = wheel;
+      wheel = null;
+      cancelAnimationFrame(raf);
+      const r = viewport.getBoundingClientRect();
+      zoomAt(view.k * Math.exp(-delta * 0.0016), x - r.left, y - r.top);
+    }
     viewport.addEventListener('wheel', e => {
       e.preventDefault();
       settle();
       touched = true;
-      const r = viewport.getBoundingClientRect();
-      const delta = clamp(e.deltaMode === 1 ? e.deltaY * 16 : e.deltaY, -120, 120);
-      zoomAt(view.k * Math.exp(-delta * 0.0016), e.clientX - r.left, e.clientY - r.top);
+      wheel ||= { delta: 0, raf: requestAnimationFrame(flushWheel) };
+      wheel.delta += clamp(e.deltaMode === 1 ? e.deltaY * 16 : e.deltaY, -120, 120);
+      wheel.x = e.clientX;
+      wheel.y = e.clientY;
     }, { passive: false });
 
     let drag = null, last = null;
@@ -56,19 +70,17 @@
       }
     }
     function scheduleDrag() {
-      if (!drag.raf) {
+      drag.raf ||= requestAnimationFrame(() => {
+        if (!drag) return;
+        drag.raf = 0;
         flushDrag();
-        drag.raf = requestAnimationFrame(() => {
-          if (!drag) return;
-          drag.raf = 0;
-          if (drag.dirty) flushDrag();
-        });
-      }
+      });
     }
 
     viewport.addEventListener('pointerdown', e => {
       if (drag || e.button > 1 || e.target.closest('button, a, input, select, [data-ui]')) { last = null; return; }
       const node = e.button === 0 ? e.target.closest('.node') : null;
+      flushWheel();
       settle();
       drag = {
         id: e.pointerId, node, x: e.clientX, y: e.clientY,
@@ -145,6 +157,7 @@
       view, inset: 0,
       bounds: () => ({ x: 0, y: 0, w: 1, h: 1 }),
       zoom(factor) {
+        flushWheel();
         touched = true;
         glide();
         const { w, h } = room();
@@ -153,6 +166,7 @@
       fit(animate = true) {
         const b = api.bounds(), { w, h } = room();
         if (w < 80 || h < 80) return;
+        flushWheel();
         touched = false;
         if (animate) glide();
         // The issues chip sits 16–48px from the top: a tall farm must start below it.
@@ -165,6 +179,7 @@
       },
       // Brings one rectangle into the visible part without changing the scale.
       reveal({ x, y, w, h }) {
+        flushWheel();
         const area = room(), m = 32;
         const left = x * view.k + view.x, top = y * view.k + view.y;
         const width = w * view.k, height = h * view.k;

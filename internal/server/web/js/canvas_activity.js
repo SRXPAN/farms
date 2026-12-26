@@ -298,6 +298,11 @@
       return activityLoading;
     }
   };
-  FW.on('event', renderConsole);
+  // Events come in bursts: one rebuild per 200 ms, none while another mode hides the console.
+  let consoleTimer = 0;
+  FW.on('event', () => {
+    if (consoleTimer || FW.mode !== 'canvas') return;
+    consoleTimer = setTimeout(() => { consoleTimer = 0; renderConsole(); }, 200);
+  });
   FW.on('run', () => { renderConsole(); FW.canvasConsole.refresh(); });
 })();

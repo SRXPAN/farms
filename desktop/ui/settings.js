@@ -206,5 +206,7 @@
   wire();
   refreshInfo();
   poll();
-  window.setInterval(() => { if (!wasRunning) refreshInfo(); }, 15000);
+  // Each refresh walks the source tree and asks git, so a window hidden in the tray stays quiet.
+  window.setInterval(() => { if (!wasRunning && !document.hidden) refreshInfo(); }, 15000);
+  document.addEventListener('visibilitychange', () => { if (!document.hidden && !wasRunning) refreshInfo(); });
 })();

@@ -66,8 +66,10 @@ func lockRank(k LockKind) int {
 	}
 }
 
-// The UI and the scheduler create their own pools. This counter observes
-// successful acquisitions across pools in this process, never queued waiters.
+// The UI and scheduler create independent pools, but production has one physical GPU.
+var processGPU = make(chan struct{}, 1)
+
+// Count successful acquisitions only, never queued waiters.
 var heldGPU atomic.Int64
 
 func GPUInUse() bool { return heldGPU.Load() > 0 }
@@ -78,9 +80,13 @@ type Pools struct {
 	cpuRender chan struct{}
 	browser   chan struct{}
 
-	mu      sync.Mutex
-	adb     map[string]chan struct{}
-	proxies map[string]chan struct{}
+	mu    sync.Mutex
+	keyed map[LockKey]*keyedSemaphore
+}
+
+type keyedSemaphore struct {
+	ch   chan struct{}
+	refs int // holders and queued acquirers
 }
 
 // NewPools creates semaphore pools with default capacities (1 GPU, 2 CPU render, 2 browser).
@@ -94,12 +100,15 @@ func NewPools(gpuCap, cpuRenderCap, browserCap int) *Pools {
 	if browserCap <= 0 {
 		browserCap = 2
 	}
+	gpu := processGPU
+	if gpuCap > 1 {
+		gpu = make(chan struct{}, gpuCap)
+	}
 	return &Pools{
-		gpu:       make(chan struct{}, gpuCap),
+		gpu:       gpu,
 		cpuRender: make(chan struct{}, cpuRenderCap),
 		browser:   make(chan struct{}, browserCap),
-		adb:       make(map[string]chan struct{}),
-		proxies:   make(map[string]chan struct{}),
+		keyed:     make(map[LockKey]*keyedSemaphore),
 	}
 }
 
@@ -121,6 +130,7 @@ func (p *Pools) AcquireOrdered(ctx context.Context, keys ...LockKey) (func(), er
 	rollback := func() {
 		for i := len(acquired) - 1; i >= 0; i-- {
 			<-acquired[i]
+			p.forget(normalized[i])
 		}
 	}
 
@@ -130,8 +140,14 @@ func (p *Pools) AcquireOrdered(ctx context.Context, keys ...LockKey) (func(), er
 		case ch <- struct{}{}:
 			acquired = append(acquired, ch)
 		case <-ctx.Done():
+			p.forget(key)
 			rollback()
-			return nil, fmt.Errorf("%w (%s:%s): %v", ErrLockWaitTimeout, key.Kind, key.ID, ctx.Err())
+			return nil, fmt.Errorf("%w (%s:%s): %w", ErrLockWaitTimeout, key.Kind, key.ID, ctx.Err())
+		}
+		// If both arms were ready, the random select must not start a canceled task.
+		if err := ctx.Err(); err != nil {
+			rollback()
+			return nil, fmt.Errorf("%w (%s:%s): %w", ErrLockWaitTimeout, key.Kind, key.ID, err)
 		}
 	}
 
@@ -200,25 +216,30 @@ func (p *Pools) channelFor(key LockKey) chan struct{} {
 		return p.cpuRender
 	case KindBrowser:
 		return p.browser
-	case KindADBDevice:
+	case KindADBDevice, KindProxy:
 		p.mu.Lock()
 		defer p.mu.Unlock()
-		ch, ok := p.adb[key.ID]
-		if !ok {
-			ch = make(chan struct{}, 1)
-			p.adb[key.ID] = ch
+		slot := p.keyed[key]
+		if slot == nil {
+			slot = &keyedSemaphore{ch: make(chan struct{}, 1)}
+			p.keyed[key] = slot
 		}
-		return ch
-	case KindProxy:
-		p.mu.Lock()
-		defer p.mu.Unlock()
-		ch, ok := p.proxies[key.ID]
-		if !ok {
-			ch = make(chan struct{}, 1)
-			p.proxies[key.ID] = ch
-		}
-		return ch
+		slot.refs++
+		return slot.ch
 	default:
 		return nil
+	}
+}
+
+func (p *Pools) forget(key LockKey) {
+	if key.Kind != KindADBDevice && key.Kind != KindProxy {
+		return
+	}
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	slot := p.keyed[key]
+	slot.refs--
+	if slot.refs == 0 {
+		delete(p.keyed, key)
 	}
 }

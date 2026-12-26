@@ -24,6 +24,7 @@ function Find-MinGWCompiler {
     }
 
     $candidates = @(
+        (Join-Path $PSScriptRoot '..\.cache\race-gcc\mingw64\bin'),
         'C:\msys64\mingw64\bin',
         'C:\mingw64\bin',
         'C:\tools\mingw64\bin',
@@ -64,6 +65,11 @@ if (-not $gcc) {
 }
 
 $gccDir = Split-Path -Parent $gcc
+$target = & $gcc -dumpmachine
+if ($LASTEXITCODE -ne 0 -or $target -ne 'x86_64-w64-mingw32') {
+    throw "Expected x86_64-w64-mingw32, got $target"
+}
+$env:CC = $gcc
 $env:CGO_ENABLED = '1'
 $env:PATH = "$gccDir;$env:PATH"
 $env:GOCACHE = Join-Path $root '.cache\go-build'

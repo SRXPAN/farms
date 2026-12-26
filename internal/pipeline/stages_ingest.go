@@ -159,7 +159,7 @@ func (e *Engine) processTriagedSources(ctx context.Context, bootID string, sum *
 		}
 
 		if fErr := e.fanoutSourceClips(ctx, src, recipe, updatedPassport, txData, txPath, sum); fErr != nil {
-			_, _ = e.Store.RecordFailure(ctx, db.TableSources, src.ID, "TRANSCRIBING", models.CoreErrTransient, fErr.Error(), e.now())
+			e.llmFailure(ctx, db.TableSources, src.ID, "TRANSCRIBING", models.CoreErrTransient, fErr)
 			continue
 		}
 		if aErr := e.Store.AdvanceStatus(ctx, db.TableSources, src.ID, "TRANSCRIBING", "CLIPPED", e.now()); aErr != nil {

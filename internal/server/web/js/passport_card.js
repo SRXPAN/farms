@@ -204,10 +204,7 @@
         if (!st.reply) host.replaceChildren(FW.failure(error, load));
       }
     }
-    const off = FW.on('missions:changed', id => {
-      if (st.reply && !host.isConnected) return off();
-      if (!id || id === channelId) load();
-    });
+    host.missionsChanged = id => { if (!id || id === channelId) load(); };
     host.refresh = load;
     host.replaceChildren(FW.skeleton(3));
     load();
@@ -235,12 +232,12 @@
         group('Канали', lines.length ? box('pp-bound-list', lines) : FW.studioKit.empty('Каналів не прив’язано')));
     };
     const load = () => M.summary().then(paint).catch(() => {});
-    const off = FW.on('missions:changed', id => {
-      if (!host.isConnected) return off();
-      if (!id || list.some(a => a.account_id === id)) load();
-    });
+    host.missionsChanged = id => { if (!id || list.some(a => a.account_id === id)) load(); };
     paint(M.peek());
     load();
     return host;
   };
+
+  // One subscription for all cards. A subscription per card outlived its closed studio.
+  FW.on('missions:changed', id => { for (const host of document.querySelectorAll('.pp-card')) host.missionsChanged?.(id); });
 })();

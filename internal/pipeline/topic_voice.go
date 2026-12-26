@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"maps"
 	"math"
 	"os"
 	"path/filepath"
@@ -62,16 +63,26 @@ func (e *Engine) voiceStory(ctx context.Context, v db.Variant, sb topicStoryboar
 	}
 	studio := e.studioOf(ctx, brand)
 	out.pauseMs = studio.VADPauseMs
-	var data map[string]any
+	voice := v.VoiceID
+	if studio.VoiceID != "" {
+		voice = studio.VoiceID
+	}
+	base := e.ttsPayload(studio, vadTrim)
+	base["text"], base["language"], base["voice"] = strings.Join(narration, " "), v.Language, voice
+	base["scenes"], base["rate"] = narration, fmt.Sprintf("%+d%%", studio.VoiceRatePct)
+	key := voiceKey(base, p, manifest.SchemaVersion)
+	data, rate, cached := loadVoice(workdir, key)
+	if repairsOf(v).revoice() {
+		cached = false
+	}
+	if cached {
+		out.engine, out.model, out.rate = strVal(data, "engine"), strVal(data, "voice"), rate
+		out.seconds = floatVal(data, "duration_ms") / 1000
+	}
 	// The brand's tempo is the starting point. A correction for the preset is added on top of it.
-	for rate, try := studio.VoiceRatePct, 0; ; try++ {
-		payload := e.ttsPayload(studio, vadTrim)
-		voice := v.VoiceID
-		if studio.VoiceID != "" {
-			voice = studio.VoiceID
-		}
-		payload["text"], payload["language"], payload["voice"] = strings.Join(narration, " "), v.Language, voice
-		payload["rate"], payload["scenes"] = fmt.Sprintf("%+d%%", rate), narration
+	for rate, try := studio.VoiceRatePct, 0; !cached; try++ {
+		payload := maps.Clone(base)
+		payload["rate"] = fmt.Sprintf("%+d%%", rate)
 		tts, err := e.Runner.Execute(ctx, runner.Call{Manifest: manifest, AdapterDir: dir, Request: models.AdapterRequest{
 			JobID: db.TopicSourceID(sb.TopicID), Stage: models.StageMutator, SchemaVersion: "1.1", Workdir: workdir, BrandID: &brand,
 			Payload: payload,
@@ -91,7 +102,9 @@ func (e *Engine) voiceStory(ctx context.Context, v db.Variant, sb topicStoryboar
 		}
 		rate += fix
 	}
-	e.reportVoiceFallback(ctx, v.ID, data, sum)
+	if !cached {
+		e.reportVoiceFallback(ctx, v.ID, data, sum)
+	}
 	out.audioPath, out.wordsPath = strVal(data, "audio_path"), strVal(data, "words_path")
 	out.cuts = vadCuts(data)
 	var words []ttsWord
@@ -104,6 +117,11 @@ func (e *Engine) voiceStory(ctx context.Context, v db.Variant, sb topicStoryboar
 		return out, models.CoreErrTransient, err.Error()
 	}
 	out.spans = sceneSpans(counts, words, int64(math.Round(out.seconds*1000)))
+	if !cached {
+		if err := saveVoice(workdir, key, out.rate, data); err != nil {
+			e.warn(sum, "озвучку не збережено як чекпоінт", "variant_id", v.ID, "err", err)
+		}
+	}
 	return out, "", ""
 }
 

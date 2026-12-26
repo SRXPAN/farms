@@ -6,15 +6,25 @@
   const LIVE = 'accounts topics devices sources clips variants publications missions';
   const cards = new Map();
   let engine, wires, lanes, world, viewport, guideHost, graph = null;
-  let ready = false, fitted = false, loading = null, hovered = null;
+  let ready = false, fitted = false, loading = null, hovered = null, drawnAt = 0;
 
-  const size = node => {
-    const host = cards.get(node.id);
-    return { w: host.offsetWidth, h: host.offsetHeight };
+  // Measured once per change of a card. Reading offsetWidth of every card on each drag frame would
+  // force a layout right after the transform was written.
+  const sizes = new Map();
+  const resized = new ResizeObserver(entries => { for (const { target } of entries) sizes.delete(target.dataset.node); });
+  const measure = id => {
+    let s = sizes.get(id);
+    if (!s) {
+      const host = cards.get(id);
+      s = { w: host.offsetWidth, h: host.offsetHeight };
+      if (s.w) sizes.set(id, s); // a hidden canvas measures as zero
+    }
+    return s;
   };
+  const size = node => ({ ...measure(node.id) });
   const rect = id => {
     const host = cards.get(id);
-    return host && { id, x: host.at[0], y: host.at[1], w: host.offsetWidth, h: host.offsetHeight };
+    return host && { id, x: host.at[0], y: host.at[1], ...measure(id) };
   };
   const rects = () => [...cards.keys()].map(rect);
   function move(host, at) {
@@ -58,16 +68,21 @@
 
   const narrow = () => viewport.clientWidth < 480;
   function draw() {
-    world.classList.toggle('compact', narrow());
+    drawnAt = performance.now();
+    if (world.classList.contains('compact') !== narrow()) {
+      world.classList.toggle('compact');
+      sizes.clear();
+    }
     graph = FW.buildGraph();
     graph.used = FW.canvasTracker.branches();
     const keep = new Set(graph.nodes.map(n => n.id));
     if (hovered && !keep.has(hovered)) hovered = null;
-    for (const [id, host] of cards) if (!keep.has(id)) { host.remove(); cards.delete(id); }
+    for (const [id, host] of cards) if (!keep.has(id)) { resized.unobserve(host); sizes.delete(id); host.remove(); cards.delete(id); }
     for (const node of graph.nodes) {
-      const old = cards.get(node.id);
+      const old = cards.get(node.id), before = old?.key;
       const host = FW.drawNode(node, old);
-      if (!old) { cards.set(node.id, host); world.append(host); }
+      if (host.key !== before) sizes.delete(node.id);
+      if (!old) { cards.set(node.id, host); world.append(host); resized.observe(host); }
     }
     const at = FW.layout.positions(graph.nodes, size);
     for (const node of graph.nodes) {
@@ -89,6 +104,9 @@
     const items = FW.issues();
     const chip = by('attention');
     chip.hidden = !items.length;
+    const key = items.length + (items.some(i => i.tone === 'bad') ? 'bad' : 'warn');
+    if (chip.dataset.key === key) return;
+    chip.dataset.key = key;
     chip.replaceChildren(el('i', { class: 'dot ' + (items.some(i => i.tone === 'bad') ? 'bad' : 'warn') }), FW.count(items.length, 'питання', 'питання', 'питань'));
   }
 
@@ -100,7 +118,10 @@
     const edge = viewport.clientWidth - engine.inset;
     const n = engine.inset ? rects().filter(r => (r.x + r.w) * engine.view.k + engine.view.x > edge).length : 0;
     chip.hidden = !n || edge < 320;
-    if (n) chip.replaceChildren(icon('fit', 16), n + ' під панеллю');
+    if (n && chip.dataset.count !== String(n)) {
+      chip.dataset.count = n;
+      chip.replaceChildren(icon('fit', 16), n + ' під панеллю');
+    }
   }
   function fitBeside() {
     const back = { ...engine.view };
@@ -190,7 +211,11 @@
         else if (FW.selected) FW.closeInspector();
       },
       onDouble: studio,
-      onScale(k) { scale.textContent = Math.round(k * 100) + '%'; covered(); }
+      onScale(k) {
+        const text = Math.round(k * 100) + '%';
+        if (scale.textContent !== text) scale.textContent = text;
+        covered();
+      }
     });
     engine.bounds = bounds;
     wires = FW.createWires(world);
@@ -281,16 +306,36 @@
     FW.syncBrands();
     FW.emit('health');
     if (FW.mode !== 'canvas') return;
+    unqueue();
     draw();
+    FW.renderTask();
     FW.canvasConsole?.refresh?.();
     await FW.refreshInspector(force);
   }
 
-  let queued = false;
+  // Adapters report progress many times per second. A redraw rebuilds the whole graph, so bursts
+  // share one redraw per DRAW_GAP, and a refresh that draws anyway takes over the queued one.
+  const DRAW_GAP = 200;
+  let frame = 0, timer = 0;
+  function unqueue() {
+    cancelAnimationFrame(frame);
+    clearTimeout(timer);
+    frame = timer = 0;
+  }
+  function paintSoon() {
+    timer = 0;
+    frame = requestAnimationFrame(() => {
+      frame = 0;
+      if (FW.mode !== 'canvas') return;
+      if (graph) { draw(); FW.inspectorLive(); }
+      FW.renderTask();
+    });
+  }
   function soon() {
-    if (queued || !ready || FW.mode !== 'canvas') return;
-    queued = true;
-    requestAnimationFrame(() => { queued = false; if (graph) { draw(); FW.inspectorLive(); } FW.renderTask(); });
+    if (frame || timer || !ready || FW.mode !== 'canvas') return;
+    const wait = DRAW_GAP - (performance.now() - drawnAt);
+    if (wait > 0) timer = setTimeout(paintSoon, wait);
+    else paintSoon();
   }
   FW.on('event', soon);
   FW.on('run', run => { soon(); if (run.running) setTimeout(() => refresh().catch(() => {}), 900); });
