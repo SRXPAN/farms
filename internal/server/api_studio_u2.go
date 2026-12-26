@@ -10,7 +10,6 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
-	"strconv"
 	"strings"
 	"time"
 
@@ -20,8 +19,6 @@ import (
 )
 
 func (s *Server) studioU2Routes() {
-	s.mux.HandleFunc("POST /api/sources/retry-failed", s.handleSourcesRetryFailed)
-	s.mux.HandleFunc("POST /api/sources/clear-failed", s.handleSourcesClearFailed)
 	s.mux.HandleFunc("POST /api/shots/{id}/pin", s.handleShotPin)
 	s.mux.HandleFunc("POST /api/topics/{id}/shots/upload", s.handleShotUpload)
 	s.mux.HandleFunc("POST /api/topics/{id}/shots/clear-rejected", s.handleShotsClearRejected)
@@ -129,50 +126,6 @@ func (s *Server) handleStudioScriptNearest(w http.ResponseWriter, r *http.Reques
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"nearest_topic": nearest})
-}
-
-// sourceIDs reads the IDs the studio shows; bulk actions never reach rows outside the list.
-func sourceIDs(r *http.Request) ([]string, error) {
-	var body struct {
-		IDs []string `json:"ids"`
-	}
-	if err := decodeJSON(r, &body); err != nil {
-		return nil, err
-	}
-	if len(body.IDs) > 1000 {
-		return nil, errors.New("забагато відео за раз")
-	}
-	return body.IDs, nil
-}
-
-func (s *Server) handleSourcesRetryFailed(w http.ResponseWriter, r *http.Request) {
-	ids, err := sourceIDs(r)
-	if err != nil {
-		writeErr(w, http.StatusBadRequest, err)
-		return
-	}
-	n, err := s.opts.Store.RetryFailedSources(r.Context(), ids, time.Now())
-	if err != nil {
-		writeErr(w, http.StatusInternalServerError, err)
-		return
-	}
-	s.feed.add("info", "Повернуто в чергу збійних відео: "+strconv.FormatInt(n, 10))
-	writeJSON(w, http.StatusOK, map[string]int64{"retried": n})
-}
-
-func (s *Server) handleSourcesClearFailed(w http.ResponseWriter, r *http.Request) {
-	ids, err := sourceIDs(r)
-	if err != nil {
-		writeErr(w, http.StatusBadRequest, err)
-		return
-	}
-	n, err := s.opts.Store.DeleteFailedSources(r.Context(), ids)
-	if err != nil {
-		writeErr(w, http.StatusInternalServerError, err)
-		return
-	}
-	s.feed.add("info", "Прибрано збійних відео: "+strconv.FormatInt(n, 10))
-	writeJSON(w, http.StatusOK, map[string]int64{"deleted": n})
 }
 
 func (s *Server) handleShotPin(w http.ResponseWriter, r *http.Request) {

@@ -13,6 +13,7 @@
     if (k.includes('publish')) return 'Публікація';
     if (k.includes('Метрики')) return 'Оновлення метрик';
     if (k.includes('Канали')) return 'Перевірка каналів';
+    if (k === 'Джерела') return 'Оновлення джерел';
     return run?.dry_run ? 'Пробний запуск' : 'Обробка черги';
   };
   // Messages of the core keep their identifiers for matching, the journal shows plain words.
@@ -24,7 +25,7 @@
     [/^Оновлено параметри інтеграції \((.+)\)$/, (_, name) => 'Змінено ключі · ' + FW.sys.label(name)], [/^БД відновлено зі знімка .*/, 'Базу відновлено з копії'],
     [/^Тест LLM .* OK: .*/, 'Модель відповідає'], [/^Тест LLM .* не пройдено: /, 'Модель не відповідає: ']
   ];
-  const JOB = /^(Run|Dry-Run|Camoufox · \S+|Метрики|Канали|Кадрівка|Retry now|Scout|Generate|Make|Draft)(?: .*?)?( запущено$|: | завершився з помилкою: )/;
+  const JOB = /^(Run|Dry-Run|Camoufox · \S+|Метрики|Канали|Джерела|Кадрівка|Retry now|Scout|Generate|Make|Draft)(?: .*?)?( запущено$|: | завершився з помилкою: )/;
   const plain = message => {
     const job = JOB.exec(message);
     if (job) {

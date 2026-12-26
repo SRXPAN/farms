@@ -33,6 +33,7 @@ type Poller struct {
 	RedditBase       string
 	GoogleTrendsBase string
 	Extract          ExtractFunc // nil: promoted items keep only their headline
+	PerFeed          bool        // a manual poll also honors the AutoDraft flag of every feed
 }
 
 // PollReport summarizes one polling pass across active brand feeds.
@@ -95,6 +96,8 @@ func (p *Poller) Fetch(ctx context.Context, f db.BrandFeed) ([]db.FeedItem, erro
 		return p.fetchReddit(ctx, f.Target)
 	case "google_trends_rss":
 		return p.fetchGoogleTrends(ctx, f.Geo)
+	case db.FeedCustom:
+		return p.fetchCustom(ctx, f.Target)
 	default:
 		return nil, fmt.Errorf("невідомий провайдер фіду %q", f.Provider)
 	}
@@ -115,6 +118,9 @@ func (p *Poller) PollAll(ctx context.Context, store *db.Store, manual, autoDraft
 		}
 		if f.Status != "ACTIVE" || !f.BrandActive {
 			continue
+		}
+		if !manual && f.PollIntervalMin == 0 {
+			continue // the brand checks its feeds only by hand
 		}
 		if !manual && f.LastPolledAt != "" {
 			if last, e := db.ParseTime(f.LastPolledAt); e == nil && now.Sub(last) < time.Duration(f.PollIntervalMin)*time.Minute {
@@ -147,7 +153,7 @@ func (p *Poller) PollAll(ctx context.Context, store *db.Store, manual, autoDraft
 		}
 		// Scheduled polls (manual=false) honor each feed's AutoDraft flag;
 		// manual polls promote whenever autoDraft is explicitly requested.
-		if autoDraft && (manual || f.AutoDraft) {
+		if autoDraft && (manual && !p.PerFeed || f.AutoDraft) {
 			for i, it := range added {
 				if i >= 2 { // bound auto-draft creation per feed poll
 					break

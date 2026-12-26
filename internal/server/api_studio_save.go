@@ -42,7 +42,7 @@ var (
 	}
 	mediaKeys = map[string][]string{"voice": {"vad_trim"}, "render": {"music", "memes", "overlays"}}
 	otherKeys = map[string][]string{
-		"sources": {"feeds"},
+		"sources": {"feeds", "poll_every_min", "max_donor_min", "auto_process_new"},
 		"channel": {"max_posts_per_day", "posting_window_start", "posting_window_end", "cta_mode", "week_mask", "warmup_days"},
 		"phone":   {"label", "geo_tag", "proxy_env_key", "wifi_proxy_host", "wifi_proxy_port"},
 	}
@@ -135,6 +135,9 @@ func (s *Server) saveStudio(ctx context.Context, sc studioScope, raw json.RawMes
 	}
 	if sub, ok := pick(fields, mediaKeys[t]); ok && json.Unmarshal(sub, &patch.Media) != nil {
 		return errors.New("перемикачі мають бути true або false")
+	}
+	if sub, ok := pick(fields, []string{"poll_every_min", "max_donor_min", "auto_process_new"}); ok {
+		patch.Sources = sub
 	}
 	if raw, ok := fields["feeds"]; ok {
 		decoder := json.NewDecoder(bytes.NewReader(raw))

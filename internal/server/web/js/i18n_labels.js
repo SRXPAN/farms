@@ -39,7 +39,7 @@
     'en-US': 'Англійська · США', 'en-GB': 'Англійська · Британія', 'fr-FR': 'Французька', 'uk-UA': 'Українська', 'pl-PL': 'Польська', 'es-ES': 'Іспанська',
     'de-DE': 'Німецька', 'pt-BR': 'Португальська',
     gamerpower: 'GamerPower', steam_news: 'Новини Steam', hackernews: 'Hacker News',
-    reddit_json: 'Reddit', google_trends_rss: 'Google Trends',
+    reddit_json: 'Reddit', google_trends_rss: 'Google Trends', custom_rss: 'Власний RSS',
     source: 'Джерело', clip: 'Фрагмент', publication: 'Публікація', variant: 'Відео', topic: 'Тема',
     long_talking_basic: 'Фрагмент інтерв’ю', topic_autopilot: 'Відео за темою',
     info: 'Повідомлення', error: 'Помилка', warn: 'Застереження', warning: 'Застереження', debug: 'Діагностика',

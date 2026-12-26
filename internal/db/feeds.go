@@ -20,7 +20,7 @@ type BrandFeed struct {
 	Provider        string `json:"provider"`
 	Target          string `json:"target"`
 	Geo             string `json:"geo"`
-	PollIntervalMin int    `json:"poll_interval_min"`
+	PollIntervalMin int    `json:"poll_interval_min"` // 0 = only by hand, see SourceSettings
 	Status          string `json:"status"`
 	LastPolledAt    string `json:"last_polled_at"`
 	LastError       string `json:"last_error"`
@@ -82,6 +82,11 @@ func ValidateFeedInput(provider, target, geo string, interval int) (string, stri
 		}
 	case "google_trends_rss":
 		target = ""
+	case FeedCustom:
+		var err error
+		if target, err = CleanFeedURL(target); err != nil {
+			return "", "", 0, err
+		}
 	default:
 		return "", "", 0, errors.New("невідомий провайдер фіду")
 	}
@@ -104,16 +109,17 @@ func (s *Store) AddBrandFeed(ctx context.Context, brandID, provider, target, geo
 	if err != nil {
 		return BrandFeed{}, err
 	}
+	stored, custom := storedFeedProvider(provider)
 	id := "feed_" + shortHashHex(brandID+"|"+provider+"|"+strings.ToLower(target)+"|"+geo, 16)
 	ts := FormatTime(now)
 	var autoDraft, autoPilot bool
 	err = s.WithWriteTx(ctx, func(c *sql.Conn) error {
 		return c.QueryRowContext(ctx, `
-INSERT INTO brand_feeds(id, brand_id, provider, target, geo, poll_interval_min, status, created_at, updated_at)
-VALUES(?, ?, ?, ?, ?, ?, 'ACTIVE', ?, ?)
+INSERT INTO brand_feeds(id, brand_id, provider, custom, target, geo, poll_interval_min, status, created_at, updated_at)
+VALUES(?, ?, ?, ?, ?, ?, ?, 'ACTIVE', ?, ?)
 ON CONFLICT(brand_id, provider, target, geo) DO UPDATE SET
 	poll_interval_min=excluded.poll_interval_min, status='ACTIVE', updated_at=excluded.updated_at
-RETURNING id, auto_draft, auto_autopilot`, id, brandID, provider, target, geo, interval, ts, ts).Scan(&id, &autoDraft, &autoPilot)
+RETURNING id, auto_draft, auto_autopilot`, id, brandID, stored, custom, target, geo, interval, ts, ts).Scan(&id, &autoDraft, &autoPilot)
 	})
 	if err != nil {
 		return BrandFeed{}, err
@@ -123,9 +129,9 @@ RETURNING id, auto_draft, auto_autopilot`, id, brandID, provider, target, geo, i
 
 func (s *Store) ListBrandFeeds(ctx context.Context) ([]BrandFeed, error) {
 	rows, err := s.reader.QueryContext(ctx, `
-SELECT f.id, f.brand_id, f.provider, f.target, f.geo, f.poll_interval_min, f.status,
+SELECT f.id, f.brand_id, `+feedProviderSQL+`, f.target, f.geo, coalesce(ss.poll_every_min, f.poll_interval_min), f.status,
        coalesce(f.last_polled_at,''), f.last_error, b.status='ACTIVE', f.auto_draft, f.auto_autopilot
-FROM brand_feeds f JOIN brands b ON b.id=f.brand_id
+FROM brand_feeds f JOIN brands b ON b.id=f.brand_id LEFT JOIN source_settings ss ON ss.brand_id=f.brand_id
 ORDER BY f.created_at DESC, f.id ASC`)
 	if err != nil {
 		return nil, err
@@ -337,7 +343,7 @@ func (s *Store) ListFeedItems(ctx context.Context, brandID string, limit int) ([
 		limit = 60
 	}
 	rows, err := s.reader.QueryContext(ctx, `
-SELECT i.id, i.feed_id, i.brand_id, f.provider, i.external_id, i.title, i.url, i.summary,
+SELECT i.id, i.feed_id, i.brand_id, `+feedProviderSQL+`, i.external_id, i.title, i.url, i.summary,
        coalesce(i.published_at,''), coalesce(i.topic_id,''), i.status, i.created_at
 FROM feed_items i JOIN brand_feeds f ON f.id=i.feed_id
 WHERE (?1='' OR i.brand_id=?1) AND i.status != 'DISMISSED'

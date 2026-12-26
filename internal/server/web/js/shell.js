@@ -137,7 +137,7 @@
     FW.load('brands').then(FW.syncBrands).catch(() => {});
     navigate();
     FW.connect();
-    FW.load('info autopilot maintenance zero-touch accounts devices variants publications sources activity').then(FW.drawBar).catch(() => FW.offline(true));
+    FW.load('info autopilot maintenance zero-touch accounts devices variants publications sources sources/summary activity').then(FW.drawBar).catch(() => FW.offline(true));
     FW.diagnose();
   });
 })();

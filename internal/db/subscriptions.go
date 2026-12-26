@@ -33,9 +33,12 @@ func (s *Store) Subscriptions(ctx context.Context) (Subscriptions, error) {
 	return result, rows.Err()
 }
 
+// SubscribedWork lists the donor videos the autopilot may process now. New videos of a brand that turned
+// automatic processing off wait for the operator.
 func (s *Store) SubscribedWork(ctx context.Context, now time.Time) (map[string]bool, error) {
 	return s.idSet(ctx, `SELECT DISTINCT s.id FROM sources s JOIN subscribed_sources a ON a.source_id=s.id
- WHERE s.channel_scoped=1 AND (s.next_retry_at IS NULL OR s.next_retry_at<=?) AND (
+ LEFT JOIN source_settings ss ON ss.brand_id=a.brand_id
+ WHERE s.channel_scoped=1 AND (s.status<>'PENDING' OR coalesce(ss.auto_process_new,1)=1) AND (s.next_retry_at IS NULL OR s.next_retry_at<=?) AND (
  s.status IN ('PENDING','TRIAGED') OR (s.status='CLIPPED' AND (
  NOT EXISTS(SELECT 1 FROM source_clips c JOIN variants v ON v.clip_id=c.id WHERE c.source_id=s.id AND v.brand_id=a.brand_id)
  OR EXISTS(SELECT 1 FROM source_clips c JOIN variants v ON v.clip_id=c.id WHERE c.source_id=s.id AND v.brand_id=a.brand_id

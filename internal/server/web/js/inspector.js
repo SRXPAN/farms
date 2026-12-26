@@ -155,7 +155,7 @@
   const eventCount = node => 'Події · ' + FW.live.filter(FW.entryOf(node.id)).length;
   function journal(node) {
     const match = FW.entryOf(node.id);
-    if (node.id === 'scout') {
+    if (['scout', 'import'].includes(node.id)) {
       // The list appends new entries itself, countJournal keeps the number in step.
       const log = FW.detail(el('span', { class: 'journal-count' }, eventCount(node)), FW.eventList({ compact: true, match }));
       log.classList.add('node-journal');

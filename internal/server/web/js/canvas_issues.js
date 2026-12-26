@@ -39,7 +39,9 @@
     for (const c of (D.channels || []).filter(c => FW.inBrand(c.brand_id))) {
       if (c.poll_failures > 0 && !c.paused) add('donor:' + c.id, 'bad', 'Недоступний', FW.donorName(c), c.retry_at ? 'Повтор ' + FW.when(c.retry_at) : '', 'Відкрити', null, 'donor');
     }
-    for (const s of (D.sources || []).filter(broken)) add('import', 'bad', 'Збій імпорту', s.title || FW.label(s.origin_platform, ''), reason(s));
+    for (const s of (D.sources || []).filter(s => s.state === 'failed')) {
+      add('import', 'bad', 'Збій імпорту', FW.sourceTitle(s), [FW.sourceReason(s), FW.sourceRetry(s)].filter(Boolean).join(' · '), 'Відкрити', null, 'import');
+    }
     for (const c of FW.donorClips().filter(broken)) add('import', 'bad', 'Збій нарізки', '', reason(c));
 
     for (const v of (D.variants || []).filter(v => FW.inBrand(v.brand_id))) {

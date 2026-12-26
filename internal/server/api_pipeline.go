@@ -13,16 +13,10 @@ import (
 )
 
 func (s *Server) handleSources(w http.ResponseWriter, r *http.Request) {
-	list, err := s.opts.Store.ListSources(r.Context())
+	donors, err := s.opts.Store.ListImports(r.Context()) // topic anchors live in the Topics tab
 	if err != nil {
 		writeErr(w, http.StatusInternalServerError, err)
 		return
-	}
-	donors := make([]db.Source, 0, len(list))
-	for _, src := range list {
-		if src.OriginPlatform != db.TopicOrigin { // topic anchors live in the Topics tab
-			donors = append(donors, src)
-		}
 	}
 	writeJSON(w, http.StatusOK, donors)
 }

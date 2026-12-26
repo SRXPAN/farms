@@ -2,8 +2,8 @@
 // The main screen: loads the farm, draws the graph, mounts guide & tactical HUD.
 (() => {
   const { el, box, btn, by, icon, data: D } = FW;
-  const KEYS = 'brands accounts topics feeds channels devices sources clips variants publications analytics maintenance zero-touch missions';
-  const LIVE = 'accounts topics devices sources clips variants publications missions';
+  const KEYS = 'brands accounts topics feeds channels devices sources sources/summary clips variants publications analytics maintenance zero-touch missions';
+  const LIVE = 'accounts topics devices sources sources/summary clips variants publications missions';
   const cards = new Map();
   let engine, wires, lanes, world, viewport, guideHost, graph = null;
   let ready = false, fitted = false, loading = null, hovered = null, drawnAt = 0;

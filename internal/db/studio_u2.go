@@ -10,56 +10,6 @@ import (
 	"farms/internal/models"
 )
 
-// RetryFailedSources resets the given failed/quarantined or error-backoff donor sources back to
-// PENDING. Only the listed IDs change: the studio sends what it shows, never the whole database.
-func (s *Store) RetryFailedSources(ctx context.Context, ids []string, now time.Time) (int64, error) {
-	if len(ids) == 0 {
-		return 0, nil
-	}
-	list, err := json.Marshal(ids)
-	if err != nil {
-		return 0, err
-	}
-	ts := FormatTime(now)
-	var changed int64
-	err = s.WithWriteTx(ctx, func(conn *sql.Conn) error {
-		res, err := conn.ExecContext(ctx, `UPDATE sources
- SET status='PENDING', retry_count=0, error_code='', error_reason='', next_retry_at=NULL, locked_at=NULL, updated_at=?
- WHERE origin_platform != ? AND (status IN ('FAILED', 'QUARANTINE') OR error_code != '' OR error_reason != '' OR next_retry_at IS NOT NULL)
- AND id IN (SELECT value FROM json_each(?))`, ts, TopicOrigin, string(list))
-		if err != nil {
-			return err
-		}
-		changed, err = res.RowsAffected()
-		return err
-	})
-	return changed, err
-}
-
-// DeleteFailedSources deletes the given failed/error donor sources that have no clips or variants.
-func (s *Store) DeleteFailedSources(ctx context.Context, ids []string) (int64, error) {
-	if len(ids) == 0 {
-		return 0, nil
-	}
-	list, err := json.Marshal(ids)
-	if err != nil {
-		return 0, err
-	}
-	var removed int64
-	err = s.WithWriteTx(ctx, func(conn *sql.Conn) error {
-		res, err := conn.ExecContext(ctx, `DELETE FROM sources
- WHERE origin_platform != ? AND (status IN ('FAILED', 'QUARANTINE') OR error_code != '' OR error_reason != '' OR next_retry_at IS NOT NULL)
- AND NOT EXISTS (SELECT 1 FROM source_clips c WHERE c.source_id = sources.id)
- AND id IN (SELECT value FROM json_each(?))`, TopicOrigin, string(list))
-		if err != nil {
-			return err
-		}
-		removed, err = res.RowsAffected()
-		return err
-	})
-	return removed, err
-}
-
 // ShotPinMap returns shot_id -> pinned boolean for one topic.
 func (s *Store) ShotPinMap(ctx context.Context, topicID string) (map[string]bool, error) {
 	rows, err := s.reader.QueryContext(ctx, `SELECT id, pin_hook FROM topic_shots WHERE topic_id=?`, topicID)

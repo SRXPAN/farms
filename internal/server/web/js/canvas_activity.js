@@ -105,7 +105,12 @@
     const login = kind.match(/login (\S+)/)?.[1];
     if (login) put(FW.accountNode(login), 'Вхід у браузері');
     else if (/Метрики/.test(kind)) put('analytics', 'Збір метрик', { from: FW.channelNodes() });
-    else if (/Канали/.test(kind)) {
+    else if (kind === 'Джерела' && !out.has('import')) {
+      const from = [...(D.feeds?.feeds || []).filter(f => f.status === 'ACTIVE').map(f => 'feed:' + f.id),
+        ...(D.channels || []).filter(c => !c.paused).map(c => 'donor:' + c.id)];
+      put('import', 'Оновлення джерел', { from });
+      from.forEach(id => put(id, 'Перевірка'));
+    } else if (/Канали/.test(kind)) {
       const donors = (D.channels || []).filter(c => !c.paused).map(c => 'donor:' + c.id);
       put('import', 'Перевірка каналів', { from: donors });
       donors.forEach(id => put(id, 'Перевірка'));
@@ -136,7 +141,7 @@
       case 'topic': return has('«' + (topicBy(t => t.id === id)?.query || '\0') + '»') || has(id);
       case 'feed': return /Feeds|стрічк/i.test(text);
       case 'donor': return /Канали|channels/.test(text);
-      case 'import': return /^(Run|Dry-Run|Retry|Канали)|донор|channels/i.test(text);
+      case 'import': return /^(Run|Dry-Run|Retry|Канали|Джерела)|донор|channels|збійних відео/i.test(text);
       case 'scout': return /Scout/.test(text);
       case 'script': return /Generate|Make|Draft|Кадрівка|LLM|topics/.test(text);
       case 'voice': return /Generate|Make|TTS|озвуч/i.test(text);

@@ -88,6 +88,24 @@ dialog .stack > .section + .section { padding-top: 20px; border-top: 1px solid v
 .stock-row:hover > .ellipsis { text-decoration: underline; }
 .stock-row > progress { grid-column: 1 / -1; }
 .stock-count { color: var(--muted); font-size: var(--text-sm); font-variant-numeric: tabular-nums; }
+
+.inspector-body .values .text-link { display: inline; white-space: normal; }
+.inspector-body .values .text-link .icon { display: inline; margin-left: 4px; vertical-align: -2px; }
+
+/* Inspector of the node "Sources": name and state on the first line, facts and the three actions under them. */
+.import-total { display: grid; gap: 6px; color: var(--muted); font-variant-numeric: tabular-nums; }
+.import-bulk { display: flex; flex-wrap: wrap; gap: 8px; }
+.import-rows { display: grid; grid-template-columns: minmax(0, 1fr); }
+.import-row { display: grid; gap: 4px; min-width: 0; padding: 12px 0; }
+.import-row:first-child { padding-top: 0; }
+.import-row + .import-row { border-top: 1px solid var(--line); }
+.import-head { display: flex; align-items: flex-start; gap: 8px; min-width: 0; }
+.import-head > .icon { flex: none; margin-top: 2px; color: var(--muted); }
+.import-head > .badge { flex: none; margin-top: 2px; }
+.import-title { display: -webkit-box; flex: 1; min-width: 0; overflow: hidden; color: var(--ink); font-weight: 500; line-height: 20px; overflow-wrap: anywhere; -webkit-box-orient: vertical; -webkit-line-clamp: 2; }
+.import-foot { display: flex; align-items: flex-end; justify-content: space-between; gap: 8px; min-width: 0; padding-left: 24px; }
+.import-facts { display: grid; gap: 2px; min-width: 0; align-self: center; color: var(--muted); line-height: 18px; overflow-wrap: anywhere; font-variant-numeric: tabular-nums; }
+.import-facts > .import-late { color: var(--bad-text); font-weight: 500; }
 .inspector-body:has(> .node-journal) { padding-bottom: 20px; }
 .node-journal > .detail-body { padding-bottom: 0; }
 .node-journal .event-list { max-height: none; overflow: visible; } /* the panel scrolls, a list of its own would cut a row */

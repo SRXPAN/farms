@@ -16,7 +16,7 @@ type Channel struct {
 	URL         string `json:"channel_url"`
 	Last        string `json:"last_polled_at"`
 	Status      string `json:"status"`
-	Minutes     int    `json:"poll_interval_min"`
+	Minutes     int    `json:"poll_interval_min"` // 0 = only by hand, see SourceSettings
 	BrandActive bool   `json:"brand_active"`
 	Paused      bool   `json:"paused"`
 	RetryAt     string `json:"retry_at,omitempty"`
@@ -51,7 +51,7 @@ func (s *Store) AddChannel(ctx context.Context, brand, raw string, minutes int) 
 }
 
 func (s *Store) Channels(ctx context.Context) ([]Channel, error) {
-	rows, err := s.reader.QueryContext(ctx, `SELECT c.id,c.brand_id,c.platform,c.channel_url,coalesce(c.last_polled_at,''),CASE WHEN b.status='ACTIVE' THEN c.status ELSE 'PAUSED' END,c.poll_interval_min,b.status='ACTIVE',c.status='PAUSED',coalesce(c.retry_at,''),c.poll_failures FROM source_channels c JOIN brands b ON b.id=c.brand_id ORDER BY last_polled_at,c.id`)
+	rows, err := s.reader.QueryContext(ctx, `SELECT c.id,c.brand_id,c.platform,c.channel_url,coalesce(c.last_polled_at,''),CASE WHEN b.status='ACTIVE' THEN c.status ELSE 'PAUSED' END,coalesce(ss.poll_every_min,c.poll_interval_min),b.status='ACTIVE',c.status='PAUSED',coalesce(c.retry_at,''),c.poll_failures FROM source_channels c JOIN brands b ON b.id=c.brand_id LEFT JOIN source_settings ss ON ss.brand_id=c.brand_id ORDER BY last_polled_at,c.id`)
 	if err != nil {
 		return nil, err
 	}

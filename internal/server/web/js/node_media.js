@@ -111,15 +111,13 @@
           p.text > 0 && p.untagged > 0 && p.untagged + ' без оцінки', 'quiet'))),
     feed: p => box('node-body', quote(p.snippet, 'Немає нових ідей'), p.geo && chip(p.geo)),
     donor: p => box('node-body', chip(p.platform), chip(p.interval), p.failures > 0 && chip('Збоїв ' + p.failures, 'bad')),
-    import: (p, node) => {
-      const open = FW.btn('Стрічки й імпорт', () => FW.openNodeStudio(node), 'rss', 'small node-studio-chip', { title: 'Відкрити студію «Джерела»' });
-      open.dataset.ui = '';
-      return box('node-body tall',
-        box('node-total', el('b', {}, FW.num(p.total)), el('span', {}, 'відео донорів')),
-        quote(p.snippet, 'Додайте посилання або канал'),
-        box('node-stack', splitLine(p.done, 0), pair(p.pending + p.active ? (p.pending + p.active) + ' у черзі' : 'Черга порожня', p.done ? p.done + ' готово' : '')),
-        open);
-    },
+    // One video that matters now, the shares of the whole import and an honest line under them.
+    import: ({ sum, video }) => box('node-body tall',
+      video ? box('node-import', box('node-stat-row', FW.sourceBadge(video), video.durationSec > 0 && el('span', {}, FW.duration(video.durationSec))),
+        el('div', { class: 'node-import-title', title: video.title }, video.title),
+        video.retry && el('div', { class: 'node-sub ellipsis' }, video.retry))
+        : box('node-import', el('div', { class: 'node-quote none' }, 'Додайте посилання, донора або стрічку в налаштуваннях')),
+      box('node-stack import-shares', FW.sourcesBar(sum), el('div', { class: 'node-sub ellipsis' + (sum.failed ? ' bad' : '') }, FW.sourcesLine(sum)))),
     script: p => box('node-body tall',
       box('node-text-flow', el('p', { class: 'node-hook' + (p.hook ? '' : ' none') }, p.hook || 'Очікує сценарію'), p.text && el('p', { class: 'node-quote' }, p.text)),
       box('node-chips', p.lang && chip(p.lang), p.scenes > 0 && chip(FW.count(p.scenes, 'сцена', 'сцени', 'сцен')))),

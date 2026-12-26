@@ -7,7 +7,7 @@
     if (await FW.confirm(title, note, 'Видалити', true)) await FW.act(path, undefined, done, 'DELETE');
   }, cls);
   const pause = (path, on) => btn(on ? 'Пауза' : 'Увімкнути', () => FW.act(path, { status: on ? 'PAUSED' : 'ACTIVE' }, on ? 'На паузі' : 'Увімкнено', 'PUT'), on ? 'pause' : 'play');
-  const every = minutes => minutes % 60 ? minutes + ' хв' : minutes / 60 + ' год';
+  const every = minutes => !minutes ? 'Вручну' : minutes % 60 ? minutes + ' хв' : minutes / 60 + ' год';
 
   // ---------- news feed ----------
   const pollFeeds = async f => {
@@ -19,6 +19,14 @@
     it.status === 'PROMOTED' ? it.topic_id && btn('Тема', () => FW.openNode('topic:' + it.topic_id), null, 'small') : [
       btn('У тему', async () => FW.placed('topic')(await FW.act('feeds/items/' + it.id + '/promote', {}, 'Тему створено')), null, 'small'),
       FW.ib('Сховати', 'close', () => FW.act('feeds/items/' + it.id + '/dismiss', {}, 'Сховано'), 'small')]);
+  // Topics made from this feed go to work without a click.
+  const autopilot = f => {
+    const button = FW.switcher('Автозапуск тем у роботу', f.auto_autopilot, async enabled => {
+      f.auto_autopilot = (await FW.act('feeds/' + encodeURIComponent(f.id) + '/autopilot', { enabled }, enabled ? 'Автозапуск увімкнено' : 'Автозапуск вимкнено', 'PUT')).enabled;
+    });
+    button.dataset.feedAutopilot = f.id;
+    return button;
+  };
   FW.inspectors.feed = {
     actions: ({ data: f }) => [primary('Опитати фід', () => pollFeeds(f), 'refresh'), pause('feeds/' + f.id, f.status === 'ACTIVE'), remove('Видалити стрічку?', 'feeds/' + f.id, 'Стрічку видалено')],
     ids: ({ data: f }) => [f.id],
@@ -28,9 +36,11 @@
         f.last_error && FW.callout(FW.errorText(f.last_error), 'bad'),
         section('Ідеї', items.length ? lines(items.map(idea)) : FW.none()),
         section('Параметри',
-          lines(line(null, 'Авто-теми', null, FW.switcher('Авто-теми', f.auto_draft !== false, next => FW.act('feeds/' + f.id, { auto_draft: next }, next ? 'Авто-теми увімкнено' : 'Авто-теми вимкнено', 'PUT')))),
+          lines(line(null, 'Авто-теми', null, FW.switcher('Авто-теми', f.auto_draft !== false, next => FW.act('feeds/' + f.id, { auto_draft: next }, next ? 'Авто-теми увімкнено' : 'Авто-теми вимкнено', 'PUT'))),
+            line(null, 'Автозапуск тем у роботу', null, autopilot(f))),
           FW.values({
             Статус: FW.label(f.status),
+            Адреса: f.provider === 'custom_rss' ? link(f.target, f.target) || f.target : null,
             Країна: f.geo,
             Інтервал: every(f.poll_interval_min),
             Опитано: f.last_polled_at ? FW.when(f.last_polled_at) : 'Ще не опитано'
@@ -69,42 +79,70 @@
 
   // Video slots of topics are stored as clips too, but they have nothing to do with the import.
   FW.donorClips = () => (D.clips || []).filter(c => !c.source_id.startsWith('src_top_'));
+  // A redraw puts the half-typed link and the caret back, so the panel never waits for the field.
+  const typed = { text: '', caret: 0 };
+  function linkField() {
+    const form = FW.sourceLinkForm({ now: true, done: () => {
+      typed.text = '';
+      document.querySelectorAll('#inspector input[name="source_url"]').forEach(field => { field.value = ''; });
+    } });
+    const field = form.querySelector('input');
+    field.value = typed.text;
+    field.addEventListener('focus', () => field.setSelectionRange(typed.caret, typed.caret), { once: true });
+    for (const type of ['input', 'keyup', 'click']) {
+      field.addEventListener(type, () => Object.assign(typed, { text: field.value, caret: field.selectionStart ?? field.value.length }));
+    }
+    return form;
+  }
+
+  const RANK = { failed: 0, processing: 1, queued: 2, ready: 3 };
+  const imports = () => [...(D.sources || [])].sort((a, b) => (RANK[a.state] ?? 2) - (RANK[b.state] ?? 2));
+  const importRow = s => {
+    const title = FW.sourceTitle(s), why = [s.duration_sec > 0 && FW.duration(s.duration_sec), FW.sourceReason(s)].filter(Boolean).join(' · ');
+    const retry = FW.sourceRetry(s);
+    return el('div', { class: 'import-row', 'data-source': s.id },
+      box('import-head', FW.icon(['youtube', 'tiktok'].includes(s.origin_platform) ? s.origin_platform : 'film', 16),
+        el('strong', { class: 'import-title', title }, title), FW.sourceBadge(s)),
+      box('import-foot', box('import-facts', why && el('small', {}, why), retry && el('small', { class: s.retry_overdue ? 'import-late' : '' }, retry)),
+        FW.sourceActions(s, { compact: true })));
+  };
+  async function clearFailed(ids) {
+    if (!await FW.confirm('Очистити збійні відео?', 'Збійні відео без фрагментів зникнуть зі списку (' + ids.length + ').', 'Очистити', true)) return;
+    await FW.act('sources/clear-failed', { ids }, reply => 'Прибрано: ' + reply.deleted);
+  }
+  const keyed = (detail, key) => {
+    detail.firstElementChild.dataset.key = key;
+    return detail;
+  };
+
   FW.inspectors.import = {
-    // «Обробити чергу» lives in the strip under the schema.
-    actions: () => [btn('Пробний запуск', () => FW.act('run', { dry_run: true }, 'Пробний запуск'), null, '', { title: 'Без змін у файлах і базі' })]
-      .map(b => { b.disabled = Boolean(FW.run?.running); return b; }),
+    // Every number and row of the panel. An open journal or a focused field never holds a redraw back.
+    signature: () => [FW.sourceSummary(), Boolean(FW.run?.running), FW.run?.finished_at,
+      (D.sources || []).map(s => [s.id, s.title, s.duration_sec, s.state, s.retry_overdue, s.next_retry_at, s.error_code, s.error_reason]),
+      FW.donorClips().map(c => [c.id, c.status, c.error_code])],
+    editable: false,
+    // «Обробити чергу» lives in the strip under the schema, the dry run in the palette.
+    actions: () => [btn('Оновити джерела', FW.refreshSources, 'play', 'primary', { 'data-key': 'refresh', disabled: Boolean(FW.run?.running),
+      title: 'Перевірити стрічки й донорів, повторити прострочені збої' })],
     async body() {
       await FW.load('run');
-      const sources = D.sources || [], clips = FW.donorClips();
-      const failed = sources.filter(s => ['FAILED', 'QUARANTINE'].includes(s.status)).length;
-      const queued = sources.filter(s => s.status === 'PENDING').length;
-      const readyTone = failed ? 'bad' : queued ? 'warn' : 'ok';
-      const readyText = failed ? failed + ' збоїв' : queued ? queued + ' у черзі' : 'Готово';
-      const retryFailed = async () => {
-        const res = await FW.act('sources/retry-failed', {});
-        FW.toast('Повернуто: ' + (res?.retried ?? 0));
-      };
-      const clearFailed = async () => {
-        if (!await FW.confirm('Очистити збійні відео?', 'Збійні відео без фрагментів буде видалено (' + failed + ').', 'Очистити', true)) return;
-        const res = await FW.act('sources/clear-failed', {});
-        FW.toast('Прибрано: ' + (res?.deleted ?? 0));
-      };
-      const recovery = failed > 0 && FW.row(
-        btn('Повторити збої', retryFailed, 'refresh', 'small'),
-        btn('Очистити збої', clearFailed, 'trash', 'small danger'));
-      const source = s => line(s.origin_platform, box('stack-tight', link(s.url, s.title || FW.label(s.origin_platform, 'Відео')),
-        FW.small([s.duration_sec && FW.duration(s.duration_sec), reason(s)].filter(Boolean).join(' · '))), null, badge(s.status), [FW.retryButton('source', s),
-        remove('Видалити джерело?', 'sources/' + encodeURIComponent(s.id), 'Джерело видалено', 'Разом із ним зникнуть фрагменти й неопубліковані відео з нього.', 'small')]);
+      const all = imports(), clips = FW.donorClips(), sum = FW.sourceSummary(), overall = FW.sourcesOverall(sum);
+      const failed = all.filter(s => s.state === 'failed').map(s => s.id);
       const clip = c => line(null, FW.duration(c.start_ms / 1000) + ' – ' + FW.duration(c.end_ms / 1000), reason(c), badge(c.status), FW.retryButton('clip', c));
-      const list = clips.length > 0 && FW.detail('Фрагменти · ' + clips.length, lines(clips.slice(0, 60).map(clip)));
+      const list = clips.length > 0 && keyed(FW.detail('Фрагменти · ' + clips.length, lines(clips.slice(0, 60).map(clip))), 'clips');
       if (list) list.open = clips.some(stuck);
-      const last = FW.runSummary(FW.run || D.run);
+      const run = FW.run || D.run, last = FW.runSummary(run);
       return [
-        last && section('Останній запуск', last),
-        section(box('split', el('h3', {}, 'Черга'), FW.pill(readyText, readyTone)),
-          recovery,
-          sources.length ? lines(sources.slice(0, 30).map(source)) : FW.none('Посилання й канали донорів додаються у студії')),
-        list
+        section('Додати відео', linkField()),
+        section(box('split', el('h3', {}, 'Імпорт і черга'), FW.pill(overall.text, overall.tone, { 'data-import-state': overall.tone })),
+          sum.total > 1 && box('import-total', FW.sourcesBar(sum), el('small', {}, FW.sourcesLine(sum))),
+          failed.length > 1 && box('import-bulk',
+            btn('Повторити збої', () => FW.retrySources(failed), 'refresh', 'small', { 'data-key': 'retry-all' }),
+            btn('Очистити збої', () => clearFailed(failed), 'trash', 'small danger', { 'data-key': 'clear-all' })),
+          all.length ? box('import-rows', all.slice(0, 30).map(importRow)) : FW.none('Ще немає відео донорів'),
+          all.length > 30 && FW.small('Ще ' + (all.length - 30) + ' у студії')),
+        list,
+        last && keyed(FW.detail('Останній запуск' + (run.error && !run.running ? ' · Помилка' : ''), last), 'last-run')
       ];
     }
   };

@@ -3,7 +3,7 @@
 [Правила й гейт](../../CLAUDE.md) · [Карта коду](index.md) · [§2.1, IPC та Outbox](../../CLAUDE.md) · [§5.4, схвалення](operations.md)
 
 ### 2.2. Інгест і Triage (Фаза 2)
-- Лише прямий IP хоста (без проксі). Спершу `yt-dlp --dump-json`: відхиляти стріми (`is_live` / `duration == null`), донорів довших за `INGEST_MAX_SOURCE_MINUTES`, без аудіо (`acodec == none`). Якість <= `INGEST_MAX_HEIGHT`.
+- Лише прямий IP хоста (без проксі). Спершу `yt-dlp --dump-json`: відхиляти стріми (`is_live` / `duration == null`), донорів довших за ліміт бренду зі студії «Джерела» (`source_settings.max_donor_min`, `0` — без обмежень; доки не задано — `INGEST_MAX_SOURCE_MINUTES`), без аудіо (`acodec == none`). Якість <= `INGEST_MAX_HEIGHT`.
 - **Audio-first (> 180 с):** спершу лише аудіо (`-f ba`) + 3-секундний probe 360p для `cropdetect`; відео кліпу — `cut_section` (`--download-sections` + `--force-keyframes-at-cuts`) із запасом `pad_ms`. Тріаж audio-first бере наявність звуку з `audio_path`, а ширину/висоту/тривалість — з `--dump-json`; probe лише для `cropdetect` на його власних ~3 с. Відхилений донор зберігає метадані й зрозумілу причину.
 - **Транскрипція на AMD (опційно):** `WHISPER_BACKEND=whisper_cpp_vulkan` працює під `GPU_LOCK` із резервом `faster-whisper` CPU. Офіційної збірки Vulkan для Windows немає: `scripts/build_whisper_vulkan.ps1` збирає `whisper-cli.exe` із закріпленого коміту, `scripts/install_whisper_vulkan.ps1 -Download` ставить модель.
 - **Triage (`internal/triage/`):** орієнтація + `cropdetect` (pillarbox у `16:9`), тривалість, щільність мовлення (`>= 30` слів/кліп, фільтр галюцинацій Whisper), мова. Паспорт (включно з мовою й слів/хв після транскрипції) зберігається в `sources.triage_json`. Непідтримуваний тип -> `FAILED (UNSUPPORTED_SOURCE)`.

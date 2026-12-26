@@ -132,6 +132,21 @@ func (e Engine) runSubscriptions(ctx context.Context, boot string, ids map[strin
 	return e.RunOnce(ctx, boot, false)
 }
 
+// RunSources imports only the listed donor videos: download, transcript and clips. Videos of brands
+// that subscribe to a donor are finished as well, exactly like in an autopilot cycle.
+func RunSources(ctx context.Context, o PassOptions, ids map[string]bool) (RunSummary, error) {
+	var sum RunSummary
+	if len(ids) == 0 {
+		return sum, nil
+	}
+	err := withLockedEngine(ctx, o, func(e *Engine, bootID string) error {
+		var err error
+		sum, err = e.runSubscriptions(ctx, bootID, ids)
+		return err
+	})
+	return sum, err
+}
+
 // inScope reports whether a variant belongs to the current targeted run (always true for a full pass).
 func (e *Engine) inScope(variantID string) bool {
 	return e.scope == nil || e.scope[variantID]

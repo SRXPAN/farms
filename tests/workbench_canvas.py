@@ -342,7 +342,7 @@ def check_studio_results(page) -> None:
         expect(studio.locator(".ns-col")).to_have_count(3)
         expect(studio.locator(".ns-col-body > .callout.bad")).to_have_count(0)
         if key == "import":
-            expect(studio.get_by_label("YouTube URL")).to_be_visible()
+            expect(studio.get_by_label("Посилання YouTube")).to_be_visible()
         for col in studio.locator(".ns-col-body").all():
             assert col.evaluate("el => el.childElementCount > 0 && el.scrollWidth <= el.clientWidth + 1"), key
         page.keyboard.press("Escape")

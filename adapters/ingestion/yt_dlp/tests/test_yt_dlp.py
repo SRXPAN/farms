@@ -216,3 +216,16 @@ def test_has_audio_stream_youtube_dash_shapes() -> None:
     assert adapter.has_audio_stream(only_formats) is True
     silent = {"acodec": "none", "requested_formats": [{"acodec": "none"}], "formats": [{"acodec": "none"}]}
     assert adapter.has_audio_stream(silent) is False
+
+
+def test_zero_limit_accepts_any_duration(monkeypatch, tmp_path: Path) -> None:
+    meta = {"title": "Three hours", "is_live": False, "duration": 3 * 3600, "acodec": "none", "formats": [{"acodec": "none"}]}
+    monkeypatch.setattr(
+        adapter.subprocess, "run",
+        lambda cmd, **kw: subprocess.CompletedProcess(cmd, 0, stdout=json.dumps(meta), stderr=""),
+    )
+    req = _make_req(tmp_path)
+    req.payload["max_source_minutes"] = 0
+    res = adapter.process_request(req)
+    # The clip is refused for the missing sound, the check after the duration one.
+    assert "UNSUPPORTED_DURATION" not in (res.error_reason or "") and "аудіодоріжка" in (res.error_reason or "")

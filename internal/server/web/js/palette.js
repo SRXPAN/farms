@@ -3,7 +3,7 @@
 // plus the global shortcuts and their help sheet. Every entry calls the same function as its button.
 (() => {
   const { el, box, icon, by, data: D } = FW;
-  const KEYS = 'brands accounts topics feeds channels devices sources clips variants publications analytics maintenance';
+  const KEYS = 'brands accounts topics feeds channels devices sources sources/summary clips variants publications analytics maintenance';
   const RECENT = 'fastcore.recent';
   const PAGES = [['canvas', 'Схема', 'flow'], ['videos', 'Відео', 'videos'], ['videos/calendar', 'Календар', 'calendar'],
     ['analytics', 'Аналітика', 'chart'], ['analytics/money', 'Гроші', 'chart'], ['analytics/health', 'Захист каналів', 'quality'],

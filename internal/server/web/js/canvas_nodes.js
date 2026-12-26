@@ -14,8 +14,9 @@
       return box('node-line', dot, el('progress', { max: 100, value: pct, 'aria-label': 'Прогрес' }), pct != null && el('b', {}, pct + '%'));
     }
     const bad = node.trouble?.tone === 'bad';
-    const text = bad ? node.trouble.items[0].short : node.line || node.state;
-    return text && el('div', { class: 'node-line' + (bad ? ' bad' : '') }, dot, el('span', { class: 'ellipsis' }, text));
+    const told = bad && !node.keepLine;
+    const text = told ? node.trouble.items[0].short : node.line || node.state;
+    return text && el('div', { class: 'node-line' + (told ? ' bad' : '') }, dot, el('span', { class: 'ellipsis' }, text));
   }
 
   const tooltip = node => [node.title, node.live ? [node.live.subject, node.live.label].filter(Boolean).join(' · ')

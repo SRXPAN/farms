@@ -17,6 +17,7 @@ type StudioPatch struct {
 	Policy     json.RawMessage
 	Media      map[string]bool
 	Feeds      map[string]FeedPatch
+	Sources    json.RawMessage
 }
 
 type FeedPatch struct {
@@ -72,6 +73,11 @@ func (s *Store) ApplyStudioPatch(ctx context.Context, id string, patch StudioPat
  overlays_enabled=coalesce(?,overlays_enabled), updated_at=? WHERE id=?`,
 				opt("vad_trim"), opt("music"), opt("memes"), opt("overlays"), FormatTime(now), id)
 			if err := affected(res, err, "бренд не знайдено"); err != nil {
+				return err
+			}
+		}
+		if len(patch.Sources) != 0 {
+			if err := patchSourceSettings(ctx, c, id, patch.Sources, now); err != nil {
 				return err
 			}
 		}

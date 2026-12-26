@@ -35,12 +35,16 @@ func (e *Engine) processPendingSources(ctx context.Context, bootID string, sum *
 		if cErr != nil || !claimed {
 			continue
 		}
+		limit, lErr := e.Store.DonorLimit(ctx, src.ID, e.Config.IngestMaxSourceMinutes)
+		if lErr != nil {
+			limit = e.Config.IngestMaxSourceMinutes
+		}
 		workdir := filepath.Join(e.Root, "temp", src.ID)
 		ingestPayload := map[string]any{
 			"mode":               "ingest",
 			"url":                src.URL,
 			"max_height":         e.Config.IngestMaxHeight,
-			"max_source_minutes": e.Config.IngestMaxSourceMinutes,
+			"max_source_minutes": limit,
 		}
 		if potURL, potErr := e.Config.PotProviderURL(); potErr == nil && potURL != "" {
 			ingestPayload["pot_provider_url"] = potURL
@@ -71,7 +75,7 @@ func (e *Engine) processPendingSources(ctx context.Context, bootID string, sum *
 		mediaPath := strVal(data, "media_path")
 
 		mediaInfo := e.inspectDownloadedMedia(ctx, data)
-		passport, code, tErr := triage.ClassifyMedia(mediaInfo, e.Config.IngestMaxSourceMinutes)
+		passport, code, tErr := triage.ClassifyMedia(mediaInfo, limit)
 		reason := ""
 		if tErr != nil {
 			reason = tErr.Error()

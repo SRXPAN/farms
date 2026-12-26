@@ -13,10 +13,10 @@
 .node-stat-end.ok { color: var(--ok-text); }
 .node-stat-end.bad { color: var(--bad-text); }
 .node-stat-end.quiet { color: var(--muted); font-weight: 400; }
-/* The state of the text check needs the whole width: the buttons rise to the line of the name, even while selected. */
-.node[data-node="scout"] .node-actions { position: absolute; top: -4px; right: 0; }
-.node[data-node="scout"] .node-gear.btn { top: 0; }
-.node[data-node="scout"] .node-gear.btn.icon-only.small:not(:hover) { background: none; box-shadow: none; }
+/* The state of the text check and the counts of the sources need the whole width: the buttons rise to the line of the name, even while selected. */
+.node:is([data-node="scout"], [data-node="import"]) .node-actions { position: absolute; top: -4px; right: 0; }
+.node:is([data-node="scout"], [data-node="import"]) .node-gear.btn { top: 0; }
+.node:is([data-node="scout"], [data-node="import"]) .node-gear.btn.icon-only.small:not(:hover) { background: none; box-shadow: none; }
 .scout-counts { font-variant-numeric: tabular-nums; }
 .scout-counts > :first-child > :first-child { color: var(--ink); font-weight: 500; }
 .node-chips { display: flex; align-items: center; gap: 4px; min-width: 0; overflow: hidden; }
@@ -62,8 +62,11 @@
 .node-total b { color: var(--ink); font-size: 26px; line-height: 32px; letter-spacing: -0.02em; }
 .node-stack.rows { gap: 8px; }
 .node-stack.rows > * { padding-top: 8px; border-top: 1px solid var(--line); }
-.node-studio-chip.btn.small { flex: none; width: 100%; border-color: var(--line); border-radius: var(--radius); background: var(--soft); }
-.node-studio-chip.btn.small:hover:not(:disabled) { border-color: var(--line); background: var(--hover); }
+/* Import: the video that matters now above the shares of the whole queue. */
+.node-import { display: grid; gap: 8px; min-width: 0; font-variant-numeric: tabular-nums; }
+.node-import-title { display: -webkit-box; overflow: hidden; color: var(--ink); font-size: var(--text); font-weight: 500; line-height: 20px; overflow-wrap: anywhere; -webkit-box-orient: vertical; -webkit-line-clamp: 3; }
+.import-shares { gap: 8px; font-variant-numeric: tabular-nums; }
+.import-shares > .bad { color: var(--bad-text); }
 
 /* The box holds both the letter in its circle and the platform mark that sits on the rim. */
 .node-avatar { position: relative; z-index: 0; display: grid; flex: none; place-items: center; width: 36px; height: 34px; margin-right: -4px; padding: 0 4px 2px 0; color: var(--ink); font-size: var(--text); font-weight: 600; }

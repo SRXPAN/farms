@@ -104,14 +104,18 @@
     FW.advanced(FW.field('Пошукові фрази', FW.area('modifiers', (D.topics?.default_modifiers || []).join('\n'), 4), 'По одній у рядку')));
   });
 
-  const PROVIDERS = [['hackernews', 'Hacker News'], ['reddit_json', 'Reddit'], ['google_trends_rss', 'Google Trends'], ['steam_news', 'Новини Steam'], ['gamerpower', 'GamerPower']];
-  const TARGETS = { steam_news: 'AppID, напр. 730', reddit_json: 'Сабредіт, напр. artificial', gamerpower: 'pc, steam…', hackernews: 'Ключове слово' };
+  const PROVIDERS = [['hackernews', 'Hacker News'], ['reddit_json', 'Reddit'], ['google_trends_rss', 'Google Trends'], ['steam_news', 'Новини Steam'], ['gamerpower', 'GamerPower'],
+    ['custom_rss', 'Власний RSS або сайт']];
+  const TARGETS = { steam_news: 'AppID, напр. 730', reddit_json: 'Сабредіт, напр. artificial', gamerpower: 'pc, steam…', hackernews: 'Ключове слово', custom_rss: 'https://site.com/rss' };
   FW.feedForm = (onDone = FW.placed('feed')) => FW.withBrand(async () => {
     const provider = FW.select('provider', PROVIDERS, 'hackernews', { required: true });
-    const target = FW.input('target', '', { maxlength: 64 });
+    const target = FW.input('target', '', { maxlength: 64 }), targetField = FW.field('Фільтр', target);
     const sync = () => {
+      const own = provider.value === 'custom_rss';
+      targetField.querySelector('label').textContent = own ? 'Адреса' : 'Фільтр';
+      target.maxLength = own ? 500 : 64;
       target.disabled = provider.value === 'google_trends_rss';
-      target.required = ['steam_news', 'reddit_json'].includes(provider.value);
+      target.required = own || ['steam_news', 'reddit_json'].includes(provider.value);
       if (target.disabled) target.value = '';
       target.placeholder = TARGETS[provider.value] || '';
     };
@@ -119,22 +123,20 @@
     sync();
     FW.form(FW.drawer('Нова стрічка'), 'Додати', async v => {
       const created = await FW.send('feeds', { brand_id: v.brand_id, provider: v.provider, target: v.target || '', geo: v.geo.toUpperCase(),
-        poll_interval_min: Number(v.poll_interval_min), auto_draft: v.auto_draft === 'yes' }, 'Стрічку додано');
+        auto_draft: v.auto_draft === 'yes' }, 'Стрічку додано');
       return { afterClose: () => onDone(created) };
     },
-    FW.field('Джерело', provider), FW.field('Фільтр', target), FW.field('Бренд', FW.brandSelect()),
-    FW.advanced(FW.fields(FW.field('Країна', FW.input('geo', 'US', { maxlength: 2, required: true, pattern: '[A-Za-z]{2}' })),
-      FW.field('Інтервал, хв', FW.number('poll_interval_min', 180, 15, 10080))),
+    FW.field('Джерело', provider), targetField, FW.field('Бренд', FW.brandSelect()),
+    FW.advanced(FW.field('Країна', FW.input('geo', 'US', { maxlength: 2, required: true, pattern: '[A-Za-z]{2}' })),
     FW.check('auto_draft', 'Створювати теми автоматично', true)));
   });
 
   FW.donorForm = (onDone = FW.placed('donor')) => FW.withBrand(async () => {
     FW.form(FW.drawer('Донорський канал'), 'Додати', async v => {
-      const created = await FW.send('channels', { brand_id: v.brand_id, url: v.url, poll_interval_min: Number(v.poll_interval_min) }, 'Канал додано');
+      const created = await FW.send('channels', { brand_id: v.brand_id, url: v.url }, 'Канал додано');
       return { afterClose: () => onDone(created) };
     },
-    FW.field('Посилання', FW.input('url', '', { type: 'url', required: true, placeholder: 'https://www.youtube.com/@channel' })), FW.field('Бренд', FW.brandSelect()),
-    FW.advanced(FW.field('Інтервал, хв', FW.number('poll_interval_min', 180, 5, 10080))));
+    FW.field('Посилання', FW.input('url', '', { type: 'url', required: true, placeholder: 'https://www.youtube.com/@channel' })), FW.field('Бренд', FW.brandSelect()));
   });
 
   FW.offerQuickForm = () => FW.withBrand(async () => {

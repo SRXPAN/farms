@@ -240,7 +240,7 @@ func (c *Collector) poll(ctx context.Context, manual bool) error {
 		}
 		last, _ := db.ParseTime(ch.Last)
 		retry, _ := db.ParseTime(ch.RetryAt)
-		if ch.Status != "ACTIVE" || !manual && (retry.After(time.Now()) || time.Since(last) < time.Duration(ch.Minutes)*time.Minute) {
+		if ch.Status != "ACTIVE" || !manual && (ch.Minutes == 0 || retry.After(time.Now()) || time.Since(last) < time.Duration(ch.Minutes)*time.Minute) {
 			continue
 		}
 		if checked >= 5 {

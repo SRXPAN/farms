@@ -152,3 +152,16 @@ progress:indeterminate::-webkit-progress-bar { background: transparent; }
 .drawer.confirm .drawer-body { padding-block: 0 8px; }
 .drawer-footer { display: flex; justify-content: flex-end; gap: 8px; padding: 16px 20px; border-top: 1px solid var(--line); background: var(--dialog); }
 .drawer-footer:empty { display: none; }
+
+/* Imported donor videos: the strip of shares, the row of actions and the link field (source_state.js). */
+.source-bar { display: flex; gap: 2px; height: 4px; overflow: hidden; border-radius: 2px; background: var(--hover); }
+.source-bar > i { flex: 1 1 0; min-width: 4px; }
+.source-bar > .ok { background: var(--green); }
+.source-bar > .blue { background: var(--accent); }
+.source-bar > .wait { background: color-mix(in srgb, var(--accent) 45%, var(--hover)); }
+.source-bar > .bad { background: var(--red); }
+.source-actions { display: flex; flex: none; align-items: center; gap: 4px; }
+.source-link-form { display: grid; gap: 8px; }
+.source-link-row { display: flex; align-items: center; gap: 8px; }
+.source-link-row > input { flex: 1; min-width: 0; }
+.source-link-row > .btn { flex: none; }

@@ -36,6 +36,8 @@ type Source struct {
 	CreatedAt      string   `json:"created_at"`
 	UpdatedAt      string   `json:"updated_at"`
 	NextRetryAt    *string  `json:"next_retry_at,omitempty"` // set while waiting in retry backoff
+	State          string   `json:"state"`                   // see sourceState
+	RetryOverdue   bool     `json:"retry_overdue,omitempty"` // the retry was due and never ran
 }
 
 // ParseSourceURL extracts canonical (origin_platform, external_id) and a deterministic
@@ -185,6 +187,7 @@ INSERT INTO sources(
 			ExternalID:     extID,
 			TriageJSON:     "{}",
 			Status:         string(models.SourcePending),
+			State:          SourceQueued,
 			CreatedAt:      ts,
 			UpdatedAt:      ts,
 		}
@@ -219,7 +222,7 @@ func (s *Store) UpdateSourceTriage(
 UPDATE sources
 SET title = ?, duration_sec = ?, width = ?, height = ?, source_type = ?, triage_json = ?,
     audio_path = ?, media_path = ?, status = 'TRIAGED',
-    worker_boot_id = NULL, locked_at = NULL, error_code = NULL, error_reason = NULL, updated_at = ?
+    worker_boot_id = NULL, locked_at = NULL, next_retry_at = NULL, error_code = NULL, error_reason = NULL, updated_at = ?
 WHERE id = ? AND status = 'DOWNLOADING'
 RETURNING id`
 		var retID string
@@ -272,6 +275,7 @@ func scanSource(r rowScanner) (Source, error) {
 		&src.ViralScore, &src.AudioPath, &src.MediaPath, &src.Status,
 		&src.RetryCount, &src.ErrorCode, &src.ErrorReason, &src.CreatedAt, &src.UpdatedAt, &src.NextRetryAt,
 	)
+	src.State, src.RetryOverdue = sourceState(src, time.Now())
 	return src, err
 }
 

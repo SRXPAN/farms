@@ -48,6 +48,14 @@
     return (urls || []).slice(0, 4);
   }
 
+  // An own RSS is known by its site, the other feeds by the platform and the filter.
+  function feedTitle(f) {
+    if (f.provider === 'custom_rss') {
+      try { return new URL(f.target).hostname.replace(/^www\./, ''); } catch { /* the label below */ }
+    }
+    return FW.label(f.provider) + (f.target ? ' · ' + f.target : '');
+  }
+
   function sources() {
     const out = topics().filter(own).map(t => {
       const auto = Boolean(t.autopilot_enabled), paused = pausedState(t);
@@ -79,7 +87,7 @@
       const on = f.status === 'ACTIVE' && f.brand_active;
       return {
         id: 'feed:' + f.id, type: 'feed', col: 'source', icon: 'rss',
-        title: FW.label(f.provider) + (f.target ? ' · ' + f.target : ''),
+        title: feedTitle(f),
         data: f, to: 'scout', line: FW.count(fresh, 'ідея', 'ідеї', 'ідей'),
         tone: on ? 'ok' : 'warn', state: on ? 'Активна' : 'Пауза',
         preview: { kind: 'feed', snippet: FW.human(items[0]?.title || ''), geo: f.geo || '', auto: f.auto_draft !== false }
@@ -87,8 +95,8 @@
     }));
     out.push(...list('channels').filter(own).map(c => {
       const on = !c.paused && c.brand_active;
-      const mins = c.poll_interval_min || 180;
-      const interval = mins % 60 === 0 ? Math.round(mins / 60) + ' год' : mins + ' хв';
+      const mins = c.poll_interval_min ?? 180;
+      const interval = mins === 0 ? 'Вручну' : mins % 60 === 0 ? Math.round(mins / 60) + ' год' : mins + ' хв';
       return {
         id: 'donor:' + c.id, type: 'donor', col: 'source', icon: c.platform, title: FW.donorName(c),
         data: c, to: 'import', line: c.last_polled_at ? FW.when(c.last_polled_at) : 'Не перевірено',
@@ -123,13 +131,6 @@
     const scoutLine = allShots && scanned !== allShots ? 'PP-OCR: ' + scanned + '/' + allShots
       : FW.count(ownTopics.length, 'тема', 'теми', 'тем') + (allShots ? ' · PP-OCR OK' : '');
 
-    const srcList = newest(list('sources'));
-    const pendingSrc = srcList.filter(s => s.status === 'PENDING').length;
-    const activeSrc = srcList.filter(s => ['DOWNLOADING', 'TRANSCRIBING'].includes(s.status)).length;
-    const doneSrc = srcList.filter(s => ['CLIPPED', 'TRIAGED'].includes(s.status)).length;
-    const latestSrc = srcList[0];
-    const srcSnippet = FW.human(latestSrc?.title || '') || (latestSrc ? FW.label(latestSrc.origin_platform, '') : '');
-
     const drafts = count(v => v.storyboard_hold);
     const scriptVar = vars.find(v => FW.json(v.script_json).hook_text) || vars[0];
     const scriptJson = FW.json(scriptVar?.script_json, {});
@@ -161,9 +162,16 @@
     const qc = stage('qc', 'quality', checked, review, FW.plural(review, 'чекає', 'чекають', 'чекають'), FW.nodeMedia.qcSummary(vars));
     if (review) qc.tone = 'warn';
 
-    const importStage = stage('import', 'download', srcList.length + ' відео', pendingSrc, 'у черзі', {
-      kind: 'import', snippet: srcSnippet, total: srcList.length, pending: pendingSrc, active: activeSrc, done: doneSrc
+    // The card shows one video: a broken one first, then the one at work, the waiting one, the newest.
+    const imports = newest(list('sources'));
+    const shown = ['failed', 'processing', 'queued'].map(key => imports.find(s => s.state === key)).find(Boolean) || imports[0];
+    const feeds = (D.feeds?.feeds || []).filter(own).length, donors = list('channels').filter(own).length;
+    const importStage = stage('import', 'download', FW.count(feeds, 'стрічка', 'стрічки', 'стрічок') + ' · ' + FW.count(donors, 'донор', 'донори', 'донорів'), 0, '', {
+      kind: 'import', sum: FW.sourceSummary(), video: shown && {
+        state: shown.state, title: FW.sourceTitle(shown), durationSec: shown.duration_sec || 0, retry: FW.sourceRetry(shown)
+      }
     });
+    importStage.keepLine = true; // a failure colours the dot, the counts stay
     importStage.title = 'Джерела';
 
     return [

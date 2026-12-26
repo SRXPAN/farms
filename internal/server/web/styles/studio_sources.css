@@ -17,17 +17,26 @@
 .st-card > .st-row { min-height: 28px; }
 .st-card a { color: var(--ink); font-weight: 500; }
 .st-card a:hover, .st-item a:hover { text-decoration: underline; }
-.st-card-head { display: flex; align-items: center; gap: 12px; min-width: 0; min-height: 40px; transition: opacity var(--ease); }
-.st-off .st-card-head { opacity: .5; }
-.st-today { display: grid; justify-items: end; flex: none; }
-.st-today b { font-size: var(--text-lg); line-height: 24px; }
+.st-source { padding-block: 8px; }
+.st-source[aria-current="true"] { margin-inline: -12px; padding-inline: 12px; border-radius: var(--radius); background: var(--soft); }
+.st-source > .st-mono, .st-source > .st-grow { transition: opacity var(--ease); }
+.st-source.st-off > :is(.st-mono, .st-grow) { opacity: .5; }
+.st-source a { color: var(--ink); font-weight: 500; }
+.st-source a:hover { text-decoration: underline; }
+.st-source small { max-width: 100%; font-variant-numeric: tabular-nums; }
+.st-source > .btn { flex: none; }
+.st-source > .btn.icon-only { margin: 0 -6px 0 -8px; }
+.st-bad { color: var(--bad-text); }
+.st-presets { flex-wrap: wrap; gap: 8px; }
+.st-setting { display: grid; gap: 8px; }
+.st-card .ns-note { font-variant-numeric: tabular-nums; }
+.st-card-foot { flex-wrap: wrap; gap: 4px 12px; }
+.st-card-foot > .source-actions { margin: 0 -6px 0 auto; }
 .st-item a { color: var(--ink); }
 .st-item { transition: opacity var(--ease); }
 .st-item.st-dim { opacity: .45; }
 .st-done { display: grid; flex: none; color: var(--ok-text); }
 .st-when { min-width: 88px; text-align: right; }
-.st-sample { display: grid; }
-.st-titles { display: grid; gap: 4px; padding-left: 40px !important; color: var(--muted); font-size: var(--text-sm); list-style: none; }
 
 /* shots: topics and the verdict bar */
 .st-topics { display: grid; gap: 4px; margin-inline: -12px; }
@@ -93,4 +102,3 @@ button.st-beat-text:hover { background: var(--soft); color: var(--ink); }
 .st-beat-slot:empty, .st-beat-slot > :empty { display: none; }
 @container ns-col (max-width: 420px) { .st-beat { grid-template-columns: 104px minmax(0, 1fr); gap: 8px 12px; } }
 .st-beat-slot > .st-grow { justify-items: stretch; }
-.st-link-form { display: grid; gap: 4px; }

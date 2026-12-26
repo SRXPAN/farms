@@ -187,7 +187,7 @@ def handle_ingest(req: AdapterRequest, workdir: Path) -> AdapterResult:
     duration = meta.get("duration")
     if meta.get("is_live") is True or meta.get("live_status") in {"is_live", "is_upcoming"} or not isinstance(duration, (int, float)) or duration <= 0:
         return AdapterResult(ok=False, error_code="INVALID_MEDIA", error_reason="стріми або відео без тривалості відхилено")
-    if duration > max_minutes * 60:
+    if max_minutes > 0 and duration > max_minutes * 60:  # 0 = no limit
         return AdapterResult(ok=False, error_code="INVALID_MEDIA", error_reason=f"UNSUPPORTED_DURATION: тривалість {duration:.0f}s > {max_minutes} хв")
     if not has_audio_stream(meta):
         return AdapterResult(ok=False, error_code="INVALID_MEDIA", error_reason="у донора відсутня аудіодоріжка (acodec=none)")

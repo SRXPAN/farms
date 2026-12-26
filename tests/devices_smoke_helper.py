@@ -104,7 +104,8 @@ def check_donor_channel(page) -> None:
     names = [t.strip() for t in page.locator("#add-menu [role=menuitem]").all_inner_texts()]
     assert names == ["Відео", "Канал", "Офер", "Проксі"], names
     page.keyboard.press("Escape")
-    page.locator(".node[data-node='import'] .node-studio-chip").click()
+    page.locator(".node[data-node='import']").hover()
+    page.locator(".node[data-node='import'] .node-gear").click()
     page.locator("dialog.node-studio[open]").get_by_role("button", name="Додати донора").click()
     dialog = page.locator("dialog.drawer[open]:not(.node-studio)")
     dialog.locator("input[name=url]").fill("https://youtube.com/@sample")

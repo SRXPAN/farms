@@ -62,14 +62,16 @@ func (s *Server) studioSources(ctx context.Context, sc studioScope, out *studioN
 		}
 	}
 	cfg, _ := s.loadConfig()
-	allSources, _ := s.opts.Store.ListSources(ctx)
-	queue := []db.Source{}
-	for _, src := range allSources {
-		if src.OriginPlatform != db.TopicOrigin && len(queue) < 40 {
-			queue = append(queue, src)
-		}
+	queue, err := s.opts.Store.ListImports(ctx)
+	if err != nil {
+		return err
 	}
-	out.Settings = map[string]any{"stock_search": st.StockSearch, "feeds": switches}
+	own, err := s.sourceSettings(ctx, sc.Brand.ID, all, cfg.IngestMaxSourceMinutes)
+	if err != nil {
+		return err
+	}
+	out.Settings = map[string]any{"stock_search": st.StockSearch, "feeds": switches,
+		"poll_every_min": own.PollEveryMin, "max_donor_min": own.MaxDonorMin, "auto_process_new": own.AutoProcessNew}
 	out.Caps = map[string]any{
 		"stocks": map[string]bool{
 			"pexels":  secretSet(cfg.LookupSecret("PEXELS_API_KEY")),
@@ -78,7 +80,7 @@ func (s *Server) studioSources(ctx context.Context, sc studioScope, out *studioN
 		},
 	}
 	out.Input = map[string]any{"feeds": feeds, "since": midnight}
-	out.Output = map[string]any{"items": fresh, "sources": queue}
+	out.Output = map[string]any{"items": fresh, "sources": queue[:min(len(queue), maxStudioImports)], "summary": db.SummarizeSources(queue)}
 	return nil
 }
 

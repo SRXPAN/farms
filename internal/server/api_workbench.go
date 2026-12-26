@@ -95,7 +95,11 @@ func (s *Server) channels(w http.ResponseWriter, r *http.Request) {
 			URL     string `json:"url"`
 			Minutes int    `json:"poll_interval_min"`
 		}
-		if decodeJSON(r, &b) != nil || !models.IsValidSafeID(b.Brand) || b.Minutes < 5 || b.Minutes > 10080 {
+		bad := decodeJSON(r, &b) != nil
+		if b.Minutes == 0 {
+			b.Minutes = 180
+		}
+		if bad || !models.IsValidSafeID(b.Brand) || b.Minutes < 5 || b.Minutes > 10080 {
 			invalid(w)
 			return
 		}
