@@ -54,9 +54,19 @@ main { grid-area: main; }
   max-height: min(560px, calc(100dvh - var(--menu-y) - 16px));
 }
 #brand-list { display: grid; align-content: start; min-height: 0; overflow: hidden auto; overscroll-behavior: contain; }
-#brand-list button { height: 48px; }
-#brand-list button > span:not(.avatar) { flex: 1; min-width: 0; }
-#brand-list button > .icon { color: var(--ink); }
+/* One row: the brand and, beside it, its own settings. They show up under the pointer or the focus, on touch always. */
+.menu-row { position: relative; display: grid; grid-template-columns: minmax(0, 1fr) 40px; align-items: center; border-radius: var(--radius); transition: background-color var(--ease); }
+.menu-row:is(:hover, :focus-within) { background: var(--soft); }
+.menu-row > [data-brand] { height: 48px; min-width: 0; }
+.menu-row > [data-brand]:only-child { grid-column: 1 / -1; }
+.menu-row > [data-brand] > span:not(.avatar) { flex: 1; min-width: 0; }
+.menu-row > [data-brand] > .icon { color: var(--ink); }
+.menu-row > .menu-side { justify-content: center; width: 32px; height: 32px; padding: 0; border-radius: 50%; opacity: 0; }
+.menu-row:is(:hover, :focus-within) > .menu-side { opacity: 1; }
+.menu-row > .menu-side:is(:hover, :focus-visible) { background: var(--hover); }
+.menu-row > .menu-side:is(:hover, :focus-visible) .icon { color: var(--ink); }
+@media (hover: none) { .menu-row > .menu-side { opacity: 1; } }
+#brand-menu > button > span { min-width: 0; }
 #brand-menu hr { width: 100%; margin: 8px 0; border: 0; border-top: 1px solid var(--line); }
 #nav, #side-foot { display: grid; gap: 4px; }
 #side-foot { margin-top: auto; padding-top: 12px; border-top: 1px solid var(--line); }

@@ -38,11 +38,23 @@ type formatGroup struct {
 // GeoRouteFor selects one format per requested render, weighted by the daily room of the
 // busiest channel sharing it. A topic override wins over defaults, never over a channel lock.
 func (s *Store) GeoRouteFor(ctx context.Context, brandID, topicID, preferPlatform string, now time.Time) (GeoRoute, error) {
+	return s.GeoRouteIn(ctx, brandID, topicID, preferPlatform, "", now)
+}
+
+// ErrFormatLocked means that every channel of the brand is locked to another format.
+var ErrFormatLocked = errors.New("усі канали бренду закріплені за іншим форматом")
+
+// GeoRouteIn is GeoRouteFor with the format chosen for one video. Channels locked to another
+// format are left out; an empty preset keeps the usual choice.
+func (s *Store) GeoRouteIn(ctx context.Context, brandID, topicID, preferPlatform, ordered string, now time.Time) (GeoRoute, error) {
 	var topicPreset string
 	err := s.reader.QueryRowContext(ctx, `SELECT coalesce((SELECT target_duration_preset FROM topics WHERE id=? AND brand_id=?),'')`,
 		topicID, brandID).Scan(&topicPreset)
 	if err != nil {
 		return GeoRoute{}, err
+	}
+	if ordered != "" {
+		topicPreset = ordered
 	}
 	rows, err := s.reader.QueryContext(ctx, `SELECT a.id,a.platform,a.max_posts_per_day,
  coalesce(a.lock_format_sec,a.format_sec,0), a.lock_format_sec IS NOT NULL OR a.allocation_mode='manual',
@@ -88,6 +100,15 @@ func (s *Store) GeoRouteFor(ctx context.Context, brandID, topicID, preferPlatfor
 	}
 	if err := rows.Err(); err != nil {
 		return GeoRoute{}, err
+	}
+	if ordered != "" && len(groups) > 0 {
+		if groups[ordered] == nil && len(other) == 0 {
+			return GeoRoute{}, ErrFormatLocked
+		}
+		if groups[ordered] == nil {
+			return GeoRoute{Accounts: other}, nil
+		}
+		groups = map[string]*formatGroup{ordered: groups[ordered]}
 	}
 	if len(groups) == 0 {
 		if !paused {

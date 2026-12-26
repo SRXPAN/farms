@@ -1,0 +1,6 @@
+/* The form «Новий бренд»: the market of the audience in one strip and one calm line of what it means. */
+.brand-geo-title { color: var(--body); font-weight: 500; }
+.brand-geo { display: flex; font-variant-numeric: tabular-nums; }
+.brand-market-host { min-width: 0; margin-top: 4px; }
+.brand-market { margin: 0; color: var(--muted); font-size: var(--text-sm); }
+.brand-market-host > .fields { margin-top: 4px; }

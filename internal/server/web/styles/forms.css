@@ -69,3 +69,10 @@ input[type="range"]::-webkit-slider-runnable-track { height: 4px; border-radius:
 input[type="range"]::-webkit-slider-thumb { appearance: none; width: 16px; height: 16px; margin-top: -6px; border-radius: 50%; background: var(--accent); transition: transform var(--ease); }
 input[type="range"]:hover:not(:disabled)::-webkit-slider-thumb { transform: scale(1.15); }
 input[type="range"]:disabled { opacity: .5; cursor: default; }
+/* Whose thing a form adds (brand_context.js): a line or a badge for the brand on screen, a list for the whole farm. */
+.brand-context { min-width: 0; }
+.brand-context:is([data-mode="line"], [data-mode="badge"]) { display: flex; align-items: center; gap: 8px; min-height: 28px; color: var(--body); }
+.brand-context strong { color: var(--ink); font-weight: 600; }
+.brand-context[data-mode="line"] > .btn { flex: none; margin-left: auto; }
+.brand-context[data-mode="badge"] { justify-self: start; max-width: 100%; padding: 4px 12px 4px 4px; border-radius: var(--pill); background: var(--soft); }
+.brand-context .avatar { width: 28px; height: 28px; font-size: 11px; }

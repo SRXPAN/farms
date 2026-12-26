@@ -38,7 +38,7 @@ func TestStudioStorySettingsInPromptAndSavedStoryboard(t *testing.T) {
 	if err = f.Store.SetStudioBrand(ctx, f.topic.BrandID, st, regressNow); err != nil {
 		t.Fatal(err)
 	}
-	got, err := f.generateStories(ctx, f.topic.ID, 1, true)
+	got, err := f.orderStories(ctx, f.topic.ID, 1, StoryOrder{Hold: true})
 	if err != nil || len(got.Created) != 1 || len(f.prompts) != 1 {
 		t.Fatal(got, err)
 	}

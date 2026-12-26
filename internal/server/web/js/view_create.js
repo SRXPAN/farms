@@ -9,10 +9,26 @@
   let work = null, held = null;
 
   const queryOf = run => /«(.+)»/.exec(run?.kind || '')?.[1] || '';
-  FW.startVideo = async topic => {
-    await FW.send('topics/' + enc(topic.id) + '/make', { draft: true }, 'Пишемо текст');
-    FW.go('videos/' + topic.id);
+
+  // The last order of every topic: «Спробувати ще раз» repeats it as it was, even after a reload of the page.
+  const ORDERS = 'fastcore.orders';
+  const orders = () => FW.store.read(ORDERS, {});
+  const textsOf = topic => D.topics?.drafts?.[topic] || [];
+  FW.orderVideo = async (order, known) => {
+    const many = order.count > 1;
+    const reply = await FW.send('videos/start', order, order.mode === 'auto' ? many ? 'Відео вже робляться: ' + order.count : 'Відео вже робиться' : many ? 'Пишемо тексти: ' + order.count : 'Пишемо текст');
+    const id = reply.topic.id, { topic_query, ...kept } = order;
+    // The texts that waited before the start are not a part of this order.
+    if (order.mode === 'steps') FW.store.write(ORDERS, Object.fromEntries([...Object.entries(orders()).filter(([key]) => key !== id), [id, { order: { ...kept, topic_id: id }, known: known || textsOf(id) }]].slice(-20)));
+    return reply;
   };
+  const freshOf = topic => textsOf(topic.id).filter(id => !orders()[topic.id]?.known.includes(id));
+  async function orderAgain(topic) {
+    const last = orders()[topic.id];
+    // Texts that are already written stay: only the missing ones are ordered again.
+    await FW.orderVideo(last ? { ...last.order, count: Math.max(1, last.order.count - freshOf(topic).length) } : { brand_id: topic.brand_id, topic_id: topic.id, story_angle: '', mode: 'steps', count: 1, duration_preset: '' }, last?.known);
+    await FW.refresh();
+  }
 
   // ---------- frame ----------
   function frame(at, title, ...body) {
@@ -45,16 +61,21 @@
   }
 
   // ---------- step 1: the script is being written ----------
+  // Several texts of one order: each of them is read and voiced on its own.
+  const textList = ids => box('cr-card', el('h3', {}, 'Готові тексти: ' + ids.length), el('p', {}, 'Перевірте кожен текст і виберіть для нього голос.'),
+    FW.lines(...ids.map(id => FW.line('script', FW.videoName((D.variants || []).find(v => v.id === id)), null, btn('Перевірити', () => FW.go('videos/' + id))))));
   function topicPage(topic) {
     const run = FW.run, mine = /^Draft /.test(run?.kind || '') && queryOf(run) === topic.query;
-    const again = () => FW.startVideo(topic);
-    if (mine && run.running) return frame(1, topic.query, working('Готуємо текст', [['scout', 'Шукаємо кадри'], ['script', 'Пишемо текст']]));
+    const again = () => orderAgain(topic), last = orders()[topic.id], ready = textsOf(topic.id), fresh = last ? freshOf(topic) : [];
+    const many = last?.order.count > 1;
+    if (mine && run.running) return frame(1, topic.query, working(many ? 'Готуємо тексти: ' + last.order.count : 'Готуємо текст', [['scout', 'Шукаємо кадри'], ['script', many ? 'Пишемо тексти' : 'Пишемо текст']]));
     if (mine && run.error) {
-      return frame(1, topic.query, message('alert', 'Текст не вийшов', FW.errorText(run.error), primary('Спробувати ще раз', again, 'refresh')));
+      return frame(1, topic.query, message('alert', fresh.length ? 'Вийшли не всі тексти' : 'Текст не вийшов', FW.errorText(run.error), primary('Спробувати ще раз', again, 'refresh')),
+        fresh.length > 0 && textList(fresh));
     }
-    const ready = D.topics?.drafts?.[topic.id]?.[0];
-    if (ready) {
-      location.replace('#videos/' + ready);
+    if (fresh.length > 1) return frame(1, topic.query, textList(fresh));
+    if (ready.length) {
+      location.replace('#videos/' + (fresh[0] || ready[0]));
       return frame(1, topic.query, FW.skeleton(2));
     }
     return frame(1, topic.query, run?.running ? message('info', 'Програма зараз зайнята', 'Почніть, щойно вона закінчить: ' + FW.job(run) + '.')

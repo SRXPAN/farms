@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"farms/internal/monetize"
 )
@@ -61,7 +62,7 @@ const (
 // CreateTopic stores a new topic; the language is inherited from the brand.
 func (s *Store) CreateTopic(ctx context.Context, brandID, query string, modifiers []string, now time.Time) (Topic, error) {
 	query = strings.TrimSpace(query)
-	if query == "" || len(query) > 120 {
+	if query == "" || utf8.RuneCountInString(query) > 120 {
 		return Topic{}, errors.New("тема має бути від 1 до 120 символів")
 	}
 	brand, err := s.GetBrandByID(ctx, brandID)
@@ -79,6 +80,9 @@ func (s *Store) CreateTopic(ctx context.Context, brandID, query string, modifier
 	t := Topic{ID: "top_" + shortHashHex(brandID+":"+strings.ToLower(query), 12), BrandID: brandID, Query: query,
 		SearchModifiers: clean, Language: brand.Language, Status: TopicNew, PostsPerDay: 1, MinCleanShots: 8, CreatedAt: ts, UpdatedAt: ts}
 	err = s.WithWriteTx(ctx, func(conn *sql.Conn) error {
+		if err := freeTopicID(ctx, conn, &t); err != nil {
+			return err
+		}
 		_, iErr := conn.ExecContext(ctx, `
 INSERT INTO topics(id, brand_id, query, search_modifiers, language, status, created_at, updated_at)
 VALUES(?, ?, ?, ?, ?, 'NEW', ?, ?)`, t.ID, brandID, query, string(modsJSON), t.Language, ts, ts)

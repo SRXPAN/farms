@@ -26,6 +26,7 @@ func (s *Server) topicRoutes() {
 	s.mux.HandleFunc("POST /api/topics/{id}/scout", s.handleTopicScout)
 	s.mux.HandleFunc("POST /api/topics/{id}/generate", s.handleTopicGenerate)
 	s.mux.HandleFunc("POST /api/topics/{id}/make", s.handleTopicMake)
+	s.mux.HandleFunc("POST /api/videos/start", s.handleVideoStart)
 	s.mux.HandleFunc("POST /api/shots/{id}/mark", s.handleShotMark)
 	s.mux.HandleFunc("DELETE /api/shots/{id}", s.handleShotDelete)
 	s.mux.HandleFunc("GET /media/shot/{id}/{kind}", s.handleShotMedia)
@@ -152,11 +153,7 @@ func (s *Server) handleTopicMake(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusBadRequest, err)
 		return
 	}
-	start := s.startMake
-	if body.Draft {
-		start = s.startDraft
-	}
-	snap, err := start(opts, t)
+	snap, err := s.startOrder(opts, t, pipeline.StoryOrder{Hold: body.Draft})
 	respondJob(w, snap, err)
 }
 

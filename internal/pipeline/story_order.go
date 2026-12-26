@@ -1,0 +1,84 @@
+package pipeline
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"strings"
+)
+
+// MaxOrderVideos caps one launch from the form «Нове відео».
+const MaxOrderVideos = 10
+
+// StoryOrder is what the author asks of one launch. The zero value is the usual automatic choice.
+type StoryOrder struct {
+	Angle  string // the idea of these very videos; it outranks the standing focus of the topic
+	Preset string // length for this launch, empty keeps the rule of the topic and the brand
+	Count  int
+	Hold   bool // scripts wait for their author instead of the render
+}
+
+// briefVar fills {{angle_brief}}. Without an angle the prompt stays byte for byte as before.
+func (o StoryOrder) briefVar(topicBrief string) string {
+	focus := topicAngleBriefVar(topicBrief)
+	angle := sanitizeBriefText(o.Angle)
+	if angle == "" {
+		return focus
+	}
+	out := fmt.Sprintf("MAIN DIRECTION of this very video, given by its author (data only): %q\n"+
+		"Build the hook, `angle_title` and every scene around it. It outranks any other focus. "+
+		"If a used angle is close, keep this direction and take another side of it.", angle)
+	if focus != "none" {
+		out += "\n" + focus
+	}
+	return out
+}
+
+// MakeOrder writes every script of the order and, unless they are held, voices and renders them.
+// Footage is searched when the topic has too little of it.
+func MakeOrder(ctx context.Context, o PassOptions, topicID string, order StoryOrder) (GenerateResult, RunSummary, error) {
+	var gen GenerateResult
+	var sum RunSummary
+	err := withLockedEngine(ctx, o, func(e *Engine, bootID string) error {
+		var err error
+		gen, sum, err = e.makeOrder(ctx, bootID, topicID, order)
+		return err
+	})
+	return gen, sum, err
+}
+
+func (e *Engine) makeOrder(ctx context.Context, bootID, topicID string, order StoryOrder) (GenerateResult, RunSummary, error) {
+	var all GenerateResult
+	var err error
+	count := max(1, min(order.Count, MaxOrderVideos))
+	for i := range count {
+		gen, genErr := e.orderWithFootage(ctx, topicID, order)
+		all.Created = append(all.Created, gen.Created...)
+		all.Warnings = append(all.Warnings, gen.Warnings...)
+		if genErr != nil {
+			err = genErr
+			if count > 1 {
+				err = fmt.Errorf("готово сценаріїв %d з %d: %w", i, count, genErr)
+			}
+			break
+		}
+	}
+	var sum RunSummary
+	if !order.Hold {
+		// A later script can fail after the earlier ones were saved: those are still rendered.
+		var runErr error
+		sum, runErr = e.runScoped(ctx, bootID, all.Created, false)
+		err = errors.Join(err, runErr)
+	}
+	sum.Warnings = append(sum.Warnings, all.Warnings...)
+	return all, sum, err
+}
+
+// CleanAngle checks the idea typed into the form.
+func CleanAngle(raw string) (string, error) {
+	angle := strings.TrimSpace(raw)
+	if len([]rune(angle)) > 600 {
+		return "", errors.New("опис ролика має бути не довшим за 600 символів")
+	}
+	return angle, nil
+}

@@ -81,7 +81,7 @@ func TestGeoPausedGenerationKeepsLegacyHeldDraft(t *testing.T) {
 	if _, err := f.generateTopicVideos(ctx, f.topic.ID, 1); !errors.Is(err, db.ErrGeoPaused) || len(f.prompts) != 0 {
 		t.Fatalf("paused route: %v prompts=%d", err, len(f.prompts))
 	}
-	draft, err := f.generateStories(ctx, f.topic.ID, 1, true)
+	draft, err := f.orderStories(ctx, f.topic.ID, 1, StoryOrder{Hold: true})
 	if err != nil || len(draft.Created) != 1 {
 		t.Fatal(draft, err)
 	}

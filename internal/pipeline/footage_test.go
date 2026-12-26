@@ -77,7 +77,7 @@ func TestMakeTopicVideo(t *testing.T) {
 		return `{"shots":[` + strings.Join(shots, ",") + `]}`
 	})
 	ctx := context.Background()
-	gen, sum, err := f.makeTopicVideo(ctx, "boot", f.topic.ID)
+	gen, sum, err := f.makeOrder(ctx, "boot", f.topic.ID, StoryOrder{})
 	if err != nil || len(gen.Created) != 1 || sum.VariantsRendered != 1 {
 		t.Fatalf("make: %+v %+v %v", gen, sum, err)
 	}
@@ -90,7 +90,7 @@ func TestMakeTopicVideo(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	held, err := f.storyWithFootage(ctx, fresh.ID, true)
+	held, err := f.orderWithFootage(ctx, fresh.ID, StoryOrder{Hold: true})
 	if err != nil || len(held.Created) != 1 {
 		t.Fatalf("draft: %+v %v", held, err)
 	}
@@ -107,7 +107,7 @@ func TestMakeTopicVideo(t *testing.T) {
 	}
 	t.Setenv("PIPE_SCOUT_EMPTY", "1")
 	before := len(f.prompts)
-	if gen, _, err = f.makeTopicVideo(ctx, "boot", empty.ID); err == nil || len(gen.Created) != 0 {
+	if gen, _, err = f.makeOrder(ctx, "boot", empty.ID, StoryOrder{}); err == nil || len(gen.Created) != 0 {
 		t.Fatal("no footage was found, the caller must know", gen, err)
 	}
 	if topic, _ := f.Store.GetTopic(ctx, empty.ID); topic.ScoutRound != 1 || len(f.prompts) != before {

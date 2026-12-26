@@ -1,0 +1,32 @@
+/* The form «Нове відео» and the combobox of ui_combobox.js. */
+.combo { position: relative; min-width: 0; }
+.combo > input[type="text"] { padding: 0 40px 0 12px; text-overflow: ellipsis; }
+.combo.open > input { border-color: var(--accent); }
+.combo-toggle { position: absolute; inset: 1px 1px 1px auto; display: grid; place-items: center; width: 36px; color: var(--muted); }
+.combo-toggle .icon { transition: transform var(--ease); }
+.combo.open .combo-toggle .icon { transform: rotate(180deg); }
+.combo-menu .ui-select-opt { cursor: pointer; }
+.combo-menu .ui-select-opt[data-active] { background: var(--hover); }
+.combo-menu small { flex: none; color: var(--muted); font-weight: 400; font-variant-numeric: tabular-nums; }
+.combo-menu .combo-new { position: sticky; bottom: -8px; margin-bottom: -8px; padding-bottom: 14px; padding-top: 14px; background: var(--dialog); color: var(--accent-ink); font-weight: 500; overflow-wrap: anywhere; }
+.combo-menu .combo-new:not(:first-child) { margin-top: 8px; border-top: 1px solid var(--line); }
+.combo-menu .combo-new:first-child { position: static; margin-bottom: 0; padding-block: 6px; }
+.combo-menu .combo-new:is(:hover, [data-active]) { background: var(--hover); }
+.combo-empty { padding: 8px 16px; color: var(--muted); }
+
+/* Two lines to write in, and room for the whole hint while it is empty. */
+.field > textarea[name="story_angle"] { min-height: 80px; }
+form > .brand-context[data-mode="badge"] { align-self: flex-start; }
+.video-modes { --cols: 2; }
+.video-modes .ns-card { gap: 4px; }
+.video-modes strong { color: var(--ink); font-weight: 600; }
+.video-modes small { color: var(--muted); line-height: 18px; }
+.video-row { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 16px; }
+.video-problem:empty { display: none; }
+.stepper { display: inline-grid; grid-template-columns: 36px 40px 36px; align-items: center; height: var(--control); overflow: hidden; border: 1px solid var(--stroke); border-radius: var(--radius); background: var(--soft); }
+.stepper button { display: grid; place-items: center; height: 100%; color: var(--ink); transition: background-color var(--ease); }
+.stepper button:hover:not(:disabled) { background: var(--hover); }
+.stepper button:focus-visible { outline: 2px solid var(--focus); outline-offset: -2px; }
+.stepper button:disabled { opacity: .4; cursor: not-allowed; }
+.stepper output { color: var(--ink); font-weight: 600; font-variant-numeric: tabular-nums; text-align: center; }
+.drawer-footer .btn.primary { font-variant-numeric: tabular-nums; }

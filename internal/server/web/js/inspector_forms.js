@@ -3,81 +3,7 @@
 (() => {
   const { el, box, btn, data: D } = FW;
 
-  const LANGS = ['en-US', 'en-GB', 'de-DE', 'fr-FR', 'es-ES', 'pl-PL', 'uk-UA', 'pt-BR'];
   const PLATFORMS = ['youtube', 'tiktok', 'instagram', 'facebook', 'threads', 'x'];
-  const GEO_PRESETS = [
-    { code: 'US', lang: 'en-US', country: 'US', zone: 'America/New_York' },
-    { code: 'UK', lang: 'en-GB', country: 'UK', zone: 'Europe/London' },
-    { code: 'DE', lang: 'de-DE', country: 'DE', zone: 'Europe/Berlin' },
-    { code: 'FR', lang: 'fr-FR', country: 'FR', zone: 'Europe/Paris' }
-  ];
-
-  function slugFrom(name) {
-    const letters = 'абвгґдеєжзиіїйклмнопрстуфхцчшщьюя';
-    const latin = 'a b v h g d e ye zh z y i yi y k l m n o p r s t u f kh ts ch sh shch  yu ya'.split(' ');
-    const midWord = { є: 'ie', ї: 'i', й: 'i', ю: 'iu', я: 'ia' };
-    const source = name.toLowerCase().replace(/['’ʼ]/g, '').replace(/зг/g, 'зgh');
-    return source.replace(/[а-яіїєґ]/g, (c, i) => {
-      if (midWord[c] && i && /[а-яіїєґ]/.test(source[i - 1])) return midWord[c];
-      return latin[letters.indexOf(c)] ?? c;
-    })
-      .normalize('NFKD').replace(/\p{M}/gu, '').replace(/[^a-z0-9_-]+/g, '_').replace(/^_+|_+$/g, '').slice(0, 64);
-  }
-
-  const MARKETS = { 'en-US': ['US', 'America/New_York'], 'en-GB': ['UK', 'Europe/London'], 'fr-FR': ['FR', 'Europe/Paris'], 'uk-UA': ['UA', 'Europe/Kyiv'], 'pl-PL': ['PL', 'Europe/Warsaw'],
-    'es-ES': ['ES', 'Europe/Madrid'], 'de-DE': ['DE', 'Europe/Berlin'], 'pt-BR': ['BR', 'America/Sao_Paulo'] };
-
-  FW.brandForm = (onDone = b => FW.openNode('brand:' + b.id)) => {
-    const name = FW.input('name', '', { required: true, placeholder: 'Field Notes' });
-    const slug = FW.input('slug', '', { required: true, pattern: '[a-z0-9_\\-]{1,64}', placeholder: 'field_notes' });
-    let typed = false;
-    slug.addEventListener('input', () => { typed = true; });
-    name.addEventListener('input', () => { if (!typed) slug.value = slugFrom(name.value); });
-    const language = FW.select('language', LANGS, 'en-US');
-    const country = FW.input('market_country', 'US', { required: true, maxlength: 2, pattern: '[A-Za-z]{2}' });
-    const zone = FW.input('target_timezone', 'America/New_York', { required: true });
-    let market = true;
-    const presetButtons = GEO_PRESETS.map(p => el('button', {
-      type: 'button',
-      class: 'btn small geo-chip',
-      title: `${p.country} · ${p.lang} · ${p.zone}`,
-      onclick: () => {
-        language.value = p.lang;
-        country.value = p.country;
-        zone.value = p.zone;
-        market = true;
-        syncPresets();
-      }
-    }, p.code));
-    const syncPresets = () => {
-      const c = country.value.trim().toUpperCase();
-      presetButtons.forEach((b, i) => {
-        const p = GEO_PRESETS[i];
-        b.setAttribute('aria-pressed', String(language.value === p.lang && c === p.country && zone.value.trim() === p.zone));
-      });
-    };
-    [country, zone].forEach(input => input.addEventListener('input', () => { market = false; syncPresets(); }));
-    language.addEventListener('change', () => {
-      if (market && MARKETS[language.value]) [country.value, zone.value] = MARKETS[language.value];
-      syncPresets();
-    });
-    syncPresets();
-
-    const policy = FW.policyFields({ target_duration_preset: 'short_40s', cta_rotation_mode: 'ratio_80_20', auto_approve_policy: 'manual' });
-    const d = FW.drawer('Новий бренд');
-    FW.form(d, 'Створити', async v => {
-      const created = await FW.send('brands', { ...v, market_country: v.market_country.toUpperCase(), auto_approve: v.auto_approve_policy === 'qc_pass' }, 'Бренд створено');
-      return { afterClose: () => onDone(created) };
-    },
-    FW.field('Назва', name),
-    box('geo-presets', el('small', {}, 'Для глядачів з:'), ...presetButtons),
-    FW.fields(FW.field('Про що відео', FW.input('niche', '', { required: true, placeholder: 'Подорожі' })), FW.field('Мова', language)),
-    ...policy,
-    FW.advanced(FW.field('Код', slug, 'Для папок і посилань: латиниця, цифри, _ і -'), FW.fields(FW.field('Країна', country), FW.field('Часовий пояс', zone)),
-      FW.field('Стиль сценарію', FW.area('persona_prompt', '', 2, { placeholder: 'Лаконічний оглядач' })),
-      FW.fields(FW.field('Текст заклику', FW.input('cta_text')), FW.field('Посилання', FW.input('offer_url', '', { type: 'url', placeholder: 'https://…' })))));
-    FW.enhanceSelects?.(d.body);
-  };
 
   FW.accountForm = (onDone = FW.placed('account')) => FW.withBrand(async () => {
     await FW.load('devices accounts');
@@ -89,7 +15,7 @@
       const created = await FW.send('accounts', { brand_id: v.brand_id, platform: v.platform, handle: v.handle, ...FW.readLimits(v), ...pub.read() }, 'Канал додано');
       return { afterClose: () => onDone(created) };
     },
-    FW.fields(FW.field('Бренд', FW.brandSelect()), FW.field('Платформа', platform)), FW.field('Канал', FW.input('handle', '', { required: true, placeholder: '@mychannel' })),
+    FW.brandField().node, FW.fields(FW.field('Платформа', platform), FW.field('Канал', FW.input('handle', '', { required: true, placeholder: '@mychannel' }))),
     ...pub.basic, FW.advanced(...pub.advanced, ...FW.limitFields()));
     FW.enhanceSelects?.(d.body);
   });
@@ -150,7 +76,7 @@
       }
       return { afterClose: () => FW.openNode('brand:' + v.brand_id) };
     },
-    FW.field('Бренд', FW.brandSelect()),
+    FW.brandField().node,
     FW.field('Назва', FW.input('title', '', { required: true, maxlength: 80, placeholder: 'VPN зі знижкою' })),
     FW.field('Посилання', FW.input('url', '', { type: 'url', required: true, pattern: 'https://.+', placeholder: 'https://…' }), 'Лише HTTPS'),
     FW.fields(

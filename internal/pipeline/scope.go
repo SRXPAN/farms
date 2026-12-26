@@ -20,35 +20,15 @@ func GenerateAndRender(ctx context.Context, o PassOptions, topicID string, count
 // errFewShots stops a storyboard before any model call.
 var errFewShots = errors.New("замало чистих планів")
 
-// makeScoutRounds caps the footage searches of one MakeTopicVideo call.
+// makeScoutRounds caps the footage searches before one script.
 const makeScoutRounds = 2
 
-// MakeTopicVideo is the one-button path: it searches footage only when the topic has too few
-// clean shots, then writes, voices and renders one video under the same lock.
-func MakeTopicVideo(ctx context.Context, o PassOptions, topicID string) (GenerateResult, RunSummary, error) {
-	var gen GenerateResult
-	var sum RunSummary
-	err := withLockedEngine(ctx, o, func(e *Engine, bootID string) error {
-		var err error
-		gen, sum, err = e.makeTopicVideo(ctx, bootID, topicID)
-		return err
-	})
-	return gen, sum, err
-}
-
-func (e *Engine) makeTopicVideo(ctx context.Context, bootID, topicID string) (GenerateResult, RunSummary, error) {
-	gen, err := e.storyWithFootage(ctx, topicID, false)
-	sum, runErr := e.runScoped(ctx, bootID, gen.Created, false)
-	sum.Warnings = append(sum.Warnings, gen.Warnings...)
-	return gen, sum, errors.Join(err, runErr)
-}
-
-// storyWithFootage writes one script and searches footage only when the topic has too few clean
+// orderWithFootage writes one script and searches footage only when the topic has too few clean
 // shots. A held script waits for its author instead of the next pass.
-func (e *Engine) storyWithFootage(ctx context.Context, topicID string, hold bool) (GenerateResult, error) {
+func (e *Engine) orderWithFootage(ctx context.Context, topicID string, order StoryOrder) (GenerateResult, error) {
 	var warnings []string
 	for round := 0; ; round++ {
-		gen, err := e.generateStories(ctx, topicID, 1, hold)
+		gen, err := e.orderStories(ctx, topicID, 1, order)
 		if errors.Is(err, errFewShots) && round < makeScoutRounds {
 			res, scoutErr := e.scoutTopic(ctx, topicID)
 			warnings = append(warnings, res.Warnings...)

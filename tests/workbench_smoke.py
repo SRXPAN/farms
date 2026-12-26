@@ -151,7 +151,7 @@ def exercise(page, url, root):
         expect(page.locator("#nav a:visible")).to_have_count(4)
         expect(page.locator("#view-canvas")).to_be_visible()
         maker.check_logo(page)
-        maker.check_places(page)
+        maker.check_places(page, errors)
         canvas.check_canvas(page, root)
         checks.check_theme_toggle(page)
         checks.check_modes(page, root)

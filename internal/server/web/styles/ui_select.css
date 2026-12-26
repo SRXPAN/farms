@@ -28,5 +28,6 @@
 .ui-select-opt:hover:not(:disabled), .ui-select-opt:focus-visible { background: var(--hover); }
 .ui-select-opt:focus-visible { outline: 2px solid var(--focus); outline-offset: -2px; }
 .ui-select-opt.is-selected { font-weight: 600; }
+.ui-select-opt.is-action { position: sticky; bottom: -8px; min-height: 44px; margin-bottom: -8px; border-top: 1px solid var(--line); background: var(--dialog); font-weight: 500; }
 .ui-select-opt .icon { flex: none; }
 .ui-select-opt:disabled { opacity: .45; cursor: not-allowed; }

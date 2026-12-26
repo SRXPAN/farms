@@ -1,5 +1,6 @@
 """One place for every creation, and one video made step by step with a real local voice."""
 
+import json
 from pathlib import Path
 
 from playwright.sync_api import expect
@@ -31,7 +32,9 @@ def check_first_brand(page) -> None:
             page.locator(".node[data-node='add:topic']").click()
         else:
             page.locator("#add").click()
-            page.locator("#add-menu").get_by_role("menuitem", name="Канал", exact=True).click()
+            page.locator("#add-menu").get_by_role(
+                "menuitem", name="Канал", exact=True
+            ).click()
         expect(page.locator("#brand-new")).to_be_focused()
         expect(page.locator("dialog[open]")).to_have_count(0)
         page.keyboard.press("Escape")
@@ -56,10 +59,15 @@ def check_logo(page) -> None:
     print("Logo leads to the schema, the first page is gone OK", flush=True)
 
 
-def check_places(page) -> None:
+def check_places(page, errors: list) -> None:
     """A topic and a phone are added on the schema, a brand in the brand menu, the rest in «Створити»."""
     dialog, menu = page.locator("dialog.drawer[open]"), page.locator("#add-menu")
-    forms = {"Відео": "Нове відео", "Канал": "Новий канал", "Офер": "Офер", "Проксі": "Маршрут проксі"}
+    forms = {
+        "Відео": "Нове відео",
+        "Канал": "Новий канал",
+        "Офер": "Офер",
+        "Проксі": "Маршрут проксі",
+    }
     page.locator("#add").click()
     expect(menu.locator("[role=menuitem]")).to_have_text(list(forms))
     page.keyboard.press("Escape")
@@ -77,10 +85,17 @@ def check_places(page) -> None:
         page.keyboard.press("Escape")
         expect(dialog).to_have_count(0)
     # The palette opens the same forms and knows nothing of the removed page.
-    for name, title in (*forms.items(), ("Тема", "Нова тема"), ("Бренд", "Новий бренд"), ("Телефон", "Сканувати телефон")):
+    for name, title in (
+        *forms.items(),
+        ("Тема", "Нова тема"),
+        ("Бренд", "Новий бренд"),
+        ("Телефон", "Сканувати телефон"),
+    ):
         page.keyboard.press("Control+k")
         page.locator(".pal-input").fill("Додати: " + name)
-        page.locator(".pal-item[aria-selected=true]").filter(has_text="Додати: " + name).wait_for()
+        page.locator(".pal-item[aria-selected=true]").filter(
+            has_text="Додати: " + name
+        ).wait_for()
         page.keyboard.press("Enter")
         expect(dialog.locator("h2")).to_have_text(title)
         page.keyboard.press("Escape")
@@ -92,9 +107,94 @@ def check_places(page) -> None:
     # From another section a pointer lights up the card and opens nothing.
     open_page(page, "videos")
     page.evaluate("FW.showPlace('topic')")
-    expect(page.locator(".node.guide-focus")).to_have_attribute("data-node", "add:topic")
+    expect(page.locator(".node.guide-focus")).to_have_attribute(
+        "data-node", "add:topic"
+    )
     expect(dialog).to_have_count(0)
-    print("One place for every creation, the palette opens the same forms OK", flush=True)
+    print(
+        "One place for every creation, the palette opens the same forms OK", flush=True
+    )
+    open_page(page, "canvas")
+    check_video_form(page, errors)
+
+
+def check_video_form(page, errors: list) -> None:
+    """A topic from the list or a new name, a direction, a mode and a number: one order. Nothing is really started here."""
+    orders, seen = [], len(errors)
+
+    def refuse(route) -> None:
+        orders.append(route.request.post_data_json)
+        route.fulfill(
+            status=409,
+            content_type="application/json",
+            body=json.dumps({"ok": False, "error": "Програма зайнята"}),
+        )
+
+    page.route("**/api/videos/start", refuse)
+    page.locator("#add").click()
+    page.locator("#add-menu").get_by_role("menuitem", name="Відео", exact=True).click()
+    form = page.locator("dialog.drawer[open]")
+    topic, start = (
+        form.get_by_role("combobox", name="Тема", exact=True),
+        form.locator(".drawer-footer .primary"),
+    )
+    options = form.locator(".combo-menu [role=option]")
+    expect(form.locator(".drawer-footer button")).to_have_text(
+        ["Скасувати", "Запустити"]
+    )
+    known = topic.input_value()
+    topic.click()
+    expect(options.first).to_be_visible()
+    expect(form.locator(".combo-new")).to_have_count(0)
+    # Another case and other spaces are still the same topic.
+    topic.fill("  " + known.upper() + " ")
+    expect(form.locator(".combo-new")).to_have_count(0)
+    topic.fill("Зовсім нова тема")
+    expect(options).to_have_text(["+ Створити нову тему «Зовсім нова тема»"])
+    # Escape closes the list, the form stays.
+    page.keyboard.press("Escape")
+    expect(options).to_have_count(0)
+    expect(form).to_have_count(1)
+    form.get_by_label("Про що саме це відео").fill("3 секретні механіки поліції")
+    form.locator(".ns-card", has_text="Повний автомат").click()
+    more, less = (
+        form.get_by_role("button", name="Більше відео"),
+        form.get_by_role("button", name="Менше відео"),
+    )
+    expect(less).to_be_disabled()
+    for _ in range(9):
+        more.click()
+    expect(more).to_be_disabled()
+    expect(start).to_have_text("Запустити (10)")
+    for _ in range(7):
+        less.click()
+    expect(start).to_have_text("Запустити (3)")
+    assert_layout(page, "video form")
+    start.click()
+    expect(form.get_by_role("alert")).to_contain_text("зайнята")
+    expect(topic).to_have_value("Зовсім нова тема")
+    topic.fill(known)
+    page.keyboard.press("Enter")
+    with page.expect_response("**/api/videos/start"):
+        start.click()
+    expect(start).to_be_enabled()
+    page.unroute("**/api/videos/start")
+    # The two refusals above are the only errors this check may cause.
+    assert all("409" in str(e) for e in errors[seen:]), errors[seen:]
+    del errors[seen:]
+    assert len(orders) == 2, orders
+    assert (
+        orders[0]["topic_query"] == "Зовсім нова тема" and "topic_id" not in orders[0]
+    )
+    assert (orders[0]["mode"], orders[0]["count"], orders[0]["story_angle"]) == (
+        "auto",
+        3,
+        "3 секретні механіки поліції",
+    )
+    assert orders[1]["topic_id"] and "topic_query" not in orders[1]
+    page.keyboard.press("Escape")
+    expect(form).to_have_count(0)
+    print("Video form: topic, direction, mode and number in one order OK", flush=True)
 
 
 def check_keys(page) -> None:
@@ -102,7 +202,9 @@ def check_keys(page) -> None:
     open_page(page, "system/integrations")
     system = page.locator("#view-system")
     system.get_by_role("button", name="Pexels").click()
-    expect(page.locator("dialog.drawer[open] input[name=PEXELS_API_KEY]")).to_have_attribute("type", "password")
+    expect(
+        page.locator("dialog.drawer[open] input[name=PEXELS_API_KEY]")
+    ).to_have_attribute("type", "password")
     page.keyboard.press("Escape")
     expect(system.locator("[data-key='stocks:pexels'] button")).to_be_focused()
 
@@ -118,7 +220,9 @@ def check_studios(page) -> None:
         expect(studio.locator(".ns-col:visible")).to_have_count(3)
         expect(studio.get_by_text("Більше налаштувань")).to_have_count(0)
         for col in studio.locator(".ns-col-body").all():
-            assert col.evaluate("el => el.childElementCount > 0 && el.scrollWidth <= el.clientWidth + 1"), kind
+            assert col.evaluate(
+                "el => el.childElementCount > 0 && el.scrollWidth <= el.clientWidth + 1"
+            ), kind
         page.keyboard.press("Escape")
         expect(studio).to_have_count(0)
     print("Edit windows: three columns with every setting OK", flush=True)
@@ -151,7 +255,9 @@ def check_maker(page, root: Path, video: str) -> None:
     screens(page, "maker voice")
     assert_hygiene(page, root, "maker voice")
     with database(root) as db:
-        script, hold = db.execute("SELECT script_json,storyboard_hold FROM variants WHERE id=?", (video,)).fetchone()
+        script, hold = db.execute(
+            "SELECT script_json,storyboard_hold FROM variants WHERE id=?", (video,)
+        ).fetchone()
     assert "My own first line" in script and hold == 1
     voices.nth(1).check()
     voice = voices.nth(1).get_attribute("value")
@@ -169,5 +275,7 @@ def check_maker(page, root: Path, video: str) -> None:
     maker.get_by_role("button", name="Схвалити").click()
     expect(maker).to_contain_text("Відео схвалено")
     with database(root) as db:
-        assert db.execute("SELECT status FROM variants WHERE id=?", (video,)).fetchone() == ("READY",)
+        assert db.execute(
+            "SELECT status FROM variants WHERE id=?", (video,)
+        ).fetchone() == ("READY",)
     print("Maker: text -> voice -> real video -> approval OK", flush=True)

@@ -47,11 +47,12 @@ type GenerateResult struct {
 }
 
 func (e *Engine) generateTopicVideos(ctx context.Context, topicID string, count int) (GenerateResult, error) {
-	return e.generateStories(ctx, topicID, count, false)
+	return e.orderStories(ctx, topicID, count, StoryOrder{})
 }
 
-func (e *Engine) generateStories(ctx context.Context, topicID string, count int, hold bool) (GenerateResult, error) {
+func (e *Engine) orderStories(ctx context.Context, topicID string, count int, order StoryOrder) (GenerateResult, error) {
 	var res GenerateResult
+	hold := order.Hold
 	count = max(1, min(count, 5))
 	t, err := e.Store.GetTopic(ctx, topicID)
 	if err != nil {
@@ -97,6 +98,9 @@ func (e *Engine) generateStories(ctx context.Context, topicID string, count int,
 		if pErr != nil {
 			return res, pErr
 		}
+		if order.Preset != "" {
+			plan.Preset = order.Preset
+		}
 		var route db.GeoRoute
 		var ded *dedicatedPlan
 		if !hold {
@@ -133,7 +137,7 @@ func (e *Engine) generateStories(ctx context.Context, topicID string, count int,
 					Accounts: []string{ded.Channel},
 				}
 			} else {
-				route, err = e.Store.GeoRouteFor(ctx, brand.ID, t.ID, "", e.now())
+				route, err = e.Store.GeoRouteIn(ctx, brand.ID, t.ID, "", order.Preset, e.now())
 				if err != nil {
 					return res, err
 				}
@@ -173,7 +177,7 @@ func (e *Engine) generateStories(ctx context.Context, topicID string, count int,
 			"brand_name": brand.Name, "niche": brand.Niche, "persona_prompt": hostPersona(brand.PersonaPrompt, who, hosted),
 			"style": styleInstructions(studio, pinned) + formatInstruction(studio.TonePreset, len(angles)), "angle_rule": memoryInstruction(studio.AngleStrictness),
 			"topic": t.Query, "language": t.Language, "fresh_context": fc,
-			"used_angles": storyMemory(angles, feedback), "angle_brief": topicAngleBriefVar(t.AngleBrief), "client_brief": briefVars["client_brief"],
+			"used_angles": storyMemory(angles, feedback), "angle_brief": order.briefVar(t.AngleBrief), "client_brief": briefVars["client_brief"],
 			"shots": shotMenu(pool), "min_words": fmt.Sprint(preset.MinWords),
 			"max_words": fmt.Sprint(preset.MaxWords), "target_sec": fmt.Sprint(preset.TargetSec), "min_scenes": fmt.Sprint(preset.MinScenes),
 			"max_scenes": fmt.Sprint(min(preset.MaxScenes, len(pool))), "cta_rule": plan.rule(),

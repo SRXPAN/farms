@@ -257,6 +257,7 @@
   }
 
   function open(id, reveal = false) {
+    if (!ready) { FW.pendingNode = id; return; } // the schema opens it as soon as it is drawn
     const node = graph?.nodes.find(n => n.id === id);
     if (node?.run) return node.run();
     select(id);

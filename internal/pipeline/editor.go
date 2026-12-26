@@ -18,16 +18,11 @@ import (
 )
 
 func DraftStory(ctx context.Context, o PassOptions, topicID string) (string, error) {
-	var id string
-	err := withLockedEngine(ctx, o, func(e *Engine, _ string) error {
-		result, err := e.storyWithFootage(ctx, topicID, true)
-		if err != nil {
-			return err
-		}
-		id = result.Created[0]
-		return nil
-	})
-	return id, err
+	gen, _, err := MakeOrder(ctx, o, topicID, StoryOrder{Hold: true})
+	if err != nil {
+		return "", err
+	}
+	return gen.Created[0], nil
 }
 
 type SceneEdit struct {

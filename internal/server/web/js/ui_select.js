@@ -50,18 +50,18 @@
     const menu = el('div', { class: 'ui-select-menu', role: 'listbox', 'aria-label': sel.getAttribute('aria-label') || 'Список' });
     const pick = item => {
       if (item.disabled) return;
+      closeOpen(true); // first the focus on the button, then the change: its handler may move the focus further
       if (sel.value !== item.value || sel.selectedIndex !== item.idx) {
         sel.value = item.value;
         sel.selectedIndex = item.idx;
         sel.dispatchEvent(new Event('change', { bubbles: true }));
       }
-      closeOpen(true);
     };
 
     const items = opts.map(opt => {
       const selected = sel.selectedIndex === opt.idx;
       const b = el('button', {
-        type: 'button', role: 'option', class: 'ui-select-opt' + (selected ? ' is-selected' : ''),
+        type: 'button', role: 'option', class: 'ui-select-opt' + (selected ? ' is-selected' : '') + (opt.value.startsWith('+') ? ' is-action' : ''), // «+…» adds a thing: it stays in sight
         'aria-selected': String(selected), disabled: opt.disabled || null,
         onclick: () => pick(opt)
       }, el('span', { class: 'ellipsis' }, opt.label), selected && icon('check', 18));

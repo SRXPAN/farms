@@ -1,6 +1,7 @@
 package server
 
 import (
+	"encoding/json"
 	"errors"
 	"net/http"
 	"strings"
@@ -39,10 +40,11 @@ type brandForm struct {
 	CTAText       string `json:"cta_text"`
 	OfferURL      string `json:"offer_url"`
 	AutoApprove   bool   `json:"auto_approve"`
+	Instruction   string `json:"custom_instruction"` // standing rules of the brand for every script
 	monetize.Policy
 }
 
-// handleBrandCreate mirrors `factory brand add`.
+// handleBrandCreate mirrors `factory brand add`. Without a slug the code is made of the name.
 func (s *Server) handleBrandCreate(w http.ResponseWriter, r *http.Request) {
 	var f brandForm
 	if err := decodeJSON(r, &f); err != nil {
@@ -54,17 +56,33 @@ func (s *Server) handleBrandCreate(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusBadRequest, err)
 		return
 	}
+	rules, _ := json.Marshal(map[string]string{"custom_instruction": f.Instruction})
+	if studio := db.DefaultStudioBrand(); json.Unmarshal(rules, &studio) != nil || studio.Validate() != nil {
+		writeErr(w, http.StatusBadRequest, errors.New("правила бренду мають бути не довшими за 400 символів"))
+		return
+	}
 	tz := strings.TrimSpace(f.Timezone)
 	if tz == "" {
 		tz = "UTC"
 	}
-	b, err := s.opts.Store.CreateBrand(r.Context(), db.Brand{
+	if _, err := time.LoadLocation(tz); err != nil {
+		writeErr(w, http.StatusBadRequest, errors.New("немає часового поясу «"+tz+"». Приклад: Europe/Kyiv"))
+		return
+	}
+	create := s.opts.Store.CreateBrand
+	if strings.TrimSpace(f.Slug) == "" {
+		create = s.opts.Store.CreateNamedBrand
+	}
+	b, err := create(r.Context(), db.Brand{
 		Slug: f.Slug, Name: f.Name, Niche: f.Niche, Language: f.Language, MarketCountry: f.MarketCountry,
 		TargetTimezone: tz, PersonaPrompt: f.Persona, CTAText: f.CTAText, OfferURL: f.OfferURL,
 		TemplateID: "default", AutoApprove: policy.Approve == monetize.ApproveQC,
 	}, time.Now())
 	if err == nil {
 		err = s.opts.Store.SetBrandPolicy(r.Context(), b.ID, policy, time.Now())
+	}
+	if err == nil && strings.TrimSpace(f.Instruction) != "" {
+		err = s.opts.Store.ApplyStudioPatch(r.Context(), b.ID, db.StudioPatch{Production: rules}, time.Now())
 	}
 	if err != nil {
 		writeErr(w, http.StatusBadRequest, err)

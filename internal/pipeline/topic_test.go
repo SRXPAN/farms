@@ -207,7 +207,7 @@ func TestTopicAutopilotEndToEnd(t *testing.T) {
 	t.Run("single storyboard rerender", func(t *testing.T) {
 		testRenderEdit(t, eng, gen.Created)
 	})
-	draft, err := eng.generateStories(ctx, topic.ID, 1, true)
+	draft, err := eng.orderStories(ctx, topic.ID, 1, StoryOrder{Hold: true})
 	if err != nil || len(draft.Created) != 1 {
 		t.Fatal(draft, err)
 	}

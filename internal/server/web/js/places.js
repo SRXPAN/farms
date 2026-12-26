@@ -25,37 +25,4 @@
     PLACES[kind]();
   };
   FW.placeButton = kind => btn('Показати, де додати', () => FW.showPlace(kind), 'target');
-
-  // ---------- «Створити» → «Відео» ----------
-  FW.videoForm = async () => {
-    await FW.load('topics brands');
-    const topics = (D.topics?.topics || []).filter(t => FW.inBrand(t.brand_id));
-    const d = FW.drawer('Нове відео');
-    if (!topics.length) {
-      d.body.append(FW.callout('Відео робиться за темою. Додайте першу тему на схемі, у ноді «Ідеї».', '', 'bulb'));
-      d.foot.append(btn('Закрити', d.close), FW.placeButton('topic'));
-      return;
-    }
-    const many = new Set(topics.map(t => t.brand_id)).size > 1;
-    const topic = FW.select('topic_id', topics.map(t => [t.id, many ? t.query + ' · ' + FW.brandName(t.brand_id) : t.query]), topics[0].id, { required: true });
-    const chosen = () => topics.find(t => t.id === topic.value);
-    // By steps the person reads the text and picks the voice. Alone the program does everything up to the review.
-    const alone = btn('Зробити без моєї участі', async () => {
-      await FW.act('topics/' + encodeURIComponent(chosen().id) + '/make', {}, 'Відео вже робиться');
-      d.close();
-    }, 'bolt');
-    FW.form(d, 'Зробити відео', async () => {
-      const picked = chosen();
-      return { refresh: false, afterClose: () => FW.startVideo(picked) };
-    },
-    FW.field('Тема', topic),
-    el('p', {}, 'Програма знайде кадри й напише текст. Ви перевірите його та виберете голос.'),
-    FW.section('Або без ваших кроків', el('p', {}, 'Програма сама вибере голос і змонтує відео. Ви побачите його вже готовим.'), alone));
-    const busy = Boolean(FW.run?.running);
-    if (busy) {
-      d.body.prepend(FW.callout('Програма зараз працює: ' + FW.job(FW.run) + '. Наступне відео можна почати, щойно вона закінчить.', 'warn', 'info'));
-      for (const b of [alone, d.foot.querySelector('.primary')]) b.disabled = true;
-    }
-    FW.enhanceSelects?.(d.body);
-  };
 })();
