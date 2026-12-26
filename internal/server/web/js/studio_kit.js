@@ -9,15 +9,6 @@
 
   // A titled group inside a column. title may be a string or a node.
   K.group = (title, ...kids) => box('ns-group', title && el('h4', { class: 'ns-group-title' }, title), kids);
-  // The rare settings of a studio: closed for a newcomer, laid out as before in the expert mode.
-  K.more = (ctx, title, ...groups) => {
-    if (FW.expert()) return groups;
-    const node = FW.detail(title, groups), open = ctx.moreOpen ||= new Set();
-    node.classList.add('ns-more');
-    node.open = open.has(title);
-    node.addEventListener('toggle', () => (node.open ? open.add(title) : open.delete(title)));
-    return node;
-  };
   K.empty = (text, action) => box('ns-empty', el('span', {}, text), action);
   // State of something set up in «Система», with the way there. Unsaved changes are asked about first.
   K.systemLine = (ctx, text, tone, tab, key) => box('ns-system-line', el('i', { class: ('dot ' + tone).trim(), 'aria-hidden': 'true' }),

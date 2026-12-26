@@ -218,7 +218,7 @@
       K.segmented('Хто схвалює відео', [['manual', 'Вручну', 'edit'], ['qc_pass', 'Саме, якщо все гаразд', 'bolt']], ctx.draft.auto_approve_policy,
         v => ctx.set('auto_approve_policy', v)),
       retryControl(ctx.node)),
-    K.more(ctx, 'Межі перевірки', thresholdGroup(ctx))];
+    thresholdGroup(ctx)];
   }
 
   const meter = (opts, marks) => {

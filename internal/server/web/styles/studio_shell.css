@@ -9,8 +9,6 @@
 .ns-label { color: var(--body); }
 .ns-value { color: var(--ink); font-weight: 600; white-space: nowrap; }
 .ns-empty { display: grid; justify-items: center; align-content: center; gap: 12px; padding: 24px 12px; color: var(--muted); text-align: center; }
-.ns-more > summary { height: 40px; }
-.ns-more > .detail-body { display: grid; gap: 28px; padding-top: 12px; }
 
 /* numbers */
 .ns-stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(72px, 1fr)); gap: 12px 20px; }

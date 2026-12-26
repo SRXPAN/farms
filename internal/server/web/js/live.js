@@ -91,12 +91,12 @@
   FW.renderTask = () => {
     const chip = by('task');
     const run = FW.run;
-    chip.hidden = !run?.running || FW.mode === 'home' || FW.mode === 'canvas' && FW.selected != null;
+    chip.hidden = !run?.running || FW.makerOpen() || FW.mode === 'canvas' && FW.selected != null;
     if (chip.hidden) return;
     const at = FW.activity().find(a => FW.STAGES[a.key]);
     const note = at && [FW.STAGES[at.key], at.pct != null && Math.round(at.pct) + '%'].filter(Boolean).join(' · ');
     chip.replaceChildren(el('i', { class: 'dot pulse blue' }), FW.job(run), note && FW.small(note));
-    chip.onclick = () => (FW.expert() ? FW.openNode(at?.key || 'import') : FW.go('home'));
+    chip.onclick = () => FW.openNode(at?.key || 'import');
   };
 
   const closed = new Set();

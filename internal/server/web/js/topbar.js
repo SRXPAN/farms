@@ -1,5 +1,5 @@
 'use strict';
-// The top bar: health of the connections, the autopilot switch, «Створити» and the look of the interface.
+// The top bar: health of the connections, the autopilot switch, «Створити» and the theme.
 (() => {
   const { el, by, icon, data: D } = FW;
 
@@ -52,8 +52,7 @@
   function drawHealth() {
     const m = D.maintenance, doctor = D.doctor;
     const issue = m?.blocked || doctor?.has_failures || D.info?.config_errors?.length;
-    // Tuning advice is for the expert mode: the simple one shows only what stops the work.
-    const warning = FW.backupDue() || D.doctorFailed || doctor?.checks?.some(c => c.status === 'FAIL' || FW.expert() && c.status === 'WARN');
+    const warning = FW.backupDue() || D.doctorFailed || doctor?.checks?.some(c => c.status === 'FAIL' || c.status === 'WARN');
     const dot = by('health');
     dot.className = 'dot ' + (issue ? 'bad' : warning ? 'warn' : doctor ? 'ok' : '');
     dot.title = issue ? 'Потрібна увага' : warning ? 'Є попередження' : doctor ? 'Усе гаразд' : 'Перевіряємо';
@@ -63,32 +62,24 @@
     return D.maintenance && (!saved || Date.now() - saved > 26 * 3600000 || failure > saved);
   };
 
-  // ---------- look of the interface: the theme, the expert mode and the shortcuts ----------
+  // ---------- the theme ----------
   FW.setTheme = name => {
     document.documentElement.dataset.theme = name;
     try { localStorage.setItem('fastcore.theme', name); } catch { /* session only */ }
     drawTheme();
     FW.syncDesktopTheme?.(name);
   };
+  // The button shows and names the theme it switches to.
+  const nextTheme = () => (document.documentElement.dataset.theme === 'light' ? ['dark', 'moon', 'Темна тема'] : ['light', 'sun', 'Світла тема']);
   function drawTheme() {
-    by('theme').setAttribute('aria-checked', String(document.documentElement.dataset.theme !== 'light'));
+    const [, glyph, title] = nextTheme(), button = by('theme');
+    button.replaceChildren(icon(glyph, 20));
+    button.title = title;
+    button.setAttribute('aria-label', title);
   }
+  FW.toggleTheme = () => FW.setTheme(nextTheme()[0]);
 
-  // The last mark of an entry keeps it for the expert mode.
-  const creations = () => FW.addItems().filter(([,,, rare]) => !rare || FW.expert());
-
-  let look = null;
-  function drawExpert() {
-    by('expert').setAttribute('aria-checked', String(FW.expert()));
-  }
-  async function switchExpert() {
-    const on = !FW.expert();
-    // The schema leaves the menu together with the expert mode: do not stay on a page without an entry.
-    if (!on && FW.mode === 'canvas') { look.close(true); FW.setExpert(on); FW.go('home'); } else await FW.setExpert(on);
-    FW.drawBar();
-  }
-
-  FW.drawBar = () => { drawPilot(); drawHealth(); drawVitals(); drawExpert(); FW.drawSide(); };
+  FW.drawBar = () => { drawPilot(); drawHealth(); drawVitals(); FW.drawSide(); };
 
   document.addEventListener('DOMContentLoaded', () => {
     const wire = (id, fn) => by(id).addEventListener('click', e => FW.busy(e.currentTarget, () => fn().finally(FW.drawBar)));
@@ -99,19 +90,9 @@
     by('tick').setAttribute('aria-label', 'Тік');
     by('add').append(icon('plus', 18), el('span', {}, 'Створити'));
     by('add').setAttribute('aria-label', 'Створити');
-    FW.menu(by('add'), by('add-menu'), creations);
-    const account = by('account');
-    account.append(icon('sliders', 20));
-    account.title = 'Вигляд інтерфейсу';
-    account.setAttribute('aria-label', account.title);
-    look = FW.popup(account, by('account-menu'));
-    by('theme').append(icon('moon', 20), el('span', {}, 'Темна тема'), el('i', { class: 'menu-switch' }));
-    by('theme').onclick = () => FW.setTheme(document.documentElement.dataset.theme === 'light' ? 'dark' : 'light');
+    FW.createMenu = FW.menu(by('add'), by('add-menu'), FW.createItems);
+    by('theme').onclick = FW.toggleTheme;
     drawTheme();
-    by('expert').append(icon('flow', 20), el('span', {}, 'Розширений режим'), el('i', { class: 'menu-switch' }));
-    by('expert').onclick = switchExpert;
-    by('hotkeys').append(icon('keyboard', 20), el('span', {}, 'Гарячі клавіші'), el('kbd', { 'aria-hidden': 'true' }, '?'));
-    by('hotkeys').onclick = () => { look.close(true); FW.hotkeys(); };
   });
   FW.on('health', FW.drawBar);
   FW.on('run', FW.drawBar);

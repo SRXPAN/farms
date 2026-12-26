@@ -14,7 +14,7 @@
   <header id="toolbar">
     <div id="bar-start">
       <button id="side-toggle" type="button" aria-controls="side" aria-expanded="true"></button>
-      <a class="logo" href="#home" aria-label="Frankenstein Studio, на головну">
+      <a class="logo" href="#canvas" title="Схема" aria-label="Frankenstein Studio, відкрити схему">
         <img src="/mark.svg" width="28" height="28" alt="">
         <span>Frankenstein</span>
         <small>Studio</small>
@@ -31,14 +31,7 @@
         <button class="btn" id="add" type="button" aria-haspopup="menu" aria-expanded="false"></button>
         <div id="add-menu" class="menu" role="menu" hidden></div>
       </div>
-      <div class="menu-host">
-        <button id="account" type="button" aria-haspopup="dialog" aria-controls="account-menu" aria-expanded="false"></button>
-        <div id="account-menu" class="menu" role="dialog" aria-label="Вигляд інтерфейсу" hidden>
-          <button id="theme" type="button" role="switch" aria-checked="true"></button>
-          <button id="expert" type="button" role="switch" aria-checked="true"></button>
-          <button id="hotkeys" type="button" aria-haspopup="dialog" aria-keyshortcuts="?"></button>
-        </div>
-      </div>
+      <button id="theme" type="button"></button>
     </div>
   </header>
   <aside id="side">
@@ -52,7 +45,6 @@
     </div>
     <nav id="nav" aria-label="Розділи">
       <a href="#canvas" data-view="canvas" data-glyph="flow">Схема</a>
-      <a href="#home" data-view="home" data-glyph="home">Головна</a>
       <a href="#videos" data-view="videos" data-glyph="play">Відео</a>
       <a href="#analytics" data-view="analytics" data-glyph="chart">Аналітика</a>
       <a href="#system" data-view="system" data-glyph="settings">Система</a>
@@ -64,7 +56,6 @@
   </aside>
   <div id="connection" role="status" hidden></div>
   <main id="main" tabindex="-1">
-    <section id="view-home" class="view page" hidden></section>
     <section id="view-canvas" class="view"></section>
     <section id="view-videos" class="view page" hidden></section>
     <section id="view-analytics" class="view page" hidden></section>
@@ -153,7 +144,7 @@
   <script src="/js/sys_build.js"></script>
   <script src="/js/gallery.js"></script>
   <script src="/js/view_create.js"></script>
-  <script src="/js/view_home.js"></script>
+  <script src="/js/places.js"></script>
   <script src="/js/palette.js"></script>
   <script src="/js/sidebar.js"></script>
   <script src="/js/topbar.js"></script>

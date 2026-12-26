@@ -132,8 +132,7 @@
       badges(cards, v);
     },
     open() {
-      if (current) return FW.studio(current.id);
-      FW.go('home'); // the maker picks the topic and leads through the rest
+      if (current) FW.studio(current.id);
     }
   };
 })();

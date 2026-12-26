@@ -1,6 +1,6 @@
 'use strict';
-// «Зробити відео» step by step: read the script, choose the voice and the host, watch the result.
-// The address is #home/<topic> while the script is being written and #home/<video> afterwards.
+// «Зробити відео» step by step: read the script, choose the voice, watch the result.
+// The address is #videos/<topic> while the script is being written and #videos/<video> afterwards.
 (() => {
   const { el, box, btn, primary, icon, data: D } = FW;
   const STEPS = ['Тема', 'Текст', 'Голос', 'Відео'];
@@ -11,13 +11,13 @@
   const queryOf = run => /«(.+)»/.exec(run?.kind || '')?.[1] || '';
   FW.startVideo = async topic => {
     await FW.send('topics/' + enc(topic.id) + '/make', { draft: true }, 'Пишемо текст');
-    FW.go('home/' + topic.id);
+    FW.go('videos/' + topic.id);
   };
 
   // ---------- frame ----------
   function frame(at, title, ...body) {
     return { body: box('create', el('header', { class: 'cr-head' },
-      el('a', { class: 'text-link', href: '#home' }, icon('left', 16), 'На головну'),
+      el('a', { class: 'text-link', href: '#videos' }, icon('left', 16), 'Усі відео'),
       el('h2', {}, title),
       el('ol', { class: 'cr-steps' }, STEPS.map((name, i) => el('li', { 'data-state': i < at ? 'done' : i === at ? 'now' : 'next', 'aria-current': i === at ? 'step' : null },
         el('span', {}, i < at ? icon('check', 14) : i + 1), name)))), body) };
@@ -54,7 +54,7 @@
     }
     const ready = D.topics?.drafts?.[topic.id]?.[0];
     if (ready) {
-      location.replace('#home/' + ready);
+      location.replace('#videos/' + ready);
       return frame(1, topic.query, FW.skeleton(2));
     }
     return frame(1, topic.query, run?.running ? message('info', 'Програма зараз зайнята', 'Почніть, щойно вона закінчить: ' + FW.job(run) + '.')
@@ -74,7 +74,7 @@
   const count = st => st.edit.scenes.reduce((n, s) => n + s.narration.trim().split(/\s+/).filter(Boolean).length, 0);
   const save = (v, st, draft) => FW.send('variants/' + enc(v.id) + '/storyboard', { ...st.edit, ...(draft && { draft }) }, draft ? null : 'Монтаж запущено', 'PUT');
 
-  function phone(st, hostImage) {
+  function phone(st) {
     const still = box('cr-still'), text = el('p', {});
     const show = (i = st.scene) => {
       st.scene = Math.min(i, st.edit.scenes.length - 1);
@@ -83,7 +83,7 @@
       text.textContent = st.scene ? scene.narration.split(/\s+/).slice(0, 5).join(' ') : st.edit.hook_text;
     };
     show();
-    return { show, node: el('aside', { class: 'cr-phone cr-sample' }, box('cr-screen', still, text, hostImage), el('small', {}, 'Приблизний вигляд')) };
+    return { show, node: el('aside', { class: 'cr-phone cr-sample' }, box('cr-screen', still, text), el('small', {}, 'Приблизний вигляд')) };
   }
 
   function textStep(v, st) {
@@ -135,12 +135,12 @@
     return box('cr-split', form, view.node);
   }
 
-  // ---------- step 3: the voice and the host ----------
+  // ---------- step 3: the voice; the host is chosen in the studio «Монтаж» ----------
   async function loadLook(v, st) {
     if (st.look) return st.look;
-    const [voice, host] = await Promise.all([FW.get('studio/node?' + new URLSearchParams({ type: 'voice', brand: v.brand_id })), FW.get('studio/host?brand=' + enc(v.brand_id))]);
+    const voice = await FW.get('studio/node?' + new URLSearchParams({ type: 'voice', brand: v.brand_id }));
     const pick = ({ tts_engine = '', voice_id = '', voice_rate_pct = 0 }) => ({ tts_engine, voice_id, voice_rate_pct });
-    st.look = { all: voice.settings, voice: pick(voice.settings), was: pick(voice.settings), voices: voice.capabilities?.voices || [], host, mascot: host.settings.mascot };
+    st.look = { all: voice.settings, voice: pick(voice.settings), was: pick(voice.settings), voices: voice.capabilities?.voices || [] };
     return st.look;
   }
   const plainVoice = name => name.replace(/Neural$/, '').replace(/Multilingual$/, '');
@@ -167,39 +167,21 @@
     const pace = FW.studioKit.segmented('Швидкість мовлення', [['-10', 'Повільно'], ['0', 'Звичайно'], ['10', 'Швидко']], String(look.voice.voice_rate_pct),
       value => { look.voice.voice_rate_pct = Number(value); });
 
-    const { mascots, now, settings } = look.host;
-    const own = settings.mascot.startsWith('file:');
-    const hosts = [['auto', 'Обирає програма', now?.url || mascots[0]?.url], ...mascots.map(m => [m.id, m.name, m.url]), ...(own ? [[settings.mascot, 'Своє зображення', now?.url]] : []), ['', 'Без ведучого', '']];
-    const figure = el('img', { class: 'cr-host', alt: '' });
-    const view = phone(st, figure);
-    const showHost = () => {
-      const url = hosts.find(([id]) => id === look.mascot)?.[2];
-      figure.hidden = !url;
-      if (url) figure.src = url;
-      figure.dataset.side = settings.mascot_side;
-      figure.style.width = settings.mascot_size_pct + '%';
-      cards.forEach((card, i) => card.setAttribute('aria-pressed', String(hosts[i][0] === look.mascot)));
-    };
-    const cards = hosts.map(([id, name, url]) => el('button', { type: 'button', class: 'mc-option', onclick: () => { look.mascot = id; showHost(); } },
-      url ? el('img', { src: url, alt: '', width: 64, height: 76 }) : box('mc-none', icon('close', 20)), el('span', { class: 'ellipsis' }, name)));
-    showHost();
-
     const go = primary('Зробити відео', () => make(v, st));
     go.disabled = Boolean(FW.run?.running);
     return box('cr-split', box('cr-card cr-form',
       box('cr-intro', el('h3', {}, 'Хто розповідатиме?'), el('p', {}, 'Послухайте й виберіть голос. Вибір збережеться для бренду ' + FW.brandName(v.brand_id) + '.')),
-      list, FW.field('Швидкість', pace), box('field', el('label', {}, 'Ведучий на екрані'), box('mc-grid', cards)),
-      foot(go.disabled ? 'Програма зараз зайнята' : '', btn('Назад до тексту', () => { st.step = 1; return FW.refresh(); }), go)), view.node, audio);
+      list, FW.field('Швидкість', pace),
+      foot(go.disabled ? 'Програма зараз зайнята' : '', btn('Назад до тексту', () => { st.step = 1; return FW.refresh(); }), go)), phone(st).node, audio);
   }
 
   async function make(v, st) {
-    const { voice, was, host, mascot } = st.look;
+    const { voice, was } = st.look;
     const changed = Object.fromEntries(Object.entries(voice).filter(([k, value]) => value !== was[k]));
     if (Object.keys(changed).length) {
       await FW.send('studio/node/settings', { type: 'voice', id: '', brand_id: v.brand_id, settings: changed, topic: '', variant: '' }, null, 'PUT');
       st.look.was = { ...voice };
     }
-    if (mascot !== host.settings.mascot) st.look.host = await FW.send('studio/host', { brand_id: v.brand_id, settings: { ...host.settings, mascot } }, null, 'PUT');
     await save(v, st, false);
     drafts.delete(v.id);
     await FW.refresh();
@@ -207,7 +189,7 @@
   async function remove(v) {
     if (!await FW.deleteVideo(v)) return;
     drafts.delete(v.id);
-    FW.go('home');
+    FW.go('videos');
   }
 
   // ---------- step 4: the video ----------
@@ -233,7 +215,7 @@
     const text = bad ? FW.qcReasons(v).join(' · ') : wait ? 'Подивіться його. Якщо все добре, схваліть.' : !ready ? '' : channel ? 'Залишилося поставити його в розклад.' : 'Підключіть канал, щоб його опублікувати.';
     const again = () => { drafts.set(v.id, { reopen: true, step: 1 }); return FW.refresh(); };
     return box('cr-split', box('cr-card cr-form', box('cr-intro', el('h3', {}, title), text && el('p', {}, text)),
-      box('cr-actions', wait ? primary('Схвалити', () => FW.approve(v), 'check') : ready && (channel ? primary('Поставити в розклад', FW.exportAll, 'calendar') : primary('Підключити канал', () => FW.accountForm(() => FW.refresh()), 'plus')),
+      box('cr-actions', wait ? primary('Схвалити', () => FW.approve(v), 'check') : ready && (channel ? primary('Поставити в розклад', FW.exportAll, 'calendar') : FW.placeButton('channel')),
         (wait || ready) && btn('Змінити текст або голос', again, 'edit'), (wait || ready) && btn('Видалити', () => remove(v), 'trash', 'ghost'),
         !wait && !ready && btn('Усі відео', () => FW.go('videos')))), player(v));
   }
@@ -260,9 +242,9 @@
     const topic = (D.topics?.topics || []).find(t => t.id === id);
     if (topic) return topicPage(topic);
     const v = (D.variants || []).find(x => x.id === id);
-    return v ? videoPage(v) : frame(0, 'Відео не знайдено', message('info', 'Його вже видалено', '', btn('На головну', () => FW.go('home'))));
+    return v ? videoPage(v) : frame(0, 'Відео не знайдено', message('info', 'Його вже видалено', '', btn('Усі відео', () => FW.go('videos'))));
   };
-  const here = () => FW.mode === 'home' && FW.sub;
+  const here = FW.makerOpen = () => FW.mode === 'videos' && Boolean(FW.sub) && FW.sub !== 'calendar';
   FW.on('event', () => { if (here()) work?.(); });
   FW.on('run', run => { if (here() && run.running) FW.backgroundRefresh(); });
 })();

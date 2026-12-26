@@ -155,9 +155,7 @@
     const engine = K.group('Програма озвучення', K.choices('Програма озвучення', cards, d.tts_engine, onEngine, { columns: 2 }));
     const rate = K.slider({ label: 'Темп', value: d.voice_rate_pct, min: -20, max: 20, format: K.pct, onInput: v => ctx.set('voice_rate_pct', v), marks: ['Повільно', 'Звичайно', 'Швидко'] });
     const pauses = [K.toggle('Скорочувати паузи', d.vad_trim, trim), pause, keepPause];
-    if (FW.expert()) return [engine, K.group(voiceTitle, voiceCards(ctx, voices)), K.group('Мовлення', rate, lufs, pauses)];
-    return [K.group(voiceTitle, voiceCards(ctx, voices)), K.group('Швидкість', rate),
-      K.more(ctx, 'Більше налаштувань', engine, K.group('Звук', lufs, pauses))];
+    return [engine, K.group(voiceTitle, voiceCards(ctx, voices)), K.group('Мовлення', rate, lufs, pauses)];
   }
 
   // Speaks the sample with the settings on screen and the engine/voice of one card.
@@ -238,7 +236,7 @@
     const cur = ctx.preview || ctx.data.last;
     const wait = ctx.smWait && box('ns-test running', el('i', { class: 'dot blue pulse' }), el('span', {}, 'Синтез семпла'));
     if (wait) return [K.testResult(ctx), wait];
-    if (!cur) return [K.testResult(ctx), K.empty('Ще немає озвучки', !ctx.renderer.quiet || ctx.panel.dialog.dataset.inputs === 'open' ? K.note('Виберіть голос і натисніть «Прослухати фразу»') : FW.btn('Прослухати фразу', () => listen(ctx, ctx.draft.tts_engine), 'play')), sceneList(ctx, null)];
+    if (!cur) return [K.testResult(ctx), K.empty('Ще немає озвучки', K.note('Виберіть голос і натисніть «Прослухати фразу»')), sceneList(ctx, null)];
     return [K.testResult(ctx), view(ctx, cur, cur === ctx.preview)];
   }
 
@@ -344,7 +342,7 @@
     return { node: box('sm-wave-box', graph, M.ruler(original), note), clock, button };
   }
 
-  FW.registerNodeStudio('voice', { quiet: true, title: 'Озвучка', icon: 'mic', input, settings, output, update: (ctx, key) => {
+  FW.registerNodeStudio('voice', { title: 'Озвучка', icon: 'mic', input, settings, output, update: (ctx, key) => {
     if (ctx.smWait || ctx.preview) {
       ctx.smWait = ctx.preview = null;
       ctx.redraw('output');

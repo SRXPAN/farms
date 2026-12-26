@@ -2,8 +2,8 @@
 // Navigation, modes, brand filter and refresh rules. The bar lives in topbar.js, the rail in sidebar.js.
 (() => {
   const { el, by, icon, data: D, views } = FW;
-  const TITLES = { home: 'Головна', videos: 'Відео', analytics: 'Аналітика', canvas: 'Схема', system: 'Система' };
-  const OLD = { dashboard: 'home', outbox: 'videos', calendar: 'videos/calendar', 'outbox/calendar': 'videos/calendar',
+  const TITLES = { videos: 'Відео', analytics: 'Аналітика', canvas: 'Схема', system: 'Система' };
+  const OLD = { outbox: 'videos', calendar: 'videos/calendar', 'outbox/calendar': 'videos/calendar',
     topics: 'canvas', registry: 'canvas', pipeline: 'canvas', devices: 'canvas',
     'system/checks': 'system/components', 'system/maintenance': 'system/storage' };
 
@@ -74,21 +74,8 @@
   };
   // Opens a tab of «Система» and lights up one card there: openSystemTab('integrations', 'stocks:pexels').
   FW.openSystemTab = (tab = '', key = '') => FW.go('system' + (tab ? '/' + tab : '') + (tab && key ? '/' + encodeURIComponent(key) : ''));
-  // Without the expert mode every screen is short: the maker replaces the schema, rare settings are out of sight.
-  FW.expert = () => Boolean(FW.store.read('fastcore.expert', true));
-  FW.setExpert = on => {
-    FW.store.write('fastcore.expert', on);
-    document.body.dataset.expert = String(on);
-    return FW.refresh();
-  };
-  // Opens a node of the canvas from any mode. Without the schema its studio opens right here.
+  // Opens a node of the canvas from any mode.
   FW.openNode = id => {
-    if (!FW.expert() && FW.mode !== 'canvas') {
-      const [kind, key] = id.split(':');
-      if (kind === 'brand') return FW.brandPanel(key);
-      if (kind === 'brands') return FW.brandsPanel();
-      if (FW.studioNode(id === 'import' ? { type: 'sources', brand: FW.brand || '', donor: true } : id)) return;
-    }
     FW.pendingNode = id;
     if (FW.mode === 'canvas') FW.canvas.open(id);
     else FW.go('canvas');
@@ -96,9 +83,9 @@
   function navigate() {
     const raw = location.hash.slice(1);
     if (raw === 'main') { by('main').focus(); return; }
-    const route = OLD[raw] || raw;
+    const route = OLD[raw] || raw.replace(/^home\/(?=.)/, 'videos/'); // the maker used to live on the home page
     const [view, sub, anchor] = route.split('/');
-    FW.mode = Object.hasOwn(TITLES, view) ? view : FW.expert() ? 'canvas' : 'home';
+    FW.mode = Object.hasOwn(TITLES, view) ? view : 'canvas';
     FW.sub = FW.mode === 'canvas' ? '' : sub || '';
     FW.route = FW.mode + (FW.sub ? '/' + FW.sub : '');
     FW.anchor = anchor ? decodeURIComponent(anchor) : ''; // the card to light up; the page clears it after use
@@ -136,7 +123,8 @@
         field.classList.toggle('editing', field.value !== field.defaultValue);
       }
     });
-    document.body.dataset.expert = String(FW.expert());
+    // The wordmark is the way home: the whole schema, with nothing open over it.
+    document.querySelector('.logo').onclick = event => { event.preventDefault(); FW.closeInspector(); FW.go('canvas'); };
     FW.brand = FW.store.read('fastcore.brand', '');
     by('brand-filter').onchange = e => {
       FW.brand = e.target.value;

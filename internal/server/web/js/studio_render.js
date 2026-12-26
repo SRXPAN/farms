@@ -34,7 +34,7 @@
       K.group('Матеріал', last ? K.stats(K.stat(mix ? 'Звук відео' : 'Голос', audio ? M().sec(audio) : null), K.stat('Плани', cuts.length || null), K.stat('Повтори', cuts.length ? cuts.filter(c => c.loop).length : null))
         : K.empty('Немає матеріалу', FW.btn('До сценарію', () => FW.openNodeStudio({ type: 'script', brand: ctx.node.brand_id }), 'script')), ctx.data.narration && narration(ctx)),
       last?.hook && K.group('Напис на початку', el('p', { class: 'sm-hook', title: last.hook }, last.hook)),
-      FW.expert() && K.group(m.encoder ? 'Кодер' : 'Вибраний кодер', box('sd-tags', M().chip(encoderName(encoder), 'Кодер'), encoder !== 'auto' && ctx.caps.encoder === 'auto' && M().chip('Автовибір'))),
+      K.group(m.encoder ? 'Кодер' : 'Вибраний кодер', box('sd-tags', M().chip(encoderName(encoder), 'Кодер'), encoder !== 'auto' && ctx.caps.encoder === 'auto' && M().chip('Автовибір'))),
       K.group('Ваші файли', K.stats(stats.music, stats.sfx, stats.memes, stats.overlays), problem),
       FW.renderAssetsManager && K.group('Додати файли', FW.renderAssetsManager({
         cleanup: ctx.cleanup,
@@ -274,5 +274,5 @@
     }), layer);
   }
 
-  FW.registerNodeStudio('render', { quiet: true, title: 'Монтаж', icon: 'film', input, settings, output, update });
+  FW.registerNodeStudio('render', { title: 'Монтаж', icon: 'film', input, settings, output, update });
 })();

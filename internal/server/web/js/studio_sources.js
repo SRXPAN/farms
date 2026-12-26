@@ -177,7 +177,7 @@
       K.group('Стрічки', feeds.length ? feeds.map(f => feedCard(ctx, f)) : K.empty('Немає стрічок', K.note('Оберіть сайт у блоці «Додати стрічку»'))),
       // The switch of the search itself belongs to «Пошук + Vision».
       K.group('Підключення', K.stocksLine(ctx, keys),
-        FW.expert() && K.systemLine(ctx, 'PO-token bgutil: ' + (keys.bgutil ? 'підключено' : 'не підключено'), keys.bgutil ? 'ok' : 'warn', 'integrations', 'bgutil:pot'))
+        K.systemLine(ctx, 'PO-token bgutil: ' + (keys.bgutil ? 'підключено' : 'не підключено'), keys.bgutil ? 'ok' : 'warn', 'integrations', 'bgutil:pot'))
     ];
   };
 

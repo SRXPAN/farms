@@ -158,5 +158,11 @@
     document.addEventListener('pointerdown', e => {
       if (!host.hidden && !host.contains(e.target) && !button.contains(e.target)) toggle(false);
     });
+    // Opens the menu with one entry in focus: the way there from other screens.
+    return { open: title => {
+      draw();
+      toggle(true);
+      ([...host.children].find(b => b.textContent === title) || host.firstElementChild).focus();
+    } };
   };
 })();

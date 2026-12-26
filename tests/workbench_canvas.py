@@ -8,6 +8,7 @@ from playwright.sync_api import expect
 from workbench_dom import assert_canvas, assert_hygiene, assert_layout
 from workbench_farm import database, insert, stamp
 from workbench_layout import open_mode
+from workbench_maker import check_first_brand
 
 STAGES = {"scout", "import", "script", "voice", "render", "qc", "analytics"}
 WIRES = {"scout>script", "import>script", "script>voice", "voice>render", "render>qc", "analytics>script"}
@@ -355,12 +356,10 @@ def check_empty_canvas(page, url: str) -> None:
     page.on("request", lambda r: writes.append(r.url) if r.method == "POST" else None)
     page.goto(url)
     expect(page.locator("#view-canvas")).to_be_visible()
-    page.locator(".logo").click()
-    expect(page.locator("#view-home .home-list .line")).to_have_count(3)
-    expect(page.get_by_role("button", name="Створити бренд")).to_be_visible()
-    page.locator("#nav a[data-view='canvas']").click()
-    for kind in ("topic", "channel", "phone"):
+    for kind in ("topic", "phone"):
         expect(node(page, "add:" + kind)).to_be_visible()
+    expect(node(page, "add:channel")).to_have_count(0)
+    check_first_brand(page)
     expect(page.locator("#tracker")).to_be_hidden()
     expect(page.locator(".wire.used, .topic-collage img")).to_have_count(0)
     node(page, "add:phone").click()

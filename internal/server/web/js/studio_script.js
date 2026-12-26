@@ -157,14 +157,13 @@
       K.group('Стиль і тон',
         K.choices('Тон сценарію', TONES, d.tone_preset || 'dynamic_facts', v => ctx.set('tone_preset', v), { columns: 2 }),
         note,
-        !FW.expert() ? null : strict),
-      K.more(ctx, 'Більше налаштувань', FW.expert() ? null : K.group('Чи триматися теми', strict),
+        strict),
       K.group('Заклик у відео', K.choices('Заклик у відео', [{ value: 'ratio_80_20', title: 'Кожне 5-те' }, { value: 'always', title: 'Завжди' }, { value: 'off', title: 'Без заклику' }],
         d.cta_rotation_mode, v => { ctx.set('cta_rotation_mode', v); paintSplit(split, ctx); }, { columns: 3 }), split),
       K.group('Хто пише текст', K.choices('Хто пише текст', engines(ctx.caps), d.script_engine, v => {
         ctx.set('script_engine', v);
         model.replaceChildren(route(ctx));
-      }, { columns: 3 }), model))
+      }, { columns: 3 }), model)
     ];
   };
 

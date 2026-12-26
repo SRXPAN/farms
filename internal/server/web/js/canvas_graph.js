@@ -246,8 +246,7 @@
         preview: { kind: 'outbox', ready, snippet: nextVar ? FW.videoName(nextVar) : '' }
       });
     }
-    if (!all.length) out.push(ghost('add:channel', 'channel', 'Додати канал', () => FW.accountForm()));
-    if (!devices().length) out.push(ghost('add:phone', 'channel', 'Підключити телефон', scanPhones));
+    out.push(ghost('add:phone', 'channel', 'Підключити телефон', scanPhones));
     return out;
   }
 

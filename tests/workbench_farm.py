@@ -77,11 +77,6 @@ def running(root: Path, prepare=None):
         proc.wait(timeout=10)
 
 
-def expert(page) -> None:
-    """The canvas and every setting are open. workbench_simple.py turns the short version on."""
-    page.add_init_script("localStorage.getItem('fastcore.expert') ?? localStorage.setItem('fastcore.expert', 'true')")
-
-
 def watch(page, url: str) -> list:
     """Collects console errors, failed requests, bad statuses and any request that leaves the machine."""
     errors = []
@@ -101,7 +96,6 @@ def watch(page, url: str) -> list:
     )
     page.on("response", lambda r: errors.append((r.url, r.status)) if r.status >= 400 else None)
     page.on("dialog", lambda d: d.accept())
-    expert(page)
     page.set_default_timeout(12000)
     return errors
 

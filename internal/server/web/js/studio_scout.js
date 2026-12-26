@@ -124,8 +124,7 @@
       K.toggle('Фільтр чорних переходів', d.filter_black ?? true, v => ctx.set('filter_black', v)),
       el('span', { class: 'ns-label' }, 'Скільки кадрів дивиться ШІ'),
       K.segmented('Скільки кадрів дивиться ШІ', [['1', '1'], ['2', '2'], ['3', '3']], vFrames, v => ctx.set('vision_frames', Number(v))));
-    return FW.expert() ? [K.group('Відбір кадрів', length, similar), vision, stocks]
-      : [K.group('Відбір кадрів', length), stocks, K.more(ctx, 'Більше налаштувань', similar, vision)];
+    return [K.group('Відбір кадрів', length, similar), vision, stocks];
   };
 
   // ---------- Результат ----------

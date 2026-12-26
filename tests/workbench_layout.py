@@ -11,7 +11,6 @@ from workbench_farm import BASE, database
 LATEST_MIGRATION = max(p.name for p in (BASE / "migrations").glob("*.sql"))
 
 MODES = {
-    "home": [""],
     "canvas": [""],
     "videos": ["", "calendar"],
     "analytics": ["", "money", "health", "reply"],
@@ -21,8 +20,7 @@ SCREENS = ((1440, 900), (1280, 800), (768, 1024), (390, 844))
 
 
 def open_mode(page, mode: str, sub: str = "") -> None:
-    # The logo leads to the maker: the expert menu keeps the schema in its place.
-    page.locator(".logo" if mode == "home" else f"#nav a[data-view='{mode}']").click()
+    page.locator(f"#nav a[data-view='{mode}']").click()
     page.locator(f"#view-{mode}:not([aria-busy]):visible").wait_for()
     if sub:
         page.locator(f"#view-{mode} .subnav a[href='#{mode}/{sub}']").click()
@@ -31,15 +29,14 @@ def open_mode(page, mode: str, sub: str = "") -> None:
 
 
 def set_theme(page, theme: str) -> None:
-    """The switch of the look menu keeps its name: on means the dark theme."""
-    page.locator("#account").click()
-    button = page.locator("#account-menu #theme")
-    expect(button).to_have_text("Темна тема")
-    expect(button).to_have_attribute("aria-checked", str(theme == "light").lower())
-    button.click()
-    expect(button).to_have_attribute("aria-checked", str(theme == "dark").lower())
-    page.keyboard.press("Escape")
-    expect(page.locator("#account-menu")).to_be_hidden()
+    """One press switches at once. The button shows and names the theme it leads to."""
+    button = page.locator("#theme")
+    for now in ("light", "dark") if theme == "dark" else ("dark", "light"):
+        name = "Темна тема" if now == "light" else "Світла тема"
+        expect(button).to_have_attribute("title", name)
+        expect(button).to_have_attribute("aria-label", name)
+        if now != theme:
+            button.click()
     assert page.evaluate("document.documentElement.dataset.theme") == theme
 
 
@@ -70,13 +67,11 @@ def check_side(page) -> None:
     print("Side menu: both widths, names and reload OK", flush=True)
 
 
-def check_account(page) -> None:
-    """The side card opens only the brands, the icon of the bar only the look of the interface. One is open at a time."""
-    menu, brands = page.locator("#account-menu"), page.locator("#brand-menu")
-    card, look = page.locator("#side-brand button"), page.locator("#account")
+def check_frame(page) -> None:
+    """The side card holds only the brands, the bar only the theme button: no menu of the look is left."""
+    brands, card = page.locator("#brand-menu"), page.locator("#side-brand button")
     card.click()
     expect(brands).to_be_visible()
-    expect(menu).to_be_hidden()
     expect(brands.get_by_role("menuitemradio", checked=True)).to_be_focused()
     expect(brands.locator("[role=menuitem]")).to_have_text(["Налаштування бренду", "Новий бренд"])
     expect(brands.get_by_role("switch")).to_have_count(0)
@@ -85,56 +80,21 @@ def check_account(page) -> None:
     page.keyboard.press("Escape")
     expect(brands).to_be_hidden()
     expect(card).to_be_focused()
-    card.click()
-    look.click()
-    expect(brands).to_be_hidden()
-    expect(menu.locator("button > span")).to_have_text(["Темна тема", "Розширений режим", "Гарячі клавіші"])
-    page.keyboard.press("Escape")
-    expect(look).to_be_focused()
-    look.click()
-    menu.get_by_role("button", name="Гарячі клавіші").click()
-    expect(menu).to_be_hidden()
+    expect(page.locator("#account, #account-menu, #expert, #hotkeys")).to_have_count(0)
+    expect(page.locator("#bar-end > :last-child")).to_have_id("theme")
+    expect(page.locator("#theme")).not_to_have_attribute("aria-haspopup", re.compile(".*"))
+    # The shortcuts keep their key and their line in the palette.
+    page.locator("#main").focus()
+    page.keyboard.press("?")
     expect(page.locator("dialog.keys[open]")).to_be_visible()
     page.keyboard.press("Escape")
-    expect(look).to_be_focused()
-    page.locator("#account").click()
-    switch = menu.get_by_role("switch", name="Розширений режим")
-    expect(switch).to_have_attribute("aria-checked", "true")
-    switch.click()
-    # The schema leaves the menu, so its page gives way to the maker.
-    expect(page.locator("#view-home")).to_be_visible()
-    expect(page.locator("#nav a[data-view='canvas']")).to_be_hidden()
-    page.locator("#account").click()
-    expect(switch).to_have_attribute("aria-checked", "false")
-    switch.click()
-    expect(switch).to_have_attribute("aria-checked", "true")
-    page.keyboard.press("Escape")
-    open_mode(page, "canvas")
     for name, route in (("Модель тексту", "#system/integrations/models"), ("Проксі", "#system/storage/singbox")):
         page.locator("#vitals").get_by_role("button", name=name).click()
         assert page.evaluate("location.hash") == route
     page.locator("#side-update").click()
     assert page.evaluate("location.hash") == "#system/build"
     open_mode(page, "canvas")
-    print("Brand menu, look menu, expert switch and system shortcuts OK", flush=True)
-
-
-def check_home(page) -> None:
-    """One question, one button. A ready topic fills the field and starts nothing by itself."""
-    form = page.locator(".home-make")
-    field = form.locator("#home-query")
-    expect(form.get_by_role("button", name="Зробити відео")).to_be_enabled()
-    topic = form.locator(".home-topic").first
-    topic.click()
-    expect(field).to_have_value(topic.inner_text().strip())
-    expect(topic).to_have_attribute("aria-pressed", "true")
-    field.fill("Інша тема")
-    expect(topic).to_have_attribute("aria-pressed", "false")
-    field.fill("")
-    expect(page.locator(".home-video").first).to_be_visible()
-    expect(page.locator(".home-list .line").first).to_be_visible()
-    assert not page.evaluate("Boolean(FW.run?.running)"), "nothing may start without the button"
-    print("Home: question, ready topics, videos and open issues OK", flush=True)
+    print("Brand menu, theme button, shortcuts sheet and system links OK", flush=True)
 
 
 def check_theme_toggle(page) -> None:
@@ -154,7 +114,7 @@ def check_theme_toggle(page) -> None:
     notice.get_by_role("button", name="Закрити").click()
     expect(notice).to_have_count(0)
     check_side(page)
-    check_account(page)
+    check_frame(page)
     print("Default dark, explicit light/dark reload and grouped notices OK", flush=True)
 
 
@@ -319,14 +279,14 @@ def check_observation(page) -> None:
 
 def check_ukrainian_brand(page, root: Path) -> None:
     open_mode(page, "canvas")
-    page.locator("#add").click()
-    page.locator("#add-menu").get_by_role("menuitem", name="Бренд", exact=True).click()
+    page.locator("#side-brand button").click()
+    page.locator("#brand-new").click()
     dialog = page.locator("dialog[open]")
     dialog.locator("input[name=name]").fill("Київ у кадрі")
     dialog.locator("input[name=niche]").fill("Подорожі")
     dialog.locator("select[name=language]").select_option("uk-UA")
     expect(dialog.locator("input[name=slug]")).to_have_value("kyiv_u_kadri")
-    expect(dialog.locator("details[open]")).to_have_count(1)  # the expert mode opens the rare fields
+    expect(dialog.locator("details[open]")).to_have_count(1)
     dialog.locator("button[type=submit]").click()
     expect(dialog).to_be_hidden()
     set_brand(page, "Київ у кадрі")

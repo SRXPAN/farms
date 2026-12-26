@@ -339,6 +339,7 @@
     refresh(!busy && beats % 12 === 0, false).catch(() => {});
   });
 
+  let pointed = null;
   FW.canvas = {
     async show() {
       const host = by('view-canvas');
@@ -360,11 +361,19 @@
         FW.pendingNode = null;
         if (id) open(id, true);
         else await FW.refreshInspector(true);
+        if (pointed) FW.canvas.point(pointed);
         FW.renderTask();
       } catch (error) {
         loading = null;
         if (FW.mode === 'canvas') host.replaceChildren(FW.failure(error, () => { ready = false; return FW.canvas.show(); }));
       }
+    },
+    // Lights up a card without opening it, from any mode.
+    point(id) {
+      pointed = null;
+      if (FW.mode !== 'canvas' || !ready) { pointed = id; FW.go('canvas'); return; }
+      FW.closeInspector();
+      if (focusNode(id)) cards.get(id).focus({ preventScroll: true });
     },
     refresh, select, open, focusNode, selectNode, getState,
     node: id => graph?.nodes.find(n => n.id === id),
@@ -376,7 +385,6 @@
   };
   FW.placed = kind => created => {
     if (!created?.id) return;
-    if (!FW.expert() && FW.mode !== 'canvas') return FW.refresh();
     const prefix = { topic: 'topic:', feed: 'feed:', donor: 'donor:' }[kind];
     FW.openNode(prefix ? prefix + created.id : FW.accountNode(created.id) === 'outbox' ? 'acc:' + created.id : FW.accountNode(created.id));
   };

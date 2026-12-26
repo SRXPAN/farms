@@ -64,18 +64,10 @@
 #add { border-color: transparent; border-radius: var(--pill); background: var(--soft); font-weight: 600; }
 #add .icon { color: inherit; }
 #add:hover { background: var(--hover); }
-#add-menu, #account-menu { top: calc(100% + 8px); right: 0; left: auto; }
-#add-menu { min-width: 224px; }
-#account { display: grid; place-items: center; width: 40px; height: 40px; border-radius: 50%; color: var(--ink); transition: background-color var(--ease); }
-#account:is(:hover, [aria-expanded="true"]) { background: var(--soft); }
-#account-menu { width: 264px; }
-:is(#account-menu, #brand-menu) button:focus-visible { outline: 2px solid var(--focus); outline-offset: -2px; }
-#account-menu kbd { margin-left: auto; font-size: var(--text-sm); }
-.menu-switch { position: relative; flex: none; width: 32px; height: 20px; margin-left: auto; border-radius: var(--pill); background: var(--stroke); transition: background-color var(--ease); }
-.menu-switch::after { content: ""; position: absolute; top: 3px; left: 3px; width: 14px; height: 14px; border-radius: 50%; background: var(--surface); transition: transform var(--ease); }
-[aria-checked="true"] > .menu-switch { background: var(--accent); }
-[aria-checked="true"] > .menu-switch::after { transform: translateX(12px); }
-body:not([data-expert="true"]) :is(#vitals, #tick) { display: none; }
+#add-menu { top: calc(100% + 8px); right: 0; left: auto; min-width: 224px; }
+#theme { display: grid; place-items: center; width: 40px; height: 40px; border-radius: 50%; color: var(--ink); transition: background-color var(--ease); }
+#theme:hover { background: var(--soft); }
+:is(#add-menu, #brand-menu) button:focus-visible { outline: 2px solid var(--focus); outline-offset: -2px; }
 
 @media (max-width: 1599px) {
   #toolbar { gap: 16px; }

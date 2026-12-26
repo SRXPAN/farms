@@ -5,12 +5,12 @@
   const { el, box, icon, by, data: D } = FW;
   const KEYS = 'brands accounts topics feeds channels devices sources clips variants publications analytics maintenance';
   const RECENT = 'fastcore.recent';
-  const PAGES = [['home', 'Головна', 'home'], ['canvas', 'Схема', 'flow'], ['videos', 'Відео', 'videos'], ['videos/calendar', 'Календар', 'calendar'],
+  const PAGES = [['canvas', 'Схема', 'flow'], ['videos', 'Відео', 'videos'], ['videos/calendar', 'Календар', 'calendar'],
     ['analytics', 'Аналітика', 'chart'], ['analytics/money', 'Гроші', 'chart'], ['analytics/health', 'Захист каналів', 'quality'],
     ['analytics/reply', 'Відповідь на коментар', 'edit'], ['system', 'Система', 'settings'],
     ['system/integrations', 'Інтеграції та ключі', 'chain'], ['system/components', 'Компоненти і TTS', 'settings'],
     ['system/storage', 'Сховище і служби', 'folder'], ['system/logs', 'Журнал', 'flow'], ['system/build', 'Збірка та оновлення', 'refresh']];
-  const MODES = () => [FW.expert() ? 'canvas' : 'home', 'videos', 'analytics', 'system'];
+  const MODES = ['canvas', 'videos', 'analytics', 'system'];
   const KIND = { topic: 'Тема', feed: 'Стрічка', donor: 'Донор', stage: 'Етап', analytics: 'Етап', channel: 'Канал', phone: 'Телефон', outbox: 'Канал' };
   const ORDER = ['Нещодавні', 'Питання', 'Ноди', 'Бренди', 'Відео', 'Перейти', 'Дії'];
   const recent = () => { const keys = FW.store.read(RECENT, []); return Array.isArray(keys) ? keys.filter(k => typeof k === 'string') : []; };
@@ -34,9 +34,9 @@
       ['act:metrics', 'Зібрати метрики', 'refresh', () => FW.send('metrics/collect', {}, 'Збір метрик запущено')],
       ['act:backup', 'Створити бекап', 'download', () => FW.backup()],
       ['act:sources', 'Джерела: стрічки, донори, імпорт', 'rss', () => FW.studioNode({ type: 'sources', brand: FW.brand || '', donor: true })],
-      ['act:theme', document.documentElement.dataset.theme === 'dark' ? 'Світла тема' : 'Темна тема', document.documentElement.dataset.theme === 'dark' ? 'sun' : 'moon', () => by('theme').click()],
+      ['act:theme', document.documentElement.dataset.theme === 'dark' ? 'Світла тема' : 'Темна тема', document.documentElement.dataset.theme === 'dark' ? 'sun' : 'moon', () => FW.toggleTheme()],
       ['act:keys', 'Гарячі клавіші', 'keyboard', () => FW.hotkeys()],
-      ...FW.addItems().map(([glyph, title, fn]) => ['add:' + title, 'Додати: ' + title, glyph, fn])
+      ...FW.creations().map(([glyph, title, fn]) => ['add:' + title, 'Додати: ' + title, glyph, fn])
     ];
     if (D.autopilot?.online) list.unshift(FW.pilotOn() ? ['act:pilot', 'Вимкнути автопілот', 'bolt', () => FW.setPilot('off')] : ['act:pilot', 'Увімкнути автопілот', 'bolt', () => FW.setPilot('on')]);
     if (FW.pilotOn() && D.autopilot.next_tick && !D.autopilot.running) list.splice(1, 0, ['act:tick', 'Запустити цикл зараз', 'bolt', () => FW.setPilot('tick')]);
@@ -182,7 +182,7 @@
     }
     if (e.defaultPrevented || e.ctrlKey || e.metaKey || typing(e.target) || document.querySelector('dialog[open]')) return;
     const digit = /^Digit([1-4])$/.exec(e.code);
-    if (e.altKey && digit) { e.preventDefault(); FW.go(MODES()[digit[1] - 1]); return; }
+    if (e.altKey && digit) { e.preventDefault(); FW.go(MODES[digit[1] - 1]); return; }
     if (e.altKey) return;
     if (e.key === '?' || (e.code === 'Slash' && e.shiftKey)) { e.preventDefault(); FW.hotkeys(); }
     else if (e.key === '/' || e.code === 'Slash') { e.preventDefault(); FW.palette(); }

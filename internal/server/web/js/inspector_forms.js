@@ -72,8 +72,8 @@
     FW.field('Назва', name),
     box('geo-presets', el('small', {}, 'Для глядачів з:'), ...presetButtons),
     FW.fields(FW.field('Про що відео', FW.input('niche', '', { required: true, placeholder: 'Подорожі' })), FW.field('Мова', language)),
-    ...(FW.expert() ? policy : []),
-    FW.advanced(...(FW.expert() ? [] : policy), FW.field('Код', slug, 'Для папок і посилань: латиниця, цифри, _ і -'), FW.fields(FW.field('Країна', country), FW.field('Часовий пояс', zone)),
+    ...policy,
+    FW.advanced(FW.field('Код', slug, 'Для папок і посилань: латиниця, цифри, _ і -'), FW.fields(FW.field('Країна', country), FW.field('Часовий пояс', zone)),
       FW.field('Стиль сценарію', FW.area('persona_prompt', '', 2, { placeholder: 'Лаконічний оглядач' })),
       FW.fields(FW.field('Текст заклику', FW.input('cta_text')), FW.field('Посилання', FW.input('offer_url', '', { type: 'url', placeholder: 'https://…' })))));
     FW.enhanceSelects?.(d.body);
@@ -223,10 +223,4 @@
     FW.enhanceSelects?.(d.body);
   };
 
-  // The one list behind «Створити» and the palette. Feeds, donors and imports by link live in the studio «Джерела».
-  FW.addItems = () => [
-    ['videos', 'Відео', async () => FW.go('home')], ['bulb', 'Тема', () => FW.topicForm()],
-    ['layers', 'Бренд', () => FW.brandForm()], ['channels', 'Канал', () => FW.accountForm()], ['phone', 'Телефон', () => FW.scanForm(), true],
-    ['globe', 'Офер', () => FW.offerQuickForm(), true], ['chain', 'Проксі', () => FW.proxyQuickForm(), true]
-  ];
 })();

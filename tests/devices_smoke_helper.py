@@ -98,11 +98,11 @@ def check_badges(page) -> None:
 
 
 def check_donor_channel(page) -> None:
-    """«Створити» holds seven things. A donor comes from its studio, the inspector pauses and removes it."""
+    """«Створити» holds the four things without a card of their own on the schema. A donor comes from its studio, the inspector pauses and removes it."""
     open_mode(page, "canvas")
     page.locator("#add").click()
     names = [t.strip() for t in page.locator("#add-menu [role=menuitem]").all_inner_texts()]
-    assert names == ["Відео", "Тема", "Бренд", "Канал", "Телефон", "Офер", "Проксі"], names
+    assert names == ["Відео", "Канал", "Офер", "Проксі"], names
     page.keyboard.press("Escape")
     page.locator(".node[data-node='import'] .node-studio-chip").click()
     page.locator("dialog.node-studio[open]").get_by_role("button", name="Додати донора").click()
@@ -128,7 +128,7 @@ def check_donor_channel(page) -> None:
     page.locator("dialog.drawer.confirm[open] button.danger").click()
     expect(card).to_have_count(0)
     expect(panel).to_be_hidden()
-    print("Menu of seven, donor from the studio, pause and delete OK", flush=True)
+    print("Menu of four, donor from the studio, pause and delete OK", flush=True)
 
 
 def replace_first_shot(drawer, shot_id: str) -> None:

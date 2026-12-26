@@ -29,7 +29,7 @@
   FW.brandName = id => FW.data.brands?.find(b => b.id === id)?.name || 'Бренд';
   FW.advanced = (...children) => {
     const node = FW.detail('Більше налаштувань', children);
-    node.open = FW.expert();
+    node.open = true;
     return node;
   };
   FW.readForm = form => Object.fromEntries([...new FormData(form)].map(([key, v]) => [key, String(v).trim()]));
@@ -59,10 +59,8 @@
   };
   FW.withBrand = async fn => {
     await FW.load('brands');
-    if (!FW.data.brands.length) return FW.brandForm(async () => {
-      try { await FW.load('brands'); await fn(); }
-      catch (error) { FW.toast(FW.errorText(error), 'bad'); }
-    });
-    return fn();
+    if (FW.data.brands.length) return fn();
+    FW.toast('Спершу додайте бренд', 'warn');
+    return FW.showPlace('brand');
   };
 })();

@@ -84,9 +84,6 @@ main { grid-area: main; }
 #health.bad { background: var(--red); }
 .side-update-dot.warn { background: var(--amber); }
 .side-update-dot.blue { background: var(--accent); }
-/* The schema belongs to the expert mode. The short mode starts from the maker instead. */
-body[data-expert="true"] #nav a[data-view="home"],
-body:not([data-expert="true"], [data-mode="canvas"]) #nav a[data-view="canvas"] { display: none; }
 
 @media (min-width: 721px) {
   [data-side="rail"] #side { padding-inline: 4px; }

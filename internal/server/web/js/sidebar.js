@@ -24,11 +24,19 @@
     draw();
   };
 
-  // Two menus of the frame share one popup: opening one closes the other. Returns { close(back) }.
+  // A menu of the frame. Returns { open(item), close(back) }; item is the entry that gets the focus.
   let shown = null;
   FW.popup = (button, menu, place) => {
     const items = () => [...menu.querySelectorAll('button')];
     const popup = {
+      open(item) {
+        if (!by('add-menu').hidden) by('add').click();
+        shown = popup;
+        place?.();
+        menu.hidden = false;
+        button.setAttribute('aria-expanded', 'true');
+        (item || menu.querySelector('[role=menuitemradio][aria-checked=true]') || items()[0]).focus();
+      },
       close(back) {
         if (menu.hidden) return;
         shown = null;
@@ -38,14 +46,8 @@
       }
     };
     button.addEventListener('click', () => {
-      if (!menu.hidden) { popup.close(); return; }
-      shown?.close();
-      if (!by('add-menu').hidden) by('add').click();
-      shown = popup;
-      place?.();
-      menu.hidden = false;
-      button.setAttribute('aria-expanded', 'true');
-      (menu.querySelector('[role=menuitemradio][aria-checked=true]') || items()[0]).focus();
+      if (menu.hidden) popup.open();
+      else popup.close();
     });
     menu.addEventListener('keydown', e => {
       const list = items(), at = list.indexOf(document.activeElement), last = list.length - 1;
@@ -140,7 +142,7 @@
     by('side-toggle').append(icon('menu', 20));
     by('side-toggle').onclick = FW.toggleSide;
     by('side-queue').onclick = openQueue;
-    context = FW.popup(by('side-brand').firstElementChild, by('brand-menu'), placeBrands);
+    context = FW.brandMenu = FW.popup(by('side-brand').firstElementChild, by('brand-menu'), placeBrands);
     window.addEventListener('resize', () => { if (shown === context) placeBrands(); });
     const wire = (id, glyph, title, run) => {
       by(id).append(icon(glyph, 20), el('span', {}, title));

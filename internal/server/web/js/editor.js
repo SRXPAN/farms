@@ -111,5 +111,5 @@
   };
 
   FW.editButton = (v, style = 'small') => v?.recipe_id === 'topic_autopilot' && !v.publication_id && ['MUTATED', 'REVIEW_BUFFER', 'READY'].includes(v.status)
-    ? btn('Змінити текст', () => (FW.isDraft(v) && !FW.expert() ? FW.go('home/' + v.id) : FW.openStory(v)), null, style) : null;
+    ? btn('Змінити текст', () => FW.openStory(v), null, style) : null;
 })();

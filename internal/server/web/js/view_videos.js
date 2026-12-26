@@ -1,7 +1,8 @@
 'use strict';
-// Videos mode: filters and the gallery. A card is drawn in video_card.js, the calendar in calendar.js.
+// Videos mode: filters and the gallery. A card is drawn in video_card.js, the calendar in calendar.js,
+// the step by step maker (#videos/<id>) in view_create.js.
 (() => {
-  const { box, btn, primary, data: D } = FW;
+  const { box, btn, data: D } = FW;
   const filter = { q: '', group: '', platform: '', sort: 'newest' };
   const STATUS_GROUPS = [
     ['', 'Усі'], ['ready', 'Готові'], ['review', 'На перевірці'], ['draft', 'Чернетки'],
@@ -51,6 +52,7 @@
   };
 
   FW.views.videos = async sub => {
+    if (sub && sub !== 'calendar') return FW.createPage(sub);
     const nav = FW.subnav('videos', sub, [['', 'Усі відео'], ['calendar', 'Календар']]);
     if (sub === 'calendar') return { nav, ...await FW.calendarPage() };
     await Promise.all([FW.load('variants publications brands accounts topics'), FW.load('analytics').catch(() => {})]);
@@ -84,7 +86,7 @@
       FW.gallery.stop();
       const items = sortList(list.filter(matches));
       grid.replaceChildren(...items.map(v => FW.videoTile(FW.videoCard(v, deliveries.get(v.id), viewsOf(v)), v, deliveries.get(v.id))));
-      if (!items.length) grid.replaceChildren(list.length ? FW.empty('Нічого не знайдено') : FW.empty('Відео ще немає', primary('Зробити перше відео', () => FW.go('home'))));
+      if (!items.length) grid.replaceChildren(list.length ? FW.empty('Нічого не знайдено') : FW.empty('Відео ще немає', FW.placeButton('video')));
       FW.gallery.mount(grid, items);
     };
     const search = FW.search('Назва відео', value => { filter.q = value.trim().toLowerCase(); draw(); }, filter.q);

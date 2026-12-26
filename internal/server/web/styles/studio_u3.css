@@ -49,7 +49,6 @@
 .u3-deliv-row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
 .u3-deliv-row > .ui-select { flex: 1 1 128px; }
 .u3-deliv-field { display: grid; gap: 12px; }
-.u3-offer-form { display: grid; gap: 12px; }
 .u3-offer-list { display: grid; }
 .u3-offer-row { display: flex; align-items: center; gap: 8px; min-height: 44px; border-bottom: 1px solid var(--line); }
 .u3-offer-row .ellipsis { flex: 1; min-width: 0; }

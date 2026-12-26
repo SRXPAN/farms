@@ -157,11 +157,10 @@
     return [
       manualPicker(ctx),
       box('sd-head', el('span', { class: 'sd-head-icon', title: FW.label(a.platform, 'Канал') }, icon(a.platform || 'channels', 20)),
-        box('sd-head-text', el('strong', {}, a.handle || 'Канал'), el('small', {}, a.brand_name || '')), (!FW.expert() || isLoginNeeded(a, full)) && statusPill(a, full)),
+        box('sd-head-text', el('strong', {}, a.handle || 'Канал'), el('small', {}, a.brand_name || '')), isLoginNeeded(a, full) && statusPill(a, full)),
       box('sd-tags', tag(tz, 'Часовий пояс', 'calendar'), ctx.target.manual && tag('Вручну', 'Ручна публікація', 'inbox')),
-      FW.expert() && passport(ctx, a.id),
+      passport(ctx, a.id),
       delivery(ctx, a),
-      !FW.expert() && K.more(ctx, 'Паспорт і завдання', passport(ctx, a.id)),
       K.group('Найближчі публікації', posts.length ? el('ul', { class: 'sd-next' }, posts.slice(0, 12).map(p => {
         const t = local(p.scheduled_at, tz), title = videoTitle(p);
         return el('li', { class: p.status === 'PUBLISHING' ? 'live' : null, title }, el('b', {}, t ? WD[t.wd] + ' ' + clock(t) : '—'), el('span', { class: 'ellipsis' }, title));
@@ -256,10 +255,10 @@
     return [
       FW.quotaSettings(ctx, paintRamp),
       K.group('Години', weekGrid(ctx)),
-      K.more(ctx, 'Більше налаштувань', K.group('Плавний старт', K.slider({ label: 'Днів прогріву', value: ctx.draft.warmup_days, min: 0, max: caps.max_warmup_days || 30,
+      K.group('Плавний старт', K.slider({ label: 'Днів прогріву', value: ctx.draft.warmup_days, min: 0, max: caps.max_warmup_days || 30,
         format: v => v ? v + ' дн.' : 'Без прогріву', onInput: v => { ctx.set('warmup_days', v); paintRamp(); } }), ramp),
       K.group('Заклик', FW.select('cta_mode', modes.map(m => [m, CTA[m] || FW.label(m, 'Інший заклик')]), ctx.draft.cta_mode,
-        { 'aria-label': 'Заклик', onchange: e => ctx.set('cta_mode', e.target.value) })))
+        { 'aria-label': 'Заклик', onchange: e => ctx.set('cta_mode', e.target.value) }))
     ];
   }
 
@@ -323,25 +322,7 @@
       el('span', { class: 'ellipsis', title: o.url || null }, o.title || o.url || 'Офер'), o.badge && el('span', { class: 'sd-tag' }, o.badge),
       FW.ib('Видалити', 'trash', () => FW.send(base + '/' + enc(o.id), undefined, 'Офер видалено', 'DELETE').then(() => {
         ctx.data.offers = (ctx.data.offers || []).filter(x => x.id !== o.id); ctx.redraw('output'); return sync();
-      }), 'small')))) : K.empty('Оферів ще немає');
-    const titleIn = FW.input('title', '', { placeholder: 'Назва оферу', required: true, maxlength: 80, 'aria-label': 'Назва оферу' });
-    const urlIn = FW.input('url', '', { type: 'url', placeholder: 'https://…', required: true, 'aria-label': 'Посилання' });
-    const ctaIn = FW.input('cta', '', { placeholder: 'Текст CTA', maxlength: 32, 'aria-label': 'Текст CTA' });
-    const submitBtn = el('button', { type: 'submit', class: 'btn' }, 'Додати');
-    const form = el('form', { class: 'u3-offer-form', hidden: true }, titleIn, urlIn, ctaIn,
-      box('u3-deliv-row', submitBtn, FW.btn('Скасувати', () => { form.hidden = true; }, null, 'ghost')));
-    form.addEventListener('submit', e => {
-      e.preventDefault();
-      const title = titleIn.value.trim(), url = urlIn.value.trim(), badge = ctaIn.value.trim();
-      if (!title || !url) return;
-      FW.busy(submitBtn, () => FW.send(base, badge ? { title, url, badge, active: true } : { title, url, active: true }, 'Офер додано')
-        .then(created => {
-          titleIn.value = urlIn.value = ctaIn.value = ''; form.hidden = true;
-          if (created?.id) ctx.data.offers = [...(ctx.data.offers || []), created];
-          ctx.redraw('output'); return sync();
-        }));
-    });
-    const addBtn = FW.btn('Додати офер', () => { form.hidden = !form.hidden; if (!form.hidden) titleIn.focus(); }, 'plus', 'small');
+      }), 'small')))) : K.empty('Оферів ще немає', K.note('Новий офер: «Створити» → «Офер»'));
     const buildBtn = FW.btn('Оновити Bio', () => FW.send('brands/' + enc(brandId) + '/biopage/build', {},
       r => 'Bio-сторінку оновлено (' + (r?.offers_count ?? 0) + ')'), 'refresh', 'small ghost');
     const accId = ctx.data.account?.id || '';
@@ -353,8 +334,8 @@
         chStatus.textContent = msg;
         return 'BioPage каналу: ' + msg;
       }), 'refresh', 'small ghost');
-    return box('stack', list, box('u3-deliv-row', addBtn, buildBtn),
-      chBuildBtn && box('sd-bio-attr', chBuildBtn, chStatus), form);
+    return box('stack', list, box('u3-deliv-row', buildBtn),
+      chBuildBtn && box('sd-bio-attr', chBuildBtn, chStatus));
   }
 
   const testResult = ctx => {

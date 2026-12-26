@@ -87,13 +87,10 @@
   }
 
   function input(ctx) {
-    if (!ctx.node.brand_id) return K.empty('Немає бренду', FW.btn('Новий бренд', () => { ctx.panel.close(); FW.brandForm(); }, 'plus'));
+    if (!ctx.node.brand_id) return K.empty('Немає бренду', FW.placeButton('brand'));
     const rules = ctx.data.rules || [], names = brandMap(ctx), opts = brandOptions(ctx);
     // Replication needs a pair, so the only hint here is the missing brand.
-    if (!rules.length && opts.length < 2) return K.group('Правила реплікації', K.empty('Потрібен ще один бренд', FW.btn('Новий бренд', () => FW.brandForm(async () => {
-      await FW.load('brands');
-      if (ctx.panel.dialog.open) await ctx.reload();
-    }), 'plus')));
+    if (!rules.length && opts.length < 2) return K.group('Правила реплікації', K.empty('Потрібен ще один бренд', FW.placeButton('brand')));
     return [
       K.group('Правила реплікації', rules.length ? box('stack', rules.map(r => ruleCard(ctx, r, names))) : K.empty('Правил реплікації ще немає')),
       opts.length > 1 && K.group('Додати / оновити', ruleForm(ctx, opts))

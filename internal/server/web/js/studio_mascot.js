@@ -85,7 +85,6 @@
           option('', 'Без ведучого')),
         missing && K.note('Зображення маскота видалено або вимкнено. Оберіть іншого.', 'warn'),
         FW.btn('Своє зображення з прозорим тлом', () => ctx.smFocusAssetTab?.('mascots'), 'plus', 'link small'),
-        K.more(ctx, 'Вигляд ведучого й темп',
         K.slider({ label: 'Відтінок', value: s.mascot_hue, min: 0, max: 359, format: v => v + '°', disabled: !on, onInput: v => {
           set('mascot_hue', v);
           for (const b of host.querySelectorAll('.mc-option:not([data-mascot="auto"]) img')) b.style.filter = 'hue-rotate(' + v + 'deg)';
@@ -96,7 +95,7 @@
           onInput: v => set('pace_sec', v < 1.5 ? 0 : Math.round(v * 10) / 10) }),
         K.toggle('Кольорові ключові слова', Boolean(s.sub_key_color), v => { set('sub_key_color', v ? '#FFB020' : ''); colour.disabled = !v; }),
         box('u3-color-row', el('span', { class: 'ns-label' }, 'Колір ключових слів'), colour),
-        K.toggle('Звук на переходах', s.auto_sfx, v => set('auto_sfx', v)))
+        K.toggle('Звук на переходах', s.auto_sfx, v => set('auto_sfx', v))
       ].flat(Infinity).filter(Boolean));
     }
     if (st.now) draw(); else load();

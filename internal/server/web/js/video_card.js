@@ -64,7 +64,7 @@
     const [name, run, glyph, title] = v.status === 'REVIEW_BUFFER' ? ['Схвалити', () => FW.approve(v), 'check']
       : STUCK.has(v.status) ? ['Повторити', retry, 'refresh']
         : ready ? ['Запланувати', FW.exportAll, 'calendar', 'Запланувати готові відео']
-          : v.has_video ? ['Дивитися', watch, 'play'] : draft ? ['Продовжити', () => FW.go('home/' + v.id), 'edit'] : ['Відкрити', openStudio];
+          : v.has_video ? ['Дивитися', watch, 'play'] : draft ? ['Продовжити', () => FW.go('videos/' + v.id), 'edit'] : ['Відкрити', openStudio];
     const icons = [v.has_video && run !== watch && FW.ib('Дивитися', 'play', watch), !draft && run !== openStudio && FW.ib('Змінити', 'edit', openStudio),
       (v.status === 'REVIEW_BUFFER' || ready) && FW.ib('У брак', 'close', reject), deletable && FW.ib('Видалити', 'trash', remove)].filter(Boolean);
     return [icons.length > 0 && box('video-actions', icons), btn(name, run, glyph, 'video-main', { title })];

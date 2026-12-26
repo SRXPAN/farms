@@ -9,7 +9,6 @@
     'tts:kokoro': 'Kokoro · US', ppocr: 'PP-OCR', 'yt-dlp:js': 'yt-dlp · JavaScript', 'bgutil:pot': 'PO-token (bgutil)', singbox: 'sing-box', models_manifest: 'Перелік моделей' };
   const ORDER = [['', 'Огляд'], ['integrations', 'Інтеграції та ключі'], ['components', 'Компоненти і TTS'], ['storage', 'Сховище і служби'],
     ['logs', 'Журнал'], ['build', 'Збірка та оновлення']];
-  const RARE = ['components', 'logs']; // the simple mode shows them only when something leads straight there
   const tabs = {};
 
   const label = name => {
@@ -218,6 +217,6 @@
     const page = await tabs[key].render();
     page.body.paint?.();
     setTimeout(() => seek(page.body)); // the shell puts the page on the screen right after this function
-    return { ...page, nav: FW.subnav('system', key, ORDER.filter(([route]) => FW.expert() || route === key || !RARE.includes(route))) };
+    return { ...page, nav: FW.subnav('system', key, ORDER) };
   };
 })();

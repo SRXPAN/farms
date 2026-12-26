@@ -105,7 +105,6 @@
     }
 
     function focusTab(kind) {
-      opts.ctx?.showInputs?.();
       if (TABS.some(t => t[0] === kind) && kind !== active) switchTab(kind);
       drop.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
       drop.focus({ preventScroll: true });
@@ -349,8 +348,8 @@
     }
 
     return [
-      K.group('Субтитри', box('u3-sub-grid', fontField, colorRow), sizeSlider, posSlider, FW.expert() && outlineSlider),
-      K.more(ctx, 'Більше налаштувань', !FW.expert() && outlineSlider, K.group('Камера і звук', box('u3-sub-grid', motionField, encoderField), yunetToggle, duckSlider, sfxSlider, status))
+      K.group('Субтитри', box('u3-sub-grid', fontField, colorRow), sizeSlider, posSlider, outlineSlider),
+      K.group('Камера і звук', box('u3-sub-grid', motionField, encoderField), yunetToggle, duckSlider, sfxSlider, status)
     ];
   };
 })();

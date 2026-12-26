@@ -11,7 +11,7 @@ from pathlib import Path
 
 import workbench_canvas as canvas
 import workbench_layout as checks
-import workbench_simple as simple
+import workbench_maker as maker
 from devices_smoke_helper import (
     check_badges,
     check_channels,
@@ -27,7 +27,6 @@ from workbench_farm import (
     BASE,
     database,
     environment,
-    expert,
     ffmpeg,
     poster,
     running,
@@ -148,14 +147,11 @@ def exercise(page, url, root):
         page.goto(url)
         page.wait_for_selector("#health.ok, #health.warn, #health.bad", timeout=70000)
         links = page.locator("#nav a")
-        assert links.evaluate_all("l => l.map(a => a.dataset.view)") == ["canvas", "home", "videos", "analytics", "system"]
+        assert links.evaluate_all("l => l.map(a => a.dataset.view)") == ["canvas", "videos", "analytics", "system"]
         expect(page.locator("#nav a:visible")).to_have_count(4)
         expect(page.locator("#view-canvas")).to_be_visible()
-        page.locator(".logo").click()
-        expect(page.locator("#view-home .home-make")).to_be_visible()
-        checks.check_home(page)
-        page.locator("#nav a[data-view='canvas']").click()
-        expect(page.locator("#view-canvas")).to_be_visible()
+        maker.check_logo(page)
+        maker.check_places(page)
         canvas.check_canvas(page, root)
         checks.check_theme_toggle(page)
         checks.check_modes(page, root)
@@ -260,7 +256,9 @@ def exercise(page, url, root):
         check_channels(page, root)
         checks.check_ukrainian_brand(page, root)
         checks.check_geo_controls(page, root)
-        simple.check_simple(page, root)
+        maker.check_keys(page)
+        maker.check_studios(page)
+        maker.check_maker(page, root, "var_5")
     finally:
         print("Browser errors and failed requests:", errors, flush=True)
     assert not errors
@@ -301,7 +299,6 @@ def main(root: Path) -> None:
         check_reopen(root, url)
         browser = pw.chromium.launch(channel="msedge", headless=True)
         empty = browser.new_page()
-        expert(empty)
         canvas.check_empty_canvas(empty, url)
         empty.close()
         page = browser.new_page()

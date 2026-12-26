@@ -39,10 +39,9 @@ func TestStaticAssetsHaveExplicitTypes(t *testing.T) {
 		"/js/video_card.js":            "text/javascript",
 		"/js/canvas_dock.js":           "text/javascript",
 		"/js/node_media.js":            "text/javascript",
-		"/styles/home.css":             "text/css",
 		"/styles/create.css":           "text/css",
 		"/styles/settings.css":         "text/css",
-		"/js/view_home.js":             "text/javascript",
+		"/js/places.js":                "text/javascript",
 		"/js/view_create.js":           "text/javascript",
 		"/js/sys_overview.js":          "text/javascript",
 		"/js/sys_integrations.js":      "text/javascript",
@@ -183,13 +182,13 @@ func TestStaticAssetsHaveExplicitTypes(t *testing.T) {
 			t.Errorf("index.html missing %s", required)
 		}
 	}
-	for _, view := range []string{"home", "videos", "analytics", "canvas", "system"} {
+	for _, view := range []string{"videos", "analytics", "canvas", "system"} {
 		if !strings.Contains(body, `data-view="`+view+`"`) || !strings.Contains(body, `id="view-`+view+`"`) {
 			t.Errorf("Workbench must expose the %q mode", view)
 		}
 	}
-	if n := strings.Count(body, `data-view="`); n != 5 {
-		t.Errorf("Workbench must have exactly 5 modes, got %d", n)
+	if n := strings.Count(body, `data-view="`); n != 4 {
+		t.Errorf("Workbench must have exactly 4 modes, got %d", n)
 	}
 	// Every module on the page is checked above, so a new file cannot ship without a MIME type.
 	for _, src := range regexp.MustCompile(`(?:src|href)="(/(?:js|styles)/[^"]+)"`).FindAllStringSubmatch(body, -1) {

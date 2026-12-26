@@ -16,7 +16,6 @@
     analytics: ['Аналітика', 'Збирає перегляди та підказує нові кути'],
     outbox: ['Вручну', 'Готує пакети для ручної публікації'],
     'add:topic': ['Створити тему', 'Додає нову тему для автопілота'],
-    'add:channel': ['Додати канал', 'Підключає канал для публікацій'],
     'add:phone': ['Підключити телефон', 'Шукає пристрій Android через ADB'],
   };
   const PREFIX_TIPS = {
@@ -81,7 +80,6 @@
     const D = api?.data || FW.data || {};
     const issues = typeof api?.issues === 'function' ? api.issues() : (Array.isArray(api?.issues) ? api.issues : (FW.issues?.() || []));
     const activity = typeof api?.activity === 'function' ? api.activity() : (Array.isArray(api?.activity) ? api.activity : (FW.activity?.() || []));
-    const hasNode = id => Boolean(api?.graph?.nodes?.some(n => n.id === id) || document.querySelector(`.node[data-node="${CSS.escape(id)}"]`));
     const step = (nodeId, tone, glyph, title, hint, cta, run) => ({ nodeId, tone, icon: glyph, title, hint, cta, run });
     const go = (id, open = true) => () => focusTarget(api, id, { open, spotlight: true });
 
@@ -109,19 +107,15 @@
     if (!brands.length || (!activeBrands.length && !FW.brand)) {
       return step(null, 'accent', 'compass', brands.length ? 'Увімкніть бренд' : 'Додайте перший бренд',
         brands.length ? 'Активуйте бренд, щоб запустити пошук кадрів та публікації.' : 'Створіть бренд, щоб налаштувати теми, мову та канали.',
-        brands.length ? 'Бренди' : 'Додати бренд', () => (brands.length ? FW.openNode?.('brands') : FW.brandForm?.()));
+        brands.length ? 'Бренди' : 'Показати, де', () => (brands.length ? FW.openNode?.('brands') : FW.showPlace('brand')));
     }
     if (!topics.length && !feeds.length && !donors.length) {
-      const id = hasNode('add:topic') ? 'add:topic' : 'import';
-      return step(id, 'accent', 'target', 'Додайте перше джерело',
-        'Створіть тему або підключіть донорський канал для запуску конвеєра.', 'Створити тему',
-        () => { if (hasNode('add:topic')) focusTarget(api, 'add:topic', { open: false, spotlight: true }); FW.topicForm?.(); });
+      return step('add:topic', 'accent', 'target', 'Додайте перше джерело',
+        'Створіть тему або підключіть донорський канал для запуску конвеєра.', 'Показати, де', () => FW.showPlace('topic'));
     }
     if (!accounts.length) {
-      const id = hasNode('add:channel') ? 'add:channel' : null;
-      return step(id, 'accent', 'target', 'Підключіть канал',
-        'Додайте канал або телефон, куди публікуватимуться готові відео.', 'Додати канал',
-        () => { if (id) focusTarget(api, id, { open: false, spotlight: true }); FW.accountForm?.(); });
+      return step(null, 'accent', 'target', 'Підключіть канал',
+        'Додайте канал або телефон, куди публікуватимуться готові відео.', 'Показати, де', () => FW.showPlace('channel'));
     }
 
     // 3. Human review queue (QC review buffer, storyboard drafts, manual outbox).
