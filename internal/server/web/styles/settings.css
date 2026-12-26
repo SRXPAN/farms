@@ -1,30 +1,36 @@
-/* The first settings page: one narrow column of cards, one action in a row. */
-.settings { display: grid; grid-template-columns: minmax(0, 1fr); gap: 24px; max-width: 880px; }
-.set-card { overflow: hidden; border: 1px solid var(--line); border-radius: var(--card); background: var(--surface); }
-.set-card > header { display: grid; gap: 2px; padding: 20px 24px 8px; }
-.set-card p { color: var(--muted); }
-.set-row { display: flex; align-items: center; gap: 16px; min-height: 64px; margin-inline: 24px; padding: 12px 0; }
-.set-row + .set-row, .set-row + .set-add { border-top: 1px solid var(--line); }
-.set-row > :first-child { flex: none; width: 32px; }
-.set-row > .icon { padding-inline: 6px; color: var(--muted); }
-.set-row > .platform { color: var(--ink); }
-.set-row .grow, .set-health .grow { display: grid; min-width: 0; }
-.set-row strong { font-weight: 500; overflow-wrap: anywhere; }
-.set-end { display: flex; flex: none; align-items: center; justify-content: flex-end; gap: 16px; margin-left: auto; }
-.set-end .ns-seg { min-width: 184px; }
-.set-add { margin-inline: 24px; padding: 16px 0 20px; }
-.set-health { display: flex; align-items: center; gap: 16px; padding: 16px 24px; border: 1px solid var(--line); border-radius: var(--card); background: var(--surface); }
-.set-health > .icon { color: var(--muted); }
-.set-health.ok > .icon { color: var(--ok-text); }
-.set-health.bad { border-color: var(--red); }
-.set-health.bad > .icon { color: var(--bad-text); }
-.set-health strong { font-size: 16px; line-height: 24px; }
-@media (max-width: 720px) {
-  .settings { gap: 16px; }
-  .set-card > header { padding: 16px 16px 4px; }
-  .set-row, .set-add { margin-inline: 16px; }
-  .set-row, .set-health { flex-wrap: wrap; gap: 12px; }
-  .set-health { padding: 12px 16px; }
-  .set-row .grow, .set-health .grow { flex: 1 1 60%; }
-  .set-end { width: 100%; padding-left: 44px; justify-content: flex-start; }
-}
+/* System: groups of check cards and the form with the keys of a connection. A card is one big button. */
+.sys-group { display: grid; grid-template-columns: minmax(0, 1fr); align-content: start; gap: 16px; min-width: 0; border-radius: var(--card); }
+.sys-group > header:not(.pg-head) { display: grid; gap: 2px; }
+.check-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(296px, 100%), 1fr)); gap: 16px; }
+.check-grid.small { grid-template-columns: repeat(auto-fill, minmax(min(224px, 100%), 1fr)); gap: 12px; }
+.check-card { position: relative; display: flex; flex-direction: column; min-width: 0; border: 1px solid var(--line); border-radius: var(--card); background: var(--surface); transition: background-color var(--ease); }
+.check-card:hover { background: var(--soft); }
+.check-card[data-status=FAIL] { border-color: var(--red); }
+.check-main { display: grid; flex: 1; grid-template-columns: auto minmax(0, 1fr); align-content: start; gap: 12px 16px; padding: 16px; text-align: left; }
+.check-main:not(:has(> .icon)) { grid-template-columns: minmax(0, 1fr); }
+.check-main::after { content: ""; position: absolute; inset: -1px; border-radius: inherit; }
+.check-main:focus-visible { outline: none; }
+.check-main:focus-visible::after { border-radius: var(--card); outline: 2px solid var(--focus); outline-offset: 2px; }
+.check-main > .icon { color: var(--muted); }
+.check-main > .platform { color: var(--ink); }
+.check-text { display: grid; grid-column: -2 / -1; align-content: start; gap: 2px; min-width: 0; overflow-wrap: anywhere; }
+.check-state { grid-column: -2 / -1; min-width: 0; }
+.check-actions { position: relative; z-index: 1; width: fit-content; padding: 0 16px 16px 52px; }
+.check-grid.small .check-main { padding: 12px 16px; gap: 8px 12px; }
+
+/* A link leads to one card: a soft outline for two seconds. */
+.system-page .line.is-lit { border-radius: var(--radius); }
+.system-page [data-key] { outline: 2px solid transparent; outline-offset: 2px; transition: outline-color 300ms ease-out, background-color var(--ease); }
+.system-page [data-key].is-lit, .system-page button[data-key]:focus-visible { outline-color: var(--accent); }
+
+.module-detail p { overflow-wrap: anywhere; }
+.module-detail .drawer-footer { flex-wrap: wrap; }
+.int-form { gap: 16px; }
+.int-sub, .int-hint { color: var(--muted); font-size: var(--text-sm); }
+.int-field-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; }
+.int-key { height: 24px; color: var(--muted); font: 13px/16px "Cascadia Mono", Consolas, monospace; overflow-wrap: anywhere; }
+.int-key:hover { color: var(--ink); }
+.int-secret-wrap { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.int-secret-wrap input { flex: 1; min-width: 0; }
+.int-secret-wrap input::-ms-reveal { display: none; } /* Edge adds a second eye */
+.int-eye { flex: none; }

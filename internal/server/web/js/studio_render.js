@@ -79,7 +79,7 @@
       if (title) t.title = title;
       refs[key] = t;
       if (!empty) return t;
-      const addLink = FW.btn('Додати файли', () => ctx.smFocusAssetTab?.(key), null, 'link small');
+      const addLink = FW.btn('Додати ' + label.toLowerCase().replace(/ка$/, 'ку'), () => ctx.smFocusAssetTab?.(key), null, 'link small');
       return box('u3-toggle-row', t, addLink);
     };
     const musicOn = Boolean(d.music) && a.music !== 0;

@@ -107,7 +107,7 @@
   async function switchExpert() {
     const on = !FW.expert();
     // The schema leaves the menu together with the expert mode: do not stay on a page without an entry.
-    if (!on && FW.mode === 'canvas') { FW.setExpert(on); FW.go('home'); } else await FW.setExpert(on);
+    if (!on && FW.mode === 'canvas') { open(false); FW.setExpert(on); FW.go('home'); } else await FW.setExpert(on);
     FW.drawBar();
   }
 

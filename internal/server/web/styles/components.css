@@ -19,8 +19,8 @@
 .btn.primary:hover:not(:disabled) { border-color: transparent; background: var(--primary-hover); }
 .btn.danger { color: var(--bad-text); }
 .btn.danger:hover:not(:disabled) { background: var(--red-soft); border-color: color-mix(in srgb, var(--red) 35%, var(--line)); }
-.btn.danger.solid { border-color: transparent; background: #CC0000; color: #fff; border-radius: var(--pill); }
-.btn.danger.solid:hover:not(:disabled) { border-color: transparent; background: #A80000; }
+.btn.danger.solid { border-color: transparent; background: var(--live); color: var(--on-live); border-radius: var(--pill); }
+.btn.danger.solid:hover:not(:disabled) { border-color: transparent; background: var(--live-strong); }
 .btn:is(.primary, .danger) .icon { color: inherit; }
 .btn:is(.primary, .danger):hover:not(:disabled) .icon { color: inherit; }
 .btn.small { height: 28px; padding: 0 10px; font-size: var(--text-sm); }

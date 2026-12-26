@@ -7,18 +7,10 @@
 .event-list.compact { max-height: 224px; }
 .event-list.compact .event { gap: 8px; padding: 4px 0; }
 
-.sys-mod-chips { display: flex; flex-wrap: wrap; gap: 6px 16px; }
-.sys-mod-chip { display: inline-flex; align-items: center; gap: 6px; color: var(--body); font-size: var(--text-sm); }
-.sys-mod-chip::before { content: ""; width: 8px; height: 8px; border-radius: 50%; background: var(--stroke); }
-.sys-mod-chip.ok::before { background: var(--green); }
-.sys-mod-chip.warn::before { background: var(--amber); }
-.sys-mod-chip.bad::before { background: var(--red); }
-.sys-changelog { display: grid; grid-template-columns: minmax(0, 1fr); border-top: 1px solid var(--line); }
+.sys-changelog { display: grid; grid-template-columns: minmax(0, 1fr); }
 .sys-commit { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 0 12px; align-items: baseline; padding: 8px 0; font-size: var(--text-sm); }
 .sys-commit + .sys-commit { border-top: 1px solid var(--line); }
 .sys-commit-msg { grid-area: 1 / 1; color: var(--ink); }
 .sys-commit-date { color: var(--muted); white-space: nowrap; }
 .sys-commit-hash { grid-area: 2 / 1; color: var(--muted); font: 13px/16px "Cascadia Mono", Consolas, monospace; }
-.sys-clean-result { display: grid; gap: 8px; }
-.sys-clean-result:empty { display: none; }
 .passport-json { max-height: 220px; margin: 0; padding: 12px; overflow: auto; border: 1px solid var(--line); border-radius: var(--radius); background: var(--canvas); color: var(--body); font: 12px/18px "Cascadia Mono", Consolas, monospace; white-space: pre; user-select: text; }

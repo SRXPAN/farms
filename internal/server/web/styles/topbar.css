@@ -59,8 +59,8 @@
 #pilot:hover:not(:disabled) { background: var(--soft); }
 #pilot:disabled { opacity: .5; }
 /* Live, as on air: the one place besides the mark where the bar turns red. */
-#pilot.on { border-color: transparent; background: #CC0000; color: #FFFFFF; }
-#pilot.on:hover:not(:disabled) { background: #A80000; }
+#pilot.on { border-color: transparent; background: var(--live); color: var(--on-live); }
+#pilot.on:hover:not(:disabled) { background: var(--live-strong); }
 #add { border-color: transparent; border-radius: var(--pill); background: var(--soft); font-weight: 600; }
 #add .icon { color: inherit; }
 #add:hover { background: var(--hover); }

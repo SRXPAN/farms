@@ -88,17 +88,6 @@
   };
 
   // ---------- donor import ----------
-  FW.sourceForm = () => {
-    const d = FW.drawer('Відео за посиланням');
-    FW.form(d, 'Додати', async data => {
-      const res = await FW.send('sources', { url: data.url });
-      FW.toast(res?.existed ? 'Вже в черзі' : 'Додано в чергу');
-      if (data.run_now === 'yes') await FW.send('run', { dry_run: false }, 'Обробку запущено');
-      return { afterClose: () => FW.openNode('import') };
-    },
-    FW.field('Посилання', FW.input('url', '', { type: 'url', required: true, placeholder: 'https://www.youtube.com/watch?v=…' }), 'Інтерв’ю або подкаст від 2 хвилин'),
-    FW.check('run_now', 'Одразу обробити', true));
-  };
   FW.retryNow = (entity, item, onDone) => {
     const next = Date.parse(item.next_retry_at);
     if (!Number.isFinite(next)) return null;

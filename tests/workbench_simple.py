@@ -23,7 +23,7 @@ def open_page(page, route: str) -> None:
 
 
 def check_settings(page, root: Path) -> None:
-    """The first settings page needs no diagnostics. One switch brings the schema and the rare settings."""
+    """The simple mode has four short tabs of settings. One switch of the account menu brings the schema and the rest."""
     open_page(page, "home")
     page.evaluate("localStorage.setItem('fastcore.expert', 'false')")
     page.reload()
@@ -36,26 +36,28 @@ def check_settings(page, root: Path) -> None:
     expect(page.locator("#add-menu [role=menuitem]")).to_have_count(4)
     page.keyboard.press("Escape")
     open_page(page, "system")
-    settings = page.locator(".settings")
-    expect(settings.locator(".set-card")).to_have_count(5)
-    expect(settings.locator(".set-health")).to_be_visible()
-    screens(page, "settings")
-    assert_hygiene(page, root, "settings")
-    settings.get_by_role("button", name="Налаштувати: Відео з Pexels").click()
-    drawer = page.locator("dialog.drawer[open]")
-    expect(drawer.locator("input[name=PEXELS_API_KEY]")).to_have_attribute("type", "password")
+    system = page.locator("#view-system")
+    expect(system.locator(".subnav a")).to_have_text(["Огляд", "Інтеграції та ключі", "Сховище і служби", "Збірка та оновлення"])
+    for route in ("system", "system/integrations", "system/storage", "system/build"):
+        open_page(page, route)
+        screens(page, route)
+        assert_hygiene(page, root, route)
+    open_page(page, "system/components")  # a direct link still opens a rare tab
+    expect(system.locator(".subnav a[aria-current=page]")).to_have_text("Компоненти і TTS")
+    open_page(page, "system/integrations")
+    system.get_by_role("button", name="Pexels").click()
+    key = page.locator("dialog.drawer[open] input[name=PEXELS_API_KEY]")
+    expect(key).to_have_attribute("type", "password")
     page.keyboard.press("Escape")
-    settings.get_by_role("button", name="Змінити бренд").first.click()
-    expect(drawer.locator("select[name=target_duration_preset]")).to_be_attached()
-    page.keyboard.press("Escape")
-    switch = settings.get_by_role("switch", name="Розширений режим")
-    switch.click()
-    expect(schema).to_be_visible()
-    expect(home).to_be_hidden()
-    settings.get_by_role("switch", name="Розширений режим").click()
-    expect(schema).to_be_hidden()
+    expect(system.locator("[data-key='stocks:pexels'] button")).to_be_focused()
+    for on in (True, False):
+        page.locator("#account").click()
+        page.locator("#account-menu #expert").click()
+        page.keyboard.press("Escape")
+        expect(schema).to_be_visible(visible=on)
+        expect(home).to_be_visible(visible=not on)
     expect(page.locator("#health.warn")).to_have_count(0)
-    print("Settings: keys, brands and the expert switch OK", flush=True)
+    print("Settings: tabs of the simple mode, keys and the expert switch OK", flush=True)
 
 
 def check_studios(page) -> None:

@@ -19,11 +19,13 @@
 #covered { position: absolute; top: 12px; right: 436px; z-index: 4; }
 
 /* Head: name and state, then the running process or what went wrong. */
-.inspector-top { display: grid; gap: 12px; padding: 12px 12px 12px 20px; }
+.inspector-top { display: grid; grid-template-columns: minmax(0, 1fr); gap: 12px; padding: 12px 12px 12px 20px; }
 .inspector-head { display: flex; align-items: center; gap: 12px; min-height: 40px; }
 .inspector-head > .node-icon { color: var(--ink); }
-.inspector-head > .badge { margin-right: 4px; }
-.inspector-head > .btn { border-color: transparent; border-radius: 50%; background: none; }
+.inspector-state { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.inspector-state > .badge { flex: 0 1 auto; min-width: 0; overflow: hidden; }
+.inspector-state > small { flex: 0 99 auto; }
+.inspector-head > .btn { flex: none; border-color: transparent; border-radius: var(--pill); background: none; }
 .inspector-head > .btn:hover:not(:disabled) { border-color: transparent; background: var(--hover); }
 .inspector-head > .btn + .btn { margin-left: -8px; }
 .inspector-head h2 { font-size: 18px; }

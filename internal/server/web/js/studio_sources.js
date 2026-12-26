@@ -88,7 +88,7 @@
 
   // The only place that takes a link to one video.
   const linkForm = ctx => {
-    const field = el('input', { type: 'url', required: true, placeholder: 'https://youtube.com/watch?v=…', 'aria-label': 'YouTube URL' });
+    const field = el('input', { type: 'url', required: true, placeholder: 'Посилання YouTube', 'aria-label': 'YouTube URL' });
     const now = el('input', { type: 'checkbox', checked: ctx.importNow || null, onchange: () => { ctx.importNow = now.checked; } });
     const add = el('button', { type: 'submit', class: 'btn' }, 'Додати');
     const form = el('form', { class: 'st-link-form' }, box('u2-url-row', field, add),
@@ -110,13 +110,13 @@
     const feeds = feedsOf(ctx);
     const donors = first(donorsOf(ctx), ctx.target.donor);
     const donorGroup = K.group('Донорські канали · ' + donors.length, donors.map(c => donorRow(ctx, c)),
-      box('row', FW.btn('Додати канал', () => FW.studioAdd(ctx, 'donor'), 'plus', 'small')));
+      box('row', FW.btn('Додати донора', () => FW.studioAdd(ctx, 'donor'), 'plus', 'small')));
     const today = FW.sum(feeds, 'today');
     const active = feeds.filter(f => switches(ctx, f).active).length;
     return [
       ctx.target.donor === true && linkForm(ctx),
       ctx.target.donor && donorGroup,
-      K.group('Стрічки бренду', K.stats(K.stat('Увімкнено', active + ' / ' + feeds.length),
+      feeds.length > 0 && K.group('Стрічки бренду', K.stats(K.stat('Увімкнено', active + ' / ' + feeds.length),
         K.stat('Ідей сьогодні', today, today > 0 ? 'ok' : ''), K.stat('Усього', FW.sum(feeds, 'total'))),
         active > 5 && K.note('Тест перевіряє перші 5 увімкнених стрічок')),
       K.group('Додати стрічку', providerPicker(ctx)),
@@ -154,7 +154,6 @@
     const s = switches(ctx, f);
     const selected = ctx.target.feed === f.id;
     const label = [name(f.provider), meta].filter(Boolean).join(' · ');
-    const previews = (ctx.data.items || []).filter(it => it.feed_id === f.id && (it.title || it.summary)).slice(0, 5);
     const card = el('div', { class: 'st-card' + (s.active ? '' : ' st-off'), role: 'group', 'aria-label': label,
       'aria-current': selected ? 'true' : null },
       el('div', { class: 'st-card-head', title: f.last_polled_at ? 'Опитано ' + FW.when(f.last_polled_at) : null },
@@ -165,11 +164,7 @@
         box('st-today', el('b', {}, f.today ?? 0), el('small', {}, 'сьогодні'))),
       K.toggle('Увімкнено', s.active, next => flip('active', next)),
       K.toggle('Авто-теми', s.auto_draft, next => flip('auto_draft', next)),
-      autopilot(f),
-      previews.length > 0 && el('ul', { class: 'u2-feed-previews' }, previews.map(it => {
-        const text = it.title || it.summary;
-        return el('li', { title: text }, text);
-      })));
+      autopilot(f));
     for (const sw of card.querySelectorAll('[role="switch"]')) {
       sw.setAttribute('aria-label', sw.getAttribute('aria-label') + ' · ' + label);
     }
@@ -271,7 +266,7 @@
       await reloadKept(ctx);
     };
     return K.group('Імпорт · ' + list.length,
-      K.stats(K.stat('У черзі', queued), K.stat('У роботі', active, active > 0 ? 'warn' : ''), K.stat('Збоїв', failed, failed > 0 ? 'bad' : '')),
+      list.length > 0 && K.stats(K.stat('У черзі', queued), K.stat('У роботі', active, active > 0 ? 'warn' : ''), K.stat('Збоїв', failed, failed > 0 ? 'bad' : '')),
       failed > 0 && box('u2-actions',
         FW.btn('Повторити збійні', retryFailed, 'refresh', 'small'),
         FW.btn('Прибрати помилки', clearFailed, 'trash', 'small')),

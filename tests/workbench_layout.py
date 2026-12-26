@@ -15,7 +15,7 @@ MODES = {
     "canvas": [""],
     "videos": ["", "calendar"],
     "analytics": ["", "money", "health", "reply"],
-    "system": ["", "checks", "maintenance", "logs"],
+    "system": ["", "integrations", "components", "storage", "logs", "build"],
 }
 SCREENS = ((1440, 900), (1280, 800), (768, 1024), (390, 844))
 
@@ -68,6 +68,38 @@ def check_side(page) -> None:
     print("Side menu: both widths, names and reload OK", flush=True)
 
 
+def check_account(page) -> None:
+    """One menu holds the brand, the theme and the expert mode. The brand card of the side menu opens the same one."""
+    menu = page.locator("#account-menu")
+    card = page.locator("#side-brand button")
+    card.click()
+    expect(menu).to_be_visible()
+    page.keyboard.press("Escape")
+    expect(menu).to_be_hidden()
+    expect(card).to_be_focused()
+    page.locator("#account").click()
+    switch = menu.get_by_role("switch", name="Розширений режим")
+    expect(switch).to_have_attribute("aria-checked", "true")
+    switch.click()
+    # The schema leaves the menu, so its page gives way to the maker.
+    expect(page.locator("#view-home")).to_be_visible()
+    expect(page.locator("#nav a[data-view='canvas']")).to_be_hidden()
+    page.locator("#account").click()
+    expect(page.locator("#brand-settings")).to_be_visible()
+    expect(switch).to_have_attribute("aria-checked", "false")
+    switch.click()
+    expect(switch).to_have_attribute("aria-checked", "true")
+    page.keyboard.press("Escape")
+    open_mode(page, "canvas")
+    for name, route in (("Модель тексту", "#system/integrations/models"), ("Проксі", "#system/storage/singbox")):
+        page.locator("#vitals").get_by_role("button", name=name).click()
+        assert page.evaluate("location.hash") == route
+    page.locator("#side-update").click()
+    assert page.evaluate("location.hash") == "#system/build"
+    open_mode(page, "canvas")
+    print("Account menu, expert switch and system shortcuts OK", flush=True)
+
+
 def check_home(page) -> None:
     """One question, one button. A ready topic fills the field and starts nothing by itself."""
     form = page.locator(".home-make")
@@ -103,7 +135,73 @@ def check_theme_toggle(page) -> None:
     notice.get_by_role("button", name="Закрити").click()
     expect(notice).to_have_count(0)
     check_side(page)
+    check_account(page)
     print("Default dark, explicit light/dark reload and grouped notices OK", flush=True)
+
+
+def check_system_tab(page, tab: str) -> None:
+    """Every part of «Система» lives in one tab only."""
+    view = page.locator("#view-system")
+    expect(view.locator(".core-tile")).to_have_count(4 if tab == "" else 0)
+    expect(view.locator("[data-key=disk]")).to_have_count(1 if tab == "storage" else 0)
+    expect(view.locator(".btn.primary")).to_have_count(1 if tab in {"", "storage"} else 0)
+    if tab == "":
+        view.locator(".sys-health:not([data-state=busy])").wait_for(timeout=70000)
+        expect(view.locator(".sys-health")).to_contain_text(re.compile(r"\d+ з \d+ готові"))
+        assert view.locator("[data-fix]").count() == view.locator(".sys-issues .line").count()
+    if tab == "integrations":
+        expect(view.locator(".sys-group")).to_have_count(3)
+        expect(view.locator(".check-card")).to_have_count(10)
+    if tab == "components":
+        expect(view.locator(".check-card[data-status='']")).to_have_count(0, timeout=70000)
+        expect(view.locator(".voice-matrix tbody tr")).to_have_count(7)
+        expect(view.locator(".check-card[data-check^='tts:']")).to_have_count(0)
+    if tab == "storage":
+        expect(view.locator(".storage-bar")).to_be_visible()
+        expect(view.get_by_role("switch")).to_have_count(2)
+        expect(view.locator(".check-card")).to_have_count(2)
+    if tab == "build":
+        expect(view).to_contain_text(LATEST_MIGRATION)
+
+
+def check_system_links(page) -> None:
+    """A link opens the tab, focuses and outlines one card. Later data neither repeats that nor closes a form."""
+    view = page.locator("#view-system")
+    links = (("integrations", "stocks:pexels", "stocks:pexels"), ("integrations", "PEXELS", "stocks:pexels"), ("integrations", "models", "models"),
+             ("components", "adb", "adb"), ("components", "tts:local:uk-UA", "tts:local:uk-UA"), ("storage", "singbox", "singbox"),
+             ("storage", "backup:restic", "backup:restic"), ("storage", "disk", "disk"))
+    for tab, key, found in links:
+        page.evaluate("([tab, key]) => FW.openSystemTab(tab, key)", [tab, key])
+        lit = view.locator(".is-lit")
+        expect(lit).to_have_attribute("data-key", found)
+        expect(lit).to_be_in_viewport()
+        assert lit.evaluate("e => e.contains(document.activeElement)"), key
+        expect(lit).to_have_count(0, timeout=4000)
+    # The same link again, then a result that arrives later.
+    page.evaluate("FW.openSystemTab('storage', 'disk')")
+    expect(view.locator("[data-key=disk].is-lit")).to_be_visible()
+    expect(view.locator(".is-lit")).to_have_count(0, timeout=4000)
+    page.evaluate("FW.emit('health')")
+    expect(view.locator(".is-lit")).to_have_count(0)
+    # The first check of the program takes seconds: the card is on the page before it ends.
+    page.evaluate("() => { FW.data.doctor = null; FW.openSystemTab('integrations', 'stocks:pixabay'); }")
+    card = view.locator("[data-key='stocks:pixabay']")
+    expect(card).to_have_class(re.compile("is-lit"))
+    expect(card).to_contain_text("Перевіряємо")
+    card.get_by_role("button").first.click()
+    field = page.locator("dialog[open] input[name=PIXABAY_API_KEY]")
+    field.fill("draft")
+    expect(card).not_to_contain_text("Перевіряємо", timeout=70000)
+    expect(field).to_have_value("draft")
+    page.keyboard.press("Escape")
+    # Every result of the core has a card or a voice mark in its own tab.
+    names = page.evaluate("FW.data.doctor.checks.map(c => [FW.sys.home(c.name), c.name])")
+    for tab in ("integrations", "components", "storage"):
+        page.evaluate("tab => FW.openSystemTab(tab)", tab)
+        page.locator("#view-system:not([aria-busy]) .system-page").wait_for()
+        shown = view.locator("[data-check]").evaluate_all("list => list.map(e => e.dataset.check)")
+        assert not {name for home, name in names if home == tab} - set(shown), tab
+    print("System: six tabs, links to cards and no lost check OK", flush=True)
 
 
 def check_modes(page, root: Path) -> None:
@@ -113,14 +211,8 @@ def check_modes(page, root: Path) -> None:
         for sub in subs:
             open_mode(page, mode, sub)
             label = f"{mode}/{sub}"
-            if label == "system/checks":
-                page.locator("#view-system .check-row").first.wait_for(timeout=70000)
-                expect(page.locator("#view-system")).to_contain_text(LATEST_MIGRATION)
-                expect(page.locator("#view-system .check-row").first).to_be_visible()
-                expect(page.locator("#view-system .storage-bar")).to_be_visible()
-                expect(page.locator("#view-system .core-tile")).to_have_count(4)
-                expect(page.locator("#view-system .voice-matrix tbody tr")).to_have_count(7)
-                expect(page.locator("#view-system .check-row[data-check^='tts:']")).to_have_count(0)
+            if mode == "system":
+                check_system_tab(page, sub)
             if label == "videos/":
                 expect(page.locator(".video-card video-frame.loaded img").first).to_be_visible()
             if label == "analytics/":
@@ -135,6 +227,7 @@ def check_modes(page, root: Path) -> None:
                     checked += 1
             page.set_viewport_size({"width": 1440, "height": 900})
     print(f"{checked} screens: light + dark, desktop, tablet and phone, no overflow", flush=True)
+    check_system_links(page)
 
 
 def check_drafts(page) -> None:

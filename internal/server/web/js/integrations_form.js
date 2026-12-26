@@ -1,5 +1,5 @@
 'use strict';
-// Shared interactive .env integrations editor used by System diagnostics and Node Studio.
+// The form with the .env keys of one connection. FW.sys.details puts it into its panel.
 (() => {
   const { el, box, btn, icon } = FW;
   let seq = 0;
@@ -85,17 +85,13 @@
     return { field: f, input, node, updateMeta };
   }
 
-  async function mount(opts) {
-    const {
-      checkName, title, subtitle, bodyHost, footHost,
-      cancelLabel = 'Скасувати', onCancel, onSaved, closeOnSave = false, showStatus = true, panel = null
-    } = opts;
-    const isAlive = () => (!panel || panel.dialog.open) && bodyHost.isConnected;
-    const cancelBtn = () => btn(cancelLabel, () => onCancel ? onCancel() : panel?.close());
+  async function mount({ checkName, title, bodyHost, footHost, onSaved, panel }) {
+    const isAlive = () => panel.dialog.open && bodyHost.isConnected;
+    const cancelBtn = () => btn('Закрити', panel.close);
 
     const load = async () => {
       bodyHost.replaceChildren(FW.skeleton(2));
-      if (footHost) footHost.replaceChildren(cancelBtn());
+      footHost.replaceChildren(cancelBtn());
       let data;
       try {
         data = await FW.get('integrations?check=' + encodeURIComponent(checkName));
@@ -110,11 +106,7 @@
         return;
       }
       const entries = fields.map(buildField);
-      const statusBox = box('int-status');
-      statusBox.hidden = true;
       const form = el('form', { class: 'stack int-form', id: 'int-form-' + (++seq) },
-        subtitle && el('p', { class: 'int-sub' }, subtitle),
-        statusBox,
         entries.map(e => e.node),
         el('small', { class: 'int-hint' }, 'Зміни записуються в .env з резервною копією .env.bak.'));
       const saveBtn = el('button', { type: 'submit', class: 'btn primary', form: form.id },
@@ -156,47 +148,16 @@
             const msg = formatToast(title, res?.result);
             FW.toast(msg.text, msg.tone);
           }
-          if (showStatus && res?.result && isAlive()) {
-            const tone = statusTone(res.result.status);
-            const detailText = humanDetail(res.result.detail, res.result.status === 'OK');
-            const statusText = FW.label(res.result.status, res.result.status);
-            statusBox.replaceChildren(FW.callout(
-              [statusText, detailText].filter(Boolean).join(' · '),
-              tone === 'bad' ? 'bad' : tone === 'ok' ? 'ok' : ''
-            ));
-            statusBox.hidden = false;
-          }
-          await onSaved?.(res);
-          if (closeOnSave && panel?.dialog.open && res?.result?.status !== 'FAIL' && !res?.recheck_error) {
-            panel.close();
-          }
+          await onSaved(res);
         });
       });
 
       bodyHost.replaceChildren(form);
-      if (footHost) footHost.replaceChildren(cancelBtn(), saveBtn);
+      footHost.replaceChildren(cancelBtn(), saveBtn);
     };
 
     await load();
   }
 
-  function open({ checkName, title, subtitle, onSaved } = {}) {
-    if (!checkName) return null;
-    const label = title || checkName;
-    const panel = FW.drawer(label, 'module-detail');
-    mount({
-      checkName,
-      title: label,
-      subtitle,
-      bodyHost: panel.body,
-      footHost: panel.foot,
-      cancelLabel: 'Скасувати',
-      closeOnSave: true,
-      panel,
-      onSaved
-    });
-    return panel;
-  }
-
-  FW.integrationsForm = { open, mount };
+  FW.integrationsForm = { mount };
 })();

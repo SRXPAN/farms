@@ -1,5 +1,5 @@
 /* Parts shared by the page modes: cards, number tiles, filters, stages of a video and channel cards. */
-.sys-card, .pg-panel, .system-service > .section {
+.sys-card, .pg-panel {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
   align-content: start;
@@ -93,6 +93,7 @@
 .qc-chip[data-ok=false] { background: var(--red-soft); color: var(--bad-text); }
 .qc-chip[data-ok=false] .icon { color: inherit; }
 
+@media (max-width: 1360px) { .pg-filters { gap: 12px; } .pg-sort { min-width: 144px; } }
 @media (max-width: 1240px) { .pg-pair.wide { grid-template-columns: minmax(0, 1fr); } }
 @media (max-width: 1100px) {
   .pg-pair { grid-template-columns: minmax(0, 1fr); }
@@ -102,7 +103,7 @@
 }
 @media (max-width: 720px) {
   .pg-stack { gap: 16px; }
-  .sys-card, .pg-panel, .system-service > .section { padding: 16px; }
+  .sys-card, .pg-panel { padding: 16px; }
   .stat:is(.kpi, .metric) { padding: 12px 16px; }
   .stat:is(.kpi, .metric) strong { font-size: 20px; line-height: 28px; }
   .pg-choice { width: 100%; margin: 0; }

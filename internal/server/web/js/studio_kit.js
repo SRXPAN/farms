@@ -21,7 +21,7 @@
   K.empty = (text, action) => box('ns-empty', el('span', {}, text), action);
   // State of something set up in «Система», with the way there. Unsaved changes are asked about first.
   K.systemLine = (ctx, text, tone, tab, key) => box('ns-system-line', el('i', { class: ('dot ' + tone).trim(), 'aria-hidden': 'true' }),
-    el('span', {}, text), el('button', { type: 'button', class: 'btn link small', onclick: async () => {
+    el('span', {}, text), el('button', { type: 'button', class: 'btn link small', title: 'Відкрити «Система → Інтеграції та ключі»', onclick: async () => {
       await ctx.close();
       if (!ctx.panel.dialog.open) FW.openSystemTab(tab, key);
     } }, 'Налаштувати', icon('right', 16)));

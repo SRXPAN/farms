@@ -304,6 +304,8 @@
     const other = t?.data?.variant_id && t.data.variant_id !== sel.variant_id
       && box('sm-other', K.note('Тест іншого відео'), FW.btn('Показати', () => pick(ctx, t.data.variant_id), null, 'small'));
     const report = fresh || sel.report || {};
+    // A new measurement of this video fills the report below, so its lines are not listed twice.
+    const summary = fresh ? null : result;
     const m = report.measure?.width === 0 && !report.measure?.video_sec ? null : report.measure;
     const audio = m?.has_audio === false ? null : m;
     const av = audio?.audio_sec === 0 || audio?.video_sec === 0 ? null : audio;
@@ -339,7 +341,7 @@
     const reasons = checks.every(c => c.ok) && (report.reasons || []).map(r => ({ label: FW.human(r), ok: false }));
 
     const qcPassed = sel.qc_status === 'PASSED' && (!fresh || (checks.length > 0 && checks.every(c => c.ok)));
-    return [result, other, box('sm-qc', head,
+    return [summary, other, box('sm-qc', head,
       checklist(m, audio, av, check, syncLimit, blackLimit, pictureOk),
       box('sm-qc-top', frame, box('sm-qc-meters', loud, peak)),
       K.group('Розбіжність звуку й картинки', m?.has_audio === false ? K.note('Немає звукової доріжки', 'bad')

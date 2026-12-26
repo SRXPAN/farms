@@ -94,12 +94,15 @@ def check_donor_channel(page) -> None:
     page.keyboard.press("Escape")
     page.locator(".node[data-node='import'] .node-studio-chip").click()
     page.locator("dialog.node-studio[open]").get_by_role("button", name="Додати донора").click()
-    dialog = page.locator("dialog.drawer[open]").last
+    dialog = page.locator("dialog.drawer[open]:not(.node-studio)")
     dialog.locator("input[name=url]").fill("https://youtube.com/@sample")
     dialog.locator("button[type=submit]").click()
     expect(dialog).to_be_hidden()
+    page.keyboard.press("Escape")
+    expect(page.locator("dialog.node-studio[open]")).to_have_count(0)
     card = page.locator(".node.donor")
     expect(card).to_contain_text("@sample")
+    card.locator("strong").click()
     key = card.get_attribute("data-node")
     wire = page.locator(f"g[data-wire='{key}>import'] .wire-base")
     assert wire.evaluate("p => p.getTotalLength()") > 12

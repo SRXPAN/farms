@@ -98,8 +98,8 @@
     draw();
     return {
       nav,
-      tools: [search, choose, btn('Запланувати готові', FW.exportAll, 'calendar')],
-      body: box('pg-stack', filterBar, grid, bar)
+      tools: list.length ? [search, choose, btn('Запланувати готові', FW.exportAll, 'calendar')] : [],
+      body: box('pg-stack', list.length > 0 && filterBar, grid, bar)
     };
   };
 })();

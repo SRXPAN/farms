@@ -122,6 +122,7 @@
         opt.setAttribute('aria-selected', String(on));
         if (on) { input.setAttribute('aria-activedescendant', opt.id); opt.scrollIntoView({ block: 'nearest' }); }
       }
+      if (!active) list.scrollTop = 0; // the first row brings the name of its group
       if (!shown.length) input.removeAttribute('aria-activedescendant');
     };
     const draw = () => {

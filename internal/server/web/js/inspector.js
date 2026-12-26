@@ -64,8 +64,8 @@
     if (key === headKey) return;
     headKey = key;
     const parts = [box('inspector-head', el('span', { class: 'node-icon' }, icon(node.icon, 18)),
-      box('grow', el('h2', { class: 'ellipsis', title: node.title }, node.title), sub && el('small', { class: 'ellipsis' }, sub)),
-      state && FW.pill(...state), FW.hasNodeStudio(node) && btn('Студія', () => FW.openNodeStudio(node, FW.studioAim?.id === node.id ? FW.studioAim.target : {}), 'sliders', 'small', { title: 'Відкрити студію ноди' }),
+      box('grow', el('h2', { class: 'ellipsis', title: node.title }, node.title), (sub || state) && box('inspector-state', state && FW.pill(...state), sub && el('small', { class: 'ellipsis' }, sub))),
+      FW.hasNodeStudio(node) && btn('Студія', () => FW.openNodeStudio(node, FW.studioAim?.id === node.id ? FW.studioAim.target : {}), 'sliders', 'small', { title: 'Відкрити студію ноди' }),
       FW.ib('Закрити', 'close', () => FW.closeInspector()))];
     if (node.live) {
       const { label, pct, subject } = node.live;

@@ -43,7 +43,7 @@ input:disabled, select:disabled, textarea:disabled { background: var(--soft); co
 .btn.switch:hover:not(:disabled) { background: var(--muted); border-color: transparent; }
 .btn.switch[aria-checked="true"] { background: var(--accent); }
 .btn.switch[aria-checked="true"]::after { background: var(--on-accent); }
-:root[data-theme="light"] .btn.switch[aria-checked="true"]::after { background: #FFFFFF; }
+:root[data-theme="light"] .btn.switch[aria-checked="true"]::after { background: var(--on-live); }
 .btn.switch[aria-checked="true"]:hover:not(:disabled) { background: var(--accent-hover); }
 .btn.switch:active:not(:disabled) { transform: none; }
 .btn.switch::after {
@@ -54,7 +54,7 @@ input:disabled, select:disabled, textarea:disabled { background: var(--soft); co
   width: 16px;
   height: 16px;
   border-radius: 50%;
-  background: #fff;
+  background: var(--on-live);
   box-shadow: 0 1px 2px rgb(0 0 0 / 24%);
   transition: transform var(--ease);
 }
