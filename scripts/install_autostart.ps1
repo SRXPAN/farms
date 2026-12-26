@@ -11,7 +11,9 @@
         інтерактивного браузера й GPU-енкодерів, що потребують desktop-сесії.
       - Service: служба Windows FarmWorkbench через sc.exe (потрібні права адміністратора).
         Також headless-only: factory.exe daemon --root ... сам працює за протоколом служби Windows,
-        без GUI, Camoufox та AMF. Служба працює від LocalSystem, пароль не потрібен.
+        без GUI, Camoufox та AMF. Служба працює від віртуального облікового запису
+        NT SERVICE\FarmWorkbench без прав адміністратора й без пароля: читає теку проєкту,
+        змінює лише data, temp, logs, outbox, backups і кеш uv.
         Причина невдалого старту — logs\service.log.
     Жодні паролі Windows не запитуються і не зберігаються в скриптах, .env, БД чи логах.
 .EXAMPLE
@@ -112,16 +114,26 @@ switch ($Mode) {
         if ($LASTEXITCODE -eq 0) {
             $exists = $true
         }
+        $account = "NT SERVICE\$ServiceName"
         $verb = if ($exists) { 'Оновити' } else { 'Створити' }
         Write-Warning "Режим Service є headless-only: інтерактивний браузер Camoufox, GUI та апаратний кодер AMD AMF недоступні в Session 0."
-        if ($PSCmdlet.ShouldProcess("$ServiceName ($binPath)", "$verb службу Windows")) {
+        if ($PSCmdlet.ShouldProcess("$ServiceName ($binPath, $account)", "$verb службу Windows")) {
             if ($exists) {
-                & sc.exe config $ServiceName binPath= $binPathArg start= auto DisplayName= "Farm Workbench (Headless)" | Out-Host
+                & sc.exe config $ServiceName binPath= $binPathArg obj= $account start= auto DisplayName= "Farm Workbench (Headless)" | Out-Host
             } else {
-                & sc.exe create $ServiceName binPath= $binPathArg start= auto DisplayName= "Farm Workbench (Headless)" | Out-Host
+                & sc.exe create $ServiceName binPath= $binPathArg obj= $account start= auto DisplayName= "Farm Workbench (Headless)" | Out-Host
             }
             if ($LASTEXITCODE -ne 0) {
                 throw "Не вдалося налаштувати службу '$ServiceName' (код sc.exe: $LASTEXITCODE)."
+            }
+            # Обліковий запис служби з'являється разом із нею. Права успадковують усі файли тек.
+            & icacls.exe $root /grant:r "${account}:(OI)(CI)RX" /q | Out-Host
+            if ($LASTEXITCODE -ne 0) { throw "Не вдалося надати службі доступ до $root (код icacls: $LASTEXITCODE)." }
+            foreach ($name in @('data', 'temp', 'logs', 'outbox', 'backups', 'tools\python-cache')) {
+                $dir = Join-Path $root $name
+                New-Item -ItemType Directory -Force -Path $dir | Out-Null
+                & icacls.exe $dir /grant:r "${account}:(OI)(CI)M" /q | Out-Host
+                if ($LASTEXITCODE -ne 0) { throw "Не вдалося надати службі запис у $dir (код icacls: $LASTEXITCODE)." }
             }
             # Перезапуск після збою. failureflag потрібен, бо демон сам повідомляє код помилки, а не падає.
             & sc.exe failure $ServiceName reset= 86400 actions= restart/5000/restart/60000/restart/300000 | Out-Host

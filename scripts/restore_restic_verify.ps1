@@ -51,11 +51,15 @@ if ($PSCmdlet.ShouldProcess($TargetDir, "restic restore $Snapshot --password-fil
     if (-not (Test-Path -LiteralPath $TargetDir)) {
         New-Item -ItemType Directory -Path $TargetDir -Force | Out-Null
     }
-    $restic = Get-Command restic -ErrorAction SilentlyContinue
-    if (-not $restic) {
-        throw 'Команду restic не знайдено в PATH. Встановіть restic перед перевіркою відновлення.'
+    # Встановлений у систему restic має перевагу, інакше — закріплена копія з tools\restic.
+    $restic = @(Get-Command restic -ErrorAction SilentlyContinue)
+    if ($restic.Count -eq 0) {
+        $restic = @(Get-Command (Join-Path (Split-Path -Parent $PSScriptRoot) 'tools\restic\restic*.exe') -ErrorAction SilentlyContinue)
     }
-    & $restic.Source restore $Snapshot --password-file $resolvedPwFile --repo $Repository --target $TargetDir
+    if ($restic.Count -eq 0) {
+        throw 'restic не знайдено. Запустіть scripts\install_android_tools.ps1 -Download перед перевіркою відновлення.'
+    }
+    & $restic[0].Source restore $Snapshot --password-file $resolvedPwFile --repo $Repository --target $TargetDir
     if ($LASTEXITCODE -ne 0) {
         throw "restic restore завершився з кодом $LASTEXITCODE"
     }
@@ -71,8 +75,13 @@ if ($PSCmdlet.ShouldProcess($TargetDir, "restic restore $Snapshot --password-fil
     }
 
     $latestDb = $dbs[$dbs.Count - 1]
-    $pyCode = 'import sqlite3, sys; con = sqlite3.connect("file:" + sys.argv[1].replace("\\", "/") + "?mode=ro&immutable=1", uri=True); row = con.execute("PRAGMA quick_check").fetchone(); con.close(); print(row[0] if row else "error"); sys.exit(0 if row and row[0] == "ok" else 1)'
-    $checkOut = (& $python.Source -c $pyCode $latestDb.FullName 2>&1) -join ' '
+    # Лише одинарні лапки в коді Python: PowerShell 5.1 губить подвійні в аргументах native-команд.
+    $pyCode = @'
+import pathlib, sqlite3, sys
+con = sqlite3.connect(pathlib.Path(sys.argv[1]).as_uri() + '?mode=ro&immutable=1', uri=True)
+print(con.execute('PRAGMA quick_check').fetchone()[0])
+'@
+    $checkOut = @(& $python.Source -c $pyCode $latestDb.FullName) -join ' '
     if ($LASTEXITCODE -ne 0 -or $checkOut.Trim() -ne 'ok') {
         throw "PRAGMA quick_check не пройдено для $($latestDb.Name): $checkOut"
     }

@@ -30,6 +30,21 @@
       "version_args": ["version"],
       "required": false,
       "notes": "Google publishes only SHA-1 (7fea85bc18d0480bc81d3603952d666f49496e5a, stable channel). SHA-256 was computed from the archive that matched it."
+    },
+    {
+      "id": "restic",
+      "name": "restic (Windows x64)",
+      "source": "restic/restic",
+      "license": "BSD-2-Clause",
+      "release_tag": "v0.20.0",
+      "install_dir": "tools/restic",
+      "executable": "tools/restic/restic_0.20.0_windows_amd64.exe",
+      "download_url": "https://github.com/restic/restic/releases/download/v0.20.0/restic_0.20.0_windows_amd64.zip",
+      "checksum_url": "https://github.com/restic/restic/releases/download/v0.20.0/SHA256SUMS",
+      "sha256": "bba9061c3dce081701ab353ec8cb73a78be73b71a538aad560f2d1067602b7fe",
+      "version_args": ["version"],
+      "required": false,
+      "notes": "Used by scripts/backup_restic.ps1 and scripts/restore_restic_verify.ps1 when restic is not in PATH."
     }
   ]
 }

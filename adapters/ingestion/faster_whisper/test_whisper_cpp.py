@@ -1,10 +1,12 @@
 from __future__ import annotations
 
 import hashlib
+import subprocess
 import sys
 import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
 
 DIR = Path(__file__).resolve().parent
 if str(DIR) not in sys.path:
@@ -66,6 +68,20 @@ class TestWhisperCpp(unittest.TestCase):
                 whisper_cpp.resolve_binary({}, root)
             with self.assertRaises(FileNotFoundError):
                 whisper_cpp.resolve_model({}, root)
+
+    def test_language_is_detected_unless_given(self):
+        seen = []
+
+        def fake_run(cmd, **_):
+            seen.append(cmd)
+            Path(cmd[cmd.index("-of") + 1] + ".json").write_text('{"transcription": []}', encoding="utf-8")
+            return subprocess.CompletedProcess(cmd, 0, "", "")
+
+        with tempfile.TemporaryDirectory() as td, \
+                mock.patch.object(whisper_cpp, "_to_wav_16k"), mock.patch.object(whisper_cpp.subprocess, "run", fake_run):
+            for hint in (None, "uk"):
+                whisper_cpp.transcribe_file(Path("w"), Path("m"), Path("a"), Path(td), "i", hint)
+        self.assertEqual([c[c.index("-l") + 1] for c in seen], ["auto", "uk"])
 
 
 if __name__ == "__main__":

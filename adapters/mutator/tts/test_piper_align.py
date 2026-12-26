@@ -11,6 +11,7 @@ import pytest
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import local_tts
 import piper_align
+from uk_text import number_words, speakable
 
 MODELS_DIR = Path(__file__).resolve().parents[3] / "tools" / "models" / "piper"
 TEST_MODELS = [
@@ -171,3 +172,41 @@ def test_real_piper_models_produce_monotone_alignments(tmp_path: Path, model_nam
         assert w["word"].strip()
         assert 0 <= last_end <= w["start_ms"] < w["end_ms"] <= duration_ms, f"{model_name}: bad {w} for {duration_ms}"
         last_end = w["end_ms"]
+
+
+def test_ukrainian_text_keeps_every_word_audible():
+    assert speakable("Чому Марс — «червоний»?") == "чому марс — червоний?"
+    assert speakable("П’ять") == "п'ять"
+    assert " ".join(number_words(1996)) == "тисяча дев'ятсот дев'яносто шість"
+    assert " ".join(number_words(2_021_000)) == "два мільйони двадцять одна тисяча"
+    assert " ".join(number_words(12_000)) == "дванадцять тисяч"
+    assert speakable("GTA 6 коштує $70, або 5%.") == "джі-ті-ей шість коштує сімдесят-доларів, або п'ять-відсотків."
+    assert speakable("Tesla у 2,5 раза") == "тесла у два-кома-п'ять раза"
+    # One written word is one spoken word: otherwise the timestamps are only estimated.
+    for text in ("NASA у 1996 році", "COVID-19 і GTA 6", "Ціна 5% — це $70"):
+        assert len(speakable(text).replace("— ", "").split()) == len(text.replace("— ", "").split())
+
+
+def test_text_voice_receives_only_known_characters():
+    seen: list[str] = []
+    voice = SimpleNamespace(
+        config=SimpleNamespace(phoneme_type="text"),
+        synthesize=lambda text, cfg, include_alignments: seen.append(text) or [],
+    )
+    piper_align.synthesize_sentence(voice, "Марс 4")
+    voice.config.phoneme_type = "espeak"
+    piper_align.synthesize_sentence(voice, "Mars 4")
+    assert seen == ["марс чотири", "Mars 4"]
+
+
+def test_real_ukrainian_voice_skips_nothing(tmp_path, caplog):
+    model = MODELS_DIR / "uk_UA-ukrainian_tts-medium.onnx"
+    if not model.is_file():
+        pytest.skip("Ukrainian Piper voice is not installed")
+    voice = piper_align.load_aligned_voice(model)
+    text = "У 1996 році ракета Ariane 5 вибухнула за 37 секунд."
+    chunks = piper_align.synthesize_sentence(voice, text)
+    duration = sum(len(c.audio_int16_bytes) for c in chunks) / 2 / chunks[0].sample_rate * 1000
+    words = piper_align.align_chunks(text, chunks, 0, duration)
+    assert "Missing phoneme" not in caplog.text
+    assert [w["word"] for w in words] == ["У", "1996", "році", "ракета", "Ariane", "5", "вибухнула", "за", "37", "секунд"]

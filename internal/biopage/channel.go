@@ -66,6 +66,11 @@ func BuildChannelWithOptions(ctx context.Context, store *db.Store, root, account
 		}
 		offers = []db.BrandOffer{{BrandID: brand.ID, Title: title, URL: brand.OfferURL, Active: true}}
 	}
+	campaign, err := store.ActiveCampaign(ctx, accountID)
+	if err != nil {
+		return ChannelBuildResult{}, fmt.Errorf("load campaign of %s: %w", accountID, err)
+	}
+	offers = withClientOffer(offers, campaign, time.Now())
 	views, attrSource := buildChannelOfferViews(brand.Slug, attr, offers, opts)
 	lang := strings.TrimSpace(brand.Language)
 	if lang == "" {
@@ -100,6 +105,26 @@ func BuildChannelWithOptions(ctx context.Context, store *db.Store, root, account
 	}, nil
 }
 
+// withClientOffer puts the running client campaign's link first: its videos send viewers to this
+// page. An offer the brand already lists is not repeated, and a campaign past its deadline is out.
+func withClientOffer(offers []db.BrandOffer, c *db.Campaign, now time.Time) []db.BrandOffer {
+	if c == nil || strings.TrimSpace(c.OfferURL) == "" {
+		return offers
+	}
+	if c.EndsAt != nil {
+		if end, err := time.Parse(time.RFC3339, *c.EndsAt); err == nil && !end.After(now) {
+			return offers
+		}
+	}
+	for _, o := range offers {
+		if sameOffer(o.URL, c.OfferURL) {
+			return offers
+		}
+	}
+	client := db.BrandOffer{ID: c.ID, Title: c.ClientName, Description: c.CTAText, URL: c.OfferURL, Active: true}
+	return append([]db.BrandOffer{client}, offers...)
+}
+
 func buildChannelOfferViews(brandSlug string, attr db.ChannelAttribution, offers []db.BrandOffer, opts ChannelOptions) ([]offerView, string) {
 	views := make([]offerView, 0, len(offers))
 	platform := strings.TrimSpace(attr.Platform)
@@ -120,8 +145,9 @@ func buildChannelOfferViews(brandSlug string, attr db.ChannelAttribution, offers
 		case hasTracking && promoted:
 			target = trackingURL
 			attrSource = "tracking_url"
-		// An organic video promoted nothing: its page still credits the channel's latest video.
-		case !hasTracking && variantID != "" && (promoted || strings.TrimSpace(attr.ResolvedOfferURL) == ""):
+		// An organic video promoted nothing: its page still credits the channel's latest video. Only
+		// brand offers (BrandID set) are credited so; a client pays for the videos that carry its link.
+		case !hasTracking && variantID != "" && (promoted || strings.TrimSpace(attr.ResolvedOfferURL) == "" && o.BrandID != ""):
 			if opts.SignURL != nil {
 				if signed, err := opts.SignURL(cleanURL, attr.PubID, variantID, platform); err == nil {
 					if safeSigned, ok := sanitizeHTTPSURL(signed); ok {

@@ -142,9 +142,9 @@ def transcribe_file(
     json_path = Path(f"{out_prefix}.json")
     try:
         _to_wav_16k(audio_path, wav_path)
-        cmd = [str(binary), "-m", str(model_path), "-f", str(wav_path), "-ojf", "-of", str(out_prefix)]
-        if language:
-            cmd.extend(["-l", str(language)])
+        # Without -l whisper-cli assumes English instead of detecting the language.
+        cmd = [str(binary), "-m", str(model_path), "-f", str(wav_path), "-ojf", "-of", str(out_prefix),
+               "-l", str(language or "auto")]
         proc = subprocess.run(cmd, capture_output=True, text=True, timeout=3600, check=False)
         if proc.returncode != 0 or not json_path.is_file():
             raise RuntimeError(f"whisper.cpp failed (exit {proc.returncode}): {(proc.stderr or '').strip()[:200]}")

@@ -29,7 +29,8 @@ function Test-IsAdministrator {
     return $principal.IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)
 }
 
-$exe = Join-Path (Split-Path -Parent $PSScriptRoot) 'bin\factory.exe'
+$root = Split-Path -Parent $PSScriptRoot
+$exe = Join-Path $root 'bin\factory.exe'
 
 if ($Mode -in @('All', 'AtLogOn', 'HeadlessS4U')) {
     $task = Get-ScheduledTask -TaskName $TaskName -ErrorAction SilentlyContinue
@@ -68,6 +69,10 @@ if ($Mode -in @('All', 'Service')) {
                     Write-Warning "Служба '$ServiceName' не зупинилася за 60 с."
                 }
             }
+        }
+        # Права прибираємо, доки ім'я облікового запису служби ще існує.
+        foreach ($dir in @($root) + @('data', 'temp', 'logs', 'outbox', 'backups', 'tools\python-cache' | ForEach-Object { Join-Path $root $_ })) {
+            if (Test-Path -LiteralPath $dir) { & icacls.exe $dir /remove:g "NT SERVICE\$ServiceName" /q | Out-Host }
         }
         & sc.exe delete $ServiceName | Out-Host
         if ($LASTEXITCODE -ne 0) {

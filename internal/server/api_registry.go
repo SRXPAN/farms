@@ -137,7 +137,7 @@ func (s *Server) handleAccountCreate(w http.ResponseWriter, r *http.Request) {
 	if cta == "" {
 		cta = "bio_link"
 	}
-	acc, err := s.opts.Store.CreateAccount(r.Context(), db.PlatformAccount{
+	acc, err := s.opts.Store.RegisterAccount(r.Context(), db.PlatformAccount{
 		BrandID: f.BrandID, Platform: f.Platform, Handle: f.Handle, ExecutionMode: "manual_outbox",
 		MaxPostsPerDay: f.MaxPostsPerDay, PostingWindowStart: f.WindowStart, PostingWindowEnd: f.WindowEnd, CTAMode: cta,
 	}, time.Now())

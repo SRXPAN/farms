@@ -64,3 +64,58 @@ VALUES(?1, ?2, 'youtube', ?1, 'manual_outbox', 'ACTIVE', 'manual_outbox', ?3, ?3
 		}
 	}
 }
+
+// Videos of a client campaign send viewers to the channel page, so the client's own button must be
+// there while the campaign runs, with the tracked link of the latest client video.
+func TestChannelShowsRunningClientOffer(t *testing.T) {
+	ctx := context.Background()
+	store := openTestStore(t)
+	root := t.TempDir()
+	now := time.Now().UTC()
+	brand, err := store.CreateBrand(ctx, db.Brand{Slug: "host", Name: "Host", Niche: "Tech", Language: "en", MarketCountry: "US", Status: "ACTIVE", OfferURL: "https://shop.example.com/own"}, now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := store.Writer().Exec(`INSERT INTO platform_accounts(id, brand_id, platform, handle, execution_mode, account_status, publish_mode, created_at, updated_at)
+VALUES('acc_c', ?1, 'youtube', '@c', 'manual_outbox', 'ACTIVE', 'manual_outbox', ?2, ?2)`, brand.ID, db.FormatTime(now)); err != nil {
+		t.Fatal(err)
+	}
+	page := func() string {
+		t.Helper()
+		res, err := biopage.BuildChannel(ctx, store, root, "acc_c")
+		if err != nil {
+			t.Fatal(err)
+		}
+		raw, err := os.ReadFile(res.Path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return string(raw)
+	}
+	target := 3
+	campaign, err := store.StartCampaign(ctx, "acc_c", db.CampaignInput{ClientName: "Acme App", CTAText: "Try Acme", OfferURL: "https://client.example.com/app", Target: &target}, now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// An organic video is not credited with the client's clicks.
+	seedPubForAttr(t, store, brand.ID, "acc_c", "youtube", "organic", "PUBLISHED", "", db.FormatTime(now))
+	html := page()
+	if !strings.Contains(html, "Acme App") || !strings.Contains(html, "https://client.example.com/app?utm_source=youtube&amp;utm_campaign=host&amp;utm_content="+campaign.ID) ||
+		strings.Index(html, "client.example.com") > strings.Index(html, "shop.example.com/own") {
+		t.Fatalf("the client's button must come first:\n%s", html)
+	}
+	const track = "https://go.example.com/r/client"
+	variant := seedPubForAttr(t, store, brand.ID, "acc_c", "youtube", "clientvid", "PUBLISHED", track, db.FormatTime(now.Add(time.Minute)))
+	if _, err := store.Writer().Exec(`UPDATE variants SET resolved_offer_url='https://client.example.com/app?utm_source=youtube&utm_campaign=x&utm_content=y' WHERE id=?`, variant); err != nil {
+		t.Fatal(err)
+	}
+	if html = page(); strings.Count(html, `href="`+track+`"`) != 1 {
+		t.Fatalf("the client's button must use the tracked link:\n%s", html)
+	}
+	if _, err := store.EndCampaign(ctx, "acc_c", now.Add(2*time.Minute)); err != nil {
+		t.Fatal(err)
+	}
+	if html = page(); strings.Contains(html, "Acme App") || !strings.Contains(html, "shop.example.com/own") {
+		t.Fatalf("an ended campaign must leave the page:\n%s", html)
+	}
+}

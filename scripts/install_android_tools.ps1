@@ -1,10 +1,10 @@
 #Requires -Version 5.1
 <#
 .SYNOPSIS
-    Checks, verifies, and optionally installs official scrcpy and Android Platform-Tools into tools/.
+    Checks, verifies, and optionally installs official scrcpy, Android Platform-Tools and restic into tools/.
 .DESCRIPTION
-    Reads config/tools_manifest.json. By default checks existing binaries under tools/scrcpy/ and
-    tools/platform-tools/. Supports -VerifyOnly, -WhatIf, and -Download (with safe zip extraction
+    Reads config/tools_manifest.json. By default checks existing binaries under tools/scrcpy/,
+    tools/platform-tools/ and tools/restic/. Supports -VerifyOnly, -WhatIf, and -Download (with safe zip extraction
     and mandatory SHA-256 verification: a tool without a pinned sha256 is refused).
 #>
 [CmdletBinding(SupportsShouldProcess = $true)]

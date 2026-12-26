@@ -5,7 +5,7 @@
 .DESCRIPTION
     The model hash is pinned in config/models_manifest.json (whisper-cpp-ggml-small).
     Official whisper.cpp releases contain no Windows Vulkan build, so there is no default binary.
-    Build whisper-cli.exe with -DGGML_VULKAN=1 into tools\whisper-cpp\, or pass both
+    Run scripts\build_whisper_vulkan.ps1 (pinned sources) first, or pass both
     -BinaryUrl (a zip of one exact version) and -ExpectedBinarySha256. Without the hash
     nothing is downloaded and faster-whisper CPU int8 stays active.
 #>
@@ -72,7 +72,7 @@ if ($VerifyOnly -or -not $Download) {
 
 if (-not $hasBin) {
     if (-not $BinaryUrl -or -not (Test-Sha256Text $ExpectedBinarySha256)) {
-        throw "REFUSED: whisper.cpp publishes no Windows Vulkan build. Build whisper-cli.exe into $binDir, or pass -BinaryUrl and -ExpectedBinarySha256. Nothing was downloaded."
+        throw "REFUSED: whisper.cpp publishes no Windows Vulkan build. Run scripts\build_whisper_vulkan.ps1, or pass -BinaryUrl and -ExpectedBinarySha256. Nothing was downloaded."
     }
     if ($BinaryUrl -match '/latest/') {
         throw "REFUSED: -BinaryUrl must name one exact version, not 'latest'."

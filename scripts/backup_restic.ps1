@@ -67,11 +67,20 @@ $resolvedBackup = (Resolve-Path -LiteralPath $BackupFile).Path
 $resolvedPwFile = (Resolve-Path -LiteralPath $PasswordFile).Path
 
 if ($PSCmdlet.ShouldProcess($Repository, "restic backup --password-file <redacted> $resolvedBackup")) {
-    $restic = Get-Command restic -ErrorAction SilentlyContinue
-    if (-not $restic) {
-        throw 'Команду restic не знайдено в PATH. Встановіть restic перед запуском бекапу.'
+    # Встановлений у систему restic має перевагу, інакше — закріплена копія з tools\restic.
+    $restic = @(Get-Command restic -ErrorAction SilentlyContinue)
+    if ($restic.Count -eq 0) {
+        $restic = @(Get-Command (Join-Path (Split-Path -Parent $PSScriptRoot) 'tools\restic\restic*.exe') -ErrorAction SilentlyContinue)
     }
-    & $restic.Source backup --password-file $resolvedPwFile --repo $Repository $resolvedBackup
+    if ($restic.Count -eq 0) {
+        throw 'restic не знайдено. Запустіть scripts\install_android_tools.ps1 -Download перед запуском бекапу.'
+    }
+    if (Test-Path -LiteralPath $Repository) { $Repository = (Resolve-Path -LiteralPath $Repository).ProviderPath }
+    # Лише ім'я файла: з повним шляхом restic зберігає й права тек C:\Users..., а відновлення на них падає.
+    Push-Location -LiteralPath (Split-Path -Parent $resolvedBackup)
+    try {
+        & $restic[0].Source backup --password-file $resolvedPwFile --repo $Repository (Split-Path -Leaf $resolvedBackup)
+    } finally { Pop-Location }
     if ($LASTEXITCODE -ne 0) {
         throw "restic backup завершився з кодом $LASTEXITCODE"
     }

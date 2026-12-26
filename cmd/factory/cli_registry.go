@@ -226,7 +226,7 @@ func runAccountAdd(args []string, stdout, stderr io.Writer, logger *slog.Logger)
 		acc.ADBSerial = adbSerial
 	}
 
-	created, err := store.CreateAccount(ctx, acc, time.Now())
+	created, err := store.RegisterAccount(ctx, acc, time.Now())
 	if err != nil {
 		logger.Error("не вдалося створити акаунт", "err", err)
 		return 1

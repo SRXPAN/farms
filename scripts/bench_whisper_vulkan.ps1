@@ -2,6 +2,7 @@
 <#
 .SYNOPSIS
     Benchmarks faster-whisper (CPU int8) vs whisper.cpp (Vulkan under GPU_LOCK) on 12m and 45m audio.
+    -GenerateSynthetic repeats a short clip spoken by the local Piper voice; -SkipCpu leaves the CPU out.
 #>
 [CmdletBinding()]
 param(
@@ -9,7 +10,8 @@ param(
     [string]$Audio12m = '',
     [string]$Audio45m = '',
     [string]$LMStudioURL = '',
-    [switch]$GenerateSynthetic
+    [switch]$GenerateSynthetic,
+    [switch]$SkipCpu
 )
 
 Set-StrictMode -Version Latest
@@ -26,16 +28,25 @@ $ff = Join-Path $Root 'tools\ffmpeg\ffmpeg.exe'
 if (-not (Test-Path -LiteralPath $ff)) { $ff = 'ffmpeg' }
 
 if ($GenerateSynthetic) {
+    # Whisper skips pure tones, so only speech gives a meaningful time.
+    $clip = Join-Path $work 'speech.wav'
+    $text = 'Octopuses have three hearts. Two of them pump blood through the gills, and the third one sends it to the rest of the body. Honey never spoils. Archaeologists found jars in Egyptian tombs that were three thousand years old and still safe to eat.'
+    & (Join-Path $Root 'adapters\mutator\tts\.venv\Scripts\python.exe') -m piper_tts -m (Join-Path $Root 'tools\models\piper\en_US-lessac-medium.onnx') -f $clip $text
+    if ($LASTEXITCODE -ne 0) { throw "Piper could not speak the test clip (code $LASTEXITCODE)" }
     if (-not $Audio12m) {
         $Audio12m = Join-Path $work 'synth_12m.wav'
-        & $ff -y -hide_banner -loglevel error -f lavfi -i 'sine=frequency=440:duration=720' -ac 1 -ar 16000 $Audio12m
+        & $ff -y -hide_banner -loglevel error -stream_loop -1 -i $clip -t 720 -ac 1 -ar 16000 $Audio12m
     }
     if (-not $Audio45m) {
         $Audio45m = Join-Path $work 'synth_45m.wav'
-        & $ff -y -hide_banner -loglevel error -f lavfi -i 'sine=frequency=440:duration=2700' -ac 1 -ar 16000 $Audio45m
+        & $ff -y -hide_banner -loglevel error -stream_loop -1 -i $clip -t 2700 -ac 1 -ar 16000 $Audio45m
     }
 }
 
+# The core gives the adapters these variables; here the script does.
+$env:PATH = (Join-Path $Root 'tools\ffmpeg') + ';' + $env:PATH
+$env:HF_HOME = Join-Path $Root 'tools\models'
+$env:HF_HUB_OFFLINE = '1'
 $py = Join-Path $Root 'adapters\ingestion\faster_whisper\.venv\Scripts\python.exe'
 $wcpp = Join-Path $Root 'tools\whisper-cpp\whisper-cli.exe'
 $ggml = Join-Path $Root 'tools\models\whisper\ggml-small.bin'
@@ -64,7 +75,7 @@ foreach ($case in @(@{ Label = '12m'; Path = $Audio12m }, @{ Label = '45m'; Path
     Write-Output "=== Benchmark $($case.Label): $($case.Path) ==="
     Write-Output "LM Studio health before: $(Test-LMStudioLatency $LMStudioURL)"
 
-    if (Test-Path -LiteralPath $py -PathType Leaf) {
+    if (-not $SkipCpu -and (Test-Path -LiteralPath $py -PathType Leaf)) {
         $outCpu = Join-Path $work "cpu_$($case.Label).json"
         $sw = [Diagnostics.Stopwatch]::StartNew()
         $reqJson = @{
@@ -82,7 +93,7 @@ foreach ($case in @(@{ Label = '12m'; Path = $Audio12m }, @{ Label = '45m'; Path
     if ((Test-Path -LiteralPath $wcpp -PathType Leaf) -and (Test-Path -LiteralPath $ggml -PathType Leaf)) {
         $outPrefix = Join-Path $work "vk_$($case.Label)"
         $sw = [Diagnostics.Stopwatch]::StartNew()
-        $null = & $wcpp -m $ggml -f $case.Path -ojf -of $outPrefix
+        $null = & $wcpp -m $ggml -f $case.Path -l auto -ojf -of $outPrefix
         $sw.Stop()
         $results += [PSCustomObject]@{ Case = $case.Label; Backend = 'whisper_cpp_vulkan'; Seconds = [Math]::Round($sw.Elapsed.TotalSeconds, 2); ExitCode = $LASTEXITCODE }
     } else {

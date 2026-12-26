@@ -15,6 +15,7 @@ from pathlib import Path
 from typing import Any
 
 from text_clean import spoken_tokens
+from uk_text import speakable
 from vad_trim import shift_words_by_cuts
 
 _BOUNDARY_PHONEMES = frozenset({"^", "$"})
@@ -74,6 +75,9 @@ def load_aligned_voice(model_path: Path) -> Any:
 
 def synthesize_sentence(voice: Any, text: str, syn_config: Any = None) -> list[Any]:
     """Synthesize a sentence requesting phoneme alignments when the voice API supports them."""
+    ptype = getattr(getattr(voice, "config", None), "phoneme_type", None)
+    if str(getattr(ptype, "value", ptype)) == "text":
+        text = speakable(text)
     try:
         return list(voice.synthesize(text, syn_config, include_alignments=True))
     except TypeError:
