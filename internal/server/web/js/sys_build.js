@@ -43,22 +43,24 @@
       el('span', { class: 'sr-only' }, STEP_STATE[state] || ''));
   }
 
-  function coreBadge(tauri, dInfo, running) {
+  // Without an answer of the shell a card says why, never «Перевіряємо» for good.
+  const waiting = problem => problem ? FW.pill(problem.old ? 'Оновіть оболонку' : 'Немає зв’язку', 'bad') : FW.pill('Перевіряємо', '');
+
+  function coreBadge(tauri, dInfo, running, problem) {
     if (running) return FW.pill('Триває оновлення', 'blue');
     if (!tauri) return FW.pill('Перегляд', '');
-    if (!dInfo) return FW.pill('Перевіряємо', '');
+    if (!dInfo) return waiting(problem);
     if (!dInfo.source) return FW.pill('Без вихідного коду', '');
     if (dInfo.code_changed) return FW.pill('Є зміни в коді', 'warn');
     if (dInfo.build_newer) return FW.pill('Є нова збірка', 'warn');
     return FW.pill('Актуально', 'ok');
   }
 
-  function shellBadge(tauri, dInfo) {
+  function shellBadge(tauri, dInfo, problem) {
     if (!tauri) return FW.pill('Перегляд', '');
-    if (!dInfo) return FW.pill('Перевіряємо', '');
+    if (!dInfo) return waiting(problem);
     if (dInfo.shell_changed) return FW.pill('Є зміни', 'warn');
-    if (dInfo.source) return FW.pill('Актуальна', 'ok');
-    return FW.pill('Перевіряємо', '');
+    return dInfo.source ? FW.pill('Актуальна', 'ok') : FW.pill('Без вихідного коду', '');
   }
 
   function commitList() {
@@ -117,17 +119,24 @@
       el('h2', {}, 'Останні зміни'),
       changesHost);
 
-    const body = box('system-page build-page', box('sys-pair build-pair', coreCard, shellCard), jobCard, changesCard);
+    const problemHost = box('build-problem', { hidden: true });
+    const body = box('system-page build-page', problemHost, box('sys-pair build-pair', coreCard, shellCard), jobCard, changesCard);
 
-    function paintCore(tauri, dInfo, running) {
+    function paintProblem(problem) {
+      problemHost.hidden = !problem;
+      sys.keep(problemHost, problem, () => problem ? [FW.callout(problem.text, 'bad'),
+        FW.btn('Повторити', () => Promise.all([desk().refreshInfo(), desk().refreshJob()]), 'refresh')] : []);
+    }
+
+    function paintCore(tauri, dInfo, running, problem) {
       const serverInfo = D.info || {};
       const stale = (dInfo?.adapters || []).filter(a => a.stale);
       if (tauri && dInfo && !opts.adaptersTouched) opts.adapters = stale.length > 0;
       const canUpdate = Boolean(tauri && dInfo?.source && dInfo?.owns_core);
 
-      const badgeKey = running ? 'run' : !tauri ? 'web' : !dInfo ? 'load' : !dInfo.source ? 'nosrc'
+      const badgeKey = running ? 'run' : !tauri ? 'web' : !dInfo ? 'load' + (problem?.text || '') : !dInfo.source ? 'nosrc'
         : dInfo.code_changed ? 'code' : dInfo.build_newer ? 'newer' : 'ok';
-      sys.keep(coreHeadBadge, badgeKey, () => coreBadge(tauri, dInfo, running));
+      sys.keep(coreHeadBadge, badgeKey, () => coreBadge(tauri, dInfo, running, problem));
 
       const noteText = tauri && dInfo && !dInfo.source
         ? 'Оновлення працює для ферми з вихідним кодом (go.mod). Задайте FRANKENSTEIN_ROOT на папку репозиторію.'
@@ -176,21 +185,21 @@
       btns.forEach(b => { b.disabled = !canUpdate || running; });
     }
 
-    function paintShell(tauri, dInfo, running) {
+    function paintShell(tauri, dInfo, running, problem) {
       const serverInfo = D.info || {};
-      const badgeKey = !tauri ? 'web' : !dInfo ? 'load' : dInfo.shell_changed ? 'changed' : dInfo.source ? 'ok' : 'load';
-      sys.keep(shellHeadBadge, badgeKey, () => shellBadge(tauri, dInfo));
+      const badgeKey = !tauri ? 'web' : !dInfo ? 'load' + (problem?.text || '') : dInfo.shell_changed ? 'changed' : dInfo.source ? 'ok' : 'nosrc';
+      sys.keep(shellHeadBadge, badgeKey, () => shellBadge(tauri, dInfo, problem));
 
       const shellAgo = dInfo?.shell_changed ? ago(dInfo.shell_changed) : '';
       const instAgo = dInfo?.installer_built ? ago(dInfo.installer_built) : '';
-      const valsKey = [tauri, dInfo?.shell_version, dInfo?.shell_changed, dInfo?.shell_file, shellAgo, Boolean(dInfo?.source), Boolean(dInfo?.installer), instAgo];
+      const valsKey = [tauri, Boolean(dInfo), dInfo?.shell_version, dInfo?.shell_changed, dInfo?.shell_file, shellAgo, Boolean(dInfo?.source), Boolean(dInfo?.installer), instAgo];
       sys.keep(shellVals, valsKey, () => FW.values({
         Версія: dInfo?.shell_version ? 'Frankenstein.exe · ' + dInfo.shell_version : 'Frankenstein.exe',
         'Зміни оболонки': tauri && dInfo?.shell_changed
           ? fileVal(dInfo.shell_file, shellAgo)
           : (tauri && dInfo?.source ? 'Без змін' : ''),
-        Інсталятор: tauri
-          ? (dInfo?.installer ? (instAgo ? 'зібрано ' + instAgo : 'готовий') : 'ще не зібрано')
+        Інсталятор: tauri && dInfo
+          ? (dInfo.installer ? (instAgo ? 'зібрано ' + instAgo : 'готовий') : 'ще не зібрано')
           : ''
       }));
 
@@ -263,8 +272,10 @@
       const dInfo = desk()?.info || null;
       const job = desk()?.job || null;
       const running = Boolean(desk()?.updating || job?.running);
-      paintCore(tauri, dInfo, running);
-      paintShell(tauri, dInfo, running);
+      const problem = tauri ? desk().problem : null;
+      paintProblem(problem);
+      paintCore(tauri, dInfo, running, problem);
+      paintShell(tauri, dInfo, running, problem);
       paintJob(job);
       paintChanges();
     };
@@ -278,11 +289,9 @@
 
   sys.tabs.build = {
     async render() {
-      await Promise.all([
-        FW.load('info'),
-        FW.load(LOG).catch(() => {}),
-        hasTauri() ? Promise.allSettled([desk().refreshInfo(), desk().refreshJob()]) : Promise.resolve()
-      ]);
+      // The answer of the shell repaints the page when it comes; a slow one never holds the tab.
+      if (hasTauri()) Promise.all([desk().refreshInfo(), desk().refreshJob()]);
+      await Promise.all([FW.load('info'), FW.load(LOG).catch(() => {})]);
       return { body: createView() };
     }
   };

@@ -1,6 +1,8 @@
 //! Frankenstein Content Factory desktop shell: one native window around the existing Go
 //! Workbench. All business logic stays in factory.exe; this crate only starts, shows and stops it.
 
+#[cfg(test)]
+mod acl_tests;
 mod backend;
 mod corebin;
 mod freshness;

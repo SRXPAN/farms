@@ -75,3 +75,7 @@
   .build-commit-date { grid-area: 1 / 2; }
   .build-commit-hash { grid-area: 2 / 1; }
 }
+
+.build-problem { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; }
+.build-problem[hidden] { display: none; }
+.build-problem .callout { flex: 1 1 320px; min-width: 0; overflow-wrap: anywhere; }

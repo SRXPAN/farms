@@ -6,6 +6,7 @@ use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::sync::mpsc;
 use std::thread;
+use std::time::Duration;
 
 use crate::winproc::{self, Job};
 
@@ -52,6 +53,33 @@ pub fn run(cmd: &mut Command, what: &str, sink: &mut dyn FnMut(&str)) -> Result<
     } else {
         Err(format!("{what} завершився з кодом {}", status.code().map_or_else(|| "?".into(), |c| c.to_string())))
     }
+}
+
+/// Output of a short read-only tool, or None when it fails or is still running after `timeout`.
+/// The Job Object ends it together with its children, so nothing keeps the pipe open.
+pub fn output(cmd: &mut Command, timeout: Duration) -> Option<String> {
+    cmd.stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::null());
+    winproc::hide_console(cmd);
+    let job = Job::new().ok()?;
+    let mut child = cmd.spawn().ok()?;
+    if job.assign(&child).is_err() {
+        let _ = child.kill();
+        let _ = child.wait();
+        return None;
+    }
+    let mut stdout = child.stdout.take()?;
+    let (tx, rx) = mpsc::channel();
+    thread::spawn(move || {
+        let mut raw = Vec::new();
+        let ok = stdout.read_to_end(&mut raw).is_ok();
+        let _ = tx.send(ok.then_some(raw));
+    });
+    let raw = rx.recv_timeout(timeout).ok().flatten();
+    if raw.is_none() {
+        let _ = child.kill();
+    }
+    let status = child.wait().ok()?;
+    status.success().then(|| String::from_utf8_lossy(&raw.unwrap_or_default()).trim_end().to_string())
 }
 
 /// Find `<name>.exe` on PATH, then in the given fallback locations.
@@ -116,6 +144,18 @@ mod tests {
         failing.args(["/c", "exit /b 3"]);
         let err = run(&mut failing, "Збірка", &mut |_| {}).unwrap_err();
         assert_eq!(err, "Збірка завершився з кодом 3");
+    }
+
+    #[test]
+    fn output_never_waits_longer_than_the_timeout() {
+        let mut quick = Command::new("cmd.exe");
+        quick.args(["/c", "echo ready"]);
+        assert_eq!(output(&mut quick, Duration::from_secs(10)).as_deref(), Some("ready"));
+        let started = std::time::Instant::now();
+        let mut stuck = Command::new("cmd.exe");
+        stuck.args(["/c", "ping -n 20 127.0.0.1"]);
+        assert!(output(&mut stuck, Duration::from_millis(400)).is_none());
+        assert!(started.elapsed() < Duration::from_secs(5), "a stuck tool held the caller");
     }
 
     #[test]

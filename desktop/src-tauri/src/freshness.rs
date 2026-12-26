@@ -4,12 +4,11 @@
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::Command;
-use std::time::SystemTime;
+use std::time::{Duration, SystemTime};
 
 use serde::Serialize;
 
 use crate::runner;
-use crate::winproc;
 
 /// Sources compiled into factory.exe (Go code, embedded Workbench, migrations, embedded docs).
 pub const CORE_SOURCES: &[&str] = &["cmd", "internal", "migrations", "docs", "go.mod", "go.sum"];
@@ -20,9 +19,13 @@ pub const SHELL_SOURCES: &[&str] = &[
     "desktop/src-tauri/tauri.conf.json",
     "desktop/src-tauri/capabilities",
     "desktop/src-tauri/icons",
+    "desktop/src-tauri/build.rs",
+    "desktop/src-tauri/nsis",
     "desktop/ui",
 ];
 const SKIP_DIRS: &[&str] = &[".cache", ".git", ".venv", "target", "node_modules", "__pycache__", "gen", "resources"];
+/// A locked or huge repository must not hold the build tab: without Git its lines are simply absent.
+const GIT_TIMEOUT: Duration = Duration::from_millis(1500);
 /// Written into an adapter's .venv after a successful `uv sync --locked`.
 pub const SYNC_MARK: &str = ".frankenstein-sync";
 
@@ -72,10 +75,8 @@ pub struct GitInfo {
 
 fn git_out(git: &Path, source: &Path, args: &[&str]) -> Option<String> {
     let mut cmd = Command::new(git);
-    cmd.current_dir(source).args(args);
-    winproc::hide_console(&mut cmd);
-    let out = cmd.output().ok()?;
-    out.status.success().then(|| String::from_utf8_lossy(&out.stdout).trim_end().to_string())
+    cmd.current_dir(source).args(args).env("GIT_OPTIONAL_LOCKS", "0").env("GIT_TERMINAL_PROMPT", "0");
+    runner::output(&mut cmd, GIT_TIMEOUT)
 }
 
 /// Commit and uncommitted file count, shown next to the running core; None without Git.
@@ -150,7 +151,6 @@ pub fn mark_synced(dir: &Path) {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::time::Duration;
 
     fn scratch(name: &str) -> PathBuf {
         let dir = std::env::temp_dir().join(format!("frankenstein-fresh-{}-{name}", std::process::id()));

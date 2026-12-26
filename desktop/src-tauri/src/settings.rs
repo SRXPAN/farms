@@ -48,7 +48,8 @@ fn installer_path(backend: &Backend) -> Option<PathBuf> {
     Some(source.join("dist").join("desktop").join("Frankenstein-Setup.exe")).filter(|p| p.is_file())
 }
 
-#[tauri::command]
+/// Reads files, the registry, Git and the core over HTTP, so it never runs on the window's own thread.
+#[tauri::command(async)]
 pub fn settings_info(app: AppHandle, backend: State<'_, Arc<Backend>>) -> Info {
     let layout = backend.layout();
     let status = backend.status();

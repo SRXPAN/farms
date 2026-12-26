@@ -13,6 +13,9 @@
   let polling = false;
   let restarting = false;
 
+  const WAIT = 8000;
+  const failed = new Map(); // command -> why its last call failed; a successful call clears it
+
   const emit = () => FW.emit('desktop', { info, job, updating });
 
   function applyJob(next) {
@@ -22,40 +25,61 @@
     updating = Boolean(next.running);
     wasRunning = updating;
     emit();
-    if (prevRunning && !updating) refreshInfo().catch(() => {});
+    if (prevRunning && !updating) refreshInfo();
     return job;
   }
 
+  // Tauri rejects with a plain string. A shell older than the page has no right or no code for a new command.
+  function explain(cmd, error) {
+    const reason = String(error?.message || error || 'невідома помилка');
+    const old = /not allowed by ACL|not allowed\. |command \S+ not found/i.test(reason);
+    return { cmd, reason, old, text: (old ? 'Оновіть оболонку: цей Frankenstein.exe старіший за сторінку. ' : 'Оболонка не відповідає. ') + reason };
+  }
+
+  // Every call ends: with an answer, with the refusal of the shell or after eight seconds.
   async function invoke(cmd, args) {
     const api = core();
     if (!api) throw Error('Доступно у вікні Frankenstein.exe');
-    return api.invoke(cmd, args);
-  }
-
-  async function refreshInfo() {
-    if (!core()) return null;
-    ensureListeners();
-    const next = await invoke('settings_info');
-    if (next && typeof next === 'object') {
-      info = next;
-      emit();
+    let timer = 0;
+    try {
+      const reply = await Promise.race([
+        api.invoke(cmd, args),
+        new Promise((_, reject) => { timer = setTimeout(() => reject(Error(cmd + ': немає відповіді за ' + WAIT / 1000 + ' с')), WAIT); })
+      ]);
+      failed.delete(cmd);
+      return reply;
+    } catch (error) {
+      const why = explain(cmd, error);
+      failed.set(cmd, why);
+      throw Error(why.old ? why.text : why.reason);
+    } finally {
+      clearTimeout(timer);
     }
-    return info;
   }
 
-  async function refreshJob() {
+  // The state of the shell is read in the background: a failure is shown by the page, not thrown at it.
+  async function read(cmd, accept) {
     if (!core()) return null;
     ensureListeners();
-    const next = await invoke('update_job');
-    return applyJob(next);
+    try {
+      const next = await invoke(cmd);
+      if (!next || typeof next !== 'object') throw Error(cmd + ': порожня відповідь');
+      return accept(next);
+    } catch (error) {
+      if (!failed.has(cmd)) failed.set(cmd, explain(cmd, error));
+      emit();
+      return null;
+    }
   }
+  const refreshInfo = () => read('settings_info', next => { info = next; emit(); return info; });
+  const refreshJob = () => read('update_job', applyJob);
 
   async function act(cmd, args) {
     await invoke(cmd, args);
     updating = true;
     wasRunning = true;
     emit();
-    refreshJob().catch(() => {});
+    refreshJob();
     schedulePoll(1200);
   }
 
@@ -108,15 +132,15 @@
     }
     if (updating) {
       polling = true;
-      try { await refreshJob(); } catch { /* ignore transient IPC error */ }
-      finally { polling = false; }
+      await refreshJob();
+      polling = false;
       schedulePoll(updating ? 1200 : 3500);
       return;
     }
     if (FW.route === 'system/build') {
       polling = true;
-      try { await Promise.allSettled([refreshJob(), refreshInfo()]); }
-      finally { polling = false; }
+      await Promise.all([refreshJob(), refreshInfo()]);
+      polling = false;
     }
     schedulePoll(3500);
   }
@@ -126,6 +150,7 @@
     get updating() { return updating; },
     get info() { return info; },
     get job() { return job; },
+    get problem() { return failed.get('settings_info') || failed.get('update_job') || null; },
     invoke,
     refreshInfo,
     refreshJob,
@@ -136,7 +161,7 @@
   FW.syncDesktopTheme = theme => {
     const api = core();
     if (!api) return;
-    api.invoke('set_ui_theme', { theme }).catch(() => {});
+    invoke('set_ui_theme', { theme }).catch(() => {});
   };
 
   document.addEventListener('DOMContentLoaded', () => {
