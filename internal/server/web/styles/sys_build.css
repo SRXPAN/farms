@@ -1,0 +1,77 @@
+/* Unified Build & Update tab styles (YouTube Studio Light & Dark). */
+.build-pair { align-items: stretch; }
+.build-page .values { grid-template-columns: 140px minmax(0, 1fr); }
+.build-card { align-content: start; gap: 16px; }
+.build-card-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 12px; }
+.build-head-badge { display: flex; align-items: center; min-width: 0; }
+.build-note-host[hidden], .build-vals-host[hidden], .build-result[hidden] { display: none; }
+.build-file-val { display: grid; gap: 2px; min-width: 0; }
+.build-file-val .ids { gap: 0; }
+.build-file-val .ids button { font-size: 12px; line-height: 16px; }
+
+.build-opts { display: grid; border-top: 1px solid var(--line); }
+.build-opt { display: flex; align-items: center; justify-content: space-between; gap: 16px; min-height: 52px; padding: 10px 0; }
+.build-opt + .build-opt { border-top: 1px solid var(--line); }
+.build-opt-text { display: grid; gap: 2px; min-width: 0; }
+.build-opt-text strong { font-size: var(--text); font-weight: 500; line-height: 20px; }
+.build-opt-text small { color: var(--muted); font-size: var(--text-xs); line-height: 16px; }
+
+.build-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.build-note { color: var(--muted); font-size: var(--text-xs); line-height: 16px; }
+
+.build-sub { display: grid; gap: 12px; padding-top: 16px; border-top: 1px solid var(--line); }
+.build-sub h3 { color: var(--ink); font-size: var(--text); font-weight: 600; }
+.build-sub .values dd.ids, .build-sub .ids { gap: 2px 0; }
+
+/* ---------- live update job stepper & log ---------- */
+.build-steps { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(180px, 100%), 1fr)); gap: 8px 16px; list-style: none; }
+.build-step { display: flex; align-items: center; gap: 10px; min-width: 0; padding: 8px 10px; border: 1px solid var(--line); border-radius: var(--radius); background: var(--soft); color: var(--muted); font-size: var(--text-sm); line-height: 18px; }
+.build-step-icon { display: grid; flex: none; place-items: center; width: 20px; height: 20px; border: 1.5px solid var(--stroke); border-radius: 50%; background: transparent; color: transparent; }
+.build-step-label { min-width: 0; overflow-wrap: anywhere; }
+.build-step.is-active { border-color: color-mix(in srgb, var(--accent) 45%, var(--line)); color: var(--ink); font-weight: 500; }
+.build-step.is-active .build-step-icon { border-color: var(--stroke); border-top-color: var(--accent); animation: build-spin 0.8s linear infinite; }
+.build-step.is-done { color: var(--ink); }
+.build-step.is-done .build-step-icon { border-color: var(--green); background: var(--green); color: #FFFFFF; }
+.build-step.is-failed { border-color: color-mix(in srgb, var(--red) 45%, var(--line)); background: var(--red-soft); color: var(--bad-text); }
+.build-step.is-failed .build-step-icon { border-color: var(--red); background: var(--red); color: #FFFFFF; }
+@keyframes build-spin { to { transform: rotate(360deg); } }
+
+.build-result { font-size: var(--text-sm); font-weight: 500; line-height: 20px; color: var(--body); }
+.build-result.ok { color: var(--ok-text); }
+.build-result.bad { color: var(--bad-text); }
+
+.build-log-wrap { border-top: 1px solid var(--line); padding-top: 8px; }
+.build-log {
+  max-height: 280px;
+  margin: 8px 0 0;
+  padding: 12px 14px;
+  overflow: auto;
+  border-radius: var(--radius);
+  background: #121212;
+  color: #D8D8D8;
+  border: 1px solid #303030;
+  font: 12px/18px "Cascadia Mono", Consolas, monospace;
+  white-space: pre;
+  user-select: text;
+}
+:root[data-theme="light"] .build-log {
+  background: #F4F4F4;
+  color: #1F1F1F;
+  border: 1px solid #E5E5E5;
+}
+
+/* ---------- recent commits ---------- */
+.build-commits { display: grid; grid-template-columns: minmax(0, 1fr); }
+.build-commit { display: grid; grid-template-columns: 76px minmax(0, 1fr) auto; align-items: baseline; gap: 2px 12px; padding: 8px 0; font-size: var(--text-sm); }
+.build-commit + .build-commit { border-top: 1px solid var(--line); }
+.build-commit-hash { color: var(--muted); font: 12px/18px "Cascadia Mono", Consolas, monospace; font-variant-numeric: tabular-nums; }
+.build-commit-msg { color: var(--ink); min-width: 0; }
+.build-commit-date { color: var(--muted); white-space: nowrap; font-variant-numeric: tabular-nums; }
+
+@media (max-width: 720px) {
+  .build-page .values { grid-template-columns: minmax(104px, 38%) minmax(0, 1fr); }
+  .build-commit { grid-template-columns: minmax(0, 1fr) auto; }
+  .build-commit-msg { grid-area: 1 / 1; }
+  .build-commit-date { grid-area: 1 / 2; }
+  .build-commit-hash { grid-area: 2 / 1; }
+}

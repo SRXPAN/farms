@@ -1,4 +1,4 @@
-/* The native pages use the same local palette as the embedded workspace. */
+/* Native shell pages share the Studio palette and control geometry from tokens.css. */
 :root {
   color-scheme: dark;
   --canvas: #0F0F0F;
@@ -23,6 +23,7 @@
   --accent-soft: #16344C;
   --on-accent: #0F0F0F;
   --green: #2BA640;
+  --on-green: #FFFFFF;
   --ok-text: #6ECC7D;
   --amber: #F5A623;
   --warn-text: #F5B845;
@@ -49,10 +50,13 @@
   --card: 12px;
   --pill: 999px;
   --ease: 160ms cubic-bezier(0.22, 1, 0.36, 1);
+  --font: "Onest", "Segoe UI Variable", "Segoe UI", system-ui, sans-serif;
+  --mono: "Cascadia Mono", Consolas, ui-monospace, monospace;
 }
+
 :root[data-theme="light"] {
   color-scheme: light;
-  --canvas: #FFFFFF;
+  --canvas: #F9F9F9;
   --shell: #FFFFFF;
   --dialog: #FFFFFF;
   --lane: #F2F2F2;
@@ -74,6 +78,7 @@
   --accent-soft: #DEF1FF;
   --on-accent: #FFFFFF;
   --green: #2BA640;
+  --on-green: #FFFFFF;
   --ok-text: #13752A;
   --amber: #F5A623;
   --warn-text: #955000;
@@ -86,10 +91,7 @@
   --lift: 0 2px 6px rgb(0 0 0 / 8%);
   --popup: 0 8px 24px rgb(0 0 0 / 16%);
 }
-:root {
-  --font: "Segoe UI Variable", "Segoe UI", system-ui, sans-serif;
-  --mono: "Cascadia Mono", Consolas, monospace;
-}
+
 *, *::before, *::after { box-sizing: border-box; }
 [hidden] { display: none !important; }
 
@@ -99,6 +101,7 @@ body {
   font: 14px/20px var(--font);
   font-variant-numeric: tabular-nums;
   -webkit-font-smoothing: antialiased;
+  accent-color: var(--accent);
 }
 
 .mark { width: 48px; height: 48px; flex: none; fill: none; stroke-linecap: round; stroke-linejoin: round; }
@@ -147,7 +150,7 @@ body {
 }
 .step.is-done { color: var(--body); }
 .step.is-done .step-icon { border-color: var(--green); background: var(--green); }
-.step.is-done .i-check { display: inline; stroke: var(--canvas); }
+.step.is-done .i-check { display: inline; stroke: var(--on-green); }
 .step.is-failed { color: var(--ink); }
 .step.is-failed .step-icon { border-color: var(--red); background: var(--red-soft); }
 .step.is-failed .i-cross { display: inline; stroke: var(--bad-text); }
@@ -155,36 +158,54 @@ body {
 .log {
   max-height: 180px;
   margin: 0;
-  padding: 8px 12px;
+  padding: 10px 12px;
   overflow: auto;
-  color: var(--body);
-  background: var(--canvas);
-  border: 1px solid var(--line);
+  color: #D8D8D8;
+  background: #121212;
+  border: 1px solid #303030;
   border-radius: var(--radius);
-  font: 13px/1.5 var(--mono);
+  font: 12px/1.55 var(--mono);
   white-space: pre-wrap;
   overflow-wrap: anywhere;
   user-select: text;
 }
+:root[data-theme="light"] .log {
+  color: #1F1F1F;
+  background: #F4F4F4;
+  border-color: #E5E5E5;
+}
 
 .actions { display: flex; justify-content: flex-end; gap: 8px; flex-wrap: wrap; }
 .btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
   height: var(--control);
-  padding: 0 14px;
+  padding: 0 16px;
   border: 1px solid var(--stroke);
   border-radius: var(--pill);
   background: var(--soft);
   color: var(--ink);
   font: 500 14px/1 var(--font);
   cursor: pointer;
+  white-space: nowrap;
   transition: background-color var(--ease), border-color var(--ease), color var(--ease), transform var(--ease);
 }
 .btn.primary { color: var(--on-primary); background: var(--primary); border-color: transparent; }
 .btn.primary:hover:not(:disabled) { background: var(--primary-hover); }
+.btn.secondary { background: var(--surface); border-color: var(--stroke); }
 .btn.secondary:hover:not(:disabled) { background: var(--hover); }
 .btn:active:not(:disabled) { transform: translateY(1px); }
 .btn:disabled { opacity: 0.5; cursor: not-allowed; }
-.btn:focus-visible, .log:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
+
+button:focus-visible,
+summary:focus-visible,
+input:focus-visible,
+.log:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: 2px;
+}
 
 .sr-only {
   position: absolute;

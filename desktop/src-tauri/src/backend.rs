@@ -196,7 +196,7 @@ impl Backend {
         let url = format!("http://127.0.0.1:{port}/");
         self.set("ready", "Готово");
         lock(&self.status).url = Some(url.clone());
-        nav::show_workbench(app, Some(url));
+        nav::show_workbench_or_emit(app, &url);
         crate::tray::set_tooltip(app, &format!("Frankenstein · ферма працює на порту {port}"));
         self.watch(app.clone(), generation);
         Ok(())

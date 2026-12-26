@@ -144,7 +144,7 @@ def check_system_tab(page, tab: str) -> None:
     view = page.locator("#view-system")
     expect(view.locator(".core-tile")).to_have_count(4 if tab == "" else 0)
     expect(view.locator("[data-key=disk]")).to_have_count(1 if tab == "storage" else 0)
-    expect(view.locator(".btn.primary")).to_have_count(1 if tab in {"", "storage"} else 0)
+    expect(view.locator(".btn.primary")).to_have_count(1 if tab in {"", "storage", "build"} else 0)
     if tab == "":
         view.locator(".sys-health:not([data-state=busy])").wait_for(timeout=70000)
         expect(view.locator(".sys-health")).to_contain_text(re.compile(r"\d+ з \d+ готові"))

@@ -32,7 +32,7 @@ body {
   height: 4px;
   overflow: hidden;
   border-radius: 2px;
-  background: var(--soft);
+  background: var(--line);
 }
 .progress-bar {
   display: block;
@@ -51,6 +51,7 @@ body {
 .splash.is-error .progress-track { display: none; }
 .splash.is-stopping .progress-bar { animation-play-state: paused; opacity: 0.5; }
 
+.steps { box-shadow: var(--lift); }
 .splash.is-stopping .steps { opacity: 0.45; }
 .splash.is-stopping .step-icon { animation-play-state: paused; }
 
@@ -65,18 +66,23 @@ body {
   background: var(--surface);
   border: 1px solid var(--line);
   border-radius: var(--card);
+  box-shadow: var(--lift);
 }
 .error-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
 .error-title { margin: 0; color: var(--bad-text); font-size: 16px; line-height: 24px; font-weight: 600; }
 .attempt {
   flex: none;
-  padding: 2px 8px;
+  padding: 2px 10px;
   color: var(--muted);
-  font-size: 13px;
+  font-size: 12px;
+  line-height: 18px;
+  font-weight: 500;
   background: var(--soft);
-  border-radius: 999px;
+  border: 1px solid var(--line);
+  border-radius: var(--pill);
 }
 .error-message { margin: 0; font-size: 14px; color: var(--body); overflow-wrap: anywhere; user-select: text; }
+
 @keyframes loading-slide {
   0% { transform: translateX(-110%); }
   100% { transform: translateX(260%); }

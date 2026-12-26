@@ -89,6 +89,7 @@
     document.documentElement.dataset.theme = name;
     try { localStorage.setItem('fastcore.theme', name); } catch { /* session only */ }
     drawTheme();
+    FW.syncDesktopTheme?.(name);
   };
   function drawTheme() {
     const dark = document.documentElement.dataset.theme !== 'light', title = dark ? 'Світла тема' : 'Темна тема';

@@ -88,7 +88,7 @@ fn on_menu(app: &AppHandle, event: MenuEvent) {
         }
         "settings" => {
             show_main(app);
-            nav::show_settings(app);
+            nav::open_settings_or_build(app, &backend);
         }
         "autostart" => {
             let on = !app.autolaunch().is_enabled().unwrap_or(false);

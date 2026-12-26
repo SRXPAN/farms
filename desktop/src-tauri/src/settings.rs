@@ -1,16 +1,17 @@
-//! IPC of the local settings page: what changed since the running build, update jobs, autostart
-//! and folders. Only bundled pages reach these commands; the Workbench origin has no IPC.
+//! IPC of the settings/build view: what changed since the running build, update jobs, autostart,
+//! theme and folders. Accessible from bundled pages and the loopback Workbench origin.
 
 use std::path::PathBuf;
 use std::sync::Arc;
 
 use serde::Serialize;
-use tauri::{AppHandle, State};
+use tauri::{AppHandle, Manager, State};
 use tauri_plugin_autostart::ManagerExt as _;
 use tauri_plugin_opener::OpenerExt as _;
 
 use crate::backend::Backend;
 use crate::freshness::{self, Adapter, CommitNote, GitInfo};
+use crate::theme::ThemeState;
 use crate::updater::{Job, Options, Updater};
 use crate::{corebin, nav, probe, tray};
 
@@ -39,6 +40,7 @@ pub struct Info {
     installer_built: Option<u64>,
     prev: bool,
     autostart: bool,
+    ui_theme: String,
 }
 
 fn installer_path(backend: &Backend) -> Option<PathBuf> {
@@ -75,6 +77,7 @@ pub fn settings_info(app: AppHandle, backend: State<'_, Arc<Backend>>) -> Info {
         installer_built: installer_path(&backend).and_then(|p| freshness::unix(freshness::mtime(&p))),
         prev: layout.core_dir.join(corebin::PREV_NAME).is_file(),
         autostart: app.autolaunch().is_enabled().unwrap_or(false),
+        ui_theme: app.try_state::<ThemeState>().map(|s| s.read()).unwrap_or_else(|| "dark".into()),
     };
     if let Some(src) = &source {
         let built = freshness::mtime(&src.join("bin").join("factory.exe"));

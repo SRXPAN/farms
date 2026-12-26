@@ -3,28 +3,45 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta name="color-scheme" content="dark">
-  <title>Налаштування · Frankenstein Content Factory</title>
+  <meta name="color-scheme" content="light dark">
+  <title>Аварійне відновлення · Frankenstein Content Factory</title>
+  <script src="theme_boot.js"></script>
   <link rel="stylesheet" href="settings.css">
   <script src="settings.js" defer></script>
 </head>
 <body>
   <main class="page">
     <header class="head">
-      <svg class="mark" viewBox="0 0 32 32" width="32" height="32" aria-hidden="true" focusable="false">
-        <rect class="mark-box" y="4" width="32" height="24" rx="7"/>
-        <path class="mark-play" d="M10.5 10.5v11l8.5-5.5z"/>
-        <path class="mark-next" d="m17.5 9.6 6.4 5a1.8 1.8 0 0 1 0 2.8l-6.4 5"/>
-      </svg>
-      <h1>Налаштування програми</h1>
-      <button type="button" class="btn secondary" id="back">До панелі</button>
+      <div class="head-brand">
+        <svg class="mark" viewBox="0 0 32 32" width="32" height="32" aria-hidden="true" focusable="false">
+          <rect class="mark-box" y="4" width="32" height="24" rx="7"/>
+          <path class="mark-play" d="M10.5 10.5v11l8.5-5.5z"/>
+          <path class="mark-next" d="m17.5 9.6 6.4 5a1.8 1.8 0 0 1 0 2.8l-6.4 5"/>
+        </svg>
+        <div class="head-copy">
+          <h1>Аварійне відновлення</h1>
+          <p class="head-sub">Резервний екран відкривається, коли основне ядро недоступне або працює без мережі.</p>
+        </div>
+      </div>
+      <div class="head-actions">
+        <button type="button" class="btn secondary theme-toggle" id="theme-toggle" aria-label="Перемкнути тему">
+          <svg class="theme-icon icon-sun" viewBox="0 0 24 24" width="16" height="16" aria-hidden="true" focusable="false">
+            <path d="M12 2v2m0 16v2M2 12h2m16 0h2M5 5l1.5 1.5m11 11L19 19M5 19l1.5-1.5m11-11L19 5M16.5 12a4.5 4.5 0 1 0-9 0 4.5 4.5 0 0 0 9 0Z"/>
+          </svg>
+          <svg class="theme-icon icon-moon" viewBox="0 0 24 24" width="16" height="16" aria-hidden="true" focusable="false">
+            <path d="M21 13A9 9 0 1 1 11 3a8 8 0 0 0 10 10Z"/>
+          </svg>
+          <span id="theme-label">Світла</span>
+        </button>
+        <button type="button" class="btn secondary" id="back">До панелі</button>
+      </div>
     </header>
 
     <p class="callout bad" id="offline" hidden>Відкрийте цю сторінку через Frankenstein.exe</p>
 
     <section class="card" aria-labelledby="update-title">
       <div class="card-head">
-        <h2 id="update-title">Оновлення</h2>
+        <h2 id="update-title">Оновлення ядра</h2>
         <span class="badge" id="state">Перевірка…</span>
       </div>
       <p class="callout" id="reason" hidden></p>
@@ -38,7 +55,7 @@
         <ul class="changelog-list" id="changelog"></ul>
       </div>
       <div class="opts">
-        <label><input type="checkbox" id="opt-tests"> Перевірити тестами (кілька хвилин)</label>
+        <label><input type="checkbox" id="opt-tests"> <span>Перевірити тестами (кілька хвилин)</span></label>
         <label><input type="checkbox" id="opt-adapters"> <span id="opt-adapters-label">Оновити середовища адаптерів</span></label>
       </div>
       <div class="actions">
@@ -54,7 +71,10 @@
       </div>
       <ol class="steps" id="job-steps" aria-label="Кроки"></ol>
       <p class="result" id="job-result" role="status" aria-live="polite"></p>
-      <pre class="log" id="job-log" tabindex="0" aria-label="Журнал оновлення"></pre>
+      <details class="log-details" id="job-log-details" hidden>
+        <summary>Показати журнал збірки</summary>
+        <pre class="log" id="job-log" tabindex="0" aria-label="Журнал оновлення"></pre>
+      </details>
     </section>
 
     <section class="card" aria-labelledby="shell-title">
@@ -80,7 +100,7 @@
         <dt>Збірка ядра</dt><dd id="core-path">—</dd>
       </dl>
       <div class="opts">
-        <label><input type="checkbox" id="autostart"> Запускати разом із Windows (одразу в трей)</label>
+        <label><input type="checkbox" id="autostart"> <span>Запускати разом із Windows (одразу в трей)</span></label>
       </div>
       <div class="actions">
         <button type="button" class="btn secondary" id="open-logs">Відкрити логи</button>

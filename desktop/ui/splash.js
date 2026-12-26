@@ -36,6 +36,7 @@
   let lastLog = null;
   let retryPending = false;
   let failures = 0;
+  let pollTimer = 0;
 
   function setStep(li, state) {
     li.className = 'step is-' + state;
@@ -101,7 +102,14 @@
     lastAttempt = attempt;
   }
 
+  function schedulePoll() {
+    window.clearTimeout(pollTimer);
+    if (document.hidden) return;
+    pollTimer = window.setTimeout(poll, POLL_MS);
+  }
+
   async function poll() {
+    if (document.hidden) return;
     try {
       const status = await tauri.invoke('backend_status');
       failures = 0;
@@ -112,7 +120,7 @@
         render({ phase: 'error', message: 'Немає відповіді від оболонки', log_tail: [], attempt: lastAttempt });
       }
     } finally {
-      window.setTimeout(poll, POLL_MS);
+      schedulePoll();
     }
   }
 
@@ -138,4 +146,11 @@
     return;
   }
   poll();
+  document.addEventListener('visibilitychange', () => {
+    if (document.hidden) {
+      window.clearTimeout(pollTimer);
+      return;
+    }
+    poll();
+  });
 })();

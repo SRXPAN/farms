@@ -1,12 +1,12 @@
-// Settings page of the desktop shell: shows what changed since the running build and drives the
-// update jobs over Tauri IPC. Data from the shell goes into the page through textContent only.
+// Emergency recovery & settings page of the desktop shell. Drives update jobs over Tauri IPC.
+// All dynamic data and SVG elements go through textContent / createElementNS only.
 (() => {
   'use strict';
 
+  const SVG_NS = 'http://www.w3.org/2000/svg';
   const core = window.__TAURI__ && window.__TAURI__.core;
   const tauri = core && typeof core.invoke === 'function' ? core : null;
   const $ = (id) => document.getElementById(id);
-  const STEP_ICON = '<svg viewBox="0 0 16 16" focusable="false"><path class="i-check" d="M4 8.5l2.5 2.5L12 5.5"/><path class="i-cross" d="M5.5 5.5l5 5M10.5 5.5l-5 5"/></svg>';
   const STATE_TEXT = { pending: 'очікує', active: 'триває', done: 'готово', failed: 'помилка' };
   const KIND_TEXT = { core: 'Оновлення програми', rollback: 'Повернення версії', shell: 'Збірка інсталятора' };
   const rtf = new Intl.RelativeTimeFormat('uk', { numeric: 'auto' });
@@ -15,6 +15,7 @@
   let wasRunning = false;
   let adaptersTouched = false;
   let confirmTimer = 0;
+  let pollTimer = 0;
 
   function ago(unix) {
     if (!unix) return '';
@@ -37,6 +38,45 @@
   function callout(message) {
     $('reason').hidden = !message;
     $('reason').textContent = message || '';
+  }
+
+  function syncThemeButton() {
+    const btn = $('theme-toggle');
+    const label = $('theme-label');
+    if (!btn || !label) return;
+    const isLight = (window.FrankensteinTheme ? window.FrankensteinTheme.get() : document.documentElement.dataset.theme) === 'light';
+    label.textContent = isLight ? 'Темна' : 'Світла';
+    btn.setAttribute('aria-label', isLight ? 'Перемкнути на темну тему' : 'Перемкнути на світлу тему');
+    btn.title = isLight ? 'Увімкнути темну тему' : 'Увімкнути світлу тему';
+  }
+
+  function wireThemeToggle() {
+    const btn = $('theme-toggle');
+    syncThemeButton();
+    window.addEventListener('frankenstein-theme-change', syncThemeButton);
+    if (!btn) return;
+    btn.addEventListener('click', () => {
+      const api = window.FrankensteinTheme;
+      const current = api ? api.get() : (document.documentElement.dataset.theme || 'dark');
+      const next = current === 'light' ? 'dark' : 'light';
+      if (api) api.set(next);
+      else document.documentElement.dataset.theme = next;
+      syncThemeButton();
+    });
+  }
+
+  function createStepIcon() {
+    const svg = document.createElementNS(SVG_NS, 'svg');
+    svg.setAttribute('viewBox', '0 0 16 16');
+    svg.setAttribute('focusable', 'false');
+    const check = document.createElementNS(SVG_NS, 'path');
+    check.setAttribute('class', 'i-check');
+    check.setAttribute('d', 'M4 8.5l2.5 2.5L12 5.5');
+    const cross = document.createElementNS(SVG_NS, 'path');
+    cross.setAttribute('class', 'i-cross');
+    cross.setAttribute('d', 'M5.5 5.5l5 5M10.5 5.5l-5 5');
+    svg.append(check, cross);
+    return svg;
   }
 
   function renderInfo(i) {
@@ -105,7 +145,7 @@
     const icon = document.createElement('span');
     icon.className = 'step-icon';
     icon.setAttribute('aria-hidden', 'true');
-    icon.innerHTML = STEP_ICON; // static markup, no data
+    icon.append(createStepIcon());
     const label = document.createElement('span');
     label.className = 'step-label';
     label.textContent = step.name;
@@ -123,16 +163,18 @@
     if (job.running) badge('job-state', 'Виконується', 'warn');
     else if (job.error) badge('job-state', 'Помилка', 'bad');
     else badge('job-state', 'Готово', 'ok');
-    $('job-steps').replaceChildren(...job.steps.map(stepItem));
+    $('job-steps').replaceChildren(...(job.steps || []).map(stepItem));
     const result = $('job-result');
     result.textContent = job.error || job.done || '';
     result.className = 'result' + (job.error ? ' bad' : job.done ? ' ok' : '');
+    const details = $('job-log-details');
     const log = $('job-log');
+    const content = Array.isArray(job.log) ? job.log.join('\n') : '';
+    details.hidden = content === '';
     const atBottom = log.scrollHeight - log.scrollTop - log.clientHeight < 24;
-    const content = job.log.join('\n');
     if (log.textContent !== content) {
       log.textContent = content;
-      if (atBottom || job.running) log.scrollTop = log.scrollHeight;
+      if (details.open && (atBottom || job.running)) log.scrollTop = log.scrollHeight;
     }
   }
 
@@ -145,18 +187,27 @@
     }
   }
 
+  function schedulePoll(ms) {
+    window.clearTimeout(pollTimer);
+    if (document.hidden) return;
+    pollTimer = window.setTimeout(poll, ms);
+  }
+
   async function poll() {
+    if (document.hidden) return;
     let running = false;
     try {
       const job = await tauri.invoke('update_job');
-      running = job.running;
-      renderJob(job);
+      running = Boolean(job && job.running);
+      renderJob(job || {});
       if (wasRunning !== running) {
         wasRunning = running;
         await refreshInfo();
       }
+    } catch (_err) {
+      running = false;
     } finally {
-      window.setTimeout(poll, running ? 700 : 3000);
+      schedulePoll(running ? 700 : 3000);
     }
   }
 
@@ -165,13 +216,14 @@
       await tauri.invoke(command, args);
       wasRunning = true;
       if (info) renderInfo(info);
+      schedulePoll(200);
     } catch (err) {
       callout(String(err));
     }
   }
 
   function wire() {
-    $('back').addEventListener('click', () => tauri.invoke('open_workbench'));
+    $('back').addEventListener('click', () => tauri.invoke('open_workbench').catch((err) => callout(String(err))));
     $('update').addEventListener('click', () => act('update_core', {
       options: { tests: $('opt-tests').checked, adapters: $('opt-adapters').checked },
     }));
@@ -181,7 +233,10 @@
       if (!button.classList.contains('confirm')) {
         button.classList.add('confirm');
         button.textContent = 'Підтвердити повернення';
-        confirmTimer = window.setTimeout(() => { button.classList.remove('confirm'); button.textContent = 'Повернути попередню'; }, 4000);
+        confirmTimer = window.setTimeout(() => {
+          button.classList.remove('confirm');
+          button.textContent = 'Повернути попередню';
+        }, 4000);
         return;
       }
       window.clearTimeout(confirmTimer);
@@ -191,16 +246,22 @@
     });
     $('shell-build').addEventListener('click', () => act('update_shell'));
     $('installer').addEventListener('click', () => tauri.invoke('open_installer').catch((err) => callout(String(err))));
-    $('open-logs').addEventListener('click', () => tauri.invoke('open_folder', { which: 'logs' }));
-    $('open-root').addEventListener('click', () => tauri.invoke('open_folder', { which: 'root' }));
+    $('open-logs').addEventListener('click', () => tauri.invoke('open_folder', { which: 'logs' }).catch((err) => callout(String(err))));
+    $('open-root').addEventListener('click', () => tauri.invoke('open_folder', { which: 'root' }).catch((err) => callout(String(err))));
     $('autostart').addEventListener('change', async (event) => {
-      event.target.checked = await tauri.invoke('set_autostart', { on: event.target.checked });
+      try {
+        event.target.checked = await tauri.invoke('set_autostart', { on: event.target.checked });
+      } catch (err) {
+        event.target.checked = !event.target.checked;
+        callout(String(err));
+      }
     });
   }
 
+  wireThemeToggle();
   if (!tauri) {
     $('offline').hidden = false;
-    document.querySelectorAll('button, input').forEach((el) => { el.disabled = true; });
+    document.querySelectorAll('button:not(#theme-toggle), input').forEach((el) => { el.disabled = true; });
     return;
   }
   wire();
@@ -208,5 +269,12 @@
   poll();
   // Each refresh walks the source tree and asks git, so a window hidden in the tray stays quiet.
   window.setInterval(() => { if (!wasRunning && !document.hidden) refreshInfo(); }, 15000);
-  document.addEventListener('visibilitychange', () => { if (!document.hidden && !wasRunning) refreshInfo(); });
+  document.addEventListener('visibilitychange', () => {
+    if (document.hidden) {
+      window.clearTimeout(pollTimer);
+      return;
+    }
+    if (!wasRunning) refreshInfo();
+    poll();
+  });
 })();

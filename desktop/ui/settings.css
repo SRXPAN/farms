@@ -1,7 +1,7 @@
-/* Settings page of the desktop shell: update, shell installer and program options on top of base.css. */
+/* Emergency recovery and settings page on top of shared Studio tokens in base.css. */
 @import url("base.css");
 
-body { padding: 24px; }
+body { padding: 28px 24px 36px; }
 
 .page {
   width: min(760px, 100%);
@@ -11,52 +11,88 @@ body { padding: 24px; }
   gap: 16px;
 }
 
-.head { display: flex; align-items: center; gap: 12px; }
-.head .mark { width: 32px; height: 32px; }
-.head h1 { flex: 1; margin: 0; color: var(--ink); font-size: 20px; line-height: 28px; font-weight: 600; letter-spacing: -0.02em; }
+.head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 16px;
+  flex-wrap: wrap;
+  padding-bottom: 4px;
+}
+.head-brand { display: flex; align-items: flex-start; gap: 12px; min-width: 0; flex: 1 1 320px; }
+.head .mark { width: 32px; height: 32px; margin-top: 2px; }
+.head-copy { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
+.head h1 {
+  margin: 0;
+  color: var(--ink);
+  font-size: 20px;
+  line-height: 26px;
+  font-weight: 600;
+  letter-spacing: -0.02em;
+}
+.head-sub { margin: 0; color: var(--muted); font-size: 13px; line-height: 18px; }
+.head-actions { display: flex; align-items: center; gap: 8px; flex: none; }
+
+.theme-toggle { padding: 0 12px; }
+.theme-icon {
+  flex: none;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.8;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+.icon-moon { display: none; }
+:root[data-theme="light"] .icon-sun { display: none; }
+:root[data-theme="light"] .icon-moon { display: block; }
 
 .card {
   display: flex;
   flex-direction: column;
-  gap: 12px;
+  gap: 14px;
   padding: 20px 24px;
   background: var(--surface);
   border: 1px solid var(--line);
   border-radius: var(--card);
+  box-shadow: var(--lift);
 }
 .card-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
-.card-head h2 { margin: 0; color: var(--ink); font-size: 16px; line-height: 24px; font-weight: 600; }
+.card-head h2 { margin: 0; color: var(--ink); font-size: 16px; line-height: 24px; font-weight: 600; letter-spacing: -0.015em; }
 
 .badge {
   flex: none;
   padding: 2px 10px;
   color: var(--muted);
-  font-size: 13px;
+  font-size: 12px;
+  line-height: 18px;
+  font-weight: 500;
   background: var(--soft);
-  border-radius: 999px;
+  border: 1px solid var(--line);
+  border-radius: var(--pill);
 }
 .badge:empty { display: none; }
 .badge.ok { color: var(--ok-text); }
 .badge.warn { color: var(--warn-text); }
-.badge.bad { color: var(--bad-text); background: var(--red-soft); }
+.badge.bad { color: var(--bad-text); background: var(--red-soft); border-color: transparent; }
 
-.kv { display: grid; grid-template-columns: 140px 1fr; gap: 6px 16px; margin: 0; }
-.kv dt { color: var(--muted); }
+.kv { display: grid; grid-template-columns: 144px minmax(0, 1fr); gap: 8px 16px; margin: 0; }
+.kv dt { color: var(--muted); font-size: 13px; }
 .kv dd { margin: 0; min-width: 0; color: var(--body); overflow-wrap: anywhere; user-select: text; }
 
-.opts { display: flex; flex-direction: column; gap: 6px; }
-.opts label { display: flex; align-items: center; gap: 8px; width: fit-content; cursor: pointer; }
+.opts { display: flex; flex-direction: column; gap: 8px; }
+.opts label { display: flex; align-items: center; gap: 8px; width: fit-content; cursor: pointer; color: var(--body); }
 .opts input { width: 16px; height: 16px; margin: 0; accent-color: var(--accent); }
 .opts input:disabled + span, .opts label:has(input:disabled) { opacity: 0.55; cursor: not-allowed; }
-.opts input:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
 
 .callout {
   margin: 0;
-  padding: 8px 12px;
+  padding: 10px 12px;
   color: var(--body);
   background: var(--soft);
   border: 1px solid var(--line);
   border-radius: var(--radius);
+  font-size: 13px;
+  line-height: 19px;
 }
 .callout.bad { color: var(--bad-text); background: var(--red-soft); border-color: transparent; }
 
@@ -68,15 +104,43 @@ body { padding: 24px; }
 .result.bad { color: var(--bad-text); }
 .result:empty { display: none; }
 
-.log { max-height: 260px; }
-.log:empty { display: none; }
+.log-details { display: flex; flex-direction: column; gap: 8px; }
+.log-details summary {
+  width: fit-content;
+  padding: 4px 10px;
+  border-radius: var(--pill);
+  color: var(--accent-ink);
+  font-size: 13px;
+  font-weight: 500;
+  list-style: none;
+  cursor: pointer;
+  user-select: none;
+  transition: background-color var(--ease);
+}
+.log-details summary::-webkit-details-marker { display: none; }
+.log-details summary:hover { background: var(--accent-soft); }
+.log-details .log { max-height: 260px; margin-top: 8px; }
 
 .btn.confirm { color: var(--bad-text); border-color: var(--bad-text); }
 
-.changelog { display: flex; flex-direction: column; gap: 6px; padding-top: 8px; border-top: 1px solid var(--line); }
+.changelog { display: flex; flex-direction: column; gap: 6px; padding-top: 10px; border-top: 1px solid var(--line); }
 .changelog-title { margin: 0; font-size: 13px; font-weight: 600; color: var(--muted); }
 .changelog-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 4px; }
-.changelog-item { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; gap: 8px; align-items: baseline; font-size: 13px; font-variant-numeric: tabular-nums; }
-.changelog-hash { color: var(--accent-ink); font-family: ui-monospace, SFMono-Regular, Menlo, monospace; }
+.changelog-item {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  gap: 8px;
+  align-items: baseline;
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+}
+.changelog-hash { color: var(--accent-ink); font-family: var(--mono); font-size: 12px; }
 .changelog-subject { color: var(--body); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .changelog-date { color: var(--muted); white-space: nowrap; }
+
+@media (max-width: 560px) {
+  body { padding: 16px; }
+  .card { padding: 16px; }
+  .kv { grid-template-columns: 1fr; gap: 2px 0; }
+  .kv dd { margin-bottom: 6px; }
+}

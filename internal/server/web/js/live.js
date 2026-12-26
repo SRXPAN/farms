@@ -131,6 +131,7 @@
   };
 
   FW.offline = down => {
+    if (down && FW.desktop?.updating) return;
     const state = by('connection');
     state.hidden = !down;
     if (down) state.replaceChildren(FW.icon('alert', 16), 'Немає зв’язку з фермою');

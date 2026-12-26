@@ -46,7 +46,9 @@ func TestStaticAssetsHaveExplicitTypes(t *testing.T) {
 		"/js/sys_integrations.js":      "text/javascript",
 		"/js/sys_components.js":        "text/javascript",
 		"/js/sys_storage_services.js":  "text/javascript",
+		"/js/sys_build_desktop.js":     "text/javascript",
 		"/js/sys_build.js":             "text/javascript",
+		"/styles/sys_build.css":        "text/css",
 		"/fonts/onest.ttf":             "font/ttf",
 		"/fonts/OFL.txt":               "text/plain",
 		"/styles/studio.css":           "text/css",
@@ -155,7 +157,7 @@ func TestStaticAssetsHaveExplicitTypes(t *testing.T) {
 			"media-src 'self' blob:",
 			"style-src 'self'",
 			"script-src 'self'",
-			"connect-src 'self'",
+			"connect-src 'self' ipc: http://ipc.localhost https://ipc.localhost",
 			"frame-ancestors 'none'",
 		} {
 			if !strings.Contains(csp, directive) {

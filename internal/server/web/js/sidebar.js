@@ -50,7 +50,25 @@
     queue.title = 'Черга · ' + n;
     queue.setAttribute('aria-label', queue.title);
   }
-  FW.drawSide = () => { brandCard(); foot(); };
+  function updateNav() {
+    const update = by('side-update');
+    if (!update) return;
+    if (FW.route === 'system/build') update.setAttribute('aria-current', 'page');
+    else update.removeAttribute('aria-current');
+    let dot = update.querySelector('.side-update-dot');
+    if (!dot) {
+      dot = el('i', { class: 'dot side-update-dot', 'aria-hidden': 'true' });
+      update.append(dot);
+    }
+    const updating = Boolean(FW.desktop?.updating);
+    const pending = !updating && Boolean(FW.desktop?.hasPending?.());
+    dot.hidden = !updating && !pending;
+    dot.className = 'dot side-update-dot' + (updating ? ' blue pulse' : pending ? ' warn' : '');
+    const title = updating ? 'Оновлення програми · триває' : pending ? 'Оновлення програми · є зміни' : 'Оновлення програми';
+    update.title = title;
+    update.setAttribute('aria-label', title);
+  }
+  FW.drawSide = () => { brandCard(); foot(); updateNav(); };
 
   // The queue lives at the bottom of the schema: open it there.
   async function openQueue() {
@@ -64,11 +82,12 @@
     by('side-toggle').onclick = FW.toggleSide;
     by('side-queue').onclick = openQueue;
     const update = by('side-update');
-    update.append(icon('refresh', 20), el('span', {}, 'Оновлення'));
-    update.title = 'Оновлення програми';
-    update.setAttribute('aria-label', update.title);
+    update.replaceChildren(icon('refresh', 20), el('span', {}, 'Оновлення'), el('i', { class: 'dot side-update-dot', hidden: true, 'aria-hidden': 'true' }));
     update.onclick = () => FW.openSystemTab('build');
+    updateNav();
     small.addEventListener('change', draw);
+    window.addEventListener('hashchange', updateNav);
+    FW.on('desktop', updateNav);
     draw();
   });
 })();

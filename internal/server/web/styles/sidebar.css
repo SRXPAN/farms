@@ -61,13 +61,15 @@ main { grid-area: main; }
   transition: background-color var(--ease);
 }
 :is(#nav a, #side-foot button):hover { background: var(--soft); }
-#nav a[aria-current] { background: var(--soft); font-weight: 600; }
-:root[data-theme="light"] #nav a[aria-current] { background: var(--hover); }
+#nav a[aria-current], #side-foot button[aria-current] { background: var(--soft); font-weight: 600; color: var(--ink); }
+:root[data-theme="light"] :is(#nav a[aria-current], #side-foot button[aria-current]) { background: var(--hover); }
 #side-foot button { color: var(--body); }
 #side-foot b { margin-left: auto; font-size: var(--text-sm); }
-#health { margin-left: auto; background: transparent; }
+#health, .side-update-dot { margin-left: auto; background: transparent; }
 #health.warn { background: var(--amber); }
 #health.bad { background: var(--red); }
+.side-update-dot.warn { background: var(--amber); }
+.side-update-dot.blue { background: var(--accent); }
 /* The schema belongs to the expert mode. The short mode starts from the maker instead. */
 body[data-expert="true"] #nav a[data-view="home"],
 body:not([data-expert="true"], [data-mode="canvas"]) #nav a[data-view="canvas"] { display: none; }
@@ -80,7 +82,7 @@ body:not([data-expert="true"], [data-mode="canvas"]) #nav a[data-view="canvas"] 
   [data-side="rail"] .side-brand-text small { display: none; }
   [data-side="rail"] :is(#nav a, #side-foot button) { flex-direction: column; justify-content: center; gap: 4px; height: 60px; padding: 0; font-size: 11px; line-height: 14px; font-weight: 500; }
   [data-side="rail"] #side-foot button { height: 52px; }
-  [data-side="rail"] :is(#health, #side-foot b) { position: absolute; top: 8px; right: 14px; margin: 0; }
+  [data-side="rail"] :is(#health, #side-foot b, .side-update-dot) { position: absolute; top: 8px; right: 14px; margin: 0; }
   [data-side="rail"] #side-foot b { font-size: 11px; line-height: 12px; }
 }
 @media (max-width: 720px) {

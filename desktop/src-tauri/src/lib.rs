@@ -9,6 +9,7 @@ mod paths;
 mod probe;
 mod runner;
 mod settings;
+mod theme;
 mod tray;
 mod updater;
 mod winproc;
@@ -16,7 +17,6 @@ mod winproc;
 use std::sync::Arc;
 
 use tauri::webview::NewWindowResponse;
-use tauri::window::Color;
 use tauri::{AppHandle, Manager, RunEvent, State, Url, WebviewUrl, WebviewWindowBuilder, WindowEvent};
 use tauri_plugin_opener::OpenerExt as _;
 
@@ -57,15 +57,16 @@ fn open_outside(app: &AppHandle, url: &Url) {
     }
 }
 
-fn build_window(app: &AppHandle, visible: bool) -> tauri::Result<()> {
+fn build_window(app: &AppHandle, visible: bool, initial_theme: &str) -> tauri::Result<()> {
     let nav = app.clone();
     let popup = app.clone();
-    WebviewWindowBuilder::new(app, "main", WebviewUrl::App("splash.html".into()))
+    let splash = format!("splash.html?theme={}", theme::normalize(initial_theme));
+    WebviewWindowBuilder::new(app, "main", WebviewUrl::App(splash.into()))
         .title("Frankenstein Content Factory")
         .inner_size(1360.0, 860.0)
         .min_inner_size(1100.0, 720.0)
         .center()
-        .background_color(Color(0x0f, 0x0f, 0x0f, 0xff))
+        .background_color(theme::bg_color(initial_theme))
         .visible(visible)
         .on_navigation(move |url| {
             let inside = stays_inside(url);
@@ -109,6 +110,8 @@ pub fn run() {
             settings::open_folder,
             settings::set_autostart,
             settings::open_workbench,
+            theme::get_ui_theme,
+            theme::set_ui_theme,
         ])
         .setup(move |app| {
             if quit_only {
@@ -116,16 +119,19 @@ pub fn run() {
                 // and this process would already be gone; reaching setup means nothing runs.
                 std::process::exit(0);
             }
-            let core_dir = app
-                .path()
-                .app_local_data_dir()
-                .map(|d| d.join("core"))
-                .unwrap_or_else(|_| std::env::temp_dir().join("frankenstein-core"));
+            let data_dir =
+                app.path().app_local_data_dir().unwrap_or_else(|_| std::env::temp_dir().join("frankenstein"));
+            let core_dir = data_dir.join("core");
+            let theme_state = theme::ThemeState::new(data_dir);
+            let initial_theme = theme_state.read();
+            app.manage(theme_state);
             let backend = Arc::new(Backend::new(paths::Layout::detect(core_dir)));
             app.manage(Arc::clone(&backend));
-            app.manage(Arc::new(updater::Updater::default()));
+            let updater = Arc::new(updater::Updater::default());
+            updater.set_app(app.handle().clone());
+            app.manage(updater);
             tray::build(app.handle())?;
-            build_window(app.handle(), !minimized)?;
+            build_window(app.handle(), !minimized, &initial_theme)?;
             backend.start(app.handle().clone());
             Ok(())
         })

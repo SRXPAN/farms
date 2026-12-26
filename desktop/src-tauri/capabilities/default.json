@@ -1,7 +1,10 @@
 {
   "$schema": "../gen/schemas/desktop-schema.json",
   "identifier": "default",
-  "description": "Local splash screen only: the remote Workbench origin gets no IPC.",
+  "description": "Local shell pages and loopback Workbench origin only (no external URLs).",
   "windows": ["main"],
+  "remote": {
+    "urls": ["http://127.0.0.1:*/*"]
+  },
   "permissions": ["core:default"]
 }
