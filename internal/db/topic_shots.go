@@ -207,53 +207,59 @@ UPDATE topic_shots SET visual_tags = ?, is_clean = CASE WHEN manual = 1 THEN is_
 
 // MarkTopicShot sets a human verdict (good/bad) that Vision re-tagging never overrides.
 func (s *Store) MarkTopicShot(ctx context.Context, id string, clean bool) error {
+	return s.WithWriteTx(ctx, func(conn *sql.Conn) error { return markShot(ctx, conn, id, clean) })
+}
+
+func markShot(ctx context.Context, conn *sql.Conn, id string, clean bool) error {
 	v := 0
 	if clean {
 		v = 1
 	}
-	return s.WithWriteTx(ctx, func(conn *sql.Conn) error {
-		if _, err := conn.ExecContext(ctx, "DELETE FROM vision_queue WHERE shot_id=?", id); err != nil {
-			return err
-		}
-		res, err := conn.ExecContext(ctx, "UPDATE topic_shots SET is_clean = ?, manual = 1, pin_hook=pin_hook*? WHERE id = ?", v, v, id)
-		if err != nil {
-			return err
-		}
-		if n, _ := res.RowsAffected(); n != 1 {
-			return fmt.Errorf("шот %s не знайдено", id)
-		}
-		return nil
-	})
+	if _, err := conn.ExecContext(ctx, "DELETE FROM vision_queue WHERE shot_id=?", id); err != nil {
+		return err
+	}
+	res, err := conn.ExecContext(ctx, "UPDATE topic_shots SET is_clean = ?, manual = 1, pin_hook=pin_hook*? WHERE id = ?", v, v, id)
+	if err != nil {
+		return err
+	}
+	if n, _ := res.RowsAffected(); n != 1 {
+		return fmt.Errorf("шот %s не знайдено", id)
+	}
+	return nil
 }
 
 // DeleteTopicShot removes only the requested row. Physical files may be shared
 // by other topics. The caller must filter the candidates after this commit.
 func (s *Store) DeleteTopicShot(ctx context.Context, id string) (TopicShot, error) {
 	var sh TopicShot
-	err := s.WithWriteTx(ctx, func(conn *sql.Conn) error {
-		var err error
-		sh, err = scanShot(conn.QueryRowContext(ctx, shotSelect+" WHERE id=?", id))
-		if err != nil {
-			return err
-		}
-		// Also guard pre-reservation scripts left by earlier builds.
-		var busy int
-		err = conn.QueryRowContext(ctx, `SELECT EXISTS(
+	err := s.WithWriteTx(ctx, func(conn *sql.Conn) (err error) {
+		sh, err = deleteShot(ctx, conn, id)
+		return err
+	})
+	return sh, err
+}
+
+func deleteShot(ctx context.Context, conn *sql.Conn, id string) (TopicShot, error) {
+	sh, err := scanShot(conn.QueryRowContext(ctx, shotSelect+" WHERE id=?", id))
+	if err != nil {
+		return sh, err
+	}
+	// Also guard pre-reservation scripts left by earlier builds.
+	var busy int
+	err = conn.QueryRowContext(ctx, `SELECT EXISTS(
  SELECT 1 FROM variants v WHERE v.recipe_id='topic_autopilot'
  AND v.status IN ('MUTATED','RENDERING','RENDERED','VALIDATING')
  AND (EXISTS(SELECT 1 FROM shot_slots ss WHERE ss.shot_id=? AND ss.variant_id=v.id)
       OR EXISTS(SELECT 1 FROM json_each(CASE WHEN json_valid(v.script_json) THEN v.script_json END,'$.shot_ids')
 		WHERE value=?)))`, id, id).Scan(&busy)
-		if err != nil {
-			return err
-		}
-		if busy != 0 {
-			return ErrShotInUse
-		}
-		res, err := conn.ExecContext(ctx, "DELETE FROM topic_shots WHERE id=?", id)
-		return affected(res, err, "шот уже змінено")
-	})
-	return sh, err
+	if err != nil {
+		return sh, err
+	}
+	if busy != 0 {
+		return sh, ErrShotInUse
+	}
+	res, err := conn.ExecContext(ctx, "DELETE FROM topic_shots WHERE id=?", id)
+	return sh, affected(res, err, "шот уже змінено")
 }
 
 var ErrShotInUse = errors.New("цей шот потрібен чернетці або монтажу")

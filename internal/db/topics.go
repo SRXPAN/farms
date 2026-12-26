@@ -28,6 +28,8 @@ type Topic struct {
 	ShotsClean       int  `json:"shots_clean"`
 	ShotsRejected    int  `json:"shots_rejected"`
 	ShotsUntagged    int  `json:"shots_untagged"`
+	ShotsScanned     int  `json:"shots_scanned"` // seen by PP-OCR, whatever the verdict
+	ShotsText        int  `json:"shots_text"`    // of these, with any text on the picture
 	AnglesUsed       int  `json:"angles_used"`
 	ShareFootage     bool `json:"share_footage"`
 	AutopilotEnabled bool `json:"autopilot_enabled"`
@@ -94,6 +96,8 @@ SELECT t.id, t.brand_id, t.query, t.search_modifiers, COALESCE(t.angle_brief, ''
        (SELECT COUNT(*) FROM topic_shots s WHERE s.topic_id = t.id AND s.is_clean = 1),
        (SELECT COUNT(*) FROM topic_shots s WHERE s.topic_id = t.id AND s.is_clean = 0),
        (SELECT COUNT(*) FROM topic_shots s WHERE s.topic_id = t.id AND s.is_clean IS NULL),
+       (SELECT COUNT(*) FROM topic_shots s WHERE s.topic_id = t.id AND s.text_hint_json IS NOT NULL),
+       (SELECT COUNT(*) FROM topic_shots s WHERE s.topic_id = t.id AND json_extract(s.text_hint_json,'$.hits') > 0),
        (SELECT COUNT(*) FROM topic_angles a WHERE a.topic_id = t.id), t.autopilot_enabled,t.posts_per_day,t.min_clean_shots,
        COALESCE(t.target_duration_preset, ''), COALESCE(t.cta_rotation_mode, ''), COALESCE(t.auto_approve_policy, ''), t.scout_round,t.share_footage
 FROM topics t`
@@ -102,7 +106,7 @@ func scanTopic(r rowScanner) (Topic, error) {
 	var t Topic
 	var mods string
 	err := r.Scan(&t.ID, &t.BrandID, &t.Query, &mods, &t.AngleBrief, &t.Language, &t.Status, &t.ErrorReason, &t.CreatedAt, &t.UpdatedAt,
-		&t.ShotsClean, &t.ShotsRejected, &t.ShotsUntagged, &t.AnglesUsed, &t.AutopilotEnabled, &t.PostsPerDay, &t.MinCleanShots,
+		&t.ShotsClean, &t.ShotsRejected, &t.ShotsUntagged, &t.ShotsScanned, &t.ShotsText, &t.AnglesUsed, &t.AutopilotEnabled, &t.PostsPerDay, &t.MinCleanShots,
 		&t.Preset, &t.CTA, &t.Approve, &t.ScoutRound, &t.ShareFootage)
 	if err == nil {
 		_ = json.Unmarshal([]byte(mods), &t.SearchModifiers)

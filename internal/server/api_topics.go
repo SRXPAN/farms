@@ -118,7 +118,7 @@ func (s *Server) handleTopicScout(w http.ResponseWriter, r *http.Request) {
 	snap, err := s.startJob("Scout «"+t.Query+"»", false, func(ctx context.Context) (*pipeline.RunSummary, string, error) {
 		res, sErr := pipeline.ScoutTopic(ctx, opts, t.ID)
 		sum := &pipeline.RunSummary{Warnings: res.Warnings}
-		return sum, fmt.Sprintf("відео %d, нових планів %d: чистих %d, відбраковано %d, без тегів %d",
+		return sum, fmt.Sprintf("відео %d, нових планів %d: прийнято %d, брак %d, без оцінки %d",
 			res.Videos, res.ShotsAdded, res.Clean, res.Rejected, res.Untagged), sErr
 	})
 	if err != nil {

@@ -25,6 +25,7 @@ func (s *Server) studioU2Routes() {
 	s.mux.HandleFunc("POST /api/shots/{id}/pin", s.handleShotPin)
 	s.mux.HandleFunc("POST /api/topics/{id}/shots/upload", s.handleShotUpload)
 	s.mux.HandleFunc("POST /api/topics/{id}/shots/clear-rejected", s.handleShotsClearRejected)
+	s.mux.HandleFunc("POST /api/topics/{id}/shots/bulk", s.handleShotsBulk)
 	s.mux.HandleFunc("POST /api/topics/{id}/text-scan", s.handleScanText)
 	s.mux.HandleFunc("POST /api/studio/stocks/key", s.handleStocksKeySave)
 	s.mux.HandleFunc("GET /api/studio/blacklist", s.handleStudioBlacklist)

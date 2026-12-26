@@ -4,7 +4,6 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"net/url"
 	"slices"
 	"strings"
 	"time"
@@ -97,31 +96,15 @@ func localMidnight(tz string) string {
 
 // ---------- scout ----------
 
-type studioShot struct {
-	TextHint   *db.ShotTextHint `json:"text_hint,omitempty"`
-	OCRStatus  string           `json:"ocr_status"`
-	ID         string           `json:"id"`
-	TopicID    string           `json:"topic_id"`
-	DurationMs int64            `json:"duration_ms"`
-	IsClean    *bool            `json:"is_clean"`
-	Status     string           `json:"status"`
-	Manual     bool             `json:"manual"`
-	PinHook    bool             `json:"pin_hook"`
-	VisualTags []string         `json:"visual_tags,omitempty"`
-	UsageCount int              `json:"usage_count"`
-	Source     string           `json:"source"`
-	Thumb      string           `json:"thumb"`
-	Distance   int              `json:"hash_distance"` // to the closest earlier shot, -1 without hashes
-	Twin       string           `json:"twin_id,omitempty"`
-	CreatedAt  string           `json:"created_at"`
-}
-
 type studioTopic struct {
 	ID       string `json:"id"`
 	Query    string `json:"query"`
 	Clean    int    `json:"clean"`
 	Rejected int    `json:"rejected"`
 	Untagged int    `json:"untagged"`
+	Text     int    `json:"text"`    // shots with any text on the picture
+	Scanned  int    `json:"scanned"` // shots seen by PP-OCR
+	MinClean int    `json:"min_clean"`
 }
 
 func (s *Server) studioScout(ctx context.Context, sc studioScope, topicID string, out *studioNode) error {
@@ -141,7 +124,7 @@ func (s *Server) studioScout(ctx context.Context, sc studioScope, topicID string
 	mine := []studioTopic{}
 	for _, t := range topics {
 		if t.BrandID == sc.Brand.ID {
-			mine = append(mine, studioTopic{t.ID, t.Query, t.ShotsClean, t.ShotsRejected, t.ShotsUntagged})
+			mine = append(mine, studioTopic{t.ID, t.Query, t.ShotsClean, t.ShotsRejected, t.ShotsUntagged, t.ShotsText, t.ShotsScanned, t.MinCleanShots})
 		}
 	}
 	// Without a choice the studio opens the topic with the most footage.
@@ -166,69 +149,6 @@ func (s *Server) studioScout(ctx context.Context, sc studioScope, topicID string
 	out.Input = map[string]any{"topics": mine, "topic_id": topicID}
 	out.Output = map[string]any{"shots": shots}
 	return nil
-}
-
-// studioShots lists the newest shots of a topic with their distance to everything seen before.
-func (s *Server) studioShots(ctx context.Context, topicID string) ([]studioShot, error) {
-	list, err := s.opts.Store.ListTopicShots(ctx, topicID)
-	if err != nil {
-		return nil, err
-	}
-	index, err := s.opts.Store.ShotHashIndex(ctx)
-	if err != nil {
-		return nil, err
-	}
-	pins, err := s.opts.Store.ShotPinMap(ctx, topicID)
-	if err != nil {
-		return nil, err
-	}
-	slices.SortStableFunc(list, func(a, b db.TopicShot) int { return -cmpString(a.CreatedAt, b.CreatedAt) })
-	if len(list) > 160 {
-		list = list[:160]
-	}
-	out := make([]studioShot, len(list))
-	for i, sh := range list {
-		ocrStatus := "unscanned"
-		if sh.TextHint != nil {
-			if sh.TextHint.Hits > 0 {
-				ocrStatus = "text_detected"
-			} else {
-				ocrStatus = "clean"
-			}
-		}
-		row := studioShot{TextHint: sh.TextHint, OCRStatus: ocrStatus, ID: sh.ID, TopicID: sh.TopicID, DurationMs: sh.DurationMs, IsClean: sh.IsClean, Manual: sh.Manual,
-			PinHook: pins[sh.ID], VisualTags: sh.VisualTags,
-			UsageCount: sh.UsageCount, Source: shotSource(sh.SourceURL), Distance: -1, CreatedAt: sh.CreatedAt}
-		if s.available(sh.ThumbPath) {
-			row.Thumb = "/media/shot/" + sh.ID + "/thumb"
-		}
-		for _, other := range index {
-			if other.ID == sh.ID {
-				break // the index is ordered: only earlier shots count
-			}
-			for _, pair := range [][2]string{{sh.DHash, other.DHash}, {sh.PHash, other.PHash}} {
-				if d, ok := db.HammingDistanceHex(pair[0], pair[1]); ok && (row.Distance < 0 || d < row.Distance) {
-					row.Distance, row.Twin = d, other.ID
-				}
-			}
-		}
-		out[i] = row
-	}
-	return out, nil
-}
-
-func shotSource(raw string) string {
-	u, err := url.Parse(raw)
-	if err != nil || u.Host == "" {
-		return "local"
-	}
-	host := strings.TrimPrefix(strings.ToLower(u.Hostname()), "www.")
-	for _, known := range [][2]string{{"pexels", "pexels"}, {"pixabay", "pixabay"}, {"youtu", "youtube"}, {"tiktok", "tiktok"}} {
-		if strings.Contains(host, known[0]) {
-			return known[1]
-		}
-	}
-	return host
 }
 
 // ---------- script ----------
