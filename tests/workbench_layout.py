@@ -24,9 +24,7 @@ def open_mode(page, mode: str, sub: str = "") -> None:
     page.locator(f"#view-{mode}:not([aria-busy]):visible").wait_for()
     if sub:
         page.locator(f"#view-{mode} .subnav a[href='#{mode}/{sub}']").click()
-        page.locator(
-            f"#view-{mode} .subnav a[href='#{mode}/{sub}'][aria-current='page']"
-        ).wait_for()
+        page.locator(f"#view-{mode} .subnav a[href='#{mode}/{sub}'][aria-current='page']").wait_for()
         page.locator(f"#view-{mode}:not([aria-busy]):visible").wait_for()
 
 
@@ -44,9 +42,7 @@ def set_theme(page, theme: str) -> None:
 
 def set_brand(page, name: str) -> None:
     page.locator("#side-brand button").click()
-    page.locator("#brand-menu").get_by_role(
-        "menuitemradio", name=name, exact=True
-    ).click()
+    page.locator("#brand-menu").get_by_role("menuitemradio", name=name, exact=True).click()
     expect(page.locator("#brand-menu")).to_be_hidden()
     expect(page.locator("#side-brand strong")).to_have_text(name)
 
@@ -54,25 +50,19 @@ def set_brand(page, name: str) -> None:
 def check_side(page) -> None:
     """The rail keeps its width after a reload and every entry keeps a visible name in both widths."""
     root = page.locator("html")
-    names = page.locator(
-        "#side-brand strong, #nav a:visible span, #side-queue span, #side-update span"
-    )
+    names = page.locator("#side-brand strong, #nav a:visible span, #side-queue span, #side-update span")
     for state, width in (("rail", 72), ("wide", 224)):
         page.locator("#side-toggle").click()
         expect(root).to_have_attribute("data-side", state)
         page.reload()
         page.locator(".node").first.wait_for()
         expect(root).to_have_attribute("data-side", state)
-        expect(page.locator("#side-toggle")).to_have_attribute(
-            "aria-expanded", str(state == "wide").lower()
-        )
+        expect(page.locator("#side-toggle")).to_have_attribute("aria-expanded", str(state == "wide").lower())
         assert page.locator("#side").evaluate("e => e.offsetWidth") == width
         expect(names).to_have_count(7)
         for name in names.all():
             expect(name).to_be_visible()
-            assert name.evaluate(
-                "e => e.scrollWidth <= e.clientWidth + 1 || getComputedStyle(e).display === 'inline'"
-            ), name.inner_text()
+            assert name.evaluate("e => e.scrollWidth <= e.clientWidth + 1 || getComputedStyle(e).display === 'inline'"), name.inner_text()
         assert_layout(page, "side " + state)
     print("Side menu: both widths, names and reload OK", flush=True)
 
@@ -94,18 +84,13 @@ def check_frame(page) -> None:
     expect(card).to_be_focused()
     expect(page.locator("#account, #account-menu, #expert, #hotkeys")).to_have_count(0)
     expect(page.locator("#bar-end > :last-child")).to_have_id("theme")
-    expect(page.locator("#theme")).not_to_have_attribute(
-        "aria-haspopup", re.compile(".*")
-    )
+    expect(page.locator("#theme")).not_to_have_attribute("aria-haspopup", re.compile(".*"))
     # The shortcuts keep their key and their line in the palette.
     page.locator("#main").focus()
     page.keyboard.press("?")
     expect(page.locator("dialog.keys[open]")).to_be_visible()
     page.keyboard.press("Escape")
-    for name, route in (
-        ("Модель тексту", "#system/integrations/models"),
-        ("Проксі", "#system/storage/singbox"),
-    ):
+    for name, route in (("Модель тексту", "#system/integrations/models"), ("Проксі", "#system/storage/singbox")):
         page.locator("#vitals").get_by_role("button", name=name).click()
         assert page.evaluate("location.hash") == route
     page.locator("#side-update").click()
@@ -140,25 +125,16 @@ def check_system_tab(page, tab: str) -> None:
     view = page.locator("#view-system")
     expect(view.locator(".core-tile")).to_have_count(4 if tab == "" else 0)
     expect(view.locator("[data-key=disk]")).to_have_count(1 if tab == "storage" else 0)
-    expect(view.locator(".btn.primary")).to_have_count(
-        1 if tab in {"", "storage", "build"} else 0
-    )
+    expect(view.locator(".btn.primary")).to_have_count(1 if tab in {"", "storage", "build"} else 0)
     if tab == "":
         view.locator(".sys-health:not([data-state=busy])").wait_for(timeout=70000)
-        expect(view.locator(".sys-health")).to_contain_text(
-            re.compile(r"\d+ з \d+ готові")
-        )
-        assert (
-            view.locator("[data-fix]").count()
-            == view.locator(".sys-issues .line").count()
-        )
+        expect(view.locator(".sys-health")).to_contain_text(re.compile(r"\d+ з \d+ готові"))
+        assert view.locator("[data-fix]").count() == view.locator(".sys-issues .line").count()
     if tab == "integrations":
         expect(view.locator(".sys-group")).to_have_count(3)
         expect(view.locator(".check-card")).to_have_count(10)
     if tab == "components":
-        expect(view.locator(".check-card[data-status='']")).to_have_count(
-            0, timeout=70000
-        )
+        expect(view.locator(".check-card[data-status='']")).to_have_count(0, timeout=70000)
         expect(view.locator(".voice-matrix tbody tr")).to_have_count(7)
         expect(view.locator(".check-card[data-check^='tts:']")).to_have_count(0)
     if tab == "storage":
@@ -172,16 +148,9 @@ def check_system_tab(page, tab: str) -> None:
 def check_system_links(page) -> None:
     """A link opens the tab, focuses and outlines one card. Later data neither repeats that nor closes a form."""
     view = page.locator("#view-system")
-    links = (
-        ("integrations", "stocks:pexels", "stocks:pexels"),
-        ("integrations", "PEXELS", "stocks:pexels"),
-        ("integrations", "models", "models"),
-        ("components", "adb", "adb"),
-        ("components", "tts:local:uk-UA", "tts:local:uk-UA"),
-        ("storage", "singbox", "singbox"),
-        ("storage", "backup:restic", "backup:restic"),
-        ("storage", "disk", "disk"),
-    )
+    links = (("integrations", "stocks:pexels", "stocks:pexels"), ("integrations", "PEXELS", "stocks:pexels"), ("integrations", "models", "models"),
+             ("components", "adb", "adb"), ("components", "tts:local:uk-UA", "tts:local:uk-UA"), ("storage", "singbox", "singbox"),
+             ("storage", "backup:restic", "backup:restic"), ("storage", "disk", "disk"))
     for tab, key, found in links:
         page.evaluate("([tab, key]) => FW.openSystemTab(tab, key)", [tab, key])
         lit = view.locator(".is-lit")
@@ -196,9 +165,7 @@ def check_system_links(page) -> None:
     page.evaluate("FW.emit('health')")
     expect(view.locator(".is-lit")).to_have_count(0)
     # The first check of the program takes seconds: the card is on the page before it ends.
-    page.evaluate(
-        "() => { FW.data.doctor = null; FW.openSystemTab('integrations', 'stocks:pixabay'); }"
-    )
+    page.evaluate("() => { FW.data.doctor = null; FW.openSystemTab('integrations', 'stocks:pixabay'); }")
     card = view.locator("[data-key='stocks:pixabay']")
     expect(card).to_have_class(re.compile("is-lit"))
     expect(card).to_contain_text("Перевіряємо")
@@ -209,15 +176,11 @@ def check_system_links(page) -> None:
     expect(field).to_have_value("draft")
     page.keyboard.press("Escape")
     # Every result of the core has a card or a voice mark in its own tab.
-    names = page.evaluate(
-        "FW.data.doctor.checks.map(c => [FW.sys.home(c.name), c.name])"
-    )
+    names = page.evaluate("FW.data.doctor.checks.map(c => [FW.sys.home(c.name), c.name])")
     for tab in ("integrations", "components", "storage"):
         page.evaluate("tab => FW.openSystemTab(tab)", tab)
         page.locator("#view-system:not([aria-busy]) .system-page").wait_for()
-        shown = view.locator("[data-check]").evaluate_all(
-            "list => list.map(e => e.dataset.check)"
-        )
+        shown = view.locator("[data-check]").evaluate_all("list => list.map(e => e.dataset.check)")
         assert not {name for home, name in names if home == tab} - set(shown), tab
     print("System: six tabs, links to cards and no lost check OK", flush=True)
 
@@ -232,9 +195,7 @@ def check_modes(page, root: Path) -> None:
             if mode == "system":
                 check_system_tab(page, sub)
             if label == "videos/":
-                expect(
-                    page.locator(".video-card video-frame.loaded img").first
-                ).to_be_visible()
+                expect(page.locator(".video-card video-frame.loaded img").first).to_be_visible()
             if label == "analytics/":
                 page.locator(".trend-hit").last.hover()
                 expect(page.locator(".trend-tip")).to_contain_text("230")
@@ -246,10 +207,7 @@ def check_modes(page, root: Path) -> None:
                     assert_layout(page, f"{label} {theme}")
                     checked += 1
             page.set_viewport_size({"width": 1440, "height": 900})
-    print(
-        f"{checked} screens: light + dark, desktop, tablet and phone, no overflow",
-        flush=True,
-    )
+    print(f"{checked} screens: light + dark, desktop, tablet and phone, no overflow", flush=True)
     check_system_links(page)
 
 
@@ -345,17 +303,13 @@ def check_ukrainian_brand(page, root: Path) -> None:
     expect(dialog).to_be_hidden()
     set_brand(page, "Київ у кадрі")
     expect(page.locator("#brand-filter")).not_to_have_value("")
-    expect(
-        page.locator("[data-node^='topic:'], [data-node^='acc:'], [data-node^='dev:']")
-    ).to_have_count(0)
+    expect(page.locator("[data-node^='topic:'], [data-node^='acc:'], [data-node^='dev:']")).to_have_count(0)
     expect(page.locator(".node.ghost")).to_have_count(2)
     set_brand(page, "Уся ферма")
     expect(page.locator("#brand-filter")).to_have_value("")
     expect(page.locator("[data-node^='topic:']")).to_have_count(1)
     with database(root) as db:
-        row = db.execute(
-            "SELECT market_country, target_timezone FROM brands WHERE slug='kyiv_u_kadri'"
-        ).fetchone()
+        row = db.execute("SELECT market_country, target_timezone FROM brands WHERE slug='kyiv_u_kadri'").fetchone()
     assert row == ("UA", "Europe/Kyiv")
     print("Brand filter and Ukrainian brand creation OK", flush=True)
 
@@ -369,9 +323,7 @@ def check_geo_controls(page, root: Path) -> None:
     expect(studio.locator(".geo-region")).to_have_count(4)
     expect(studio.locator(".geo-pair")).to_have_count(8)
     studio.locator("[data-geo-mode=manual]").click()
-    expect(studio.locator("[data-geo-mode=manual]")).to_have_attribute(
-        "aria-pressed", "true"
-    )
+    expect(studio.locator("[data-geo-mode=manual]")).to_have_attribute("aria-pressed", "true")
     region = studio.locator(".geo-region[data-region=FR]")
     region.locator("summary").click()
     region.locator("select[name=mode]").select_option("manual")
@@ -400,14 +352,10 @@ def check_geo_controls(page, root: Path) -> None:
     expect(studio).to_be_hidden()
     channel.dblclick()
     expect(slider).to_have_value("3")
-    expect(quota.locator('[data-format-sec="70"]')).to_have_attribute(
-        "aria-pressed", "true"
-    )
+    expect(quota.locator('[data-format-sec="70"]')).to_have_attribute("aria-pressed", "true")
     with database(root) as db:
         assert db.execute("SELECT count(*) FROM allocator_runs").fetchone() == (0,)
-        assert db.execute(
-            "SELECT mode,max_daily_posts FROM region_policies WHERE region_code='FR'"
-        ).fetchone() == ("manual", 8)
+        assert db.execute("SELECT mode,max_daily_posts FROM region_policies WHERE region_code='FR'").fetchone() == ("manual", 8)
         assert db.execute(
             "SELECT allocation_mode,lock_daily_limit,lock_format_sec FROM platform_accounts WHERE handle='@walks'"
         ).fetchone() == ("manual", 3, 70)

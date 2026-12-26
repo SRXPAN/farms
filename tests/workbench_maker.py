@@ -32,9 +32,7 @@ def check_first_brand(page) -> None:
             page.locator(".node[data-node='add:topic']").click()
         else:
             page.locator("#add").click()
-            page.locator("#add-menu").get_by_role(
-                "menuitem", name="Канал", exact=True
-            ).click()
+            page.locator("#add-menu").get_by_role("menuitem", name="Канал", exact=True).click()
         expect(page.locator("#brand-new")).to_be_focused()
         expect(page.locator("dialog[open]")).to_have_count(0)
         page.keyboard.press("Escape")
@@ -62,12 +60,7 @@ def check_logo(page) -> None:
 def check_places(page, errors: list) -> None:
     """A topic and a phone are added on the schema, a brand in the brand menu, the rest in «Створити»."""
     dialog, menu = page.locator("dialog.drawer[open]"), page.locator("#add-menu")
-    forms = {
-        "Відео": "Нове відео",
-        "Канал": "Новий канал",
-        "Офер": "Офер",
-        "Проксі": "Маршрут проксі",
-    }
+    forms = {"Відео": "Нове відео", "Канал": "Новий канал", "Офер": "Офер", "Проксі": "Маршрут проксі"}
     page.locator("#add").click()
     expect(menu.locator("[role=menuitem]")).to_have_text(list(forms))
     page.keyboard.press("Escape")
@@ -85,17 +78,10 @@ def check_places(page, errors: list) -> None:
         page.keyboard.press("Escape")
         expect(dialog).to_have_count(0)
     # The palette opens the same forms and knows nothing of the removed page.
-    for name, title in (
-        *forms.items(),
-        ("Тема", "Нова тема"),
-        ("Бренд", "Новий бренд"),
-        ("Телефон", "Сканувати телефон"),
-    ):
+    for name, title in (*forms.items(), ("Тема", "Нова тема"), ("Бренд", "Новий бренд"), ("Телефон", "Сканувати телефон")):
         page.keyboard.press("Control+k")
         page.locator(".pal-input").fill("Додати: " + name)
-        page.locator(".pal-item[aria-selected=true]").filter(
-            has_text="Додати: " + name
-        ).wait_for()
+        page.locator(".pal-item[aria-selected=true]").filter(has_text="Додати: " + name).wait_for()
         page.keyboard.press("Enter")
         expect(dialog.locator("h2")).to_have_text(title)
         page.keyboard.press("Escape")
@@ -107,13 +93,9 @@ def check_places(page, errors: list) -> None:
     # From another section a pointer lights up the card and opens nothing.
     open_page(page, "videos")
     page.evaluate("FW.showPlace('topic')")
-    expect(page.locator(".node.guide-focus")).to_have_attribute(
-        "data-node", "add:topic"
-    )
+    expect(page.locator(".node.guide-focus")).to_have_attribute("data-node", "add:topic")
     expect(dialog).to_have_count(0)
-    print(
-        "One place for every creation, the palette opens the same forms OK", flush=True
-    )
+    print("One place for every creation, the palette opens the same forms OK", flush=True)
     open_page(page, "canvas")
     check_video_form(page, errors)
 
@@ -202,9 +184,7 @@ def check_keys(page) -> None:
     open_page(page, "system/integrations")
     system = page.locator("#view-system")
     system.get_by_role("button", name="Pexels").click()
-    expect(
-        page.locator("dialog.drawer[open] input[name=PEXELS_API_KEY]")
-    ).to_have_attribute("type", "password")
+    expect(page.locator("dialog.drawer[open] input[name=PEXELS_API_KEY]")).to_have_attribute("type", "password")
     page.keyboard.press("Escape")
     expect(system.locator("[data-key='stocks:pexels'] button")).to_be_focused()
 
@@ -220,9 +200,7 @@ def check_studios(page) -> None:
         expect(studio.locator(".ns-col:visible")).to_have_count(3)
         expect(studio.get_by_text("Більше налаштувань")).to_have_count(0)
         for col in studio.locator(".ns-col-body").all():
-            assert col.evaluate(
-                "el => el.childElementCount > 0 && el.scrollWidth <= el.clientWidth + 1"
-            ), kind
+            assert col.evaluate("el => el.childElementCount > 0 && el.scrollWidth <= el.clientWidth + 1"), kind
         page.keyboard.press("Escape")
         expect(studio).to_have_count(0)
     print("Edit windows: three columns with every setting OK", flush=True)
@@ -255,9 +233,7 @@ def check_maker(page, root: Path, video: str) -> None:
     screens(page, "maker voice")
     assert_hygiene(page, root, "maker voice")
     with database(root) as db:
-        script, hold = db.execute(
-            "SELECT script_json,storyboard_hold FROM variants WHERE id=?", (video,)
-        ).fetchone()
+        script, hold = db.execute("SELECT script_json,storyboard_hold FROM variants WHERE id=?", (video,)).fetchone()
     assert "My own first line" in script and hold == 1
     voices.nth(1).check()
     voice = voices.nth(1).get_attribute("value")
@@ -275,7 +251,5 @@ def check_maker(page, root: Path, video: str) -> None:
     maker.get_by_role("button", name="Схвалити").click()
     expect(maker).to_contain_text("Відео схвалено")
     with database(root) as db:
-        assert db.execute(
-            "SELECT status FROM variants WHERE id=?", (video,)
-        ).fetchone() == ("READY",)
+        assert db.execute("SELECT status FROM variants WHERE id=?", (video,)).fetchone() == ("READY",)
     print("Maker: text -> voice -> real video -> approval OK", flush=True)
