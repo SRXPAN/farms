@@ -16,6 +16,8 @@ from typing import Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
+import shot_match
+
 DEFAULT_MODEL_ID = "sentence-transformers/paraphrase-multilingual-MiniLM-L12-v2"
 MODEL_VERSION = "1"
 DEFAULT_DIMS = 384
@@ -145,6 +147,18 @@ def embed_texts(
     }
 
 
+def match_pictures(req: AdapterRequest, texts: list[str], images: Any, models: Path) -> AdapterResult:
+    if not texts or not isinstance(images, list) or not images or not all(isinstance(i, str) for i in images):
+        return AdapterResult(ok=False, error_code="INVALID_MEDIA", error_reason="payload.images має бути списком шляхів")
+    emit_step(req, "RUNNING", 10, f"CLIP · {len(texts)} сцен, {len(images)} кадрів")
+    try:
+        data: dict[str, Any] = {"scores": shot_match.scores(texts, images, models), "skipped": False}
+    except Exception as exc:  # noqa: BLE001 — the script model's own choice stays
+        data = {"scores": [], "skipped": True, "reason": str(exc)}
+    emit_step(req, "DONE", 100, "CLIP пропущено" if data["skipped"] else "Кадри оцінено")
+    return AdapterResult(ok=True, data=data)
+
+
 def process_request(
     req: AdapterRequest,
     *,
@@ -158,6 +172,8 @@ def process_request(
             error_code="INVALID_MEDIA",
             error_reason="payload.texts має бути списком рядків",
         )
+    if "images" in p:
+        return match_pictures(req, texts, p["images"], Path(str(p.get("models_dir") or default_cache_dir().parent / "clip")))
     model_id = str(p.get("model_id") or DEFAULT_MODEL_ID).strip() or DEFAULT_MODEL_ID
     raw_cache = p.get("cache_dir")
     cache_dir = Path(str(raw_cache)) if raw_cache else default_cache_dir()

@@ -29,7 +29,7 @@ def digest(path: Path) -> str:
         return hashlib.file_digest(src, "sha256").hexdigest()
 
 
-def ensure(target: Path, url: str, expected: str, check: bool) -> None:
+def ensure(target: Path, url: str, expected: str, check: bool, cap: int = 0) -> None:
     if target.is_symlink() or target.exists():
         if target.is_symlink() or not target.is_file() or digest(target) != expected:
             raise ValueError("existing file differs, left untouched")
@@ -42,7 +42,7 @@ def ensure(target: Path, url: str, expected: str, check: bool) -> None:
     fd, filename = tempfile.mkstemp(dir=target.parent, suffix=".part")
     tmp = Path(filename)
     try:
-        cap = 64_000_000 if target.suffix == ".onnx" else 16384
+        cap = cap or 64_000_000 if target.suffix == ".onnx" else cap or 16384
         with os.fdopen(fd, "wb") as part, build_opener(PublicRedirects()).open(url, timeout=60) as response:
             while chunk := response.read(1024 * 512):
                 cap -= len(chunk)

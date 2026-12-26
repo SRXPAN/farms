@@ -20,6 +20,8 @@ type storyScene struct {
 	Narration string `json:"narration"`
 	Shot      int    `json:"shot"`
 	Mood      string `json:"mood"`
+	// Visual describes the wanted picture in English, for the match of shots by what they show.
+	Visual string `json:"visual,omitempty"`
 	// Keywords are the words of the narration worth a colour accent in the captions.
 	Keywords []string `json:"keywords,omitempty"`
 }
@@ -198,6 +200,9 @@ func (e *Engine) generateStories(ctx context.Context, topicID string, count int,
 		}
 		if pinned {
 			applyHook(&sb)
+		}
+		if n := e.matchShots(ctx, t.BrandID, t.Language, &sb, pool, pinned); n > 0 && e.Logger != nil {
+			e.Logger.Info("кадри замінено на влучніші", "topic_id", t.ID, "scenes", n)
 		}
 		sb.TopicID = t.ID
 		sb.ScriptModel = model

@@ -37,16 +37,16 @@ func TestExplicitCommercialGrants(t *testing.T) {
 		t.Fatal(u, err)
 	}
 	m, _ := json.Marshal(map[string]any{"audio_assets": u})
-	if strings.Contains(string(m), "file.wav") || Check(root, string(m)) != nil {
+	if strings.Contains(string(m), "file.wav") || Check(root, string(m), "youtube") != nil {
 		t.Fatal(string(m))
 	}
 	write("music/file.wav", "changed")
-	if u, err := Choose(root, "v", true); err == nil || len(u) != 0 || Check(root, string(m)) == nil {
+	if u, err := Choose(root, "v", true); err == nil || len(u) != 0 || Check(root, string(m), "youtube") == nil {
 		t.Fatal("unapproved replacement", u, err)
 	}
 	write("music/file.wav", "fixture")
 	write("rights.json", "[]")
-	if Check(root, string(m)) == nil {
+	if Check(root, string(m), "youtube") == nil {
 		t.Fatal("revocation ignored")
 	}
 	write("rights.json", strings.Replace(grant, "music/", "music/../sfx/", 1))

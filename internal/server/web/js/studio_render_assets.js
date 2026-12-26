@@ -86,11 +86,14 @@
     }, icon('download', 14), dropLabel, fileInput);
 
     const list = box('u3-asset-list');
-    const root = box('stack', tabs, drop, list);
+    const free = box('row');
+    const root = box('stack', tabs, drop, free, list);
 
     function syncTabs() {
       for (const b of tabs.querySelectorAll('button')) b.setAttribute('aria-pressed', String(b.dataset.kind === active));
       fileInput.setAttribute('accept', tabMeta(active)[2]);
+      const kind = active;
+      free.replaceChildren(FW.freeAudioButton(kind, () => load(kind, true)) || '');
     }
 
     function switchTab(kind) {
@@ -179,7 +182,7 @@
         el('small', { class: 'muted' }, formatSize(item.size)),
         sw, del);
       const row = box('u3-asset-row' + (item.enabled ? '' : ' off'),
-        isOverlay ? box('stack ellipsis', head) : box('stack ellipsis', head, preview));
+        isOverlay ? box('stack ellipsis', head) : box('stack ellipsis', head, preview, FW.audioRightsButton(kind, item, () => load(kind, true))));
       sw.addEventListener('click', () => toggleAsset(kind, item, sw, row));
       return row;
     }
@@ -204,6 +207,7 @@
     }
 
     opts.cleanup?.(() => { clearTimeout(flashTimer); stopMedia(list); });
+    syncTabs();
     load();
     if (opts.container) opts.container.replaceChildren(root);
     return root;

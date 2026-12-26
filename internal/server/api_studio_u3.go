@@ -20,6 +20,7 @@ import (
 )
 
 func (s *Server) studioU3Routes() {
+	s.audioRightsRoutes()
 	s.mux.HandleFunc("GET /api/assets/{kind}", s.handleAssetsList)
 	s.mux.HandleFunc("POST /api/assets/{kind}", s.handleAssetUpload)
 	s.mux.HandleFunc("DELETE /api/assets/{kind}/{file}", s.handleAssetDelete)
@@ -94,12 +95,15 @@ func (s *Server) handleAssetsList(w http.ResponseWriter, r *http.Request) {
 	dir := filepath.Join(s.opts.Root, "data", "assets", kind)
 	entries, _ := os.ReadDir(dir)
 	disabled := s.readDisabledAssets()
+	grants := audioassets.Grants(s.opts.Root, kind)
 	type item struct {
 		Name    string `json:"name"`
 		Size    int64  `json:"size"`
 		Enabled bool   `json:"enabled"`
 		URL     string `json:"url"`
 		Ext     string `json:"ext"`
+		// Rights is empty until the owner confirms them; such a track is never mixed into a video.
+		Rights *audioassets.Grant `json:"rights,omitempty"`
 	}
 	list := []item{}
 	for _, e := range entries {
@@ -114,9 +118,13 @@ func (s *Server) handleAssetsList(w http.ResponseWriter, r *http.Request) {
 		if err != nil {
 			continue
 		}
+		var rights *audioassets.Grant
+		if g, ok := grants[e.Name()]; ok {
+			rights = &g
+		}
 		list = append(list, item{
 			Name: e.Name(), Size: info.Size(), Enabled: !disabled[kind+"/"+e.Name()],
-			URL: "/media/asset/" + kind + "/" + url.PathEscape(e.Name()), Ext: ext,
+			URL: "/media/asset/" + kind + "/" + url.PathEscape(e.Name()), Ext: ext, Rights: rights,
 		})
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"kind": kind, "files": list})
@@ -196,6 +204,9 @@ func (s *Server) handleAssetDelete(w http.ResponseWriter, r *http.Request) {
 	if err := os.Remove(full); err != nil {
 		writeErr(w, http.StatusNotFound, errors.New("файл не знайдено"))
 		return
+	}
+	if isAudioKind(kind) {
+		_ = audioassets.DropGrant(s.opts.Root, kind, file)
 	}
 	d := s.readDisabledAssets()
 	delete(d, kind+"/"+file)

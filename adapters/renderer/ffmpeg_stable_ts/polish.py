@@ -11,10 +11,12 @@ import numpy as np
 
 PUNCH = 0.16  # extra zoom of a punch-in, about one step closer to the subject
 SNAP_MS = 450
+BEAT_MS = 350
 
 
-def punch_ins(scenes: list[dict[str, Any]], words: list[dict[str, Any]], pace_sec: Any) -> list[list[int]]:
-    """Frames inside each scene where the framing jumps, placed on word starts. A shot longer than
+def punch_ins(scenes: list[dict[str, Any]], words: list[dict[str, Any]], pace_sec: Any,
+              beats: list[float] | None = None) -> list[list[int]]:
+    """Frames inside each scene where the framing jumps: on a beat of the music, else on a word start. A shot longer than
     pace_sec is split evenly; a shot shorter than that stays whole."""
     try:
         pace = float(pace_sec or 0) * 1000
@@ -23,14 +25,19 @@ def punch_ins(scenes: list[dict[str, Any]], words: list[dict[str, Any]], pace_se
     out: list[list[int]] = []
     begin = 0
     starts = [int(w["start_ms"]) for w in words]
+    pulse = [b * 1000 for b in beats or []]
     for sc in scenes:
         length = int(sc["duration_ms"])
         parts = math.ceil(length / pace) if pace >= 1000 else 1
         marks = []
         for k in range(1, parts):
             want = begin + length * k / parts
-            near = min(starts, key=lambda ms: abs(ms - want), default=want)
-            at = near if abs(near - want) <= SNAP_MS else want
+            at = want
+            for marks_ms, reach in ((pulse, BEAT_MS), (starts, SNAP_MS)):
+                near = min(marks_ms, key=lambda ms: abs(ms - want), default=None)
+                if near is not None and abs(near - want) <= reach:
+                    at = near
+                    break
             marks.append(round((at - begin) * 30 / 1000))
         out.append(sorted({m for m in marks if 12 <= m <= length * 30 // 1000 - 12}))
         begin += length

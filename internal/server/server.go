@@ -18,6 +18,7 @@ import (
 	"sync"
 	"time"
 
+	"farms/internal/commons"
 	"farms/internal/config"
 	"farms/internal/db"
 	"farms/internal/devices"
@@ -56,6 +57,8 @@ type Server struct {
 	storage storageCache
 	mix     mixCache
 	dupes   dupesJob
+	free    *commons.Client
+	freeMu  sync.Mutex
 
 	digest      digest.Loop
 	watchdog    watchdogState
@@ -77,7 +80,7 @@ func New(opts Options) (*Server, error) {
 	if opts.Logger == nil {
 		opts.Logger = slog.New(slog.NewTextHandler(io.Discard, nil))
 	}
-	s := &Server{opts: opts, mux: http.NewServeMux(), feed: newFeed(300), run: &runState{}}
+	s := &Server{opts: opts, mux: http.NewServeMux(), feed: newFeed(300), run: &runState{}, free: commons.New()}
 	if err := s.routes(); err != nil {
 		return nil, err
 	}

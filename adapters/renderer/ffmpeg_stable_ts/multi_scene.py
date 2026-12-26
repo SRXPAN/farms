@@ -16,6 +16,7 @@ from types import SimpleNamespace
 from typing import Any
 from uuid import uuid4
 
+import beats
 from ass_builder import HOOK_DURATION_MS, build_ass
 from mascot import render_track
 from overlays import apply_cover_sticker, prepare_overlay
@@ -122,11 +123,13 @@ def sfx_cuts(cuts: list[float], pct: Any = None) -> list[float]:
 
 def mix_audio(cmd: list[str], graph: list[str], n: int, music: str | None,
               sfx: str | None, cuts: list[float], volume: float = 0.22, ducking: bool = True,
-              duck_db: Any = None, sfx_pct: Any = None, lufs: Any = None) -> None:
+              duck_db: Any = None, sfx_pct: Any = None, lufs: Any = None, music_skip: float = 0.0) -> None:
     layers = [f"[{n}:a]"]
     if music:
         cmd += ["-stream_loop", "-1", "-i", music]
-        graph.append(f"[{n + 1}:a]volume={max(0.0, min(0.6, volume)):.2f}[bg]")
+        # The filter cuts the start once; a seek on a looped input would repeat it.
+        skip = f"atrim=start={music_skip:.2f},asetpts=PTS-STARTPTS," if music_skip > 0 else ""
+        graph.append(f"[{n + 1}:a]{skip}volume={max(0.0, min(0.6, volume)):.2f}[bg]")
         if ducking:  # the voice keys a compressor on the music
             graph.append(f"[{n}:a]asplit=2[voice][key]")
             graph.append(f"[bg][key]sidechaincompress=threshold=0.04:ratio={duck_ratio(duck_db)}:attack=20:release=300[duck]")
@@ -161,7 +164,8 @@ def build_command(scenes: list[dict[str, Any]], audio: str, music: str | None, r
                   ducking: bool = True, placed: dict[str, list[int]] | None = None,
                   motion: str = "mix", duck_db: Any = None, sfx_pct: Any = None,
                   lufs: Any = None, framings: list[dict[str, Any]] | None = None,
-                  punches: list[list[int]] | None = None, mascot: dict[str, Any] | None = None) -> list[str]:
+                  punches: list[list[int]] | None = None, mascot: dict[str, Any] | None = None,
+                  music_skip: float = 0.0) -> list[str]:
     n = len(scenes)
     cmd = ["ffmpeg", "-y", "-hide_banner", "-loglevel", "error"]
     durs = [max(0.4, int(s["duration_ms"]) / 1000.0) for s in scenes]
@@ -184,7 +188,7 @@ def build_command(scenes: list[dict[str, Any]], audio: str, music: str | None, r
     # Only blend around selected boundaries. No overlap, black fade or change in timeline length.
     enable = "+".join(f"between(t,{t:.3f},{t + .08:.3f})" for t in cuts[::3])
     blend = f"tmix=frames=3:weights='1 2 3':enable='{enable}'," if enable else ""
-    mix_audio(cmd, graph, n, music, sfx, cuts, music_volume, ducking, duck_db, sfx_pct, lufs)
+    mix_audio(cmd, graph, n, music, sfx, cuts, music_volume, ducking, duck_db, sfx_pct, lufs, music_skip)
     video_in = "[vcat]"
     total_sec = sum(durs)
     next_idx = n + 1 + int(bool(music)) + int(bool(sfx and sfx_cuts(cuts, sfx_pct)))
@@ -325,7 +329,12 @@ def _montage(req: Any, workdir: Path, project_root: Path, encoders: list[str], h
         placed: dict[str, list[int]] = {}
         if not sfx and p.get("auto_sfx"):
             sfx = whoosh(Path(stage) / "whoosh.wav")
-        punches = punch_ins(scenes, words, p.get("pace_sec"))
+        pulse: dict[str, Any] = {}
+        if music:
+            pulse = beats.follow(music, total, beats.cut_times(scenes))
+        if pulse:
+            scenes = beats.nudge(scenes, pulse["beats"])
+        punches = punch_ins(scenes, words, p.get("pace_sec"), pulse.get("beats"))
         mascot, mascot_problem = None, ""
         if isinstance(p.get("mascot"), dict):
             h.emit_step(req, "RUNNING", 45, "маскот озвучує сценарій")
@@ -340,7 +349,8 @@ def _montage(req: Any, workdir: Path, project_root: Path, encoders: list[str], h
                                 ducking=bool(p.get("ducking", True)), placed=placed,
                                 motion=str(p.get("camera_motion") or "mix"), duck_db=p.get("duck_db"),
                                 sfx_pct=p.get("sfx_freq_pct"), lufs=p.get("voice_lufs"),
-                                framings=framings, punches=punches, mascot=mascot)
+                                framings=framings, punches=punches, mascot=mascot,
+                                music_skip=float(pulse.get("skip") or 0))
             proc = subprocess.run(cmd, cwd=str(project_root), capture_output=True, text=True,
                                   encoding="utf-8", errors="replace", check=False)
             if proc.returncode == 0 and part.exists() and part.stat().st_size > 0:
@@ -364,5 +374,7 @@ def _montage(req: Any, workdir: Path, project_root: Path, encoders: list[str], h
     return h.AdapterResult(ok=True, data={"video_path": str(video), "cover_path": cover, "subs_path": str(subs),
                                           "encoder_used": used, "overlays_ms": placed,
                                           "punch_ins": sum(map(len, punches)),
+                                          "music_bpm": pulse.get("bpm", 0), "cuts_on_beat": beats.on_beat(beats.cut_times(scenes), pulse.get("beats", [])),
+                                          "scene_ms": [int(s["duration_ms"]) for s in scenes],
                                           "mascot": mascot is not None, "mascot_problem": mascot_problem,
                                           "duration_sec": round(dur, 3) if not err and dur > 0 else round(total, 3)})

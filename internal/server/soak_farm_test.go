@@ -89,7 +89,7 @@ func soakRoot(t *testing.T, root string) toolchain.Layout {
 			t.Fatal(err)
 		}
 	}
-	for _, dir := range []string{"fastembed", "opencv", "piper", "silero", "kokoro"} {
+	for _, dir := range []string{"fastembed", "opencv", "piper", "silero", "kokoro", "clip"} {
 		src := filepath.Join(repo, "tools", "models", dir)
 		if _, err := os.Stat(src); err != nil {
 			t.Skipf("model %s is not installed", dir)

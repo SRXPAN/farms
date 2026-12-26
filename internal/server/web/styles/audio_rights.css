@@ -1,0 +1,11 @@
+/* Rights of music and effects, free audio search. */
+.ar-state { justify-self: start; max-width: 100%; }
+.ar-state.warn { border-color: color-mix(in srgb, var(--amber) 45%, var(--line)); color: var(--amber); }
+.check.ar-confirm { height: auto; min-height: var(--control); align-items: flex-start; }
+.ar-search input { flex: 1; min-width: 0; }
+.ar-track { display: grid; gap: 6px; padding: 8px 0; border-bottom: 1px solid var(--line); }
+.ar-track strong { flex: 1; min-width: 0; }
+.ar-track audio { width: 100%; height: 36px; }
+.u3-asset-row > .stack.ellipsis { display: grid; gap: 6px; }
+.u3-asset-row audio { width: 100%; height: 36px; }
+.drawer .u3-asset-list, .u3-asset-list:has(.ar-state) { max-height: 300px; }

@@ -63,7 +63,7 @@ func ExportPackage(rootDir string, pub db.PublicationDetail, dryRun bool) (strin
 	if err != nil {
 		return "", err
 	}
-	if err := audioassets.Check(rootDir, pub.RenderManifest); err != nil {
+	if err := audioassets.Check(rootDir, pub.RenderManifest, pub.Platform); err != nil {
 		return "", err
 	}
 	if dryRun {

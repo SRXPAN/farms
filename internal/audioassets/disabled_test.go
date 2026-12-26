@@ -41,14 +41,14 @@ func TestDisabledAssetsStayOutOfRenders(t *testing.T) {
 	if uses, err := Choose(root, "v", false); err != nil || len(uses) != 0 {
 		t.Fatal("disabled music chosen", uses, err)
 	}
-	if err := Check(root, string(manifest)); err == nil {
+	if err := Check(root, string(manifest), "youtube"); err == nil {
 		t.Fatal("a video mixed with a disabled file must not be delivered")
 	}
 	if _, ok := ChooseMeme(root, "v"); ok {
 		t.Fatal("disabled meme chosen")
 	}
 	write(".disabled.json", `{}`)
-	if err := Check(root, string(manifest)); err != nil {
+	if err := Check(root, string(manifest), "youtube"); err != nil {
 		t.Fatal(err)
 	}
 }

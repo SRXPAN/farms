@@ -135,6 +135,24 @@
       "license": "MIT",
       "source": "ggerganov/whisper.cpp",
       "required": false
+    },
+    {
+      "id": "clip-vit-b32-vision",
+      "path": "tools/models/clip/vision/model.onnx",
+      "size_bytes": 351686194,
+      "sha256": "c68d3d9a200ddd2a8c8a5510b576d4c94d1ae383bf8b36dd8c084f94e1fb4d63",
+      "license": "MIT",
+      "source": "Qdrant/clip-ViT-B-32-vision",
+      "required": false
+    },
+    {
+      "id": "clip-vit-b32-text",
+      "path": "tools/models/clip/text/model.onnx",
+      "size_bytes": 254102519,
+      "sha256": "4dbe762b11e36488304471e439cde89da053ad7acaddbf9e096745d142ec8d8b",
+      "license": "MIT",
+      "source": "Qdrant/clip-ViT-B-32-text",
+      "required": false
     }
   ]
 }

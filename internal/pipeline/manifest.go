@@ -66,10 +66,31 @@ func montage(segments []segment, voice storyVoice, model string) (renderManifest
 		end := pos + s.DurationMs
 		cut := renderCut{Shot: s.ShotID, Scene: s.Scene, Start: pos, End: end, First: frameAt(pos), Limit: frameAt(end), SourceMs: s.SourceMs, SourceEnd: min(s.SourceMs, s.DurationMs), Loop: s.DurationMs > s.SourceMs}
 		m.Cuts = append(m.Cuts, cut)
-		scenes[i] = map[string]any{"shot_path": s.ShotPath, "duration_ms": s.DurationMs, "frames": cut.Limit - cut.First}
+		scenes[i] = map[string]any{"shot_path": s.ShotPath, "duration_ms": s.DurationMs, "source_ms": s.SourceMs, "frames": cut.Limit - cut.First}
 		pos = end
 	}
 	return m, scenes
+}
+
+// moveCuts records the cuts the renderer has put on the beats of the music. The total length stays.
+func (m *renderManifest) moveCuts(lengths []int64) {
+	if len(lengths) != len(m.Cuts) || len(lengths) == 0 {
+		return
+	}
+	var total int64
+	for _, ms := range lengths {
+		total += ms
+	}
+	if total != m.Cuts[len(m.Cuts)-1].End {
+		return
+	}
+	var pos int64
+	for i, ms := range lengths {
+		c := &m.Cuts[i]
+		c.Start, c.End, c.First, c.Limit = pos, pos+ms, frameAt(pos), frameAt(pos+ms)
+		c.SourceEnd, c.Loop = min(c.SourceMs, ms), ms > c.SourceMs
+		pos += ms
+	}
 }
 
 func donorManifest(id string, w renderWindow, model, encoder string) string {

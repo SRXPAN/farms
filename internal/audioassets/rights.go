@@ -24,6 +24,8 @@ type entry struct {
 	File                          string `json:"file"`
 	SHA256                        string `json:"sha256"`
 	CommercialSyncAndDistribution bool   `json:"commercial_sync_and_distribution"`
+	Grant
+	ConfirmedAt string `json:"confirmed_at,omitempty"`
 }
 
 func catalog(root string) ([]entry, error) {
@@ -55,30 +57,36 @@ func (e entry) approved(kind string) bool {
 	return false
 }
 
-func (e entry) verify(root, kind string) (Use, bool) {
+// hash reads the file behind the entry.
+func (e entry) hash(root string) (string, bool) {
 	base := filepath.Join(root, "data", "assets")
 	f, err := os.OpenInRoot(base, filepath.FromSlash(e.File))
 	if err != nil {
-		return Use{}, false
+		return "", false
 	}
 	defer f.Close()
 	stat, err := f.Stat()
 	if err != nil || !stat.Mode().IsRegular() || stat.Size() <= 0 || stat.Size() > 256<<20 {
-		return Use{}, false
+		return "", false
 	}
 	hash := sha256.New()
 	if _, err = io.Copy(hash, f); err != nil {
-		return Use{}, false
+		return "", false
 	}
-	sum := fmt.Sprintf("%x", hash.Sum(nil))
-	if !strings.EqualFold(sum, e.SHA256) {
-		return Use{}, false
-	}
-	return Use{kind, sum, filepath.Join(base, filepath.FromSlash(e.File))}, true
+	return fmt.Sprintf("%x", hash.Sum(nil)), true
 }
 
-// Choose rotates by variant ID, keeping retries deterministic with the same catalog.
-func Choose(root, variant string, transitions bool) ([]Use, error) {
+func (e entry) verify(root, kind string) (Use, bool) {
+	sum, ok := e.hash(root)
+	if !ok || !strings.EqualFold(sum, e.SHA256) {
+		return Use{}, false
+	}
+	return Use{kind, sum, filepath.Join(root, "data", "assets", filepath.FromSlash(e.File))}, true
+}
+
+// Choose rotates by variant ID, keeping retries deterministic with the same catalog. platforms are the
+// places the video goes to: a track limited to one of them is skipped when there are others.
+func Choose(root, variant string, transitions bool, platforms ...string) ([]Use, error) {
 	entries, err := catalog(root)
 	if err != nil || len(entries) == 0 {
 		return nil, err
@@ -94,7 +102,7 @@ func Choose(root, variant string, transitions bool) ([]Use, error) {
 		start := (int(hash[0])*256 + int(hash[1])) % len(entries)
 		for i := range entries {
 			e := entries[(start+i)%len(entries)]
-			if !e.approved(kind) || off[e.File] {
+			if !e.approved(kind) || off[e.File] || !e.covers(platforms) {
 				continue
 			}
 			if use, ok := e.verify(root, kind); ok {
@@ -108,7 +116,7 @@ func Choose(root, variant string, transitions bool) ([]Use, error) {
 }
 
 // Check revalidates the recorded grants just before manual export or automated upload.
-func Check(root, manifest string) error {
+func Check(root, manifest, platform string) error {
 	if manifest == "" {
 		return nil
 	}
@@ -133,6 +141,9 @@ func Check(root, manifest string) error {
 				return errors.New("аудіо цього монтажу вимкнено в студії. Увімкніть файл або перерендеріть відео")
 			}
 			if (u.Kind == "music" || u.Kind == "sfx") && e.approved(u.Kind) && strings.EqualFold(e.SHA256, u.SHA256) {
+				if !e.covers([]string{platform}) {
+					return errors.New("ліцензія музики цього ролика діє лише на " + strings.Join(e.Platforms, ", ") + ". Перерендеріть відео з іншим треком")
+				}
 				if _, ok := e.verify(root, u.Kind); ok {
 					valid = true
 					break

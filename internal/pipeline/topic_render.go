@@ -75,7 +75,7 @@ func (e *Engine) renderTopicVariant(ctx context.Context, bootID string, v db.Var
 	}
 	studio := e.studioOf(ctx, v.BrandID)
 	if media.Music && studio.MusicVolumePct > 0 {
-		edit.Audio, err = audioassets.Choose(e.Root, v.ID, len(scenes) > 1)
+		edit.Audio, err = audioassets.Choose(e.Root, v.ID, len(scenes) > 1, e.platformsOf(ctx, v.BrandID)...)
 		if err != nil {
 			e.warn(sum, "пропущено непідтверджене аудіо", "err", err)
 		}
@@ -133,6 +133,12 @@ func (e *Engine) renderTopicVariant(ctx context.Context, bootID string, v db.Var
 	}
 	edit.Encoder = strVal(out.Result.Data, "encoder_used")
 	edit.RenderedMS = int64(rendered*1000 + 0.5)
+	if raw, err := json.Marshal(out.Result.Data["scene_ms"]); err == nil {
+		var lengths []int64
+		if json.Unmarshal(raw, &lengths) == nil {
+			edit.moveCuts(lengths)
+		}
+	}
 	if placed, ok := out.Result.Data["overlays_ms"]; ok {
 		raw, _ := json.Marshal(placed)
 		_ = json.Unmarshal(raw, &edit.OverlaysMS)
@@ -158,4 +164,14 @@ func coreOr(code models.CoreErrorCode) models.CoreErrorCode {
 		return models.CoreErrTransient
 	}
 	return code
+}
+
+// platformsOf lists where the videos of a brand may go, for music licensed for one platform only.
+func (e *Engine) platformsOf(ctx context.Context, brandID string) []string {
+	accounts, _ := e.Store.ListAccounts(ctx, brandID)
+	var out []string
+	for _, a := range accounts {
+		out = append(out, a.Platform)
+	}
+	return out
 }
