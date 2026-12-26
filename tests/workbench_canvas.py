@@ -179,6 +179,44 @@ def check_console(page) -> None:
     print("Queue console: opened from code, remembered, clear of the toolbar OK", flush=True)
 
 
+def check_scout_node(page) -> None:
+    """The card and the panel of «Кадри» show the counts of /api/topics, a stock row opens the studio on its topic."""
+    topics = page.evaluate("FW.data.topics.topics.filter(t => FW.inBrand(t.brand_id))")
+    clean, bad, untagged, scanned, text = (sum(t["shots_" + k] for t in topics) for k in ("clean", "rejected", "untagged", "scanned", "text"))
+    total, card = clean + bad + untagged, node(page, "scout")
+    line = f"PP-OCR: {scanned}/{total}" if scanned != total else re.compile(r"^\d+ тем[аи]?" + (" · PP-OCR OK$" if total else "$"))
+    expect(card.locator(".node-line")).to_have_text(line)
+    assert card.locator(".node-line span").evaluate("e => e.scrollWidth <= e.clientWidth"), "the state must fit"
+    expect(card.locator(".node-run")).to_have_attribute("title", "Шукати кадри")
+    counts = card.locator(".scout-counts")
+    expect(counts).to_contain_text(f"{clean} прийнято")
+    for number, label in ((bad, "брак"), (text, "з текстом"), (untagged, "без оцінки")):
+        assert re.findall(rf"(\d+) {label}", counts.inner_text()) == [str(number)] * bool(number), label
+    panel = open_node(page, "scout")
+    expect(panel.locator(".inspector-actions .btn")).to_have_text(["Шукати кадри", "Скан тексту"])
+    expect(panel.locator(".inspector-body h3")).to_have_text(["Останні кадри", "Запас кадрів"])
+    for topic in topics:
+        row = panel.locator(f".stock-row[data-key='stock:{topic['id']}']")
+        expect(row.locator(".stock-count")).to_have_text(f"{topic['shots_clean']} / {topic['min_clean_shots'] or 8}")
+    shown = next(t for t in topics if t["id"] == page.evaluate("FW.studioAim.target.topic"))
+    expect(panel.locator(".scout-summary")).to_contain_text(f"{shown['shots_clean']} прийнято")
+    # An open journal must not hold back the counts, and a redraw must not close it.
+    journal = panel.locator(".node-journal")
+    journal.locator("summary").click()
+    page.evaluate("id => { FW.data.topics.topics.find(t => t.id === id).shots_text += 7; return FW.refreshInspector(); }", shown["id"])
+    expect(panel.locator(".scout-summary")).to_contain_text(f"{shown['shots_text'] + 7} з текстом")
+    expect(journal).to_have_attribute("open", "")
+    expect(journal.locator("summary")).to_have_text(re.compile(r"^Події · \d+$"))
+    page.evaluate("FW.canvas.refresh(true)")
+    last = topics[-1]
+    panel.locator(f".stock-row[data-key='stock:{last['id']}']").click()
+    studio = page.locator("dialog.node-studio[open]")
+    expect(studio.locator(".ns-col")).to_have_count(3)
+    assert page.evaluate("FW.studioActive().data.topic_id") == last["id"]
+    page.keyboard.press("Escape")
+    print("Counts of the shots node, its journal and the studio of a topic OK", flush=True)
+
+
 def add_event(root: Path, job: str, stage: str, status: str, pct: int, label: str) -> None:
     with database(root) as db:
         insert(
@@ -208,6 +246,7 @@ def check_live_flow(page, root: Path) -> None:
     expect(card).not_to_have_class(re.compile("working"))
     expect(wire).not_to_have_class(re.compile(r"\bflow\b"))
     expect(panel.locator(".event-list .event")).to_have_count(2)
+    expect(panel.locator(".node-journal summary")).to_have_text("Події · 2")
     print("SSE event, pulsing wire, progress and node journal OK", flush=True)
 
 
@@ -352,6 +391,7 @@ def check_canvas(page, root: Path) -> None:
     check_studio_results(page)
     check_pilot(page)
     check_errors_visible(page)
+    check_scout_node(page)
     check_inspectors(page, root)
     check_live_flow(page, root)
     close_inspector(page)

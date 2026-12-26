@@ -31,20 +31,22 @@ def open_mode(page, mode: str, sub: str = "") -> None:
 
 
 def set_theme(page, theme: str) -> None:
-    """The one button of the account menu names the theme it switches to."""
+    """The switch of the look menu keeps its name: on means the dark theme."""
     page.locator("#account").click()
     button = page.locator("#account-menu #theme")
-    expect(button).to_have_attribute("aria-label", "Світла тема" if theme == "light" else "Темна тема")
+    expect(button).to_have_text("Темна тема")
+    expect(button).to_have_attribute("aria-checked", str(theme == "light").lower())
     button.click()
+    expect(button).to_have_attribute("aria-checked", str(theme == "dark").lower())
     page.keyboard.press("Escape")
     expect(page.locator("#account-menu")).to_be_hidden()
     assert page.evaluate("document.documentElement.dataset.theme") == theme
 
 
 def set_brand(page, name: str) -> None:
-    page.locator("#account").click()
-    page.locator("#account-menu").get_by_role("radio", name=name, exact=True).click()
-    expect(page.locator("#account-menu")).to_be_hidden()
+    page.locator("#side-brand button").click()
+    page.locator("#brand-menu").get_by_role("menuitemradio", name=name, exact=True).click()
+    expect(page.locator("#brand-menu")).to_be_hidden()
     expect(page.locator("#side-brand strong")).to_have_text(name)
 
 
@@ -69,14 +71,32 @@ def check_side(page) -> None:
 
 
 def check_account(page) -> None:
-    """One menu holds the brand, the theme and the expert mode. The brand card of the side menu opens the same one."""
-    menu = page.locator("#account-menu")
-    card = page.locator("#side-brand button")
+    """The side card opens only the brands, the icon of the bar only the look of the interface. One is open at a time."""
+    menu, brands = page.locator("#account-menu"), page.locator("#brand-menu")
+    card, look = page.locator("#side-brand button"), page.locator("#account")
     card.click()
-    expect(menu).to_be_visible()
-    page.keyboard.press("Escape")
+    expect(brands).to_be_visible()
     expect(menu).to_be_hidden()
+    expect(brands.get_by_role("menuitemradio", checked=True)).to_be_focused()
+    expect(brands.locator("[role=menuitem]")).to_have_text(["Налаштування бренду", "Новий бренд"])
+    expect(brands.get_by_role("switch")).to_have_count(0)
+    page.keyboard.press("End")
+    expect(page.locator("#brand-new")).to_be_focused()
+    page.keyboard.press("Escape")
+    expect(brands).to_be_hidden()
     expect(card).to_be_focused()
+    card.click()
+    look.click()
+    expect(brands).to_be_hidden()
+    expect(menu.locator("button > span")).to_have_text(["Темна тема", "Розширений режим", "Гарячі клавіші"])
+    page.keyboard.press("Escape")
+    expect(look).to_be_focused()
+    look.click()
+    menu.get_by_role("button", name="Гарячі клавіші").click()
+    expect(menu).to_be_hidden()
+    expect(page.locator("dialog.keys[open]")).to_be_visible()
+    page.keyboard.press("Escape")
+    expect(look).to_be_focused()
     page.locator("#account").click()
     switch = menu.get_by_role("switch", name="Розширений режим")
     expect(switch).to_have_attribute("aria-checked", "true")
@@ -85,7 +105,6 @@ def check_account(page) -> None:
     expect(page.locator("#view-home")).to_be_visible()
     expect(page.locator("#nav a[data-view='canvas']")).to_be_hidden()
     page.locator("#account").click()
-    expect(page.locator("#brand-settings")).to_be_visible()
     expect(switch).to_have_attribute("aria-checked", "false")
     switch.click()
     expect(switch).to_have_attribute("aria-checked", "true")
@@ -97,7 +116,7 @@ def check_account(page) -> None:
     page.locator("#side-update").click()
     assert page.evaluate("location.hash") == "#system/build"
     open_mode(page, "canvas")
-    print("Account menu, expert switch and system shortcuts OK", flush=True)
+    print("Brand menu, look menu, expert switch and system shortcuts OK", flush=True)
 
 
 def check_home(page) -> None:

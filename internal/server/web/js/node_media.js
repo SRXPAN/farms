@@ -25,7 +25,7 @@
   };
 
   // ---------- pictures ----------
-  // A thin split line along the bottom edge: the clean share against the rejected one.
+  // A thin split line along the bottom edge: the accepted share against the rejected one.
   function splitLine(clean, rejected) {
     const bar = box('node-split');
     for (const [n, cls] of [[clean, 'ok'], [rejected, 'bad']]) {
@@ -48,7 +48,6 @@
       p.geo && el('span', { class: 'topic-geo' }, p.geo),
       p.showBrand && p.brandName && el('span', { class: 'topic-brand ellipsis' }, p.brandName));
   }
-  const rejected = n => n ? n + ' брак' : '';
 
   // ---------- the voice: real peaks of the last narration ----------
   const BARS = 36;
@@ -107,8 +106,9 @@
           el('progress', { class: 'topic-stock-bar ' + (ready ? 'ok' : 'warn'), max: maxStock, value: Math.min(maxStock, clean), 'aria-label': 'Запас кадрів' })));
     },
     scout: p => box('node-body tall', screen(p, 3),
-      pair(FW.count(p.clean, 'чистий', 'чисті', 'чистих'), rejected(p.rejected), 'bad'),
-      pair(FW.count(p.topics, 'тема', 'теми', 'тем'), p.untagged ? p.untagged + ' без оцінки' : '')),
+      box('node-stack scout-counts', pair(p.clean + ' прийнято', p.rejected > 0 && p.rejected + ' брак', 'bad'),
+        (p.text > 0 || p.untagged > 0) && pair(p.text > 0 ? p.text + ' з текстом' : p.untagged + ' без оцінки',
+          p.text > 0 && p.untagged > 0 && p.untagged + ' без оцінки', 'quiet'))),
     feed: p => box('node-body', quote(p.snippet, 'Немає нових ідей'), p.geo && chip(p.geo)),
     donor: p => box('node-body', chip(p.platform), chip(p.interval), p.failures > 0 && chip('Збоїв ' + p.failures, 'bad')),
     import: (p, node) => {

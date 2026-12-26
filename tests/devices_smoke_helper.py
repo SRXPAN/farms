@@ -18,10 +18,10 @@ _ONE_PIXEL_PNG = base64.b64decode(
 
 
 def choose_brand(page, name: str) -> None:
-    """The brand on screen is picked in the account menu, as the operator does it."""
-    page.locator("#account").click()
-    page.locator("#account-menu [role=radio]", has_text=name).click()
-    expect(page.locator("#account-menu")).to_be_hidden()
+    """The brand on screen is picked in the menu of the side card, as the operator does it."""
+    page.locator("#side-brand button").click()
+    page.locator("#brand-menu [role=menuitemradio]", has_text=name).click()
+    expect(page.locator("#brand-menu")).to_be_hidden()
 
 
 def check_policies(page, root: Path) -> None:
@@ -35,9 +35,9 @@ def check_policies(page, root: Path) -> None:
 
     open_mode(page, "canvas")
     choose_brand(page, "Field Notes")
-    page.locator("#account").click()
+    page.locator("#side-brand button").click()
     page.locator("#brand-settings").click()
-    expect(page.locator("#account-menu")).to_be_hidden()
+    expect(page.locator("#brand-menu")).to_be_hidden()
     panel = page.locator("#inspector")
     expect(panel.locator("h2")).to_have_text("Field Notes")
     brand = panel.locator(".inspector-body select")

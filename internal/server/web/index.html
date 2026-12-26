@@ -32,18 +32,24 @@
         <div id="add-menu" class="menu" role="menu" hidden></div>
       </div>
       <div class="menu-host">
-        <button id="account" type="button" aria-haspopup="dialog" aria-expanded="false"></button>
-        <div id="account-menu" class="menu" hidden>
-          <select id="brand-filter" aria-label="Бренд на екрані" data-ui-enhanced="1" hidden><option value="">Уся ферма</option></select>
-          <button id="brand-settings" type="button"></button>
-          <button id="theme" type="button"></button>
+        <button id="account" type="button" aria-haspopup="dialog" aria-controls="account-menu" aria-expanded="false"></button>
+        <div id="account-menu" class="menu" role="dialog" aria-label="Вигляд інтерфейсу" hidden>
+          <button id="theme" type="button" role="switch" aria-checked="true"></button>
           <button id="expert" type="button" role="switch" aria-checked="true"></button>
+          <button id="hotkeys" type="button" aria-haspopup="dialog" aria-keyshortcuts="?"></button>
         </div>
       </div>
     </div>
   </header>
   <aside id="side">
-    <div id="side-brand"></div>
+    <div id="side-brand"><button type="button" aria-haspopup="menu" aria-controls="brand-menu" aria-expanded="false"></button></div>
+    <select id="brand-filter" aria-label="Бренд на екрані" data-ui-enhanced="1" hidden><option value="">Уся ферма</option></select>
+    <div id="brand-menu" class="menu" role="menu" aria-label="Бренд на екрані" hidden>
+      <div id="brand-list" role="group" aria-label="Бренди"></div>
+      <hr>
+      <button id="brand-settings" type="button" role="menuitem"></button>
+      <button id="brand-new" type="button" role="menuitem"></button>
+    </div>
     <nav id="nav" aria-label="Розділи">
       <a href="#canvas" data-view="canvas" data-glyph="flow">Схема</a>
       <a href="#home" data-view="home" data-glyph="home">Головна</a>
@@ -85,7 +91,10 @@
   <script src="/js/studio_kit.js"></script>
   <script src="/js/studio_shell.js"></script>
   <script src="/js/studio_sources.js"></script>
+  <script src="/js/scout_filter.js"></script>
   <script src="/js/studio_scout_modal.js"></script>
+  <script src="/js/studio_scout_card.js"></script>
+  <script src="/js/studio_scout_pick.js"></script>
   <script src="/js/studio_scout_bar.js"></script>
   <script src="/js/studio_scout.js"></script>
   <script src="/js/studio_allocator.js"></script>
@@ -125,6 +134,7 @@
   <script src="/js/inspector_topic.js"></script>
   <script src="/js/inspector_sources.js"></script>
   <script src="/js/inspector_stages.js"></script>
+  <script src="/js/inspector_scout.js"></script>
   <script src="/js/inspector_channels.js"></script>
   <script src="/js/inspector_phone.js"></script>
   <script src="/js/mission_nodes.js"></script>

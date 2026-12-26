@@ -35,7 +35,7 @@
       ['act:backup', 'Створити бекап', 'download', () => FW.backup()],
       ['act:sources', 'Джерела: стрічки, донори, імпорт', 'rss', () => FW.studioNode({ type: 'sources', brand: FW.brand || '', donor: true })],
       ['act:theme', document.documentElement.dataset.theme === 'dark' ? 'Світла тема' : 'Темна тема', document.documentElement.dataset.theme === 'dark' ? 'sun' : 'moon', () => by('theme').click()],
-      ['act:keys', 'Гарячі клавіші', 'info', () => help()],
+      ['act:keys', 'Гарячі клавіші', 'keyboard', () => FW.hotkeys()],
       ...FW.addItems().map(([glyph, title, fn]) => ['add:' + title, 'Додати: ' + title, glyph, fn])
     ];
     if (D.autopilot?.online) list.unshift(FW.pilotOn() ? ['act:pilot', 'Вимкнути автопілот', 'bolt', () => FW.setPilot('off')] : ['act:pilot', 'Увімкнути автопілот', 'bolt', () => FW.setPilot('on')]);
@@ -166,11 +166,11 @@
     ['Схема', [[['←', '→', '↑', '↓'], 'Рух полотна'], [['+', '−'], 'Масштаб'], [['0'], 'Уся ферма в кадрі'], [['Enter'], 'Інспектор ноди'], [['Shift', 'Enter'], 'Студія ноди']]],
     ['Галерея', [[['←', '→', '↑', '↓'], 'Між відео'], [['Enter'], 'Відкрити відео'], [['Пробіл'], 'Позначити у режимі вибору'], [['A'], 'Схвалити позначені']]]
   ];
-  function help() {
+  FW.hotkeys = () => {
     const d = FW.drawer('Гарячі клавіші', 'keys');
     d.body.append(...SHEET.map(([title, rows]) => el('section', { class: 'keys-part' }, el('h3', {}, title),
       el('dl', {}, rows.map(([keys, text]) => [el('dt', {}, keys.map(k => el('kbd', {}, k))), el('dd', {}, text)])))));
-  }
+  };
 
   const typing = t => t instanceof Element && t.closest('input, textarea, select, [contenteditable=true], [contenteditable=""]');
   document.addEventListener('keydown', e => {
@@ -184,7 +184,7 @@
     const digit = /^Digit([1-4])$/.exec(e.code);
     if (e.altKey && digit) { e.preventDefault(); FW.go(MODES()[digit[1] - 1]); return; }
     if (e.altKey) return;
-    if (e.key === '?' || (e.code === 'Slash' && e.shiftKey)) { e.preventDefault(); help(); }
+    if (e.key === '?' || (e.code === 'Slash' && e.shiftKey)) { e.preventDefault(); FW.hotkeys(); }
     else if (e.key === '/' || e.code === 'Slash') { e.preventDefault(); FW.palette(); }
   });
 

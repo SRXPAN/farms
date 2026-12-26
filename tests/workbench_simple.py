@@ -23,7 +23,7 @@ def open_page(page, route: str) -> None:
 
 
 def check_settings(page, root: Path) -> None:
-    """The simple mode has four short tabs of settings. One switch of the account menu brings the schema and the rest."""
+    """The simple mode has four short tabs of settings. One switch of the look menu brings the schema and the rest."""
     open_page(page, "home")
     page.evaluate("localStorage.setItem('fastcore.expert', 'false')")
     page.reload()

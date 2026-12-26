@@ -34,13 +34,11 @@
 .st-topic { display: grid; gap: 4px; width: 100%; padding: 8px 12px; }
 .st-topic .st-row { min-height: 24px; }
 .st-topic .st-grow { font-weight: 500; }
-.st-seg3, .st-bar4 { display: flex; gap: 2px; overflow: hidden; height: 4px; border-radius: 2px; background: var(--stroke); }
-.st-bar4 { height: 8px; border-radius: 4px; }
-.st-seg3 i, .st-bar4 i { flex: 0 0 0; min-width: 0; background: var(--stroke); }
-:is(.st-seg3, .st-bar4) i.ok { background: var(--green); }
-:is(.st-seg3, .st-bar4) i.warn { background: var(--amber); }
-:is(.st-seg3, .st-bar4) i.bad { background: var(--red); }
-.st-bar4 i.muted { background: var(--muted); }
+.st-seg3 { display: flex; gap: 2px; overflow: hidden; height: 4px; border-radius: 2px; background: var(--stroke); }
+.st-seg3 i { flex: 0 0 0; min-width: 0; background: var(--stroke); }
+.st-seg3 i.ok { background: var(--green); }
+.st-seg3 i.warn { background: var(--amber); }
+.st-seg3 i.bad { background: var(--red); }
 
 /* labels and the play mark that lie on a picture */
 .st-shot, .st-beat-shot { cursor: pointer; }

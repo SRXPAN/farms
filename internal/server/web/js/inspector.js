@@ -129,16 +129,12 @@
     );
   }
   const signature = n => JSON.stringify([n.line, n.state, Boolean(n.live), n.trouble?.items.map(i => i.title), n.data?.updated_at, n.data?.status,
-    n.data?.query, n.data?.autopilot_enabled, n.data?.posts_per_day, n.data?.min_clean_shots, n.data?.angle_brief, n.data?.search_modifiers]);
+    n.data?.query, n.data?.autopilot_enabled, n.data?.posts_per_day, n.data?.min_clean_shots, n.data?.angle_brief, n.data?.search_modifiers, viewOf(n)?.signature?.(n)]);
 
   function quickTrigger(node, existing) {
     if (existing.some(a => a?.classList?.contains('primary'))) return null;
     const key = node.type === 'stage' ? node.id : node.type;
     const busy = Boolean(FW.run?.running);
-    if (key === 'scout') {
-      const t = (FW.data.topics?.topics || []).filter(x => FW.inBrand(x.brand_id)).sort((a, b) => a.shots_clean - b.shots_clean)[0];
-      return t && FW.primary('Запустити зараз', () => FW.scout(t), 'play');
-    }
     if (key === 'voice' || key === 'render' || key === 'outbox') {
       const runBtn = FW.primary('Запустити зараз', () => FW.act('run', { dry_run: false }, 'Обробку запущено'), 'play');
       runBtn.disabled = busy;
@@ -156,8 +152,16 @@
     return null;
   }
 
+  const eventCount = node => 'Події · ' + FW.live.filter(FW.entryOf(node.id)).length;
   function journal(node) {
     const match = FW.entryOf(node.id);
+    if (node.id === 'scout') {
+      // The list appends new entries itself, countJournal keeps the number in step.
+      const log = FW.detail(el('span', { class: 'journal-count' }, eventCount(node)), FW.eventList({ compact: true, match }));
+      log.classList.add('node-journal');
+      log.firstElementChild.dataset.key = 'events';
+      return log;
+    }
     if (node.type === 'topic') {
       const count = FW.live.filter(match).length;
       return FW.detail('Події · ' + count, count ? FW.eventList({ compact: true, match }) : FW.none('Ще немає подій'));
@@ -165,11 +169,17 @@
     if (!FW.live.some(match)) return null;
     return FW.section('Події', FW.eventList({ compact: true, match }));
   }
+  function countJournal(node) {
+    const count = body.querySelector('.journal-count');
+    if (count) count.textContent = eventCount(node);
+  }
+  // Parts with a data-key are the same part after a redraw, whatever numbers they show.
+  const partKey = item => item?.dataset.key || item?.textContent;
   async function drawBody(node, keep) {
     const mine = ++ticket;
     const view = viewOf(node);
     const top = body.scrollTop;
-    const opened = keep ? [...body.querySelectorAll('details[open] > summary')].map(s => s.textContent) : [];
+    const opened = keep ? [...body.querySelectorAll('details[open] > summary')].map(partKey) : [];
     try {
       const parts = (await view.body(node)).flat().filter(Boolean);
       if (mine !== ticket) return;
@@ -178,11 +188,13 @@
       const trigger = quickTrigger(node, rawActions);
       const actions = [trigger, ...rawActions].filter(Boolean);
       const ids = view.ids?.(node);
+      const focused = keep && body.contains(document.activeElement) && document.activeElement.dataset.key;
       body.replaceChildren(...[actions.length && box('inspector-actions', actions), ...parts, journal(node), ids && FW.ids(...ids)].filter(Boolean));
       FW.enhanceSelects?.(body);
       for (const summary of body.querySelectorAll('details > summary')) {
-        if (opened.includes(summary.textContent)) summary.parentElement.open = true;
+        if (opened.includes(partKey(summary))) summary.parentElement.open = true;
       }
+      if (focused) body.querySelector(`[data-key="${CSS.escape(focused)}"]`)?.focus({ preventScroll: true });
       body.scrollTop = keep ? top : 0;
     } catch (error) {
       if (mine === ticket) body.replaceChildren(FW.failure(error, () => drawBody(node, false)));
@@ -228,7 +240,7 @@
   // Cheap update on every event: the header and the current process.
   FW.inspectorLive = () => {
     const node = current && isOpen() && panelNode(current);
-    if (node) { drawHead(node); drawFlow(node); }
+    if (node) { drawHead(node); drawFlow(node); countJournal(node); }
   };
   FW.refreshInspector = async (force = false) => {
     if (!current || !isOpen()) return;
@@ -237,7 +249,7 @@
     drawHead(node);
     drawFlow(node);
     const key = signature(node);
-    if (!force && (key === stamp || FW.editing(body))) return;
+    if (!force && (key === stamp || viewOf(node)?.editable !== false && FW.editing(body))) return;
     stamp = key;
     await drawBody(node, true);
   };

@@ -1,5 +1,5 @@
 'use strict';
-// The left rail: its width, the brand on screen, the queue and the shortcut to updates.
+// The left rail: its width, the brand on screen and its menu, the queue and the shortcut to updates.
 (() => {
   const { el, box, by, icon, data: D } = FW;
   const KEY = 'fastcore.side';
@@ -24,6 +24,47 @@
     draw();
   };
 
+  // Two menus of the frame share one popup: opening one closes the other. Returns { close(back) }.
+  let shown = null;
+  FW.popup = (button, menu, place) => {
+    const items = () => [...menu.querySelectorAll('button')];
+    const popup = {
+      close(back) {
+        if (menu.hidden) return;
+        shown = null;
+        menu.hidden = true;
+        button.setAttribute('aria-expanded', 'false');
+        if (back) button.focus();
+      }
+    };
+    button.addEventListener('click', () => {
+      if (!menu.hidden) { popup.close(); return; }
+      shown?.close();
+      if (!by('add-menu').hidden) by('add').click();
+      shown = popup;
+      place?.();
+      menu.hidden = false;
+      button.setAttribute('aria-expanded', 'true');
+      (menu.querySelector('[role=menuitemradio][aria-checked=true]') || items()[0]).focus();
+    });
+    menu.addEventListener('keydown', e => {
+      const list = items(), at = list.indexOf(document.activeElement), last = list.length - 1;
+      const next = { ArrowDown: at < last ? at + 1 : 0, ArrowUp: at > 0 ? at - 1 : last, Home: 0, End: last }[e.key];
+      if (next !== undefined) { e.preventDefault(); list[next].focus(); }
+      else if (e.key === 'Tab' && menu.getAttribute('role') === 'menu') popup.close(true); // Tab goes on from the button
+    });
+    menu.addEventListener('focusout', ({ relatedTarget: to }) => { if (to && to !== button && !menu.contains(to)) popup.close(); });
+    document.addEventListener('pointerdown', e => { if (!menu.contains(e.target) && !button.contains(e.target)) popup.close(); });
+    return popup;
+  };
+  // Escape works even after a press on an empty spot of the menu, and never reaches the page below.
+  document.addEventListener('keydown', e => {
+    if (e.key !== 'Escape' || !shown) return;
+    e.preventDefault();
+    e.stopPropagation();
+    shown.close(true);
+  }, true);
+
   FW.brandAvatar = brand => brand
     ? el('span', { class: 'avatar', 'aria-hidden': 'true' }, brand.name.trim().split(/\s+/).slice(0, 2).map(w => [...w][0]).join('').toUpperCase())
     : el('span', { class: 'avatar', 'aria-hidden': 'true' }, icon('layers', 18));
@@ -34,12 +75,30 @@
     const own = (D.accounts || []).filter(a => !brand || a.brand_id === brand.id).length;
     const channels = `${own} ${FW.plural(own, 'канал', 'канали', 'каналів')}`;
     const note = brand ? [brand.market_country || brand.language, channels].filter(Boolean).join(' · ') : channels;
-    // The card shows the brand on screen and opens the same menu as the avatar of the top bar.
-    let card = by('side-brand').firstElementChild;
-    if (!card) by('side-brand').append(card = el('button', { type: 'button', 'aria-haspopup': 'dialog', onclick: () => FW.accountMenu(card) }));
-    card.title = (brand?.name || 'Уся ферма') + ' · бренд і режим';
+    const card = by('side-brand').firstElementChild;
+    card.title = (brand?.name || 'Уся ферма') + ' · змінити бренд';
     card.replaceChildren(FW.brandAvatar(brand), box('side-brand-text', el('strong', { class: 'ellipsis' }, brand?.name || 'Уся ферма'), el('small', { class: 'ellipsis' }, note),
       el('small', { class: 'side-pilot' + (FW.pilotOn() ? ' on' : '') }, 'Автопілот ' + (FW.pilotOn() ? 'працює' : 'на паузі'))));
+  }
+
+  let context = null, drawn = '';
+  // Under the card of the wide menu, beside it in the narrow rail. Phones place it with CSS.
+  function placeBrands() {
+    const card = by('side-brand').firstElementChild.getBoundingClientRect(), rail = root.dataset.side === 'rail';
+    by('brand-menu').style.setProperty('--menu-x', (rail ? card.right + 8 : card.left) + 'px');
+    by('brand-menu').style.setProperty('--menu-y', (rail ? card.top : card.bottom + 4) + 'px');
+  }
+  function brandList() {
+    const now = FW.brand || '', list = by('brand-list');
+    const rows = [['', 'Уся ферма', null], ...(D.brands || []).map(b => [b.id, b.name + (b.status === 'ACTIVE' ? '' : ' · пауза'), b])];
+    // Live updates redraw the bar all the time: an open list keeps its focus and scroll.
+    const state = JSON.stringify([now, rows.map(([id, name]) => [id, name])]);
+    if (state === drawn) return;
+    drawn = state;
+    const held = list.contains(document.activeElement) ? document.activeElement.dataset.brand : null;
+    list.replaceChildren(...rows.map(([id, name, b]) => el('button', { type: 'button', role: 'menuitemradio', 'aria-checked': String(now === id), 'data-brand': id, title: name,
+      onclick: () => { context.close(true); FW.setBrand(id); } }, FW.brandAvatar(b), el('span', { class: 'ellipsis' }, name), now === id && icon('check', 18))));
+    if (held !== null) [...list.children].find(row => row.dataset.brand === held)?.focus();
   }
 
   const queued = () => (D.activity?.queued ? D.activity.queued.total : (D.variants || []).filter(v => FW.inBrand(v.brand_id) && v.status === 'MUTATING').length);
@@ -68,7 +127,7 @@
     update.title = title;
     update.setAttribute('aria-label', title);
   }
-  FW.drawSide = () => { brandCard(); foot(); updateNav(); };
+  FW.drawSide = () => { brandCard(); brandList(); foot(); updateNav(); };
 
   // The queue lives at the bottom of the schema: open it there.
   async function openQueue() {
@@ -81,6 +140,14 @@
     by('side-toggle').append(icon('menu', 20));
     by('side-toggle').onclick = FW.toggleSide;
     by('side-queue').onclick = openQueue;
+    context = FW.popup(by('side-brand').firstElementChild, by('brand-menu'), placeBrands);
+    window.addEventListener('resize', () => { if (shown === context) placeBrands(); });
+    const wire = (id, glyph, title, run) => {
+      by(id).append(icon(glyph, 20), el('span', {}, title));
+      by(id).onclick = () => { context.close(true); run(); };
+    };
+    wire('brand-settings', 'edit', 'Налаштування бренду', () => FW.openNode(FW.brand ? 'brand:' + FW.brand : 'brands'));
+    wire('brand-new', 'plus', 'Новий бренд', () => FW.brandForm());
     const update = by('side-update');
     update.replaceChildren(icon('refresh', 20), el('span', {}, 'Оновлення'), el('i', { class: 'dot side-update-dot', hidden: true, 'aria-hidden': 'true' }));
     update.onclick = () => FW.openSystemTab('build');

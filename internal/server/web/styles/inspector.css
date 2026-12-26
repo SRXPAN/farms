@@ -79,6 +79,20 @@ dialog .stack > .section + .section { padding-top: 20px; border-top: 1px solid v
 .quick-shots { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 .quick-shots .shot-tile { width: 100%; }
 
+/* Inspector of the node "Shots": counts under the stills, the stock of a topic is one button, the journal closes the panel. */
+.scout-facts { display: grid; gap: 4px; min-width: 0; }
+.scout-facts > small { color: var(--muted); font-size: var(--text-sm); }
+.scout-summary { color: var(--ink); font-size: var(--text-sm); line-height: 18px; font-variant-numeric: tabular-nums; }
+.stock-rows { display: grid; grid-template-columns: minmax(0, 1fr); }
+.stock-row { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 8px; width: 100%; padding: 10px 0; color: var(--ink); font-weight: 500; text-align: left; }
+.stock-row:hover > .ellipsis { text-decoration: underline; }
+.stock-row > progress { grid-column: 1 / -1; }
+.stock-count { color: var(--muted); font-size: var(--text-sm); font-variant-numeric: tabular-nums; }
+.inspector-body:has(> .node-journal) { padding-bottom: 20px; }
+.node-journal > .detail-body { padding-bottom: 0; }
+.node-journal .event-list { max-height: none; overflow: visible; } /* the panel scrolls, a list of its own would cut a row */
+.node-journal .event-list:empty::before { content: "Ще немає подій"; color: var(--muted); font-size: var(--text-sm); }
+
 /* The latest result of the step, first in the panel. */
 .inspector-result .split > :is(.btn, .badge, strong) { flex: none; }
 .quick-hook { color: var(--ink); font-size: 18px; font-weight: 600; line-height: 24px; letter-spacing: -0.01em; overflow-wrap: anywhere; -webkit-line-clamp: 3; }

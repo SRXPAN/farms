@@ -41,8 +41,8 @@
     }
     if (node.type === 'feed') return ['Опитати фід', 'refresh', () => FW.act('feeds/poll', { auto_draft: Boolean(d.auto_draft) }, 'Фіди опитано')];
     if (node.type === 'donor') return ['Перевірити', 'refresh', () => FW.act('channels/poll', {}, 'Перевірку запущено')];
-    if (node.id === 'scout') return ['Скаутити', 'play', () => {
-      const t = (FW.data.topics?.topics || []).find(x => FW.inBrand(x.brand_id));
+    if (node.id === 'scout') return ['Шукати кадри', 'play', () => {
+      const t = (FW.data.topics?.topics || []).filter(x => FW.inBrand(x.brand_id)).sort((a, b) => a.shots_clean - b.shots_clean)[0];
       return t ? FW.scout(t) : FW.openNodeStudio(node);
     }];
     if (node.id === 'import') return ['Обробити чергу', 'play', () => FW.act('run', { dry_run: false }, 'Обробку запущено')];

@@ -22,25 +22,6 @@
     return card;
   }
 
-  const shotIDs = topic => D.topics?.previews?.[topic?.id] || [];
-  FW.inspectorShots = (node, topic, fallback) => {
-    const local = node.type === 'topic';
-    const target = topic ? { topic: topic.id, brand: topic.brand_id } : {};
-    if (fallback) return result(node, target, 'Матеріали', fallback);
-    const thumbs = shotIDs(topic).slice(0, 4).map((id, i) => {
-      const title = 'Кадр ' + (i + 1);
-      return el('button', { type: 'button', class: 'shot-tile', title, onclick: () => FW.openGallery(topic, id) },
-        FW.preview({ id, has_thumb: true }, title, 'shot'));
-    });
-    const details = local ? FW.row(
-      topic.shots_clean > 0 && btn('Усі', () => FW.openGallery(topic), null, 'small'),
-      btn('Знайти', () => FW.scout(topic), 'search', 'small'))
-      : topic && meta(topic.query, FW.brandName(topic.brand_id));
-    return result(node, target, local ? 'Кадри · ' + topic.shots_clean : 'Останні кадри', [
-      thumbs.length ? box('shot-strip quick-shots', thumbs) : FW.none(topic ? 'Немає мініатюр' : 'Ще немає тем'), details
-    ]);
-  };
-
   function studioSummary(node, brandId, title, render) {
     const host = box('quick-content', el('small', { role: 'status' }, 'Завантаження…'));
     const card = box('section', el('h3', {}, title), host);
@@ -56,37 +37,6 @@
     queueMicrotask(load);
     return card;
   }
-
-  FW.inspectors.scout = {
-    body(node) {
-      const topics = (D.topics?.topics || []).filter(t => FW.inBrand(t.brand_id)).sort((a, b) => a.shots_clean - b.shots_clean);
-      const latest = recent(topics).find(t => shotIDs(t).length) || topics[0];
-      const readyTopics = topics.filter(t => t.shots_clean >= (t.min_clean_shots || 8)).length;
-      const totalClean = FW.sum(topics, 'shots_clean');
-      const totalUntagged = FW.sum(topics, 'shots_untagged');
-      const ocr = studioSummary(node, latest?.brand_id || FW.brand, 'Пошук і PP-OCR', res => {
-        const hasOCR = Boolean(res.capabilities?.ppocr);
-        const target = latest || (res.input?.topics || [])[0];
-        const scanText = async () => {
-          const reply = await FW.act('topics/' + encodeURIComponent(target.id) + '/text-scan', {});
-          FW.toast('Перевірено: ' + (reply?.checked ?? 0));
-        };
-        return box('quick-content',
-          FW.values({
-            'Готових тем': readyTopics + ' / ' + topics.length,
-            'Чистих кадрів': totalClean,
-            'Без оцінки': totalUntagged || null,
-            'PP-OCR': hasOCR ? 'Готово' : 'Немає моделі'
-          }),
-          target && FW.row(btn('Скан тексту', scanText, 'search', 'small', { disabled: !hasOCR })));
-      });
-      return [FW.inspectorShots(node, latest), ocr, topics.length > 0 && section('Запас кадрів', lines(topics.map(t => {
-        const need = t.min_clean_shots || 8;
-        return line(null, t.query, box('meter', el('progress', { max: need, value: Math.min(need, t.shots_clean), class: t.shots_clean < need ? 'warn' : 'ok', 'aria-label': 'Запас кадрів' }),
-          el('small', {}, t.shots_clean + ' / ' + need)), FW.ib('Кадри', 'grid', () => FW.openGallery(t), 'small'), btn('Знайти', () => FW.scout(t), null, 'small'));
-      })))];
-    }
-  };
 
   FW.inspectors.script = {
     actions: node => {

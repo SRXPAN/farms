@@ -38,7 +38,6 @@
   FW.nextPost = ids => list('publications').filter(p => ids.includes(p.account_id) && p.status === 'SCHEDULED')
     .sort((a, b) => a.scheduled_at.localeCompare(b.scheduled_at))[0];
 
-  const shots = n => FW.count(n, 'кадр', 'кадри', 'кадрів');
   const pausedState = item => !brandActive(item.brand_id) ? 'Бренд на паузі' : '';
   const ghost = (id, col, title, run, to) => ({ id, type: 'ghost', col, icon: 'plus', title, line: '', data: {}, run, to });
   const scanPhones = () => FW.scanForm().catch(error => FW.toast(FW.errorText(error), 'bad'));
@@ -117,6 +116,12 @@
     }
     const cleanShots = FW.sum(ownTopics, 'shots_clean');
     const rejShots = FW.sum(ownTopics, 'shots_rejected');
+    const untagged = FW.sum(ownTopics, 'shots_untagged');
+    const scanned = FW.sum(ownTopics, 'shots_scanned');
+    const allShots = cleanShots + rejShots + untagged;
+    // An unfinished text check is the whole state: the counter of topics comes back with «OK».
+    const scoutLine = allShots && scanned !== allShots ? 'PP-OCR: ' + scanned + '/' + allShots
+      : FW.count(ownTopics.length, 'тема', 'теми', 'тем') + (allShots ? ' · PP-OCR OK' : '');
 
     const srcList = newest(list('sources'));
     const pendingSrc = srcList.filter(s => s.status === 'PENDING').length;
@@ -162,9 +167,9 @@
     importStage.title = 'Джерела';
 
     return [
-      stage('scout', 'search', shots(cleanShots), 0, '', {
+      stage('scout', 'search', scoutLine, 0, '', {
         kind: 'scout', thumbs: scoutThumbs, clean: cleanShots, rejected: rejShots,
-        topics: ownTopics.length, untagged: FW.sum(ownTopics, 'shots_untagged')
+        text: FW.sum(ownTopics, 'shots_text'), untagged
       }),
       importStage,
       stage('script', 'script', count(v => FW.json(v.script_json).hook_text) + ' готово', drafts,

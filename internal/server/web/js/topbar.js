@@ -1,5 +1,5 @@
 'use strict';
-// The top bar: health of the connections, the autopilot switch, «Створити» and the menu of brands, theme and expert mode.
+// The top bar: health of the connections, the autopilot switch, «Створити» and the look of the interface.
 (() => {
   const { el, by, icon, data: D } = FW;
 
@@ -63,28 +63,7 @@
     return D.maintenance && (!saved || Date.now() - saved > 26 * 3600000 || failure > saved);
   };
 
-  // ---------- account menu: which brand is on screen, its settings, the theme and the expert mode ----------
-  const menu = () => by('account-menu');
-  let opener = null; // the avatar, or the brand card of the side menu: the menu opens next to it
-  const open = (on, from = by('account')) => {
-    if (on) opener = from;
-    menu().hidden = !on;
-    menu().classList.toggle('at-side', on && from !== by('account'));
-    by('account').setAttribute('aria-expanded', String(on && from === by('account')));
-    if (on) menu().querySelector('[aria-checked="true"]')?.focus();
-  };
-  FW.accountMenu = from => open(menu().hidden || opener !== from, from);
-  function drawAccount() {
-    const brand = FW.brandNow(), button = by('account');
-    button.replaceChildren(FW.brandAvatar(brand));
-    button.title = (brand?.name || 'Уся ферма') + ' · бренд і тема';
-    button.setAttribute('aria-label', button.title);
-    const rows = [['', 'Уся ферма', null], ...(D.brands || []).map(b => [b.id, b.name + (b.status === 'ACTIVE' ? '' : ' · пауза'), b])];
-    menu().querySelector('.account-brands')?.remove();
-    menu().prepend(el('div', { class: 'account-brands', role: 'radiogroup', 'aria-label': 'Бренд на екрані' }, rows.map(([id, name, b]) =>
-      el('button', { type: 'button', role: 'radio', 'aria-checked': String((FW.brand || '') === id), 'data-brand': id, onclick: () => { open(false); FW.setBrand(id); } },
-        FW.brandAvatar(b), el('span', { class: 'ellipsis' }, name), (FW.brand || '') === id && icon('check', 18)))));
-  }
+  // ---------- look of the interface: the theme, the expert mode and the shortcuts ----------
   FW.setTheme = name => {
     document.documentElement.dataset.theme = name;
     try { localStorage.setItem('fastcore.theme', name); } catch { /* session only */ }
@@ -92,27 +71,24 @@
     FW.syncDesktopTheme?.(name);
   };
   function drawTheme() {
-    const dark = document.documentElement.dataset.theme !== 'light', title = dark ? 'Світла тема' : 'Темна тема';
-    by('theme').replaceChildren(icon(dark ? 'sun' : 'moon', 20), el('span', {}, title));
-    by('theme').setAttribute('aria-label', title);
+    by('theme').setAttribute('aria-checked', String(document.documentElement.dataset.theme !== 'light'));
   }
 
   // The last mark of an entry keeps it for the expert mode.
   const creations = () => FW.addItems().filter(([,,, rare]) => !rare || FW.expert());
 
+  let look = null;
   function drawExpert() {
-    const button = by('expert');
-    button.setAttribute('aria-checked', String(FW.expert()));
-    if (!button.childElementCount) button.append(icon('flow', 20), el('span', {}, 'Розширений режим'), el('i', { class: 'menu-switch' }));
+    by('expert').setAttribute('aria-checked', String(FW.expert()));
   }
   async function switchExpert() {
     const on = !FW.expert();
     // The schema leaves the menu together with the expert mode: do not stay on a page without an entry.
-    if (!on && FW.mode === 'canvas') { open(false); FW.setExpert(on); FW.go('home'); } else await FW.setExpert(on);
+    if (!on && FW.mode === 'canvas') { look.close(true); FW.setExpert(on); FW.go('home'); } else await FW.setExpert(on);
     FW.drawBar();
   }
 
-  FW.drawBar = () => { drawPilot(); drawHealth(); drawVitals(); drawAccount(); drawExpert(); FW.drawSide(); };
+  FW.drawBar = () => { drawPilot(); drawHealth(); drawVitals(); drawExpert(); FW.drawSide(); };
 
   document.addEventListener('DOMContentLoaded', () => {
     const wire = (id, fn) => by(id).addEventListener('click', e => FW.busy(e.currentTarget, () => fn().finally(FW.drawBar)));
@@ -124,23 +100,18 @@
     by('add').append(icon('plus', 18), el('span', {}, 'Створити'));
     by('add').setAttribute('aria-label', 'Створити');
     FW.menu(by('add'), by('add-menu'), creations);
-    const gear = by('brand-settings');
-    gear.append(icon('sliders', 20), el('span', {}, 'Налаштування бренду'));
-    gear.onclick = () => { open(false); FW.openNode(FW.brand ? 'brand:' + FW.brand : 'brands'); };
+    const account = by('account');
+    account.append(icon('sliders', 20));
+    account.title = 'Вигляд інтерфейсу';
+    account.setAttribute('aria-label', account.title);
+    look = FW.popup(account, by('account-menu'));
+    by('theme').append(icon('moon', 20), el('span', {}, 'Темна тема'), el('i', { class: 'menu-switch' }));
     by('theme').onclick = () => FW.setTheme(document.documentElement.dataset.theme === 'light' ? 'dark' : 'light');
     drawTheme();
-    const account = by('account');
-    account.onclick = () => FW.accountMenu(account);
+    by('expert').append(icon('flow', 20), el('span', {}, 'Розширений режим'), el('i', { class: 'menu-switch' }));
     by('expert').onclick = switchExpert;
-    menu().addEventListener('keydown', e => {
-      if (e.key === 'Escape') { e.stopPropagation(); open(false); (opener?.isConnected ? opener : account).focus(); return; }
-      const step = { ArrowDown: 1, ArrowUp: -1 }[e.key];
-      if (!step) return;
-      e.preventDefault();
-      const list = [...menu().querySelectorAll('button')];
-      list.at((list.indexOf(document.activeElement) + step) % list.length).focus();
-    });
-    document.addEventListener('pointerdown', e => { if (!menu().hidden && !menu().contains(e.target) && !opener?.contains(e.target)) open(false); });
+    by('hotkeys').append(icon('keyboard', 20), el('span', {}, 'Гарячі клавіші'), el('kbd', { 'aria-hidden': 'true' }, '?'));
+    by('hotkeys').onclick = () => { look.close(true); FW.hotkeys(); };
   });
   FW.on('health', FW.drawBar);
   FW.on('run', FW.drawBar);
