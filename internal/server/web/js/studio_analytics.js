@@ -64,18 +64,6 @@
   }
 
   function ruleForm(ctx, opts) {
-    if (opts.length < 2) {
-      const openNewBrand = () => {
-        if (typeof FW.newBrand === 'function') return FW.newBrand();
-        FW.brandForm?.(async () => {
-          await FW.load('brands');
-          if (ctx.panel.dialog.open) await ctx.reload();
-        });
-      };
-      return box('u3-rule-card',
-        K.note('Потрібні щонайменше 2 бренди для реплікації', 'warn'),
-        box('u3-rule-head', FW.btn('+ Створити 2-й бренд', openNewBrand, null, 'small primary')));
-    }
     const srcDef = ctx.node?.brand_id && opts.some(([id]) => id === ctx.node.brand_id) ? ctx.node.brand_id : opts[0][0];
     const dstDef = opts.find(([id]) => id !== srcDef)?.[0] || opts[0][0];
     const src = FW.select('source_brand_id', opts, srcDef, { 'aria-label': 'Бренд-джерело' });
@@ -99,11 +87,16 @@
   }
 
   function input(ctx) {
-    if (!ctx.node.brand_id) return K.empty('Немає бренду', FW.btn('Додати бренд', () => { ctx.panel.close(); FW.brandForm(); }, 'plus'));
+    if (!ctx.node.brand_id) return K.empty('Немає бренду', FW.btn('Новий бренд', () => { ctx.panel.close(); FW.brandForm(); }, 'plus'));
     const rules = ctx.data.rules || [], names = brandMap(ctx), opts = brandOptions(ctx);
+    // Replication needs a pair, so the only hint here is the missing brand.
+    if (!rules.length && opts.length < 2) return K.group('Правила реплікації', K.empty('Потрібен ще один бренд', FW.btn('Новий бренд', () => FW.brandForm(async () => {
+      await FW.load('brands');
+      if (ctx.panel.dialog.open) await ctx.reload();
+    }), 'plus')));
     return [
       K.group('Правила реплікації', rules.length ? box('stack', rules.map(r => ruleCard(ctx, r, names))) : K.empty('Правил реплікації ще немає')),
-      K.group('Додати / оновити', ruleForm(ctx, opts))
+      opts.length > 1 && K.group('Додати / оновити', ruleForm(ctx, opts))
     ];
   }
 
@@ -192,7 +185,7 @@
     const outLabel = sliderWrap.querySelector('output');
     const sync = v => {
       rangeInput.value = String(v);
-      rangeInput.style.setProperty('--fill', ((v - SHIELD_MIN) / (SHIELD_MAX - SHIELD_MIN) * 100) + '%');
+      K.paintRange(rangeInput);
       outLabel.textContent = String(v);
       numInput.value = String(v);
     };
@@ -221,8 +214,22 @@
   }
 
   // ---------- Результат: Daily chart, Top videos, Conversion Funnel ----------
-  function dailyChartSvg(days) {
-    const W = 360, H = 108, left = 36, right = 348, top = 12, bottom = 84;
+  // Drawn at the real width of the column, so the text keeps its size on every screen.
+  function fitted(draw) {
+    const host = el('div');
+    let width = 0;
+    new ResizeObserver(([entry]) => {
+      const next = Math.round(entry.contentRect.width);
+      if (next < 1 || next === width) return;
+      width = next;
+      host.replaceChildren(draw(Math.max(280, width)));
+    }).observe(host);
+    host.append(draw(360));
+    return host;
+  }
+
+  function dailyChartSvg(days, W) {
+    const H = 148, left = 56, right = W - 8, top = 12, bottom = 120;
     const spanX = right - left, spanY = bottom - top;
     const list = Array.isArray(days) ? days : [];
     const vals = list.map(d => Math.max(0, Number(d.views) || 0));
@@ -278,24 +285,26 @@
     }));
   }
 
-  function funnelSvg(funnel) {
+  function funnelSvg(funnel, W) {
     const views = Number(funnel.views) || 0, clicks = Number(funnel.clicks) || 0, net = Number(funnel.net_usd) || 0;
     const ctr = views > 0 ? (clicks / views * 100).toFixed(1) + '%' : '';
     const nodes = [
-      { x: 4, label: 'Перегляди', val: fmtInt(views), sub: '', on: views > 0 },
-      { x: 128, label: 'Кліки', val: fmtInt(clicks), sub: ctr ? 'CTR ' + ctr : '', on: clicks > 0 },
-      { x: 252, label: 'Прибуток', val: fmtUsd(net), sub: net < 0 ? 'збиток' : '', on: net > 0 }
+      { label: 'Перегляди', val: fmtInt(views), sub: '', on: views > 0 },
+      { label: 'Кліки', val: fmtInt(clicks), sub: ctr ? 'CTR ' + ctr : '', on: clicks > 0 },
+      { label: 'Прибуток', val: fmtUsd(net), sub: net < 0 ? 'збиток' : '', on: net > 0 }
     ];
+    const gap = 28, w = (W - 2 * gap) / 3;
+    nodes.forEach((n, i) => { n.x = i * (w + gap); });
     const parts = nodes.map(n => svg('g', { class: 'sd-hop' + (n.on ? ' on' : '') }, ...[
       svg('title', {}, n.label + ' · ' + n.val),
-      svg('rect', { x: n.x + 0.5, y: 12.5, width: 103, height: 74, rx: 10 }),
-      svg('text', { x: n.x + 52, y: 34, class: 'k' }, n.label),
-      svg('text', { x: n.x + 52, y: 56, class: 'v' }, n.val),
-      n.sub ? svg('text', { x: n.x + 52, y: 74, class: 'k' }, n.sub) : null].filter(Boolean)));
-    [{ x: 108, cls: clicks > 0 ? 'on' : views > 0 ? 'set' : '' }, { x: 232, cls: net > 0 ? 'on' : clicks > 0 ? 'set' : '' }]
-      .forEach(a => parts.push(svg('g', { class: ('sd-link ' + a.cls).trim(), transform: 'translate(' + a.x + ' 50)' },
+      svg('rect', { x: n.x, y: 0, width: w, height: 80, rx: 12 }),
+      svg('text', { x: n.x + w / 2, y: 24, class: 'k' }, n.label),
+      svg('text', { x: n.x + w / 2, y: 46, class: 'v' }, n.val),
+      n.sub ? svg('text', { x: n.x + w / 2, y: 66, class: 'k' }, n.sub) : null].filter(Boolean)));
+    [{ x: w + 4, cls: clicks > 0 ? 'on' : views > 0 ? 'set' : '' }, { x: 2 * w + gap + 4, cls: net > 0 ? 'on' : clicks > 0 ? 'set' : '' }]
+      .forEach(a => parts.push(svg('g', { class: ('sd-link ' + a.cls).trim(), transform: 'translate(' + a.x + ' 40)' },
         svg('path', { d: 'M1 0H14' }), svg('path', { class: 'tip', d: 'M13 -4L19 0L13 4Z' }))));
-    return svg('svg', { viewBox: '0 0 360 100', class: 'u3-funnel', role: 'img',
+    return svg('svg', { viewBox: `0 0 ${W} 80`, class: 'u3-funnel', role: 'img',
       'aria-label': 'Воронка: Перегляди ' + fmtInt(views) + ' → Кліки ' + fmtInt(clicks) + ' → Прибуток ' + fmtUsd(net) }, ...parts);
   }
 
@@ -314,9 +323,9 @@
     const brandVideos = (D.analytics?.videos || []).filter(v => !ctx.node.brand_id || v.brand_id === ctx.node.brand_id);
     const days = brandVideos.length > 0 ? (D.analytics?.days || []) : [];
     return [
-      K.group('Динаміка переглядів', dailyChartSvg(days)),
+      K.group('Динаміка переглядів', fitted(w => dailyChartSvg(days, w))),
       K.group('Топ відео', topVideosList(brandVideos)),
-      K.group('Воронка конверсії', funnelSvg(f)),
+      K.group('Воронка конверсії', fitted(w => funnelSvg(f, w))),
       K.group('Фінанси',
         K.stats(K.stat('Дохід', fmtUsd(revenue), revenue > 0 ? 'ok' : ''), K.stat('Витрати', fmtUsd(cost)),
           K.stat('Чистий', fmtUsd(net), net > 0 ? 'ok' : net < 0 ? 'bad' : '')),
@@ -325,6 +334,6 @@
   }
 
   FW.registerNodeStudio('analytics', {
-    title: 'Статистика', icon: 'chart', input, settings, output, test: false
+    title: 'Аналітика', icon: 'chart', input, settings, output, test: false
   });
 })();

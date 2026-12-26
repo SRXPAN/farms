@@ -30,13 +30,13 @@
       const hook = FW.json(scripts.get(posts.get(v.id)))?.hook_text;
       if (!hook || seen.has(hook)) continue;
       seen.add(hook);
-      hooks.push(box('st-card', box('st-row', K.note(FW.label(v.platform)),
+      hooks.push(box('st-plain', box('st-row', K.note(FW.label(v.platform)),
         el('strong', {}, FW.count(v.views, 'перегляд', 'перегляди', 'переглядів'))), el('p', {}, hook)));
       if (hooks.length === 3) break;
     }
     if (hooks.length) return K.group('Хуки за переглядами', hooks);
     const angles = (D.analytics?.angles?.[brand] || []).filter(a => a.tier === 'Top');
-    return angles.length ? K.group('Сильні сюжети', angles.map(a => box('st-card', el('strong', {}, a.title),
+    return angles.length ? K.group('Сильні сюжети', angles.map(a => box('st-plain', el('strong', {}, a.title),
       K.note('Середні перегляди · ' + FW.num(a.views)))))
       : K.group('Хуки за переглядами', K.note('Ще немає вимірів для порівняння'));
   };
@@ -65,7 +65,7 @@
   // ---------- Налаштування ----------
   const budget = p => K.stats(K.stat('Слова', span(p?.words)), K.stat('Сцени', span(p?.scenes)), K.stat('Відео', span(p?.video_sec, ' с')));
 
-  // Five cells of one rotation: content in blue, the offer in teal, the next video outlined.
+  // Five cells of one rotation: plain videos are grey, the ones with an offer blue, the next is outlined.
   const paintSplit = (host, ctx) => {
     const mode = ctx.draft.cta_rotation_mode;
     const offers = OFFERS[mode] ?? 0;
@@ -79,13 +79,13 @@
     });
     const [content, offer] = host.querySelectorAll('.st-key');
     content.textContent = 'Без заклику ' + Math.round((CYCLE - offers) / CYCLE * 100) + '%';
-    offer.textContent = 'З CTA ' + Math.round(offers / CYCLE * 100) + '%';
+    offer.textContent = 'Із закликом ' + Math.round(offers / CYCLE * 100) + '%';
     const note = host.querySelector('output');
     note.hidden = mode === 'off';
     note.classList.toggle('warn', empty);
     note.textContent = empty ? 'Додайте текст або посилання до бренду' :
       mode === 'always' ? 'Заклик у кожному відео' : next < 0 ? 'Заклик у кожному п’ятому відео' :
-        'Наступне відео · ' + (next + 1) + ' з 5 · ' + (next === 4 ? 'з CTA' : 'без CTA');
+        'Наступне відео · ' + (next + 1) + ' з 5 · ' + (next === 4 ? 'із закликом' : 'без заклику');
   };
 
   const engines = c => [
@@ -193,7 +193,7 @@
         run.disabled = false;
         FW.toast(FW.errorText(err), 'bad');
       }
-    }, 'play', 'primary small');
+    }, 'play', 'tonal');
     return run;
   };
 
@@ -223,12 +223,12 @@
     ];
   };
 
-  const structure = (ctx, story) => {
-    const scenes = story ? FW.count(story.scenes?.length || 0, 'сцена', 'сцени', 'сцен') : span(presetOf(ctx)?.scenes, ' сцен');
-    const cta = story ? (story.cta_applied ? 'Із закликом' : 'Без заклику') : FW.label(ctx.draft.cta_rotation_mode);
+  const structure = ctx => {
+    const scenes = span(presetOf(ctx)?.scenes, ' сцен');
+    const cta = FW.label(ctx.draft.cta_rotation_mode);
     return box('row', FW.pill('Початок', 'blue'), el('i', { class: 'st-arrow', 'aria-hidden': 'true' }),
       el('strong', {}, 'Основа · ' + scenes), el('i', { class: 'st-arrow', 'aria-hidden': 'true' }),
-      FW.pill(story ? cta : 'CTA · ' + cta, story?.cta_applied ? 'ok' : ''));
+      FW.pill('Заклик · ' + cta));
   };
 
   const output = ctx => {
@@ -243,11 +243,10 @@
     const facts = FW.scriptEditor.factsHint?.(ctx, story) || null;
     return [
       K.testResult(ctx),
-      K.group('Останній сценарій', box('st-grow', story.angle && el('strong', {}, story.angle),
-        K.note([FW.label(story.preset, ''), story.model].filter(Boolean).join(' · ')), usage), nearest, facts, structure(ctx, story)),
+      box('ns-group', box('st-story', box('st-grow', el('strong', {}, story.angle || story.hook || 'Останній сценарій'),
+        el('small', {}, [FW.label(story.preset, ''), story.model].filter(Boolean).join(' · ')), usage), renderDraft(ctx, story)), nearest, facts),
       host,
-      K.group('Розкадровка', renderDraft(ctx, story), FW.scriptEditor.board(story, editor), editor.host, FW.detail('Повний текст',
-        box('st-grow', el('strong', {}, story.hook), (story.scenes || []).map(s => el('p', {}, s.text)))))
+      K.group('Сцени', FW.scriptEditor.board(story, editor))
     ];
   };
 

@@ -13,7 +13,7 @@
     voice: ['Озвучка', 'Синтезує голос і таймінги слів'],
     render: ['Монтаж', 'Збирає вертикальне відео з титрами'],
     qc: ['Якість', 'Перевіряє картинку, звук та тривалість'],
-    analytics: ['Статистика', 'Збирає перегляди та підказує нові кути'],
+    analytics: ['Аналітика', 'Збирає перегляди та підказує нові кути'],
     outbox: ['Вручну', 'Готує пакети для ручної публікації'],
     'add:topic': ['Створити тему', 'Додає нову тему для автопілота'],
     'add:channel': ['Додати канал', 'Підключає канал для публікацій'],
@@ -171,7 +171,7 @@
       pubCount && count(pubCount, 'опубліковано', 'опубліковано', 'опубліковано'),
     ].filter(Boolean).join(' · ');
     return step('analytics', 'ok', 'compass', 'Усе працює штатно',
-      summary || 'Автопілот і канали працюють без затримок.', 'Статистика', go('analytics'));
+      summary || 'Автопілот і канали працюють без затримок.', 'Аналітика', go('analytics'));
   }
 
   function setCollapsed(next) {
@@ -264,11 +264,19 @@
   }
 
   function bindHoverScope(elScope, selector, getStateMap) {
-    const cancel = () => hideTooltip();
+    // A pressed card is being opened or dragged: its hint stays away until the pointer leaves it.
+    let pressed = null;
+    const keyOf = target => target?.dataset.node || target?.dataset.hint || null;
+    const cancel = e => {
+      pressed = keyOf(e.target.closest(selector));
+      hideTooltip();
+    };
     elScope.addEventListener('pointerover', e => {
       if (!hintsOn || e.pointerType === 'touch' || e.target.closest('.node-gear')) return;
       const target = e.target.closest(selector);
       if (!target || target.classList.contains('dragging')) return;
+      if (keyOf(target) === pressed) return;
+      pressed = null;
       if (target === pendingTarget || target === activeTarget) return;
       hideTooltip();
       pendingTarget = target;
@@ -283,7 +291,7 @@
       hideTooltip();
     });
     elScope.addEventListener('pointerdown', cancel, { passive: true });
-    elScope.addEventListener('wheel', cancel, { passive: true });
+    elScope.addEventListener('wheel', hideTooltip, { passive: true });
   }
 
   function attachNodeTooltips(canvasViewportEl, getStateFn) {

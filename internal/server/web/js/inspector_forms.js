@@ -138,7 +138,7 @@
   });
 
   FW.offerQuickForm = () => FW.withBrand(async () => {
-    const d = FW.drawer('Офер / BioPage');
+    const d = FW.drawer('Офер');
     FW.form(d, 'Додати офер', async v => {
       await FW.send('brands/' + encodeURIComponent(v.brand_id) + '/offers', {
         title: v.title, url: v.url, badge: v.badge, description: v.description, active: true
@@ -169,7 +169,7 @@
     const d = FW.drawer('Маршрут проксі');
     if (!targets.length) {
       d.body.append(FW.callout('Спочатку додайте Android-телефон або браузерний канал для прив’язки проксі.', 'warn'));
-      d.foot.append(btn('Закрити', d.close), FW.primary('Налаштування sing-box', () => { d.close(); FW.go('system/maintenance'); }, 'chain'));
+      d.foot.append(btn('Закрити', d.close), FW.primary('Налаштування sing-box', () => { d.close(); FW.openSystemTab('storage', 'singbox'); }, 'chain'));
       return;
     }
     const targetSel = FW.select('target', targets, targets[0][0], { required: true });
@@ -219,14 +219,14 @@
     FW.field('Ключ проксі (.env)', keyInput, 'Назва змінної PROXY_… у .env'),
     FW.fields(FW.field('Wi-Fi Proxy Host', hostInput), FW.field('Wi-Fi Proxy Port', portInput)),
     canStart && FW.check('start_singbox', 'Запустити sing-box шлюз', true));
-    d.foot.prepend(btn('Служби', () => { d.close(); FW.go('system/maintenance'); }, 'settings', 'ghost'));
+    d.foot.prepend(btn('Служби', () => { d.close(); FW.openSystemTab('storage', 'singbox'); }, 'settings', 'ghost'));
     FW.enhanceSelects?.(d.body);
   };
 
-  // New nodes appear on the canvas right after saving.
+  // The one list behind «Створити» and the palette. Feeds, donors and imports by link live in the studio «Джерела».
   FW.addItems = () => [
-    ['bulb', 'Тема', () => FW.topicForm()], ['rss', 'Стрічка', () => FW.feedForm(), true], ['film', 'Донорський канал', () => FW.donorForm(), true], ['download', 'Відео за посиланням', () => FW.sourceForm()],
+    ['videos', 'Відео', async () => FW.go('home')], ['bulb', 'Тема', () => FW.topicForm()],
     ['layers', 'Бренд', () => FW.brandForm()], ['channels', 'Канал', () => FW.accountForm()], ['phone', 'Телефон', () => FW.scanForm(), true],
-    ['globe', 'Офер / BioPage', () => FW.offerQuickForm(), true], ['chain', 'Проксі', () => FW.proxyQuickForm(), true]
+    ['globe', 'Офер', () => FW.offerQuickForm(), true], ['chain', 'Проксі', () => FW.proxyQuickForm(), true]
   ];
 })();

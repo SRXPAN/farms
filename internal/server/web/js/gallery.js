@@ -1,9 +1,8 @@
 'use strict';
-// Gallery interactions: skimming a video under the pointer, preview modal, card actions, arrow keys between cards and batch selection.
+// Gallery interactions: skimming a video under the pointer, preview modal, arrow keys between cards and batch selection.
 (() => {
   const { el, box, icon, btn } = FW;
   const STUCK = new Set(['FAILED', 'QUARANTINE', 'NEEDS_HUMAN']);
-  const LIVE_OR_QUEUED = new Set(['PUBLISHED', 'DRAFT_UPLOADED', 'SCHEDULED', 'EXPORTED', 'PUBLISHING']);
   const approvable = v => v?.status === 'REVIEW_BUFFER' && v.qc_status !== 'FAILED';
   const retryable = v => STUCK.has(v?.status);
   // A post that reached a platform keeps its views, income and duplicate protection. The server checks it again.
@@ -110,26 +109,11 @@
     return true;
   };
 
-  // ---------- actions of a card: one that fits its state, then edit and delete ----------
-  function cardActions(v, posts) {
-    const readyToPublish = v.status === 'READY' && !posts.some(p => LIVE_OR_QUEUED.has(p.status));
-    const openStudio = () => FW.studio(v.id, posts[0]?.id || v.publication_id);
-    const del = async () => await FW.deleteVideo(v) && FW.refresh();
-    const retry = async () => {
-      await FW.send('retry', { entity: 'variant', id: v.id, force: false }, 'Повернуто в чергу');
-      await FW.refresh();
-    };
-    const main = v.status === 'REVIEW_BUFFER' ? btn('Схвалити', () => FW.approve(v), 'check')
-      : retryable(v) ? btn('Повторити', retry, 'refresh')
-      : readyToPublish ? btn('Запланувати', FW.exportAll, 'calendar', '', { title: 'Запланувати готові відео' })
-      : v.has_video ? btn('Дивитися', () => FW.previewVideoModal(v), 'play') : FW.isDraft(v) ? btn('Продовжити', () => FW.go('home/' + v.id), 'edit') : btn('Відкрити', openStudio);
-    return box('video-actions', main, !(FW.isDraft(v) && !v.has_video) && FW.ib('Змінити', 'edit', openStudio), deletable(v) && FW.ib('Видалити', 'trash', del));
-  }
 
   FW.videoTile = (card, v, posts = []) => {
     postsOf.set(v.id, posts);
     const thumb = card.querySelector('.thumb');
-    const tile = box('video-tile', card, cardActions(v, posts),
+    const tile = box('video-tile', card, FW.videoActions(v, posts, deletable(v)),
       selectable(v) && el('span', { class: 'tile-check', 'aria-hidden': 'true' }, icon('check', 14)));
     tile.dataset.video = v.id;
     if (thumb) {

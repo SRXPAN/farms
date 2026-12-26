@@ -34,7 +34,7 @@
       K.group('Матеріал', last ? K.stats(K.stat(mix ? 'Звук відео' : 'Голос', audio ? M().sec(audio) : null), K.stat('Плани', cuts.length || null), K.stat('Повтори', cuts.length ? cuts.filter(c => c.loop).length : null))
         : K.empty('Немає матеріалу', FW.btn('До сценарію', () => FW.openNodeStudio({ type: 'script', brand: ctx.node.brand_id }), 'script')), ctx.data.narration && narration(ctx)),
       last?.hook && K.group('Напис на початку', el('p', { class: 'sm-hook', title: last.hook }, last.hook)),
-      FW.expert() && K.group(m.encoder ? 'Кодер' : 'Вибраний кодер', box('sm-chips', M().chip(encoderName(encoder), 'Кодер'), encoder !== 'auto' && ctx.caps.encoder === 'auto' && M().chip('Автовибір'))),
+      FW.expert() && K.group(m.encoder ? 'Кодер' : 'Вибраний кодер', box('sd-tags', M().chip(encoderName(encoder), 'Кодер'), encoder !== 'auto' && ctx.caps.encoder === 'auto' && M().chip('Автовибір'))),
       K.group('Ваші файли', K.stats(stats.music, stats.sfx, stats.memes, stats.overlays), problem),
       FW.renderAssetsManager && K.group('Додати файли', FW.renderAssetsManager({
         cleanup: ctx.cleanup,
@@ -79,7 +79,7 @@
       if (title) t.title = title;
       refs[key] = t;
       if (!empty) return t;
-      const addLink = FW.btn('Додати файли →', () => ctx.smFocusAssetTab?.(key), null, 'link small');
+      const addLink = FW.btn('Додати файли', () => ctx.smFocusAssetTab?.(key), null, 'link small');
       return box('u3-toggle-row', t, addLink);
     };
     const musicOn = Boolean(d.music) && a.music !== 0;
@@ -129,7 +129,7 @@
   function subExportLinks(last) {
     if (!last?.variant_id || (!last.has_subs && !last.video)) return null;
     const base = '/media/variant/' + encodeURIComponent(last.variant_id) + '/';
-    return box('sm-chips',
+    return box('sd-tags',
       el('a', { class: 'btn small', href: base + 'srt', download: 'subs.srt', title: 'Завантажити субтитри SRT' }, 'SRT'),
       el('a', { class: 'btn small', href: base + 'vtt', download: 'subs.vtt', title: 'Завантажити субтитри VTT' }, 'VTT'));
   }
@@ -152,7 +152,7 @@
       if (toggle) toggle.after(links);
       else phone.append(links);
     }
-    return [K.testResult(ctx), box('sm-stage', ctx.smTL, phone)];
+    return [K.testResult(ctx), K.group('Останній монтаж', ctx.smTL), phone];
   }
 
   // Only the timeline follows the draft: the phone keeps playing. The volume slider moves the
@@ -173,10 +173,7 @@
     const mix = ctx.data.audio_kind === 'mix';
     const vms = ctx.data.audio_ms || voiceMs(m), total = lengthMs(last) || vms;
     ctx.smCursors = [];
-    const seek = e => {
-      const r = e.currentTarget.getBoundingClientRect();
-      if (r.width && total) ctx.smMonitor?.seek((e.clientX - r.left) / r.width);
-    };
+    const seek = e => seekClientX(e.currentTarget, e.clientX);
     const seekClientX = (laneEl, clientX) => {
       const r = laneEl.getBoundingClientRect();
       if (r.width && total) ctx.smMonitor?.seek((clientX - r.left) / r.width);
@@ -253,17 +250,28 @@
       [icon('mic', 16), mix ? 'Звук' : 'Голос', voice, ['preview_voice'], d.preview_voice !== false, 'звук монітора'],
       [icon('music', 16), 'Музика', music, ['music'], d.music, 'для наступного монтажу']
     ];
-    const ruler = el('div', { class: 'sm-ruler', onclick: seek }, total > 0 && M().ruler(total, true));
-    const playhead = el('span', { class: 'u3-playhead', 'aria-hidden': 'true' });
+    const ruler = el('div', { class: 'sm-ruler' }, total > 0 && M().ruler(total, true));
+    // The line follows the monitor and can be dragged by its head or anywhere along the ruler.
+    const playhead = el('span', { class: 'u3-playhead', role: 'slider', tabindex: total > 0 ? 0 : -1, 'aria-label': 'Позиція на таймлайні',
+      'aria-valuemin': 0, 'aria-valuemax': Math.round(total), 'aria-valuenow': 0,
+      onkeydown: e => {
+        const now = Number(playhead.getAttribute('aria-valuenow')) || 0;
+        const to = { ArrowLeft: now - 1000, ArrowRight: now + 1000, Home: 0, End: total }[e.key];
+        if (to === undefined || !total) return;
+        e.preventDefault();
+        ctx.smMonitor?.seek(to / total);
+      } });
+    const layer = box('u3-playhead-layer', playhead);
+    if (total > 0) for (const handle of [ruler, playhead]) M().drag(handle, f => ctx.smMonitor?.seek(f), layer);
     ctx.smPlayhead = playhead;
-    return box('sm-tl', box('sm-gutter', K.note('Останній монтаж')), ruler, rows.map(([glyph, label, body, keys, on, scope]) => {
+    return box('sm-tl', box('sm-gutter'), ruler, rows.map(([glyph, label, body, keys, on, scope]) => {
       body.classList.toggle('off', !on);
       const title = label + ' · ' + (on ? 'вимкнути ' : 'увімкнути ') + scope;
       const eye = el('button', { type: 'button', class: 'btn ghost icon-only small sm-eye', 'aria-pressed': String(Boolean(on)),
         title, 'aria-label': title, 'data-track': keys[0],
         onclick: () => apply(ctx, Object.fromEntries(keys.map(k => [k, !on]))) }, icon(on ? 'eye' : 'eyeOff', 16));
       return [box('sm-gutter' + (on ? '' : ' off'), glyph, el('span', { class: 'ellipsis', title: label }, label), eye), body];
-    }), box('u3-playhead-layer', playhead));
+    }), layer);
   }
 
   FW.registerNodeStudio('render', { quiet: true, title: 'Монтаж', icon: 'film', input, settings, output, update });

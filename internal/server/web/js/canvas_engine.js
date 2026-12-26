@@ -14,7 +14,7 @@
       world.style.transform = `translate(${view.x}px, ${view.y}px) scale(${view.k})`;
       if (view.k !== painted) {
         painted = view.k;
-        const cell = 24 * view.k * (view.k < 0.6 ? 2 : 1);
+        const cell = 32 * view.k * (view.k < 0.6 ? 2 : 1); // two steps of the 16px grid
         viewport.style.backgroundSize = `${cell}px ${cell}px`;
       }
       viewport.style.backgroundPosition = `${view.x}px ${view.y}px`;
@@ -169,8 +169,8 @@
         flushWheel();
         touched = false;
         if (animate) glide();
-        // The issues chip sits 16–48px from the top: a tall farm must start below it.
-        const pad = { x: w < 480 ? 4 : 14, top: 56, bottom: 52 };
+        // The current video and the issues are above the farm, the tools and the compass are below it.
+        const pad = { x: w < 480 ? 4 : 8, top: 60, bottom: 60 };
         view.k = clamp(Math.min((w - pad.x * 2) / b.w, (h - pad.top - pad.bottom) / b.h, 1.32), MIN, MAX);
         // A farm wider than the minimum zoom starts at its sources, otherwise it is centred.
         view.x = b.w * view.k > w - pad.x * 2 ? pad.x - b.x * view.k : (w - b.w * view.k) / 2 - b.x * view.k;

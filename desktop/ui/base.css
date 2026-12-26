@@ -1,49 +1,110 @@
-/* Shared look of the bundled pages (splash, settings): graphite dark Workbench tokens, buttons,
-   step list and log block. --canvas matches the window background (#111318). */
+/* The native pages use the same local palette as the embedded workspace. */
 :root {
   color-scheme: dark;
-  --canvas: #111318;
-  --surface: #1B1F27;
-  --soft: #232833;
-  --hover: #2C3240;
-  --line: #29303B;
-  --stroke: #394352;
+  --canvas: #0F0F0F;
+  --shell: #181818;
+  --dialog: #1F1F1F;
+  --lane: #181818;
+  --surface: #212121;
+  --soft: #272727;
+  --hover: #323232;
+  --line: #303030;
+  --stroke: #484848;
   --edge: rgb(255 255 255 / 6%);
-  --ink: #EDF0F5;
-  --body: #C1C8D3;
-  --muted: #98A3B3;
-  --accent: #18859A;
-  --accent-hover: #1D97AE;
-  --accent-soft: #142F38;
-  --accent-ink: #5ED3DF;
-  --flow: #2CC8C8;
-  --green: #58B991;
-  --red: #E47A75;
-  --red-soft: #351E21;
-  --focus: #4EC6D8;
-  --radius: 6px;
-  --card: 8px;
-  --control: 32px;
-  --ease: 150ms cubic-bezier(0.22, 1, 0.36, 1);
-  --font: Inter, "Segoe UI Variable", "Segoe UI", system-ui, sans-serif;
-  --mono: "Cascadia Mono", Consolas, ui-monospace, monospace;
+  --ink: #F1F1F1;
+  --body: #D8D8D8;
+  --muted: #AAAAAA;
+  --dim: #717171;
+  --primary: #F1F1F1;
+  --on-primary: #0F0F0F;
+  --primary-hover: #D9D9D9;
+  --accent: #3EA6FF;
+  --accent-hover: #74BEFF;
+  --accent-soft: #16344C;
+  --on-accent: #0F0F0F;
+  --green: #2BA640;
+  --ok-text: #6ECC7D;
+  --amber: #F5A623;
+  --warn-text: #F5B845;
+  --red: #FF0033;
+  --bad-text: #FF7787;
+  --red-soft: #421B22;
+  --dots: #292929;
+  --wire: #595959;
+  --shade: rgb(0 0 0 / 65%);
+  --lift: 0 2px 6px rgb(0 0 0 / 22%);
+  --popup: 0 8px 24px rgb(0 0 0 / 38%);
+  --brand: #FF0033;
+  --accent-ink: var(--accent);
+  --flow: var(--accent);
+  --flow-soft: var(--accent-soft);
+  --wire-bad: var(--red);
+  --focus: var(--accent);
+  --bar: 56px;
+  --side: 224px;
+  --rail: 72px;
+  --dock: 0px;
+  --control: 36px;
+  --radius: 8px;
+  --card: 12px;
+  --pill: 999px;
+  --ease: 160ms cubic-bezier(0.22, 1, 0.36, 1);
 }
-
+:root[data-theme="light"] {
+  color-scheme: light;
+  --canvas: #FFFFFF;
+  --shell: #FFFFFF;
+  --dialog: #FFFFFF;
+  --lane: #F2F2F2;
+  --surface: #FFFFFF;
+  --soft: #F2F2F2;
+  --hover: #E8E8E8;
+  --line: #E5E5E5;
+  --stroke: #C6C6C6;
+  --edge: rgb(255 255 255 / 95%);
+  --ink: #0F0F0F;
+  --body: #303030;
+  --muted: #606060;
+  --dim: #717171;
+  --primary: #0F0F0F;
+  --on-primary: #FFFFFF;
+  --primary-hover: #2E2E2E;
+  --accent: #065FD4;
+  --accent-hover: #044BA9;
+  --accent-soft: #DEF1FF;
+  --on-accent: #FFFFFF;
+  --green: #2BA640;
+  --ok-text: #13752A;
+  --amber: #F5A623;
+  --warn-text: #955000;
+  --red: #CC0000;
+  --bad-text: #BC001D;
+  --red-soft: #FFEBEE;
+  --dots: #DFDFDF;
+  --wire: #999999;
+  --shade: rgb(0 0 0 / 36%);
+  --lift: 0 2px 6px rgb(0 0 0 / 8%);
+  --popup: 0 8px 24px rgb(0 0 0 / 16%);
+}
+:root {
+  --font: "Segoe UI Variable", "Segoe UI", system-ui, sans-serif;
+  --mono: "Cascadia Mono", Consolas, monospace;
+}
 *, *::before, *::after { box-sizing: border-box; }
 [hidden] { display: none !important; }
 
 html, body { margin: 0; min-height: 100%; background: var(--canvas); }
 body {
   color: var(--body);
-  font: 13px/20px var(--font);
+  font: 14px/20px var(--font);
   font-variant-numeric: tabular-nums;
   -webkit-font-smoothing: antialiased;
 }
 
-.mark { width: 48px; height: 48px; flex: none; }
-.mark-box { fill: var(--surface); stroke: var(--stroke); stroke-width: 1.5; }
-.mark-f { fill: none; stroke: var(--accent); stroke-width: 4; stroke-linecap: round; stroke-linejoin: round; }
-.mark-stitch { fill: none; stroke: var(--ink); stroke-width: 1.5; stroke-linecap: round; opacity: 0.85; }
+.mark { width: 48px; height: 48px; flex: none; fill: none; stroke-linecap: round; stroke-linejoin: round; }
+.mark-box { fill: var(--brand); }
+.mark-play { fill: #FFFFFF; stroke: #FFFFFF; stroke-width: 1.6; }
+.mark-next { stroke: #FFFFFF; stroke-width: 2.2; }
 
 .steps {
   width: 100%;
@@ -52,8 +113,7 @@ body {
   list-style: none;
   background: var(--surface);
   border: 1px solid var(--line);
-  border-radius: 12px;
-  box-shadow: inset 0 1px var(--edge);
+  border-radius: var(--card);
   transition: opacity var(--ease);
 }
 .step {
@@ -90,7 +150,7 @@ body {
 .step.is-done .i-check { display: inline; stroke: var(--canvas); }
 .step.is-failed { color: var(--ink); }
 .step.is-failed .step-icon { border-color: var(--red); background: var(--red-soft); }
-.step.is-failed .i-cross { display: inline; stroke: var(--red); }
+.step.is-failed .i-cross { display: inline; stroke: var(--bad-text); }
 
 .log {
   max-height: 180px;
@@ -101,7 +161,7 @@ body {
   background: var(--canvas);
   border: 1px solid var(--line);
   border-radius: var(--radius);
-  font: 12px/1.5 var(--mono);
+  font: 13px/1.5 var(--mono);
   white-space: pre-wrap;
   overflow-wrap: anywhere;
   user-select: text;
@@ -112,16 +172,16 @@ body {
   height: var(--control);
   padding: 0 14px;
   border: 1px solid var(--stroke);
-  border-radius: var(--radius);
-  background: var(--surface);
+  border-radius: var(--pill);
+  background: var(--soft);
   color: var(--ink);
-  font: 500 13px/1 var(--font);
+  font: 500 14px/1 var(--font);
   cursor: pointer;
   transition: background-color var(--ease), border-color var(--ease), color var(--ease), transform var(--ease);
 }
-.btn.primary { color: #FFFFFF; background: var(--accent); border-color: transparent; }
-.btn.primary:hover:not(:disabled) { background: var(--accent-hover); }
-.btn.secondary:hover:not(:disabled) { background: var(--soft); border-color: var(--muted); }
+.btn.primary { color: var(--on-primary); background: var(--primary); border-color: transparent; }
+.btn.primary:hover:not(:disabled) { background: var(--primary-hover); }
+.btn.secondary:hover:not(:disabled) { background: var(--hover); }
 .btn:active:not(:disabled) { transform: translateY(1px); }
 .btn:disabled { opacity: 0.5; cursor: not-allowed; }
 .btn:focus-visible, .log:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }

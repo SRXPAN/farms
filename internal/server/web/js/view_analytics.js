@@ -7,21 +7,39 @@
   FW.table = (head, rows) => box('table-scroll', el('table', {}, el('thead', {}, el('tr', {}, head.map(h => el('th', {}, h)))),
     el('tbody', {}, rows.map(cells => el('tr', {}, cells.map(c => el('td', {}, c)))))));
 
-  function totals(data) {
-    const videos = data.videos;
+  // One wide card: the totals on top. A total with a history is a tab that draws its line below.
+  let metric = 'views';
+  function overview(data) {
+    const videos = data.videos, days = data.days || [];
     const known = videos.filter(v => v.views != null), clicks = videos.filter(v => v.clicks_known);
     const other = FW.brand ? 0 : data.private + data.unlisted + data.drafts + data.unknown;
-    return FW.kpis(FW.kpi('Публікації', num(videos.length), { note: other > 0 && 'Не публічні: ' + num(other) }),
-      FW.kpi('Перегляди', known.length ? num(FW.sum(known, 'views')) : '—', { note: known.length < videos.length && `Виміряно ${known.length} / ${videos.length}`,
-        spark: known.length > 0 && (data.days || []).map(d => Number(d.views) || 0) }),
-      FW.kpi('Середнє', known.length ? num(Math.round(FW.sum(known, 'views') / known.length)) : '—'),
-      FW.kpi('Кліки', clicks.length ? num(FW.sum(clicks, 'clicks')) : '—'));
+    const views = days.map(d => ({ date: d.date, value: Number(d.views) || 0 }));
+    const daily = views.slice(1).map((d, i) => ({ date: d.date, value: Math.max(0, d.value - views[i].value) }));
+    const farm = FW.brand && 'уся ферма', watched = known.length > 0;
+    const lines = { views: [views, 'Перегляди, разом'], daily: [daily, 'Перегляди за день'] };
+    const plot = box('metric-plot');
+    const tiles = [
+      ['Публікації', num(videos.length), other > 0 && 'Не публічні: ' + num(other)],
+      ['Перегляди', watched ? num(FW.sum(known, 'views')) : '—', known.length < videos.length && `Виміряно ${known.length} / ${videos.length}`, watched && 'views'],
+      ['За добу', watched && daily.length ? '+' + num(daily.at(-1).value) : '—', farm, watched && daily.length && 'daily'],
+      ['Середнє', watched ? num(Math.round(FW.sum(known, 'views') / known.length)) : '—'],
+      ['Кліки', clicks.length ? num(FW.sum(clicks, 'clicks')) : '—']
+    ].map(([name, value, note, key]) => el(key ? 'button' : 'div', { class: 'stat metric', ...(key && { type: 'button', 'data-metric': key, onclick: () => pick(key) }) },
+      small(name), el('strong', {}, value), note && el('small', { class: 'metric-note' }, note)));
+    function pick(key) {
+      metric = key;
+      tiles.forEach(t => t.dataset.metric && t.setAttribute('aria-pressed', String(t.dataset.metric === key)));
+      const [points, label] = lines[key];
+      plot.replaceChildren(small([label, points.length + ' днів', farm].filter(Boolean).join(' · ')), FW.trend(points, { label }));
+    }
+    if (watched && days.length) pick(metric);
+    return box('metric-card', box('metric-tabs', tiles), watched && days.length ? plot : null);
   }
   function angles(data) {
     const all = Object.values(data.angles).flat().filter(Boolean);
     const part = (title, tier) => {
       const items = all.filter(a => a.tier === tier);
-      return items.length > 0 && FW.panel({ title, glyph: tier === 'Top' ? 'bulb' : 'minus' }, lines(items.map(a => line(null, a.title, null, el('b', {}, num(a.views))))));
+      return items.length > 0 && FW.panel({ title }, lines(items.map(a => line(null, a.title, null, el('b', {}, num(a.views))))));
     };
     const parts = [part('Сильні сюжети', 'Top'), part('Слабкі сюжети', 'Weak')].filter(Boolean);
     return parts.length > 0 && box('pg-pair even', parts);
@@ -47,7 +65,7 @@
   }
   // Views carry a bar of their share of the best video, the number headers sort the table.
   function videosTable(videos) {
-    if (!videos.length) return FW.panel({ title: 'Відео', glyph: 'videos' }, FW.empty('Публічних відео ще немає'));
+    if (!videos.length) return FW.panel({ title: 'Відео' }, FW.empty('Публічних відео ще немає'));
     const posts = new Map((D.publications || []).map(p => [p.id, p.variant_id]));
     const peak = Math.max(1, ...videos.map(v => Number(v.views) || 0));
     const views = v => {
@@ -56,7 +74,7 @@
       return box('cell-bar', el('span', {}, num(v.views)), v.views != null && bar);
     };
     const value = key => v => v[key] ?? null;
-    return FW.panel({ title: 'Відео', glyph: 'videos', note: '14 днів' }, FW.sortTable('analytics-videos', [
+    return FW.panel({ title: 'Відео', note: '14 днів' }, FW.sortTable('analytics-videos', [
       { label: 'Відео', cell: v => box('table-name', FW.icon(v.platform, 16), el('button', { type: 'button', class: 'line-open ellipsis', onclick: () => FW.studio(posts.get(v.id), v.id) }, v.angle || v.topic || v.brand), el('small', {}, v.handle)) },
       { label: 'Перегляди', cell: views, value: value('views') },
       { label: 'Лайки', cell: v => num(v.likes), value: value('likes') },
@@ -79,7 +97,7 @@
     const comment = FW.area('comment', '', 4, { required: true }), answer = FW.area('answer', '', 4, { readonly: true, 'aria-label': 'Відповідь' });
     const submit = el('button', { type: 'submit', class: 'btn primary' }, 'Написати відповідь');
     const result = el('div', { class: 'stack', hidden: true }, answer, box('row', btn('Скопіювати', () => FW.copy(answer.value), 'copy')));
-    return FW.panel({ title: 'Відповідь на коментар', glyph: 'edit', note: 'Локальна модель' }, el('form', { class: 'stack narrow', onsubmit: e => {
+    return FW.panel({ title: 'Відповідь на коментар', note: 'Локальна модель' }, el('form', { class: 'stack narrow', onsubmit: e => {
       e.preventDefault();
       FW.busy(submit, async () => {
         answer.value = (await send('reply', { comment: comment.value.trim() })).reply || '';
@@ -92,8 +110,8 @@
     const nav = FW.subnav('analytics', sub, [['', 'Огляд'], ['money', 'Гроші'], ['health', 'Захист'], ['reply', 'Відповіді']]);
     if (sub === 'reply') return { nav, body: reply() };
     if (sub === 'money') return { nav, ...await FW.moneyPage() };
-    const studio = btn('Студія', () => FW.openNodeStudio({ type: 'analytics', brand: FW.brand || '' }), 'sliders');
-    studio.title = 'Воронка, квоти GeoROI, авто-клони';
+    const studio = btn('Воронка і GeoROI', () => FW.openNodeStudio({ type: 'analytics', brand: FW.brand || '' }), 'sliders');
+    studio.title = 'Студія аналітики: воронка, квоти регіонів, авто-клони';
     const tools = [studio, btn('Оновити', () => send('metrics/collect', {}, 'Збір метрик запущено'), 'refresh')];
     await FW.load('analytics brands accounts publications variants');
     const all = D.analytics || {};
@@ -101,8 +119,7 @@
       angles: Object.fromEntries(Object.entries(all.angles || {}).filter(([brand]) => FW.inBrand(brand))) };
     if (sub === 'health') return { nav, tools, body: shield(data.accounts) };
     const measured = data.videos.some(v => v.views != null);
-    return { nav, tools, body: box('pg-stack', ...[totals(data),
-      measured && box('pg-pair', FW.panel({ title: '14 днів', glyph: 'chart', note: FW.brand && 'уся ферма' }, FW.trend(data.days)), FW.compare(data.videos)),
+    return { nav, tools, body: box('pg-stack', ...[measured ? box('pg-pair wide', overview(data), FW.compare(data.videos)) : overview(data),
       videosTable(data.videos), angles(data)].filter(Boolean)) };
   };
 })();

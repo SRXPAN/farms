@@ -3,7 +3,7 @@
 // shots. Moving a slider re-colours the wall and the legend at once: no request, no image reload.
 (() => {
   const { el, box, data: D } = FW;
-  const K = FW.studioKit;
+  const K = FW.studioKit, H = FW.scoutHints;
   const refs = new WeakMap(); // ctx -> { countsUI, thumbs, listening }
   const LIMITS = { shot_min_ms: [1000, 4000], shot_max_ms: [2000, 8000], hash_distance: [0, 16], min_scene_sec: [0.5, 5.0] };
   const limit = (ctx, key) => ctx.caps.limits?.[key] || LIMITS[key];
@@ -11,20 +11,16 @@
 
   // Match testScout: duration failures count as short/long even if Vision also rejected the shot.
   const buckets = {
-    accepted: ['ok', 'Прийнято', 'прийнято'], duplicate: ['muted', 'Дубль', 'дублів'],
-    rejected: ['bad', 'Відкинуто Vision', 'браку'], pending: ['warn', 'Без оцінки', 'без оцінки'],
-    short: ['bad', 'Надто короткі', 'коротких'], long: ['bad', 'Надто довгі', 'довгих'],
-    excluded: ['muted', 'Без стоків', 'без стоків']
+    accepted: ['ok', 'Прийнято'], duplicate: ['muted', 'Дублі'], rejected: ['bad', 'Брак'], pending: ['warn', 'Без оцінки'],
+    short: ['bad', 'Надто короткі'], long: ['bad', 'Надто довгі'], excluded: ['muted', 'Без стоків']
   };
-  const isDupShot = (s, thr = 6) =>
-    s.text_hint?.label === 'duplicate' || (Number.isInteger(s.hash_distance) && s.hash_distance >= 0 && s.hash_distance <= thr);
   const stock = s => s.source === 'pexels' || s.source === 'pixabay';
   const judge = (s, d) => {
     if (s.duration_ms < d.shot_min_ms) return ['short', 'Коротший за ' + sec(d.shot_min_ms)];
     if (s.duration_ms > d.shot_max_ms) return ['long', 'Довший за ' + sec(d.shot_max_ms)];
     if (s.is_clean === false) return ['rejected', 'Відхилено' + (s.manual ? ' вручну' : ' Vision')];
     if (!d.stock_search && stock(s)) return ['excluded', 'Стоки вимкнено'];
-    if (isDupShot(s, d.hash_distance)) {
+    if (H.isDup(s, d.hash_distance)) {
       const dist = Number.isInteger(s.hash_distance) && s.hash_distance >= 0 ? ' · відстань ' + s.hash_distance : '';
       return ['duplicate', 'Дубль' + dist];
     }
@@ -75,19 +71,24 @@
     return [
       topics.length
         ? K.group('Теми · ' + topics.length, box('st-topics', topics.map(t => topicRow(ctx, t))))
-        : K.empty('Немає тем', FW.btn('Додати тему', () => FW.studioAdd(ctx, 'topic'), 'plus')),
-      ...(FW.scoutBar?.leftWidgets?.(ctx, active) || [])
+        : K.empty('Немає тем'),
+      FW.scoutBar.topicBar(ctx, active, ctx.data.shots || [])
     ];
   };
 
   // ---------- Налаштування ----------
+  // The node knows only whether any library is connected; the checks of the program name them.
+  const stockKeys = ctx => {
+    const ok = name => (D.doctor?.checks || []).find(c => c.name === name)?.status === 'OK';
+    const keys = { pexels: ok('stocks:pexels'), pixabay: ok('stocks:pixabay') };
+    return !ctx.caps.stocks ? {} : keys.pexels || keys.pixabay ? keys : null;
+  };
+  // What the limits do to the shots. Duplicates and rejects are counted by the filter of the gallery.
   const counterStrip = () => {
     const countsUI = {};
-    const items = Object.entries(buckets).map(([k, [tone, full, short]], i) => {
-      const num = el('b', {}, '0');
-      countsUI[k] = num;
-      const chip = el('span', { class: tone === 'muted' ? '' : tone, title: full }, num, ' ' + short);
-      return i > 0 ? [el('span', { class: 'muted', 'aria-hidden': 'true' }, '·'), chip] : chip;
+    const items = Object.entries(buckets).filter(([k]) => !['duplicate', 'rejected'].includes(k)).map(([k, [tone, full]]) => {
+      const num = countsUI[k] = el('b', {}, '0');
+      return el('span', {}, el('i', { class: 'dot ' + tone }), el('span', { class: 'ellipsis' }, full), num);
     });
     return [box('u2-strip', items), countsUI];
   };
@@ -115,7 +116,7 @@
     const vFrames = String(d.vision_frames ?? 3);
     const stocks = K.group('Безкоштовні відео', K.toggle('Шукати на Pexels і Pixabay', d.stock_search, v => ctx.set('stock_search', v),
       { disabled: !ctx.caps.stocks && !canFilter }),
-    !ctx.caps.stocks && K.note(canFilter ? 'Лише збережені кадри' : 'Для пошуку потрібен ключ'));
+    !ctx.caps.stocks && canFilter && K.note('Лише збережені кадри'), K.stocksLine(ctx, stockKeys(ctx)));
     return [
       FW.expert() ? null : [stocks, K.group('Кадри', length)],
       K.more(ctx, 'Більше налаштувань', K.group('Відбір кадрів', FW.expert() && length,
@@ -140,11 +141,12 @@
       const [key, verdict] = judge(s, ctx.draft);
       counts[key]++;
       const source = stock(s) ? (s.source === 'pexels' ? 'Pexels' : 'Pixabay') : '';
-      const tip = [source, verdict, hintTitle(s, thr)].filter(Boolean).join(' · ');
-      fig.className = 'ns-thumb st-shot ' + buckets[key][0];
+      const tip = [source, verdict, H.title(s, thr)].filter(Boolean).join(' · ');
+      fig.className = 'ns-thumb st-shot';
       fig.title = tip;
       fig.setAttribute('aria-label', sec(s.duration_ms) + ' · ' + tip);
-      updateTag(fig, s, thr);
+      H.update(fig, s, thr);
+      fig.sync(buckets[key][0], verdict);
     }
     for (const [k, num] of Object.entries(countsUI)) num.textContent = counts[k];
     wall?._refreshFilter?.();
@@ -152,16 +154,13 @@
 
   const open = (ctx, shot) => {
     const topic = topicOf(ctx);
-    const modalFn = FW.scoutModal?.openShotModal || FW.scoutBar?.openShotModal;
+    const modalFn = FW.scoutModal?.openShotModal;
     if (modalFn) {
       const thr = ctx.draft.hash_distance ?? 6;
-      const [, verdict] = judge(shot, ctx.draft);
+      const [key, verdict] = judge(shot, ctx.draft);
       modalFn({
-        ctx, shot, topic, verdict,
-        ocrState: ocrState(shot),
-        isDuplicate: isDupShot(shot, thr),
-        hintLabel: hintTitle(shot, thr),
-        sec
+        ctx, shot, topic, verdict, tone: buckets[key][0],
+        thr, sec, mark: clean => mark(ctx, shot, clean)
       });
       return;
     }
@@ -233,117 +232,56 @@
     await ctx.reload();
   };
 
-  const markRejected = async (ctx, s, wrap, rejectBtn, pinBtn) => {
-    if (s.is_clean === false) return;
-    const wasClean = s.is_clean === true;
-    await FW.send('shots/' + encodeURIComponent(s.id) + '/mark', { clean: false }, 'Кадр відправлено у брак');
-    s.is_clean = false;
+  // Reject or bring back one shot: counters, the filter and the card follow without a reload.
+  const mark = async (ctx, s, clean) => {
+    const before = s.is_clean;
+    if (before === clean) return;
+    await FW.send('shots/' + encodeURIComponent(s.id) + '/mark', { clean }, clean ? 'Кадр повернуто' : 'Кадр відправлено у брак');
+    s.is_clean = clean;
     s.manual = true;
-    wrap.classList.add('rejected');
-    rejectBtn.classList.add('solid');
-    rejectBtn.setAttribute('aria-pressed', 'true');
-    rejectBtn.title = 'Кадр у браку';
-    rejectBtn.disabled = true;
-    if (!s.pin_hook) pinBtn.disabled = true;
-    const t = topicOf(ctx);
+    const t = (ctx.data.topics || []).find(x => x.id === ctx.data.topic_id);
     if (t) {
-      if (wasClean && t.clean > 0) t.clean--;
-      else if (!wasClean && t.untagged > 0) t.untagged--;
-      t.rejected = (t.rejected || 0) + 1;
+      const from = before === true ? 'clean' : before === false ? 'rejected' : 'untagged', to = clean ? 'clean' : 'rejected';
+      if (t[from] > 0) t[from]--;
+      t[to] = (t[to] || 0) + 1;
       ctx.redraw('input');
     }
     reclass(ctx);
-    wrap.closest('.u2-wall')?._refreshFilter?.();
     FW.refresh?.().catch(() => {});
   };
 
   const shotMetaText = s => {
     const parts = [];
     if (Array.isArray(s.visual_tags) && s.visual_tags.length) parts.push(s.visual_tags.join(', '));
-    if (Number.isInteger(s.hash_distance) && s.hash_distance >= 0) parts.push('dhash ' + s.hash_distance);
     if (!parts.length && stock(s)) parts.push(s.source === 'pexels' ? 'Pexels' : 'Pixabay');
-    return parts.join(' · ') || '—';
-  };
-
-  const ocrState = s => {
-    if (s.ocr_status === 'unscanned' || s.ocr_status === 'clean' || s.ocr_status === 'text_detected') {
-      return s.ocr_status;
-    }
-    if (!s.text_hint) return 'unscanned';
-    if (s.text_hint.label === 'duplicate') return 'duplicate';
-    return Number(s.text_hint.hits) > 0 ? 'text_detected' : 'clean';
-  };
-
-  const hints = { clear: 'Чистий', text: 'Текст', hud: 'HUD', captions: 'Субтитри', duplicate: 'Дубль' };
-  const hintTitle = (s, thr = 6) => {
-    if (isDupShot(s, thr)) return 'Дубль' + (Number.isInteger(s.hash_distance) && s.hash_distance >= 0 ? ' · dhash ' + s.hash_distance : '');
-    const state = ocrState(s);
-    const h = s.text_hint || {};
-    if (state === 'unscanned') return 'PP-OCR · не перевірено';
-    if (state === 'clean') return 'PP-OCR · Чистий 0/' + (h.frames ?? 3);
-    return 'PP-OCR · ' + (hints[h.label] || 'Текст') + ' · ' + (h.hits ?? 0) + '/' + (h.frames ?? 3);
-  };
-  const makeTag = (s, thr) => {
-    if (isDupShot(s, thr)) return el('span', { class: 'st-text-tag unverified' }, hints.duplicate);
-    const state = ocrState(s);
-    const h = s.text_hint || {};
-    if (state === 'unscanned') return el('span', { class: 'st-text-tag unverified' }, 'Не перевірено');
-    if (state === 'clean') return el('span', { class: 'st-text-tag clean' }, hints.clear, el('small', {}, '0/' + (h.frames ?? 3)));
-    return el('span', { class: 'st-text-tag flagged' }, hints[h.label] || 'Текст', el('small', {}, (h.hits ?? 0) + '/' + (h.frames ?? 3)));
-  };
-  const updateTag = (fig, s, thr) => {
-    const prev = fig.querySelector('.st-text-tag');
-    const next = makeTag(s, thr);
-    if (prev) prev.replaceWith(next);
-    else fig.append(next);
-  };
-  const drawHint = (fig, s, thr) => {
-    fig.append(makeTag(s, thr));
-    const h = s.text_hint || {};
-    if (ocrState(s) !== 'text_detected') return;
-    const img = fig.querySelector('img');
-    if (!img || !h.boxes?.length) return;
-    // The coordinates refer to the un-cropped middle still. Match object-fit: cover.
-    const draw = () => {
-      const w = img.naturalWidth, height = img.naturalHeight;
-      if (!w || !height) return;
-      const boxes = h.boxes.map(([x, y, x2, y2]) => FW.svg('rect', {
-        x: x * w / 1000, y: y * height / 1000, width: (x2 - x) * w / 1000, height: (y2 - y) * height / 1000,
-        rx: 2, 'vector-effect': 'non-scaling-stroke'
-      }));
-      fig.append(FW.svg('svg', { class: 'st-regions', 'aria-hidden': 'true', viewBox: '0 0 ' + w + ' ' + height,
-        preserveAspectRatio: 'xMidYMid slice' }, ...boxes));
-    };
-    if (img.complete) draw();
-    else img.addEventListener('load', draw, { once: true });
+    return parts.join(' · ');
   };
 
   const shotCard = (ctx, s) => {
     const go = () => open(ctx, s);
     const fig = K.thumb(s.thumb, 'Кадр', '', { role: 'button', tabindex: 0, onclick: go,
       onkeydown: e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); go(); } } });
-    drawHint(fig, s, ctx.draft.hash_distance ?? 6);
-    fig.append(el('span', { class: 'st-dur' }, sec(s.duration_ms)));
-    if (s.usage_count > 0) fig.append(el('span', { class: 'st-uses', title: 'Використано у відео' }, '×' + s.usage_count));
-    if (s.pin_hook) fig.append(el('span', { class: 'u2-pin-badge', title: 'Закріплено на старт' }, 'ХУК'));
-    const tags = shotMetaText(s);
-    const durUses = sec(s.duration_ms) + (s.usage_count > 0 ? ' · ×' + s.usage_count : '');
-    const pinBtn = FW.btn(null, () => togglePin(ctx, s), 'pin', 'icon-only small ' + (s.pin_hook ? 'primary' : 'ghost'), {
-      'aria-label': 'На старт', 'aria-pressed': String(Boolean(s.pin_hook)),
-      disabled: !s.pin_hook && (s.is_clean !== true || s.usage_count >= 3),
-      title: s.pin_hook ? 'Зняти з початку відео' : 'На старт'
-    });
-    const delBtn = FW.ib('Видалити', 'trash', () => deleteShot(ctx, s), 'small danger');
-    const rejectBtn = FW.btn('У брак', () => markRejected(ctx, s, wrap, rejectBtn, pinBtn), 'close',
-      'small danger u2-reject-btn' + (s.is_clean === false ? ' solid' : ''), {
-        disabled: s.is_clean === false,
-        'aria-pressed': String(s.is_clean === false),
-        title: s.is_clean === false ? 'Кадр у браку' : 'Відправити у брак'
-      });
-    const wrap = box('u2-shot-wrap' + (s.pin_hook ? ' pinned' : '') + (s.is_clean === false ? ' rejected' : ''), fig,
-      box('u2-shot-meta',
-        el('span', { class: 'u2-shot-tags', title: [tags, durUses].filter(Boolean).join(' · ') }, tags),
-        box('u2-shot-btns', rejectBtn, pinBtn, delBtn)));
+    H.draw(fig, s, ctx.draft.hash_distance ?? 6);
+    fig.append(el('span', { class: 'st-play', 'aria-hidden': 'true' }, FW.icon('play', 20)), el('span', { class: 'time-plate' }, sec(s.duration_ms)));
+    if (s.usage_count > 0) fig.append(el('span', { class: 'st-plate st-uses', title: 'Використано у відео' }, '×' + s.usage_count));
+    if (s.pin_hook) fig.append(el('span', { class: 'st-plate u2-pin-badge', title: 'Закріплено на старт' }, FW.icon('pin', 12), 'Старт'));
+    const tags = shotMetaText(s), state = el('span', { class: 'badge' });
+    const pinBtn = FW.btn(null, () => togglePin(ctx, s), 'pin', 'icon-only small ghost', { 'aria-label': 'На старт', 'aria-pressed': String(Boolean(s.pin_hook)) });
+    const markBtn = el('button', { type: 'button', class: 'btn small ghost u2-reject-btn',
+      onclick: e => FW.busy(e.currentTarget, () => mark(ctx, s, s.is_clean === false)) });
+    const wrap = box('u2-shot-wrap', fig, state, el('small', { class: 'ellipsis', title: tags }, tags),
+      box('u2-shot-btns', FW.ib('Переглянути', 'play', go, 'small'), markBtn, pinBtn, FW.ib('Видалити', 'trash', () => deleteShot(ctx, s), 'small')));
+    // Called by reclass: the card shows the verdict of the draft limits and the saved mark.
+    fig.sync = (tone, verdict) => {
+      const out = s.is_clean === false;
+      wrap.classList.toggle('rejected', out);
+      state.className = 'badge ' + (tone === 'muted' ? '' : tone);
+      state.replaceChildren(el('i', { class: 'dot ' + tone }), el('span', { class: 'ellipsis' }, verdict));
+      markBtn.replaceChildren(FW.icon(out ? 'refresh' : 'close', 16), out ? 'Повернути' : 'У брак');
+      markBtn.title = out ? 'Зробити кадр придатним' : 'Відправити у брак';
+      pinBtn.disabled = !s.pin_hook && (s.is_clean !== true || s.usage_count >= 3);
+      pinBtn.title = s.pin_hook ? 'Зняти з початку відео' : 'На старт';
+    };
     return [fig, s, wrap];
   };
 
@@ -373,7 +311,7 @@
       ...(Array.isArray(barNodes) ? barNodes : [barNodes]),
       wall ? K.group((topic?.query || 'Кадри') + ' · ' + shots.length, wall)
         : topic ? K.empty('Кадрів для цієї теми ще немає', FW.btn('Знайти кадри', () => FW.scout(topic), 'search'))
-          : K.empty('Немає кадрів', FW.btn('Створити тему', () => FW.studioAdd(ctx, 'topic'), 'plus'))
+          : K.empty('Немає кадрів', K.note('Спершу додайте тему ліворуч'))
     ];
   };
 

@@ -72,37 +72,37 @@
     const safe = box('sm-safe', ['top', 'bottom', 'right'].map(z => el('i', { class: 'sm-zone ' + z })),
       box('sm-social', ['heart', 'comment', 'share'].map(name => icon(name, 22))), box('sm-caption', el('i'), el('i')));
     const video = el('video', { playsinline: true, poster: last.cover || ctx.data.first_frame || null, 'aria-label': 'Останній монтаж' });
-    const label = K.note('Монітор');
+    const label = el('small', { role: 'status' });
     const canRerender = ['REVIEW_BUFFER', 'READY'].includes(last.status);
-    const rerenderBtn = FW.btn('Перерендерити відео', async () => {
+    const rerenderBtn = FW.btn('Змонтувати знову', async () => {
       if (ctx.dirty) {
-        if (!await FW.confirm('Зберегти й перерендерити?', 'Змінені параметри монтажу буде збережено перед новим рендером.', 'Зберегти й запустити')) return;
+        if (!await FW.confirm('Зберегти й змонтувати знову?', 'Змінені параметри монтажу буде збережено перед новим рендером.', 'Зберегти й запустити')) return;
         await ctx.save();
         if (ctx.dirty) return;
-      } else if (!await FW.confirm('Перерендерити відео?', 'Поточний варіант перейде на переробку, і конвеєр збере нове відео.', 'Перерендерити')) {
+      } else if (!await FW.confirm('Змонтувати відео знову?', 'Поточний варіант перейде на переробку, і конвеєр збере нове відео.', 'Змонтувати')) {
         return;
       }
       await FW.send('variants/' + encodeURIComponent(last.variant_id) + '/reject', {}, null, 'POST');
       await FW.send('run', { dry_run: false }, 'Рендер запущено', 'POST');
       await ctx.reload();
-    }, 'refresh', 'small', {
+    }, 'refresh', 'tonal', {
       disabled: !canRerender,
       title: canRerender ? 'Відхилити поточний варіант і запустити новий рендер' : 'Доступно лише до планування публікації'
     });
 
-    const button = FW.ib('Відтворити', 'play', toggle, 'small');
+    const button = FW.ib('Відтворити', 'play', toggle);
     button.disabled = !last.video;
     const play = el('button', { type: 'button', class: 'sm-play-over', title: 'Відтворити відео', 'aria-label': 'Відтворити відео',
-      onclick: () => FW.busy(button, toggle) }, icon('play', 20));
+      onclick: () => FW.busy(button, toggle) }, icon('play', 24));
     const clock = el('small', { class: 'sm-clock' });
-    const scrub = el('input', { type: 'range', value: 0, min: 0, max: 1000, 'aria-label': 'Позиція відео',
+    const scrub = el('input', { type: 'range', class: 'sm-scrub', value: 0, min: 0, max: 1000, 'aria-label': 'Позиція відео',
       oninput: e => seek(Number(e.target.value) / 1000) });
     play.hidden = scrub.disabled = !last.video;
     frame.append(video);
     mountSubtitles(ctx, frame, last.hook, last.has_subs);
     frame.append(play, safe);
 
-    const styleSwitch = K.toggle('Прев’ю стилю', ctx._subStylePreview !== false, on => {
+    const styleSwitch = K.toggle('Субтитри з налаштувань', ctx._subStylePreview !== false, on => {
       ctx._subStylePreview = on;
       applySubtitleStyles(ctx);
     }, { hint: last.has_subs ? 'У відео вже є титри' : '' });
@@ -116,9 +116,14 @@
       const seconds = duration();
       const f = pending ?? (seconds ? Math.min(1, video.currentTime / seconds) : 0);
       scrub.value = Math.round(f * 1000);
+      K.paintRange(scrub);
       clock.textContent = K.time(f * seconds * 1000) + ' / ' + K.time(seconds * 1000);
       scrub.setAttribute('aria-valuetext', clock.textContent);
-      if (ctx.smPlayhead) ctx.smPlayhead.style.left = (f * 100) + '%';
+      if (ctx.smPlayhead) {
+        ctx.smPlayhead.style.left = (f * 100) + '%';
+        ctx.smPlayhead.setAttribute('aria-valuenow', Math.round(f * seconds * 1000));
+        ctx.smPlayhead.setAttribute('aria-valuetext', K.time(f * seconds * 1000));
+      }
       for (const cursor of ctx.smCursors || []) cursor.style.left = (f * 100) + '%';
     };
     const tick = () => {
@@ -131,7 +136,8 @@
       video.muted = d.preview_voice === false;
       safe.className = 'sm-safe' + (d.safe_zone ? ' ' + d.safe_zone : '');
       safe.hidden = !d.safe_zone;
-      label.textContent = 'Монітор' + (video.hidden ? ' · без відео' : '') + (video.muted ? ' · без звуку' : '');
+      label.textContent = [video.hidden && 'Відео приховано', video.muted && 'Звук вимкнено'].filter(Boolean).join(' · ');
+      label.hidden = !label.textContent;
       paint();
     };
 
@@ -175,7 +181,7 @@
 
     const transport = () => {
       play.hidden = true;
-      button.replaceChildren(icon(video.paused ? 'play' : 'pause', 16));
+      button.replaceChildren(icon(video.paused ? 'play' : 'pause', 20));
       button.title = video.paused ? 'Відтворити' : 'Пауза';
       button.setAttribute('aria-label', button.title);
       cancelAnimationFrame(raf);
@@ -204,10 +210,11 @@
       if (url) URL.revokeObjectURL(url);
     };
     sync();
-    return box('sm-phone-box', box('sm-phone-head', label, rerenderBtn), styleSwitch, frame,
-      box('sm-transport', button, scrub, clock),
-      K.segmented('Безпечна зона', [['', 'Без сітки'], ['tiktok', 'TikTok', 'tiktok'], ['shorts', 'Shorts', 'youtube']],
-        ctx.draft.safe_zone || '', v => ctx.set('safe_zone', v)));
+    return box('sm-phone-box', box('sm-monitor', frame, box('sm-transport', button, scrub, clock), label),
+      box('sm-side', K.group('Перегляд', styleSwitch),
+        K.group('Безпечна зона', K.segmented('Безпечна зона', [['', 'Без сітки'], ['tiktok', 'TikTok'], ['shorts', 'Shorts']],
+          ctx.draft.safe_zone || '', v => ctx.set('safe_zone', v))),
+        K.group('Це відео', rerenderBtn, !canRerender && K.note('Доступно лише до планування публікації'))));
   }
 
   function markClipSelection(ctx, sceneIdx) {
@@ -238,7 +245,7 @@
     };
 
     if (!last?.topic_id || !last?.story_revision || !cut) {
-      const openScript = FW.btn('До Сценарію →', () => FW.openNodeStudio({ type: 'script', brand: ctx.node.brand_id }), null, 'link small');
+      const openScript = FW.btn('До сценарію', () => FW.openNodeStudio({ type: 'script', brand: ctx.node.brand_id }), null, 'link small');
       host.replaceChildren(box('u3-shot-picker u3-shot-locked',
         box('u3-shot-head', icon('info', 14), el('span', { class: 'ellipsis' }, 'Кадрівка недоступна для правки'),
           openScript, FW.ib('Закрити', 'close', close, 'small'))));

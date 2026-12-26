@@ -49,23 +49,13 @@
     return (urls || []).slice(0, 4);
   }
 
-  let allocAt = 0, allocLoading = false;
-  function ensureAllocator() {
-    if (allocLoading || (D.allocator && Date.now() - allocAt < 30000)) return;
-    allocLoading = true;
-    FW.get('allocator/state')
-      .then(res => { if (res) { D.allocator = res; allocAt = Date.now(); FW.emit('health'); } })
-      .catch(() => { allocAt = Date.now(); })
-      .finally(() => { allocLoading = false; });
-  }
-
   function sources() {
     const out = topics().filter(own).map(t => {
       const auto = t.autopilot_enabled, paused = pausedState(t);
       const thumbs = topicThumbs(t.id);
       return {
         id: 'topic:' + t.id, type: 'topic', col: 'source', icon: 'bulb', title: t.query, data: t, to: 'scout',
-        line: auto ? shots(t.shots_clean) + ' · ' + (t.posts_per_day || 1) + '/день' : shots(t.shots_clean),
+        line: paused || (auto ? (t.posts_per_day || 1) + '/день · ' + (FW.pilotOn() ? 'Автопілот' : 'Пауза') : 'Вручну'),
         tone: paused || auto && !FW.pilotOn() ? 'warn' : auto ? 'ok' : '',
         state: paused || (!auto ? 'Вручну' : FW.pilotOn() ? 'Автопілот' : 'Пауза'),
         preview: {
@@ -101,35 +91,6 @@
       out.push(ghost('add:topic', 'source', 'Створити тему', () => FW.topicForm(), 'scout'));
     }
     return out;
-  }
-
-  function qcPreview(vars) {
-    const failed = vars.find(v => v.status === 'REVIEW_BUFFER' && v.qc_status === 'FAILED');
-    const latest = failed || vars.find(v => FW.json(v.qc_report, {}).checks?.length || ['PASSED', 'FAILED'].includes(v.qc_status)) || vars[0];
-    const report = FW.json(latest?.qc_report, {});
-    const checks = Array.isArray(report.checks) ? report.checks : [];
-    const reasonText = (report.reasons || []).join(' ');
-    const pick = names => {
-      const found = checks.find(c => names.includes(c.name));
-      if (found) return found.ok === true ? 'ok' : found.ok === false ? 'bad' : 'idle';
-      if (latest?.qc_status === 'PASSED') return 'ok';
-      if (latest?.qc_status === 'FAILED') {
-        if (names.includes('audio') && /звук|lufs|audio/i.test(reasonText)) return 'bad';
-        if (names.includes('picture') && /кадр|чорн|black|freeze|відео/i.test(reasonText)) return 'bad';
-        if (names.includes('subtitles') && /субтитр|sub/i.test(reasonText)) return 'bad';
-        if (names.includes('duration') && /тривал|темп|dur/i.test(reasonText)) return 'bad';
-      }
-      return 'idle';
-    };
-    return {
-      kind: 'qc',
-      chips: [
-        { label: 'Звук', state: pick(['audio']) },
-        { label: 'Кадр', state: pick(['picture', 'opening', 'resolution']) },
-        { label: 'Субтитри', state: pick(['subtitles']) },
-        { label: 'Темп', state: pick(['duration', 'freeze']) }
-      ]
-    };
   }
 
   function stages() {
@@ -171,7 +132,6 @@
     const voiceMan = FW.json(voiceVar?.render_manifest, {});
     const voiceEngine = ENGINES[voiceMan.tts_engine] || voiceMan.tts_engine || '';
     const rawVoice = voiceMan.voice && voiceMan.voice !== 'x' ? voiceMan.voice : (voiceVar?.voice_id || '');
-    const voiceName = [voiceEngine, rawVoice].filter(Boolean).join(' · ') || 'Авто';
     const voiceDur = voiceVar?.tts_duration_sec > 0 ? Number(voiceVar.tts_duration_sec) : 0;
 
     const renderVar = vars.find(v => v.has_video) || vars[0];
@@ -186,7 +146,7 @@
     const passed = count(v => v.qc_status === 'PASSED');
     const pendingQc = vars.some(v => v.has_video && !['PASSED', 'FAILED'].includes(v.qc_status));
     const checked = passed ? passed + ' готово' : pendingQc ? 'Без оцінки' : vars.some(v => v.qc_status === 'FAILED') ? 'Є брак' : 'Немає даних';
-    const qc = stage('qc', 'quality', checked, review, FW.plural(review, 'чекає', 'чекають', 'чекають'), qcPreview(vars));
+    const qc = stage('qc', 'quality', checked, review, FW.plural(review, 'чекає', 'чекають', 'чекають'), FW.nodeMedia.qcSummary(vars));
     if (review) qc.tone = 'warn';
 
     const importStage = stage('import', 'download', srcList.length + ' відео', pendingSrc, 'у черзі', {
@@ -196,18 +156,22 @@
 
     return [
       stage('scout', 'search', shots(cleanShots), 0, '', {
-        kind: 'scout', thumbs: scoutThumbs, clean: cleanShots, rejected: rejShots
+        kind: 'scout', thumbs: scoutThumbs, clean: cleanShots, rejected: rejShots,
+        topics: ownTopics.length, untagged: FW.sum(ownTopics, 'shots_untagged')
       }),
       importStage,
       stage('script', 'script', count(v => FW.json(v.script_json).hook_text) + ' готово', drafts,
         FW.plural(drafts, 'чернетка', 'чернетки', 'чернеток'), {
-          kind: 'script', hook: hookText, lang: scriptLang
+          kind: 'script', hook: hookText, lang: scriptLang, scenes: scriptJson.scenes?.length || 0,
+          text: FW.human(scriptJson.scenes?.find(s => s?.narration && s.narration !== hookText)?.narration || '')
         }),
       stage('voice', 'mic', voiceText, count(v => v.status === 'MUTATED' && !v.storyboard_hold), 'у черзі', {
-        kind: 'voice', voice: voiceName, durationSec: voiceDur, active: Boolean(voiceDur || voiced)
+        kind: 'voice', voice: rawVoice || 'Голос авто', engine: voiceEngine, lang: langTag(voiceVar?.language || brandOf(voiceVar?.brand_id)?.language), durationSec: voiceDur, voiced,
+        peaks: FW.nodeMedia.peaks(voiceDur ? voiceVar : null)
       }),
       stage('render', 'film', count(v => v.has_video) + ' готово', 0, '', {
-        kind: 'render', cover, resolution, encoder, hasVideo: Boolean(renderVar?.has_video)
+        kind: 'render', cover, resolution, encoder, fps: renderMan.fps || 0,
+        durationSec: renderVar?.has_video ? renderVar.duration_sec || renderVar.tts_duration_sec || 0 : 0
       }),
       qc
     ];
@@ -276,7 +240,8 @@
   }
 
   function analytics() {
-    ensureAllocator();
+    FW.nodeFact('allocator', 'allocator/state', 30000, plan => { D.allocator = plan; });
+    const profit = FW.nodeMedia.profit();
     const videos = (D.analytics?.videos || []).filter(own);
     const compact = new Intl.NumberFormat('uk-UA', { notation: 'compact', maximumFractionDigits: 1 });
     const known = videos.some(v => v.views != null);
@@ -285,10 +250,10 @@
     const totalClicks = clicksKnown ? compact.format(FW.sum(videos.filter(v => v.clicks_known), 'clicks')) : '—';
     const hits = Object.values(D.analytics?.angles || {}).flat().filter(a => a?.tier === 'Top').length;
     const mode = D.allocator?.mode;
-    const modeLabel = mode === 'manual' ? 'Geo-Ручн.' : mode === 'auto' ? 'Geo-Авто' : '';
+    const modeLabel = mode === 'manual' ? 'Вручну' : mode === 'auto' ? 'Авто' : '';
     const line = !known
-      ? (modeLabel || 'Немає даних')
-      : (modeLabel ? compact.format(totalViews) + ' · ' + modeLabel : compact.format(totalViews) + ' переглядів');
+      ? 'Немає даних'
+      : FW.count(videos.length, 'публікація', 'публікації', 'публікацій');
     return {
       id: 'analytics', type: 'analytics', col: 'analytics', icon: 'chart', title: FW.STAGES.analytics, data: {},
       tone: known ? 'ok' : '', state: mode === 'manual' ? 'GeoROI · Вручну' : mode === 'auto' ? 'GeoROI · Авто' : '',
@@ -296,9 +261,9 @@
       preview: {
         kind: 'analytics',
         views: known ? compact.format(totalViews) : '—',
-        known,
-        modeLabel: modeLabel || 'GeoROI',
+        modeLabel: modeLabel || 'Немає',
         clicks: totalClicks,
+        profit: profit == null ? null : FW.money(profit), loss: profit < 0,
         hits
       }
     };

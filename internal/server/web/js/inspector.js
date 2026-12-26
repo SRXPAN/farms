@@ -65,7 +65,7 @@
     headKey = key;
     const parts = [box('inspector-head', el('span', { class: 'node-icon' }, icon(node.icon, 18)),
       box('grow', el('h2', { class: 'ellipsis', title: node.title }, node.title), sub && el('small', { class: 'ellipsis' }, sub)),
-      state && FW.pill(...state), FW.hasNodeStudio(node) && FW.ib('Налаштувати', 'sliders', () => FW.openNodeStudio(node)),
+      state && FW.pill(...state), FW.hasNodeStudio(node) && btn('Студія', () => FW.openNodeStudio(node, FW.studioAim?.id === node.id ? FW.studioAim.target : {}), 'sliders', 'small', { title: 'Відкрити студію ноди' }),
       FW.ib('Закрити', 'close', () => FW.closeInspector()))];
     if (node.live) {
       const { label, pct, subject } = node.live;
@@ -141,8 +141,11 @@
       return runBtn;
     }
     if (key === 'qc') {
-      const hasVideo = (FW.data.variants || []).some(v => FW.inBrand(v.brand_id) && v.has_video);
-      const qcBtn = FW.primary('Запустити зараз', () => FW.act('studio/qc-check', { variant_id: '', brand_id: FW.brand || '' }, 'Замір QC оновлено'), 'play');
+      const own = (FW.data.variants || []).filter(v => FW.inBrand(v.brand_id));
+      const hasVideo = own.some(v => v.has_video);
+      // While videos wait for review, «Схвалити» is the one main action of the panel.
+      const waiting = own.some(v => v.status === 'REVIEW_BUFFER' && v.has_video);
+      const qcBtn = btn('Запустити зараз', () => FW.act('studio/qc-check', { variant_id: '', brand_id: FW.brand || '' }, 'Замір QC оновлено'), 'play', waiting ? '' : 'primary');
       qcBtn.disabled = !hasVideo;
       return qcBtn;
     }

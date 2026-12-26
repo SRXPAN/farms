@@ -157,7 +157,7 @@
     return [
       manualPicker(ctx),
       box('sd-head', el('span', { class: 'sd-head-icon', title: FW.label(a.platform, 'Канал') }, icon(a.platform || 'channels', 20)),
-        box('sd-head-text', el('strong', {}, a.handle || 'Канал'), el('small', {}, a.brand_name || '')), statusPill(a, full)),
+        box('sd-head-text', el('strong', {}, a.handle || 'Канал'), el('small', {}, a.brand_name || '')), (!FW.expert() || isLoginNeeded(a, full)) && statusPill(a, full)),
       box('sd-tags', tag(tz, 'Часовий пояс', 'calendar'), ctx.target.manual && tag('Вручну', 'Ручна публікація', 'inbox')),
       FW.expert() && passport(ctx, a.id),
       delivery(ctx, a),
@@ -320,16 +320,16 @@
     if (ctx._offersNode !== ctx.node) { ctx._offersNode = ctx.node; sync(); }
     const offers = ctx.data.offers || [];
     const list = offers.length ? box('u3-offer-list', offers.map(o => box('u3-offer-row' + (o.active === false ? ' off' : ''),
-      el('span', { class: 'ellipsis', title: o.url || null }, o.title || o.url || 'Офер'), o.badge && el('span', { class: 'sm-chip' }, o.badge),
+      el('span', { class: 'ellipsis', title: o.url || null }, o.title || o.url || 'Офер'), o.badge && el('span', { class: 'sd-tag' }, o.badge),
       FW.ib('Видалити', 'trash', () => FW.send(base + '/' + enc(o.id), undefined, 'Офер видалено', 'DELETE').then(() => {
         ctx.data.offers = (ctx.data.offers || []).filter(x => x.id !== o.id); ctx.redraw('output'); return sync();
       }), 'small')))) : K.empty('Оферів ще немає');
     const titleIn = FW.input('title', '', { placeholder: 'Назва оферу', required: true, maxlength: 80, 'aria-label': 'Назва оферу' });
     const urlIn = FW.input('url', '', { type: 'url', placeholder: 'https://…', required: true, 'aria-label': 'Посилання' });
     const ctaIn = FW.input('cta', '', { placeholder: 'Текст CTA', maxlength: 32, 'aria-label': 'Текст CTA' });
-    const submitBtn = el('button', { type: 'submit', class: 'btn small primary' }, 'Зберегти');
+    const submitBtn = el('button', { type: 'submit', class: 'btn' }, 'Додати');
     const form = el('form', { class: 'u3-offer-form', hidden: true }, titleIn, urlIn, ctaIn,
-      box('u3-deliv-row', submitBtn, FW.btn('Скасувати', () => { form.hidden = true; }, null, 'small ghost')));
+      box('u3-deliv-row', submitBtn, FW.btn('Скасувати', () => { form.hidden = true; }, null, 'ghost')));
     form.addEventListener('submit', e => {
       e.preventDefault();
       const title = titleIn.value.trim(), url = urlIn.value.trim(), badge = ctaIn.value.trim();
@@ -341,7 +341,7 @@
           ctx.redraw('output'); return sync();
         }));
     });
-    const addBtn = FW.btn('+ Додати офер', () => { form.hidden = !form.hidden; if (!form.hidden) titleIn.focus(); }, null, 'small');
+    const addBtn = FW.btn('Додати офер', () => { form.hidden = !form.hidden; if (!form.hidden) titleIn.focus(); }, 'plus', 'small');
     const buildBtn = FW.btn('Оновити Bio', () => FW.send('brands/' + enc(brandId) + '/biopage/build', {},
       r => 'Bio-сторінку оновлено (' + (r?.offers_count ?? 0) + ')'), 'refresh', 'small ghost');
     const accId = ctx.data.account?.id || '';

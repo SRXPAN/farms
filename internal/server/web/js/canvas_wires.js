@@ -2,7 +2,7 @@
 // Dynamic 4-direction Bezier wire routing, port alignment and hover/selection highlighting.
 (() => {
   const { svg } = FW;
-  const LOOP = 'analytics>script', DEPTH = 40, RADIUS = 16;
+  const LOOP = 'analytics>script', DEPTH = 24, RADIUS = 16;
   const safe = v => Math.max(4, Math.round((Number.isFinite(v) ? v : 4) * 10) / 10);
 
   FW.portClass = (_id, side) => 'port ' + side;
@@ -41,7 +41,7 @@
   }
 
   function reverseArc(a, b, x1, y1, x2, y2) {
-    const outX = safe(x1 + 36), inX = safe(x2 - 36), midX = safe((outX + inX) / 2);
+    const outX = safe(x1 + 32), inX = safe(x2 - 32), midX = safe((outX + inX) / 2);
     if (b.y >= a.y + a.h + 24 || a.y >= b.y + b.h + 24) {
       const midY = safe(b.y >= a.y + a.h + 24 ? (a.y + a.h + b.y) / 2 : (b.y + b.h + a.y) / 2);
       return `M${x1} ${y1} C${outX} ${y1} ${outX} ${midY} ${midX} ${midY} C${inX} ${midY} ${inX} ${y2} ${x2} ${y2}`;

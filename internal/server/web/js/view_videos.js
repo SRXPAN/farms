@@ -1,21 +1,12 @@
 'use strict';
-// Videos mode: the gallery. The calendar lives in calendar.js.
+// Videos mode: filters and the gallery. A card is drawn in video_card.js, the calendar in calendar.js.
 (() => {
-  const { el, box, btn, primary, badge, icon, data: D } = FW;
+  const { box, btn, primary, data: D } = FW;
   const filter = { q: '', group: '', platform: '', sort: 'newest' };
   const STATUS_GROUPS = [
     ['', 'Усі'], ['ready', 'Готові'], ['review', 'На перевірці'], ['draft', 'Чернетки'],
     ['publishing', 'У розкладі'], ['published', 'Опубліковані'], ['action', 'Потрібна дія'], ['rejected', 'Відхилені']
   ];
-  const BADGE_LABELS = {
-    READY: 'Готове', REVIEW_BUFFER: 'На перевірці', storyboard_hold: 'Чернетка',
-    PENDING: 'Чернетка', MUTATING: 'Робиться', MUTATED: 'Чернетка',
-    RENDERING: 'Робиться', RENDERED: 'Робиться', VALIDATING: 'Робиться',
-    SCHEDULED: 'У розкладі', EXPORTED: 'У розкладі', PUBLISHING: 'Публікується',
-    PUBLISHED: 'Опубліковане', DRAFT_UPLOADED: 'Опубліковане',
-    ACTION_REQUIRED: 'Потрібна дія', NEEDS_HUMAN: 'Потрібна дія', FAILED: 'Потрібна дія',
-    QUARANTINE: 'Відхилене'
-  };
   const PLATFORMS = [['', 'Усі платформи'], ['youtube', 'YouTube'], ['tiktok', 'TikTok'], ['instagram', 'Instagram']];
   const SORTS = [['newest', 'Спочатку нові'], ['views', 'За переглядами'], ['attention', 'Потребують уваги']];
   const ATTENTION = new Set(['ACTION_REQUIRED', 'NEEDS_HUMAN', 'FAILED', 'REVIEW_BUFFER', 'QUARANTINE']);
@@ -43,18 +34,6 @@
     return 'draft';
   }
 
-  function card(v, posts = []) {
-    const title = FW.videoName(v);
-    const failed = v.qc_status === 'FAILED';
-    const state = FW.videoState(v, posts);
-    return el('button', { type: 'button', class: 'video-card', 'data-video': v.id, onclick: e => FW.gallery.press(e, v) || FW.studio(v.id, posts[0]?.id || v.publication_id) },
-      box('thumb', FW.preview(v, title), v.duration_sec > 0 && el('span', { class: 'thumb-duration' }, FW.duration(v.duration_sec))),
-      el('strong', { class: 'ellipsis', title }, title),
-      !FW.brand && v.brand_name && el('small', { class: 'ellipsis video-brand' }, v.brand_name),
-      box('split', failed ? FW.badge('QC_FAILED', null, { title: FW.qcReasons(v).join(' · ') }) : badge(state, BADGE_LABELS[state]),
-        box('video-marks', v.cta_applied && el('span', { title: 'Посилання заклику', 'data-mark': 'cta' }, icon('chain', 14)), [...new Set(posts.map(p => p.platform))].map(p => icon(p, 14)))));
-  }
-
   FW.exportAll = async () => {
     if (!await FW.confirm('Запланувати готові відео?', 'Відео розподіляться за каналами. Увімкнений автопілот опублікує їх за розкладом.', 'Запланувати')) return;
     const s = await FW.send('outbox/export', {});
@@ -70,28 +49,6 @@
     await onDone?.();
     await FW.refresh();
   };
-
-  async function openNewVideo() {
-    await FW.load('topics brands');
-    const topics = (D.topics?.topics || []).filter(t => FW.inBrand(t.brand_id));
-    const d = FW.drawer('Нове відео');
-    const parts = [];
-    if (topics.length) {
-      const topicSel = FW.select('topic_id', topics.map(t => [t.id, t.query]), topics[0].id, { 'aria-label': 'Тема' });
-      const genBtn = primary('Згенерувати', async () => {
-        const t = topics.find(x => x.id === topicSel.value);
-        if (!t) return;
-        d.close();
-        await FW.generate(t, 1, false);
-      }, 'play');
-      parts.push(FW.section('З теми', FW.field('Тема', topicSel), box('row', genBtn, btn('Нова тема', () => { d.close(); FW.topicForm(); }, 'plus'))));
-    } else {
-      parts.push(FW.section('З теми', FW.empty('Тем ще немає', primary('Нова тема', () => { d.close(); FW.topicForm(); }, 'plus'))));
-    }
-    parts.push(FW.section('З донора', btn('Відео за посиланням', () => { d.close(); FW.sourceForm(); }, 'download')));
-    d.body.append(...parts);
-    FW.enhanceSelects?.(d.body);
-  }
 
   FW.views.videos = async sub => {
     const nav = FW.subnav('videos', sub, [['', 'Усі відео'], ['calendar', 'Календар']]);
@@ -126,8 +83,8 @@
     const draw = () => {
       FW.gallery.stop();
       const items = sortList(list.filter(matches));
-      grid.replaceChildren(...items.map(v => FW.videoTile(card(v, deliveries.get(v.id)), v, deliveries.get(v.id))));
-      if (!items.length) grid.replaceChildren(FW.empty(list.length ? 'Нічого не знайдено' : 'Відео ще немає'));
+      grid.replaceChildren(...items.map(v => FW.videoTile(FW.videoCard(v, deliveries.get(v.id), viewsOf(v)), v, deliveries.get(v.id))));
+      if (!items.length) grid.replaceChildren(list.length ? FW.empty('Нічого не знайдено') : FW.empty('Відео ще немає', primary('Зробити перше відео', () => FW.go('home'))));
       FW.gallery.mount(grid, items);
     };
     const search = FW.search('Назва відео', value => { filter.q = value.trim().toLowerCase(); draw(); }, filter.q);
@@ -141,7 +98,7 @@
     draw();
     return {
       nav,
-      tools: [search, choose, btn('Запланувати готові', FW.exportAll, 'calendar'), primary('Нове відео', openNewVideo, 'plus')],
+      tools: [search, choose, btn('Запланувати готові', FW.exportAll, 'calendar')],
       body: box('pg-stack', filterBar, grid, bar)
     };
   };

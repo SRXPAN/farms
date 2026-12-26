@@ -21,34 +21,37 @@
     } catch { return null; }
   };
 
-  // Forms are shared with the canvas. Restore only unsaved changes for the same brand.
+  // Reads the node again and puts the unsaved changes of the same brand back.
+  const reloadKept = async (ctx, selection = {}) => {
+    const keep = ctx.changes(), before = ctx.saved.feeds || {}, previous = ctx.node;
+    await ctx.reload(selection);
+    if (ctx.node === previous || ctx.node?.brand_id !== previous.brand_id || !Object.keys(keep).length) return;
+    for (const [k, v] of Object.entries(keep)) {
+      if (k !== 'feeds') { ctx.set(k, v); continue; }
+      const feeds = structuredClone(ctx.draft.feeds);
+      for (const [id, flags] of Object.entries(v)) {
+        if (!feeds[id]) continue;
+        for (const key of ['active', 'auto_draft']) {
+          if (flags[key] !== before[id]?.[key]) feeds[id][key] = flags[key];
+        }
+      }
+      ctx.set('feeds', feeds);
+    }
+    ctx.redraw('settings');
+    ctx.redraw('input');
+  };
+
+  // Forms are shared with the canvas.
   FW.studioAdd = async (ctx, kind, provider) => {
     const brand = ctx.node.brand_id;
-    const keep = ctx.changes();
-    const before = ctx.saved.feeds || {};
     let pick;
     const created = async row => {
       if (!ctx.panel.dialog.open || (row?.brand_id || pick?.value) !== brand) return;
-      const selection = kind === 'topic' ? {} : { feed: '', donor: '' };
+      const selection = { feed: '', donor: '' };
       if (row?.id) selection[kind] = row.id;
-      const previous = ctx.node;
-      await ctx.reload(selection);
-      if (ctx.node === previous || ctx.node?.brand_id !== brand || !Object.keys(keep).length) return;
-      for (const [k, v] of Object.entries(keep)) {
-        if (k !== 'feeds') { ctx.set(k, v); continue; }
-        const feeds = structuredClone(ctx.draft.feeds);
-        for (const [id, flags] of Object.entries(v)) {
-          if (!feeds[id]) continue;
-          for (const key of ['active', 'auto_draft']) {
-            if (flags[key] !== before[id]?.[key]) feeds[id][key] = flags[key];
-          }
-        }
-        ctx.set('feeds', feeds);
-      }
-      ctx.redraw('settings');
-      ctx.redraw('input');
+      await reloadKept(ctx, selection);
     };
-    await ({ feed: FW.feedForm, donor: FW.donorForm, topic: FW.topicForm })[kind](created);
+    await ({ feed: FW.feedForm, donor: FW.donorForm })[kind](created);
     const top = [...document.querySelectorAll('dialog.drawer[open]')].at(-1);
     pick = top?.querySelector('select[name="brand_id"]');
     if (pick && [...pick.options].some(o => o.value === brand)) pick.value = brand;
@@ -83,20 +86,42 @@
   const providerPicker = ctx => box('row', Object.keys(SHORT).map(p =>
     FW.btn(SHORT[p], () => FW.studioAdd(ctx, 'feed', p), 'plus', 'small', { title: 'Додати стрічку · ' + name(p) })));
 
+  // The only place that takes a link to one video.
+  const linkForm = ctx => {
+    const field = el('input', { type: 'url', required: true, placeholder: 'https://youtube.com/watch?v=…', 'aria-label': 'YouTube URL' });
+    const now = el('input', { type: 'checkbox', checked: ctx.importNow || null, onchange: () => { ctx.importNow = now.checked; } });
+    const add = el('button', { type: 'submit', class: 'btn' }, 'Додати');
+    const form = el('form', { class: 'st-link-form' }, box('u2-url-row', field, add),
+      el('label', { class: 'check', title: 'Запустити обробку черги відразу після додавання' }, now, el('span', {}, 'Одразу обробити')));
+    form.addEventListener('submit', e => {
+      e.preventDefault();
+      FW.busy(add, async () => {
+        const res = await FW.send('sources', { url: field.value.trim() });
+        FW.toast(res?.existed ? 'Вже в черзі' : 'Додано в чергу');
+        field.value = '';
+        if (now.checked) await FW.send('run', { dry_run: false }, 'Обробку запущено');
+        await reloadKept(ctx);
+      });
+    });
+    return K.group('Відео за посиланням', form);
+  };
+
   const input = ctx => {
     const feeds = feedsOf(ctx);
     const donors = first(donorsOf(ctx), ctx.target.donor);
-    const donorGroup = K.group('Донори · ' + donors.length, donors.map(c => donorRow(ctx, c)),
-      box('row', FW.btn('Додати донора', () => FW.studioAdd(ctx, 'donor'), 'plus', 'small')));
+    const donorGroup = K.group('Донорські канали · ' + donors.length, donors.map(c => donorRow(ctx, c)),
+      box('row', FW.btn('Додати канал', () => FW.studioAdd(ctx, 'donor'), 'plus', 'small')));
     const today = FW.sum(feeds, 'today');
     const active = feeds.filter(f => switches(ctx, f).active).length;
     return [
+      ctx.target.donor === true && linkForm(ctx),
       ctx.target.donor && donorGroup,
       K.group('Стрічки бренду', K.stats(K.stat('Увімкнено', active + ' / ' + feeds.length),
         K.stat('Ідей сьогодні', today, today > 0 ? 'ok' : ''), K.stat('Усього', FW.sum(feeds, 'total'))),
         active > 5 && K.note('Тест перевіряє перші 5 увімкнених стрічок')),
       K.group('Додати стрічку', providerPicker(ctx)),
-      !ctx.target.donor && donorGroup
+      !ctx.target.donor && donorGroup,
+      ctx.target.donor !== true && linkForm(ctx)
     ];
   };
 
@@ -151,65 +176,13 @@
     return card;
   };
 
-  const intCard = (ctx, id, title, checkName, has) => {
-    const dot = el('i', { class: 'dot' + (has ? ' ok' : ''), 'aria-hidden': 'true' });
-    const state = el('small', {}, has ? 'Налаштовано' : 'Не налаштовано');
-    const detail = el('small', { class: 'ns-note', hidden: true });
-    const openConfig = () => FW.integrationsForm.open({
-      checkName,
-      title,
-      subtitle: has ? 'Оновити або перевірити параметри' : 'Вкажіть параметри підключення',
-      onSaved: async res => {
-        if (res?.result && D.doctor?.checks) {
-          D.doctor = {
-            ...D.doctor,
-            checks: D.doctor.checks.map(c => c.name === checkName ? res.result : c)
-          };
-          FW.emit('health');
-        } else {
-          FW.diagnose?.();
-        }
-        if (ctx.panel.dialog.open) await ctx.reload();
-      }
-    });
-    const probe = async () => {
-      const res = await FW.get('doctor?check=' + encodeURIComponent(checkName));
-      const c = res?.check || {};
-      const ok = c.status === 'OK';
-      const tone = ok ? 'ok' : c.status === 'FAIL' ? 'bad' : (c.status === 'WARN' || c.status === 'SKIP') ? 'warn' : '';
-      const statusText = FW.label(c.status, c.status || '—');
-      const txt = c.detail ? (ok ? FW.human(c.detail) : FW.errorText(c.detail)) : '';
-      dot.className = 'dot' + (tone ? ' ' + tone : '');
-      state.textContent = statusText;
-      detail.textContent = txt;
-      detail.className = 'ns-note' + (tone && tone !== 'ok' ? ' ' + tone : '');
-      detail.hidden = !txt;
-      card.classList.toggle('off', !ok);
-      FW.toast([title, statusText, txt].filter(Boolean).join(' · '), ok ? 'ok' : 'bad');
-    };
-    const card = el('div', {
-      class: 'u2-int-card st-int-card' + (has ? '' : ' off'),
-      onclick: e => { if (!e.target.closest('button')) openConfig(); }
-    },
-      box('st-card-head', mono(id), box('st-grow', el('strong', {}, title), state), dot),
-      box('u2-actions',
-        FW.btn('Налаштувати', openConfig, 'sliders', 'small'),
-        FW.btn('Перевірити', probe, 'refresh', 'small ghost')),
-      detail);
-    return card;
-  };
-
   const settings = ctx => {
-    const feeds = first(feedsOf(ctx), ctx.target.feed);
-    const keys = ctx.caps.stocks || {};
-    const any = Boolean(keys.pexels || keys.pixabay);
+    const feeds = first(feedsOf(ctx), ctx.target.feed), keys = ctx.caps.stocks || {};
     return [
-      K.group('Стрічки · ' + feeds.length, feeds.length ? feeds.map(f => feedCard(ctx, f)) : K.empty('Немає стрічок', FW.btn('Додати стрічку', () => FW.studioAdd(ctx, 'feed'), 'plus'))),
-      K.group('Безкоштовні відео', K.toggle('Шукати на Pexels і Pixabay', ctx.draft.stock_search, v => ctx.set('stock_search', v),
-        { disabled: !any, hint: any ? '' : 'Потрібен ключ' }),
-        intCard(ctx, 'pexels', 'Pexels', 'stocks:pexels', keys.pexels),
-        intCard(ctx, 'pixabay', 'Pixabay', 'stocks:pixabay', keys.pixabay),
-        FW.expert() && intCard(ctx, 'bgutil', 'PO-token bgutil', 'bgutil:pot', keys.bgutil))
+      K.group('Стрічки', feeds.length ? feeds.map(f => feedCard(ctx, f)) : K.empty('Немає стрічок', K.note('Оберіть сайт у блоці «Додати стрічку»'))),
+      // The switch of the search itself belongs to «Пошук + Vision».
+      K.group('Підключення', K.stocksLine(ctx, keys),
+        FW.expert() && K.systemLine(ctx, 'PO-token bgutil: ' + (keys.bgutil ? 'підключено' : 'не підключено'), keys.bgutil ? 'ok' : 'warn', 'integrations', 'bgutil:pot'))
     ];
   };
 
@@ -266,7 +239,7 @@
         const res = await FW.send('sources/retry-failed', { ids: [s.id] });
         FW.toast('Повернуто в чергу: ' + (res?.retried ?? 0));
       }
-      await ctx.reload();
+      await reloadKept(ctx);
     };
     return el('div', { class: 'st-card' },
       box('st-row', icon(origin, 16),
@@ -284,37 +257,24 @@
     const failed = list.filter(isFailedSource).length;
     const queued = list.filter(s => !isFailedSource(s) && s.status === 'PENDING').length;
     const active = list.filter(s => !isFailedSource(s) && ACTIVE_SRC.has(s.status)).length;
-    const input = el('input', { type: 'url', required: true, placeholder: 'https://www.youtube.com/watch?v=…',
-      'aria-label': 'YouTube URL' });
-    const add = async () => {
-      const url = input.value = input.value.trim();
-      if (!input.reportValidity()) return;
-      const res = await FW.send('sources', { url });
-      FW.toast(res?.existed ? 'Вже в черзі' : 'Додано в чергу');
-      input.value = '';
-      await ctx.reload();
-    };
-    const addBtn = FW.btn('Додати', add, 'plus', 'small primary');
-    const form = el('form', { class: 'u2-url-row', onsubmit: e => { e.preventDefault(); addBtn.click(); } }, input, addBtn);
     // Bulk actions touch only what this list shows (the brand filter applies).
     const failedIDs = () => list.filter(isFailedSource).map(s => s.id);
     const retryFailed = async () => {
       const res = await FW.send('sources/retry-failed', { ids: failedIDs() });
       FW.toast('Повернуто в чергу: ' + (res?.retried ?? 0));
-      await ctx.reload();
+      await reloadKept(ctx);
     };
     const clearFailed = async () => {
       if (!await FW.confirm('Прибрати помилки?', 'Збійні відео без фрагментів буде видалено з черги (' + failed + ').', 'Прибрати', true)) return;
       const res = await FW.send('sources/clear-failed', { ids: failedIDs() });
       FW.toast('Прибрано: ' + (res?.deleted ?? 0));
-      await ctx.reload();
+      await reloadKept(ctx);
     };
     return K.group('Імпорт · ' + list.length,
       K.stats(K.stat('У черзі', queued), K.stat('У роботі', active, active > 0 ? 'warn' : ''), K.stat('Збоїв', failed, failed > 0 ? 'bad' : '')),
-      form,
-      box('u2-actions',
-        FW.btn('Повторити збійні', retryFailed, 'refresh', 'small', { disabled: !failed }),
-        FW.btn('Прибрати помилки', clearFailed, 'trash', 'small', { disabled: !failed })),
+      failed > 0 && box('u2-actions',
+        FW.btn('Повторити збійні', retryFailed, 'refresh', 'small'),
+        FW.btn('Прибрати помилки', clearFailed, 'trash', 'small')),
       list.length ? list.map(s => sourceRow(ctx, s)) : K.note('Черга імпорту порожня'));
   };
 
@@ -333,14 +293,12 @@
       samples.length > 0 && K.group('Зразки', samples.map(([id, titles]) => sample(feeds.get(id), Array.isArray(titles) ? titles : []))),
       ctx.target.donor === true && queue,
       selected && K.group(sourceTitle(selected),
-        K.stats(K.stat('Сьогодні', selected.today), K.stat('Усього', selected.total)),
-        selected.last_polled_at && K.note('Оновлено ' + FW.when(selected.last_polled_at)),
+        K.note(['Усього ' + (selected.total ?? 0), selected.last_polled_at && 'Оновлено ' + FW.when(selected.last_polled_at)].filter(Boolean).join(' · ')),
         selected.last_error && K.note(FW.errorText(selected.last_error), 'bad'),
         own.length ? list(own) : K.note('Свіжих ідей з цієї стрічки немає')),
       rest.length > 0 && K.group((selected ? 'Інші стрічки' : 'Свіжі ідеї') + ' · ' + rest.length, list(rest)),
       !selected && !rest.length && !samples.length && !ctx.data.sources?.length && K.empty('Ще немає ідей',
-        feeds.size ? FW.btn('Перевірити стрічки', () => ctx.runTest(), 'refresh', '', { disabled: Boolean(ctx.test?.running) })
-          : FW.btn('Підключити стрічку', () => FW.studioAdd(ctx, 'feed'), 'plus')),
+        K.note(feeds.size ? 'Натисніть «Перевірити», щоб побачити зразки' : 'Додайте стрічку, донора або відео ліворуч')),
       ctx.target.donor !== true && queue
     ];
   };

@@ -1,0 +1,68 @@
+/* Living bodies of the cards (node_media.js): stills, the wave, the 9:16 frame, checks and totals. */
+.node-body { display: flex; flex: 1; align-items: center; gap: 10px; min-width: 0; min-height: 0; overflow: hidden; }
+.node-body.tall { flex-direction: column; align-items: stretch; justify-content: space-between; gap: 8px; }
+.node-stack { display: grid; flex: 1; gap: 4px; min-width: 0; overflow: hidden; grid-template-columns: minmax(0, 1fr); }
+.node-body.tall > .node-stack { flex: none; }
+.node-meta { color: var(--ink); font-size: var(--text-sm); font-weight: 500; line-height: 18px; }
+.node-sub { color: var(--muted); font-size: var(--text-sm); line-height: 18px; }
+.node-quote { display: -webkit-box; flex: 1; min-width: 0; overflow: hidden; color: var(--body); font-size: var(--text-sm); line-height: 18px; overflow-wrap: anywhere; -webkit-box-orient: vertical; -webkit-line-clamp: 2; }
+.node-body.tall > .node-quote { flex: none; }
+.node-quote.none, .node-hook.none { color: var(--muted); font-weight: 400; }
+.node-stat-row { display: flex; align-items: center; justify-content: space-between; gap: 8px; min-width: 0; color: var(--muted); font-size: var(--text-sm); line-height: 18px; }
+.node-stat-end { flex: none; color: var(--ink); font-weight: 500; }
+.node-stat-end.ok { color: var(--ok-text); }
+.node-stat-end.bad { color: var(--bad-text); }
+.node-chips { display: flex; align-items: center; gap: 4px; min-width: 0; overflow: hidden; }
+.node-chip { flex: 0 1 auto; justify-self: start; min-width: 0; max-width: 100%; padding: 0 6px; border-radius: 4px; background: var(--hover); color: var(--ink); font-size: var(--text-xs); line-height: 20px; }
+.node-chip.bad { background: var(--red-soft); color: var(--bad-text); }
+
+/* 16:9 still with the clean and rejected shares along its lower edge. */
+.node-screen { position: relative; display: grid; flex: none; place-items: center; width: 85px; height: 48px; gap: 2px; overflow: hidden; border-radius: 6px; background: var(--media); color: var(--muted); }
+.node-body.tall > .node-screen { width: 100%; height: 128px; border-radius: var(--radius); }
+.node-screen.n3 { grid-template: repeat(2, minmax(0, 1fr)) / 2fr 1fr; }
+.node-screen.n2 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.node-screen img { width: 100%; height: 100%; min-width: 0; min-height: 0; object-fit: cover; }
+.node-screen.n3 img:first-child { grid-row: span 2; }
+.node-split { display: flex; gap: 1px; height: 4px; overflow: hidden; border-radius: 2px; background: var(--hover); }
+.node-screen > .node-split { position: absolute; inset: auto 0 0; height: 3px; border-radius: 0; background: var(--plate); }
+.node-split .ok { background: var(--green); }
+.node-split .bad { background: var(--red); }
+
+.node-hook { display: -webkit-box; overflow: hidden; color: var(--ink); font-size: 16px; font-weight: 600; line-height: 22px; letter-spacing: -0.01em; overflow-wrap: anywhere; -webkit-box-orient: vertical; -webkit-line-clamp: 4; }
+.node-text-flow { display: grid; gap: 8px; min-height: 0; }
+.node-text-flow > .node-quote { color: var(--muted); -webkit-line-clamp: 3; }
+
+.node-sound { position: relative; display: grid; flex: 1; align-items: center; min-height: 0; padding: 0 8px; border-radius: var(--radius); background: var(--soft); }
+.node-wave { display: block; width: 100%; height: 48px; fill: var(--muted); }
+.node-wave.idle { fill: var(--stroke); }
+.working .node-wave { fill: var(--flow); }
+
+.node-body.frame-side { align-items: stretch; gap: 8px; }
+.node-frame { position: relative; display: grid; flex: none; place-items: center; width: 98px; overflow: hidden; border-radius: var(--radius); background: var(--media); color: var(--muted); }
+.node-frame img { width: 100%; height: 100%; object-fit: cover; }
+.frame-side > .node-stack { align-content: start; gap: 6px; }
+
+.node-checks { margin: 0; padding: 0; list-style: none; }
+.node-body.tall.node-checks { justify-content: space-evenly; gap: 0; }
+.node-check { display: flex; align-items: center; gap: 8px; min-width: 0; height: 36px; color: var(--ink); font-size: var(--text-sm); line-height: 18px; }
+.node-check + .node-check { border-top: 1px solid var(--line); }
+.node-check .icon { color: var(--muted); }
+.node-check.ok .icon { color: var(--ok-text); }
+.node-check.bad .icon, .node-check.bad .node-check-state { color: var(--bad-text); }
+.node-check-state { flex: none; margin-left: auto; color: var(--muted); }
+
+.node-total { display: grid; gap: 0; color: var(--muted); font-size: var(--text-sm); line-height: 18px; }
+.node-total b { color: var(--ink); font-size: 26px; line-height: 32px; letter-spacing: -0.02em; }
+.node-stack.rows { gap: 8px; }
+.node-stack.rows > * { padding-top: 8px; border-top: 1px solid var(--line); }
+.node-studio-chip.btn.small { flex: none; width: 100%; border-color: var(--line); border-radius: var(--radius); background: var(--soft); }
+.node-studio-chip.btn.small:hover:not(:disabled) { border-color: var(--line); background: var(--hover); }
+
+/* The box holds both the letter in its circle and the platform mark that sits on the rim. */
+.node-avatar { position: relative; z-index: 0; display: grid; flex: none; place-items: center; width: 36px; height: 34px; margin-right: -4px; padding: 0 4px 2px 0; color: var(--ink); font-size: var(--text); font-weight: 600; }
+.node-avatar::before { content: ""; position: absolute; z-index: -1; inset: 0 4px 2px 0; border-radius: 50%; background: var(--hover); }
+.node-avatar > i { position: absolute; right: 0; bottom: 0; display: grid; place-items: center; width: 18px; height: 18px; border-radius: 50%; background: var(--surface); color: var(--ink); }
+.phone-glyph { flex: none; margin: 0 4px 0 2px; color: var(--muted); }
+.phone-charge { fill: var(--green); }
+.phone-glyph.warn .phone-charge { fill: var(--amber); }
+.phone-glyph.bad .phone-charge { fill: var(--red); }

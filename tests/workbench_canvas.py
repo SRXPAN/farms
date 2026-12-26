@@ -40,6 +40,19 @@ def open_node(page, key: str):
     return panel
 
 
+def free_spot(page) -> None:
+    """Clicks the board itself: not a card, a wire, the toolbar or the open panel."""
+    point = page.evaluate("""() => {
+      const area = document.querySelector('.canvas'), r = area.getBoundingClientRect();
+      for (let y = r.bottom - 8; y > r.top; y -= 8) for (let x = r.left + 8; x < r.right; x += 8) {
+        const hit = document.elementFromPoint(x, y);
+        if (hit && area.contains(hit) && !hit.closest('.node, .wire, button, a, #inspector, .canvas-dock, .canvas-top')) return [x, y];
+      }
+    }""")
+    assert point, "the board must keep a free spot"
+    page.mouse.click(*point)
+
+
 def scale(page) -> int:
     return int(page.locator(".canvas-controls > button:not(.btn)").inner_text().rstrip("%"))
 
@@ -86,8 +99,40 @@ def check_navigation(page) -> None:
     print(f"Zoom 40–180%, pan and fit ({start}%) OK", flush=True)
 
 
+def wire_paths(page) -> dict:
+    return page.locator("g[data-wire]").evaluate_all(
+        "list => Object.fromEntries(list.map(g => [g.dataset.wire, g.querySelector('.wire-base').getAttribute('d')]))"
+    )
+
+
+def check_directions(page, key: str = "voice") -> None:
+    """A real pointer carries the card four ways. It keeps up with the hand, only its own wires are redrawn."""
+    card, at = node(page, key), page.locator(".canvas").bounding_box()
+    for dx, dy in ((-90, 0), (90, 0), (0, 70), (0, -70)):
+        home, paths = card.bounding_box(), wire_paths(page)
+        x, y = home["x"] + 20, home["y"] + 20
+        page.mouse.move(x, y)
+        page.mouse.down()
+        page.mouse.move(x + dx, y + dy, steps=12)
+        expect(card).to_have_class(re.compile("dragging"))
+        held, live = card.bounding_box(), wire_paths(page)
+        assert abs(held["x"] - home["x"] - dx) < 2 and abs(held["y"] - home["y"] - dy) < 2, ((dx, dy), home, held)
+        moved = {wire for wire in paths if paths[wire] != live[wire]}
+        assert moved == {wire for wire in paths if key in wire.split(">")}, ((dx, dy), moved)
+        page.mouse.up()
+        expect(card).not_to_have_class(re.compile("dragging"))
+        page.wait_for_timeout(300)
+        assert_canvas(page, f"drop {dx}:{dy}")
+        saved = page.evaluate(f"JSON.parse(localStorage.getItem('{KEY}'))")[key]
+        assert all(v % 16 == 0 for v in saved), ("the drop must land on the 16px grid", saved)
+    assert at == page.locator(".canvas").bounding_box()
+    expect(page.locator("#inspector")).to_be_hidden()
+
+
 def check_dragging(page) -> None:
     wire = page.locator("g[data-wire='script>voice'] .wire-base")
+    start = node(page, "voice").bounding_box()
+    check_directions(page)
     home, path = node(page, "voice").bounding_box(), wire.get_attribute("d")
     x, y = home["x"] + home["width"] / 2, home["y"] + home["height"] - 14
     page.mouse.move(x, y)
@@ -97,18 +142,41 @@ def check_dragging(page) -> None:
     page.mouse.up()
     expect(page.locator("#inspector")).to_be_hidden()
     assert list(page.evaluate(f"JSON.parse(localStorage.getItem('{KEY}'))")) == ["voice"]
-    path = wire.get_attribute("d")
+    paths = wire_paths(page)
     page.reload()
     node(page, "voice").wait_for()
-    assert wire.get_attribute("d") == path, "the position must survive a reload"
+    assert wire_paths(page) == paths, "the position must survive a reload"
     assert_canvas(page, "saved position")
     page.get_by_role("button", name="Скинути розкладку").click()
     page.wait_for_timeout(350)
     assert page.evaluate(f"localStorage.getItem('{KEY}')") is None
     expect(page.locator("#reset-layout")).to_be_hidden()
     back = node(page, "voice").bounding_box()
-    assert abs(back["x"] - home["x"]) < 2 and abs(back["y"] - home["y"]) < 2, (home, back)
-    print("Drag, live wires, saved positions and reset OK", flush=True)
+    assert abs(back["x"] - start["x"]) < 2 and abs(back["y"] - start["y"]) < 2, (start, back)
+    print("Drag in four directions, live wires, saved positions and reset OK", flush=True)
+
+
+def check_console(page) -> None:
+    """The strip under the schema opens from code and by hand, remembers its state and never covers the toolbar."""
+    strip, toggle = page.locator(".schema-console"), page.locator(".schema-console-toggle")
+    expect(toggle).to_have_attribute("aria-expanded", "false")
+    page.evaluate("FW.canvasConsole.open()")
+    expect(toggle).to_have_attribute("aria-expanded", "true")
+    expect(strip.locator(".schema-console-head").last).to_have_text("Останні події")
+    page.wait_for_timeout(350)
+    top = strip.bounding_box()["y"]
+    for part in page.locator(".canvas-controls, #onboarding, .node").all():
+        if part.is_visible():
+            box = part.bounding_box()
+            assert box["y"] + box["height"] <= top + 1, (part.get_attribute("class"), box, top)
+    page.reload()
+    node(page, "voice").wait_for()
+    expect(toggle).to_have_attribute("aria-expanded", "true")
+    toggle.click()
+    expect(toggle).to_have_attribute("aria-expanded", "false")
+    page.wait_for_timeout(350)
+    fit(page)
+    print("Queue console: opened from code, remembered, clear of the toolbar OK", flush=True)
 
 
 def add_event(root: Path, job: str, stage: str, status: str, pct: int, label: str) -> None:
@@ -147,7 +215,7 @@ def check_pilot(page) -> None:
     """The switch reflects the loop state. Enabling always asks first, cancel changes nothing."""
     pilot = page.locator("#pilot")
     expect(pilot).to_have_attribute("aria-checked", "false")
-    expect(pilot).to_contain_text("Автопілот")
+    expect(pilot).to_contain_text("автопілот", ignore_case=True)
     expect(page.locator("#tick")).to_be_disabled()
     pilot.click()
     dialog = page.locator("dialog.drawer.confirm[open]")
@@ -185,7 +253,7 @@ def check_inspectors(page, root: Path) -> None:
     node(page, "qc").focus()
     page.keyboard.press("Enter")
     expect(page.locator("#inspector h2")).to_have_text("Якість")
-    page.locator(".canvas").click(position={"x": 400, "y": 780})
+    free_spot(page)
     expect(page.locator("#inspector")).to_be_hidden()
     print("Every node opens its live inspector OK", flush=True)
 
@@ -247,6 +315,8 @@ def check_empty_canvas(page, url: str) -> None:
     writes = []
     page.on("request", lambda r: writes.append(r.url) if r.method == "POST" else None)
     page.goto(url)
+    expect(page.locator("#view-canvas")).to_be_visible()
+    page.locator(".logo").click()
     expect(page.locator("#view-home .home-list .line")).to_have_count(3)
     expect(page.get_by_role("button", name="Створити бренд")).to_be_visible()
     page.locator("#nav a[data-view='canvas']").click()
@@ -277,6 +347,7 @@ def check_canvas(page, root: Path) -> None:
         check_graph(page)
     check_navigation(page)
     check_dragging(page)
+    check_console(page)
     check_covered_cards(page)
     check_studio_results(page)
     check_pilot(page)

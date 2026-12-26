@@ -1,7 +1,7 @@
 'use strict';
 // Inspector panels of channels, the manual outbox and brands.
 (() => {
-  const { el, box, row, btn, primary, badge, lines, line, section, data: D } = FW;
+  const { el, box, row, btn, badge, lines, line, section, data: D } = FW;
   const ORDER = ['ACTION_REQUIRED', 'NEEDS_HUMAN', 'FAILED', 'PUBLISHING', 'EXPORTED', 'SCHEDULED'];
 
   function queue(accounts) {
@@ -107,10 +107,9 @@
         }, 'small'));
       return [
         section('Нові відео', FW.policyEditor('brands', b)),
-        section(box('split', el('h3', {}, 'Посилання для глядачів'), row(
-          btn('Додати', () => offerForm(b), 'plus', 'small'),
-          btn('Оновити сторінку', () => FW.act('brands/' + encodeURIComponent(b.id) + '/biopage/build', {}, 'Bio-сторінку зібрано'), null, 'small'))),
-          offers.length ? lines(offers.map(offerLine)) : FW.none()),
+        section(box('split', el('h3', {}, 'Посилання для глядачів'), btn('Додати', () => offerForm(b), 'plus', 'small')),
+          offers.length ? lines(offers.map(offerLine)) : FW.none(),
+          row(btn('Оновити сторінку', () => FW.act('brands/' + encodeURIComponent(b.id) + '/biopage/build', {}, 'Bio-сторінку зібрано'), 'refresh', 'small'))),
         section('Параметри', FW.values({ Країна: b.market_country, 'Часовий пояс': b.target_timezone, Стиль: b.persona_prompt, Заклик: b.cta_text,
           Посилання: b.offer_url && FW.link(b.offer_url, 'Відкрити') }))
       ];
@@ -124,8 +123,12 @@
     panel.foot?.append(...FW.inspectors.brand.actions(node));
     FW.readDrawer(panel, async () => FW.stack(await FW.inspectors.brand.body(node)));
   };
+  FW.brandsPanel = () => {
+    const panel = FW.drawer('Бренди');
+    FW.readDrawer(panel, async () => FW.stack(FW.inspectors.brands.body()));
+  };
   FW.inspectors.brands = {
-    actions: () => [primary('Новий бренд', () => FW.brandForm(), 'plus')],
+    actions: () => [],
     body: () => {
       const list = D.brands || [];
       if (!list.length) return [FW.none()];

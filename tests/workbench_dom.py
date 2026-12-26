@@ -32,7 +32,7 @@ OVERFLOW = """() => [...document.querySelectorAll('body *')].filter(e => {
 }).map(e => [e.tagName, e.id || e.className, e.scrollWidth, e.clientWidth])"""
 
 CONTROLS = """() => [...document.querySelectorAll('.btn:not(.switch, .link), select, input:not([type=checkbox], [type=file], [type=radio])')]
-  .filter(e => e.offsetParent).map(e => [e.offsetHeight, e.className, e.textContent.slice(0, 40)]).filter(([h]) => ![24, 32, 40, 48].includes(h))"""
+  .filter(e => e.offsetParent).map(e => [e.offsetHeight, e.className, e.textContent.slice(0, 40)]).filter(([h]) => ![24, 28, 32, 36, 40, 48].includes(h))"""
 
 LABELS = """() => [...document.querySelectorAll('.btn, #nav a, h3, .badge, .node-text strong + .node-line, th, label > span')]
   .filter(e => e.offsetParent).map(e => e.innerText.trim())

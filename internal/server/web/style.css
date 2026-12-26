@@ -1,6 +1,7 @@
 @import url("/styles/tokens.css");
 @import url("/styles/shell.css");
 @import url("/styles/sidebar.css");
+@import url("/styles/topbar.css");
 @import url("/styles/home.css");
 @import url("/styles/create.css");
 @import url("/styles/components.css");
@@ -8,12 +9,17 @@
 @import url("/styles/forms.css");
 @import url("/styles/canvas.css");
 @import url("/styles/nodes.css");
+@import url("/styles/node_media.css");
+@import url("/styles/canvas_dock.css");
 @import url("/styles/inspector.css");
 @import url("/styles/canvas_guide.css");
 @import url("/styles/views.css");
+@import url("/styles/video_card.css");
 @import url("/styles/pages.css");
 @import url("/styles/studio.css");
 @import url("/styles/studio_shell.css");
+@import url("/styles/studio_frame.css");
+@import url("/styles/studio_controls.css");
 @import url("/styles/studio_sources.css");
 @import url("/styles/studio_u2.css");
 @import url("/styles/studio_u3.css");

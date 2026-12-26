@@ -1,102 +1,83 @@
 'use strict';
+// Charts of the analytics page: one line over days and bars of brands or topics.
 (() => {
   const { el, box, svg, num, select } = FW;
   const compact = new Intl.NumberFormat('uk-UA', { notation: 'compact', maximumFractionDigits: 1 });
   const shortDate = iso => String(iso || '').slice(5).split('-').reverse().join('.');
+  // Round steps for the axis: 1, 2 or 5 of a power of ten, whole numbers only.
+  function ticks(peak) {
+    const rough = peak / 4, power = 10 ** Math.floor(Math.log10(Math.max(rough, 1)));
+    const step = Math.max(1, [1, 2, 5, 10].map(n => n * power).find(n => n >= rough));
+    return Array.from({ length: Math.ceil(peak / step) + 1 }, (_, i) => i * step);
+  }
 
-  FW.trend = days => {
-    if (!days?.length) return null;
-    const W = 560, H = 204, left = 56, right = 540, top = 22, bottom = 166;
-    const spanX = right - left, spanY = bottom - top;
-    const peak = Math.max(1, ...days.map(d => Number(d.views) || 0));
-    const chart = svg('svg', {
-      viewBox: `0 0 ${W} ${H}`,
-      class: 'trend-svg',
-      role: 'img',
-      'aria-label': 'Динаміка переглядів'
-    });
-
-    for (const step of [0, 0.5, 1]) {
-      const y = bottom - spanY * step;
-      chart.append(
-        svg('line', { x1: left, x2: right, y1: y, y2: y, class: 'trend-grid' }),
-        svg('text', { x: left - 8, y: y + 4, 'text-anchor': 'end', class: 'trend-axis' }, compact.format(Math.round(step * peak)))
-      );
-    }
-
-    const coords = days.map((d, i) => {
-      const views = Number(d.views) || 0;
-      const x = days.length < 2 ? (left + right) / 2 : left + (spanX * i) / (days.length - 1);
-      const y = bottom - (spanY * views) / peak;
-      return { x, y, date: d.date, views };
-    });
-
-    if (coords.length >= 2) {
-      // Cubic segments stay between adjacent measurements, even at a local peak.
-      let d = `M${coords[0].x},${coords[0].y}`;
-      for (let i = 1; i < coords.length; i++) {
-        const a = coords[i - 1], b = coords[i];
-        const gap = (b.x - a.x) / 3;
-        const slope = j => {
-          if (!j || j === coords.length - 1) return 0;
-          const before = coords[j].y - coords[j - 1].y, after = coords[j + 1].y - coords[j].y;
-          return before * after <= 0 ? 0 : (2 * before * after) / (before + after);
-        };
-        d += ` C${a.x + gap},${a.y + slope(i - 1) / 3} ${b.x - gap},${b.y - slope(i) / 3} ${b.x},${b.y}`;
+  // points: [{ date, value }], oldest first. The drawing follows the width of its card, the text keeps its size.
+  FW.trend = (points, { label = 'Перегляди', words = ['перегляд', 'перегляди', 'переглядів'] } = {}) => {
+    if (!points?.length) return null;
+    const host = box('chart-box');
+    const draw = W => {
+      const H = 240, left = 8, right = W - 52, top = 16, bottom = H - 36;
+      const steps = ticks(Math.max(1, ...points.map(p => p.value))), peak = steps.at(-1);
+      const chart = svg('svg', { viewBox: `0 0 ${W} ${H}`, height: H, class: 'trend-svg', role: 'img', 'aria-label': label + ' за ' + points.length + ' днів' });
+      for (const value of steps) {
+        const y = bottom - (bottom - top) * value / peak;
+        chart.append(svg('line', { x1: left, x2: right, y1: y, y2: y, class: 'trend-grid' }),
+          svg('text', { x: right + 10, y: y + 4, class: 'trend-axis' }, value < 10000 ? num(value) : compact.format(value)));
       }
-      chart.append(svg('path', { d: d + ` L${right},${bottom} L${left},${bottom} Z`, class: 'trend-area' }),
-        svg('path', { d, class: 'trend-line' }));
-    }
-
-    const dots = [];
-    const tipBg = svg('rect', { x: 0, y: 0, width: 124, height: 34, rx: 6 });
-    const tipDate = svg('text', { x: 8, y: 14 });
-    const tipVal = svg('text', { x: 8, y: 27 });
-    const tip = svg('g', { class: 'trend-tip', hidden: '' }, tipBg, tipDate, tipVal);
-
-    const showTip = (idx, p) => {
-      dots.forEach((d, j) => d.setAttribute('class', j === idx ? 'trend-dot active' : 'trend-dot'));
-      const label = `${shortDate(p.date)} · ${num(p.views)} пер.`;
-      tipDate.textContent = shortDate(p.date);
-      tipVal.textContent = `${num(p.views)} пер.`;
-      const w = Math.max(96, Math.min(176, label.length * 6.4));
-      tipBg.setAttribute('width', String(w));
-      const tx = Math.max(left, Math.min(right - w, p.x - w / 2));
-      const ty = Math.max(4, p.y - 44);
-      tip.setAttribute('transform', `translate(${tx.toFixed(1)},${ty.toFixed(1)})`);
-      tip.removeAttribute('hidden');
-    };
-    const hideTip = () => {
-      dots.forEach(d => d.setAttribute('class', 'trend-dot'));
-      tip.setAttribute('hidden', '');
-    };
-
-    coords.forEach((p, i) => {
-      const dot = svg('circle', { cx: p.x.toFixed(1), cy: p.y.toFixed(1), r: 3.75, class: 'trend-dot' });
-      dots.push(dot);
-      chart.append(dot);
-      if (coords.length === 1 || (i % 3 === 0 && i < coords.length - 2) || i === coords.length - 1) {
-        chart.append(svg('text', { x: p.x.toFixed(1), y: H - 10, 'text-anchor': 'middle', class: 'trend-axis' }, shortDate(p.date)));
+      const gap = points.length < 2 ? 0 : (right - left) / (points.length - 1);
+      const coords = points.map((p, i) => ({ ...p, x: gap ? left + gap * i : (left + right) / 2, y: bottom - (bottom - top) * p.value / peak }));
+      if (gap) {
+        const d = coords.map((p, i) => (i ? 'L' : 'M') + p.x.toFixed(1) + ',' + p.y.toFixed(1)).join(' ');
+        chart.append(svg('path', { d: d + ` L${right},${bottom} L${left},${bottom} Z`, class: 'trend-area' }), svg('path', { d, class: 'trend-line' }));
       }
-      const hit = svg('circle', {
-        cx: p.x.toFixed(1),
-        cy: p.y.toFixed(1),
-        r: 13,
-        tabindex: '0',
-        role: 'graphics-symbol',
-        'aria-label': `${shortDate(p.date)}: ${num(p.views)} переглядів`,
-        class: 'trend-hit'
+      const every = Math.max(1, Math.ceil(points.length / Math.max(2, Math.floor((right - left) / 76))));
+      coords.forEach((p, i) => {
+        if ((points.length - 1 - i) % every) return;
+        chart.append(svg('text', { x: p.x.toFixed(1), y: H - 10, 'text-anchor': !i && gap ? 'start' : i === points.length - 1 && gap ? 'end' : 'middle', class: 'trend-axis' }, shortDate(p.date)));
       });
-      hit.append(svg('title', {}, `${p.date} · ${num(p.views)}`));
-      hit.addEventListener('pointerenter', () => showTip(i, p));
-      hit.addEventListener('focus', () => showTip(i, p));
-      hit.addEventListener('pointerleave', hideTip);
-      hit.addEventListener('blur', hideTip);
-      chart.append(hit);
-    });
 
-    chart.append(tip);
-    return box('chart-box', chart);
+      const line = svg('line', { y1: top, y2: bottom, class: 'trend-cross', hidden: '' });
+      const dot = svg('circle', { r: 5, class: 'trend-dot' }), last = coords.at(-1);
+      const back = svg('rect', { width: 0, height: 48, rx: 8 }), value = svg('text', { x: 12, y: 21, class: 'trend-value' }), day = svg('text', { x: 12, y: 38 });
+      const tip = svg('g', { class: 'trend-tip', hidden: '' }, back, value, day);
+      const rest = () => {
+        dot.setAttribute('cx', last.x); dot.setAttribute('cy', last.y);
+        line.setAttribute('hidden', ''); tip.setAttribute('hidden', '');
+      };
+      const show = p => {
+        dot.setAttribute('cx', p.x); dot.setAttribute('cy', p.y);
+        line.setAttribute('x1', p.x); line.setAttribute('x2', p.x);
+        line.removeAttribute('hidden'); tip.removeAttribute('hidden');
+        value.textContent = num(p.value) + ' ' + FW.plural(p.value, ...words);
+        day.textContent = FW.date(p.date + 'T00:00:00', { weekday: 'short', day: 'numeric', month: 'long' });
+        const w = Math.max(value.getComputedTextLength(), day.getComputedTextLength()) + 24;
+        back.setAttribute('width', w);
+        tip.setAttribute('transform', `translate(${Math.max(left, Math.min(right - w, p.x + 12 + w > right ? p.x - w - 12 : p.x + 12)).toFixed(1)},${Math.max(4, Math.min(bottom - 56, p.y - 60)).toFixed(1)})`);
+      };
+      rest();
+      chart.append(line, dot);
+      // The whole column of a day answers to the pointer, not only its point.
+      coords.forEach(p => {
+        const from = gap ? Math.max(left, p.x - gap / 2) : left, to = gap ? Math.min(right, p.x + gap / 2) : right;
+        const hit = svg('rect', { x: from.toFixed(1), y: top, width: Math.max(1, to - from).toFixed(1), height: bottom - top, tabindex: '0', role: 'graphics-symbol',
+          'aria-label': `${shortDate(p.date)}: ${num(p.value)} ${FW.plural(p.value, ...words)}`, class: 'trend-hit' });
+        hit.addEventListener('pointerenter', () => show(p));
+        hit.addEventListener('focus', () => show(p));
+        hit.addEventListener('pointerleave', rest);
+        hit.addEventListener('blur', rest);
+        chart.append(hit);
+      });
+      chart.append(tip);
+      host.replaceChildren(chart);
+    };
+    let width = 0;
+    new ResizeObserver(([entry]) => {
+      const next = Math.round(entry.contentRect.width);
+      if (next < 80 || next === width) return;
+      width = next;
+      draw(width);
+    }).observe(host);
+    return host;
   };
 
   FW.compare = videos => {
@@ -138,6 +119,6 @@
 
     mode.addEventListener('change', draw);
     draw();
-    return FW.panel({ title: 'Розподіл', glyph: 'layers', actions: [mode] }, list);
+    return FW.panel({ title: 'Розподіл', actions: [mode] }, list);
   };
 })();

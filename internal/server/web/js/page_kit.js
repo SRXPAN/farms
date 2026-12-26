@@ -11,31 +11,21 @@
     return card;
   };
   FW.panelHead = ({ title, glyph, note, actions = [] }) => box('pg-head',
-    glyph && box('pg-glyph', icon(glyph, 16)), el('h2', {}, title), note && el('small', {}, note),
+    glyph && box('pg-glyph', icon(glyph, 20)), el('h2', {}, title), note && el('small', {}, note),
     box('pg-actions', actions.filter(Boolean)));
 
   // A number tile. Keeps the .stat contract: the label, then the value in <strong>.
-  // spark: the measured values behind the number, oldest first, drawn as a small line.
-  FW.kpi = (label, value, { note, tone, spark } = {}) => el('div', { class: 'stat kpi', 'data-tone': tone || null },
-    el('small', {}, label), el('strong', {}, value), note && el('small', { class: 'kpi-note' }, note),
-    spark?.length > 1 && FW.spark(spark, label));
-  FW.spark = (values, label) => {
-    const W = 96, H = 32, peak = Math.max(1, ...values), low = Math.min(0, ...values);
-    const at = values.map((v, i) => [(W * i) / (values.length - 1), H - 3 - ((H - 6) * (v - low)) / (peak - low || 1)]);
-    const line = at.map(([x, y], i) => (i ? 'L' : 'M') + x.toFixed(1) + ',' + y.toFixed(1)).join(' ');
-    return FW.svg('svg', { class: 'kpi-spark', viewBox: `0 0 ${W} ${H}`, preserveAspectRatio: 'none', role: 'img', 'aria-label': label + ': ' + values.length + ' днів' },
-      FW.svg('path', { d: line + ` L${W},${H} L0,${H} Z`, class: 'spark-area' }), FW.svg('path', { d: line, class: 'spark-line' }),
-      FW.svg('circle', { cx: at.at(-1)[0].toFixed(1), cy: at.at(-1)[1].toFixed(1), r: 2.5, class: 'spark-end' }));
-  };
+  FW.kpi = (label, value, { note, tone } = {}) => el('div', { class: 'stat kpi', 'data-tone': tone || null },
+    el('small', {}, label), el('strong', {}, value), note && el('small', { class: 'kpi-note' }, note));
   FW.kpis = (...tiles) => box('pg-kpis', tiles.flat().filter(Boolean));
 
-  // Segmented filter: [{ key, label, count }], disabled when empty, like the module filter of System.
+  // Filter chips with counters: [{ key, label, count }], disabled when empty.
   FW.segments = (choices, selected, onPick, label = 'Фільтр') => {
-    const host = el('div', { class: 'module-filters pg-seg', role: 'group', 'aria-label': label });
+    const host = el('div', { class: 'chips', role: 'group', 'aria-label': label });
     const mark = key => [...host.children].forEach(b => b.setAttribute('aria-pressed', String(b.dataset.key === key)));
     for (const c of choices) {
-      host.append(el('button', { type: 'button', 'data-key': c.key, disabled: !c.count && c.key !== selected,
-        onclick: () => { mark(c.key); onPick(c.key); } }, c.label, el('span', {}, FW.num(c.count))));
+      host.append(el('button', { type: 'button', class: 'chip', 'data-key': c.key, disabled: !c.count && c.key !== selected,
+        onclick: () => { mark(c.key); onPick(c.key); } }, c.label, el('small', {}, FW.num(c.count))));
     }
     mark(selected);
     return host;

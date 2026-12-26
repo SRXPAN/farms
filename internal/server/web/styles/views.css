@@ -1,43 +1,42 @@
-/* Videos: gallery and calendar. */
-.video-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); gap: 32px 16px; }
-.video-grid > .empty { grid-column: 1 / -1; }
-.video-card { display: grid; grid-template-columns: minmax(0, 1fr); align-content: start; gap: 4px; text-align: left; }
-.thumb { position: relative; overflow: hidden; aspect-ratio: 9 / 16; margin-bottom: 4px; border: 1px solid var(--line); border-radius: var(--card); background: var(--hover); transition: border-color var(--ease); }
-.thumb img, video-frame img { width: 100%; height: 100%; object-fit: cover; }
-video-frame { display: block; width: 100%; height: 100%; background: var(--hover); }
-.video-card:is(:hover, :focus-visible) .thumb { border-color: var(--accent); outline: 2px solid var(--accent); }
-.video-card:focus-visible { outline: none; }
-.thumb-placeholder { display: grid; place-items: center; height: 100%; color: var(--muted); }
-.thumb-duration { position: absolute; right: 8px; bottom: 8px; padding: 1px 6px; border-radius: 4px; background: rgb(14 16 20 / 74%); color: #fff; font-size: 11px; line-height: 16px; font-weight: 500; font-variant-numeric: tabular-nums; }
-.video-marks { display: flex; align-items: center; gap: 8px; color: var(--muted); }
-.video-actions { display: flex; align-items: center; gap: 4px; margin-top: 8px; }
-.video-actions .btn:not(.icon-only) { flex: 1; min-width: 0; padding: 0 8px; }
-.picking .video-actions { display: none; }
-.preview-modal-stage { display: flex; justify-content: center; align-items: center; min-height: 360px; }
-.preview-modal-video { max-height: 75dvh; border-radius: var(--card); background: #000; }
-#view-videos > .masthead, #view-videos .tools { flex-wrap: wrap; }
-.week-grid { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); min-height: 480px; border-block: 1px solid var(--line); }
-.week-day { display: flex; flex-direction: column; gap: 8px; min-width: 0; padding: 8px; }
+/* Calendar: seven columns divided by lines, today carries the accent. */
+.week-grid { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); min-height: 440px; overflow: hidden; border: 1px solid var(--line); border-radius: var(--card); background: var(--surface); }
+.week-day { display: flex; flex-direction: column; gap: 8px; min-width: 0; padding: 12px 8px; }
 .week-day + .week-day { border-left: 1px solid var(--line); }
-.day-heading { color: var(--muted); }
-.today .day-heading, .today .day-heading b { color: var(--accent-ink); }
+.day-heading { display: flex; align-items: center; gap: 6px; min-height: 32px; padding: 0 4px; color: var(--muted); font-size: var(--text-sm); }
+.day-heading b { display: grid; place-items: center; min-width: 28px; height: 28px; font-size: var(--text); }
+.today .day-heading b { border-radius: 50%; background: var(--accent); color: var(--on-accent); }
+.today .day-heading > span:first-child { color: var(--accent-ink); }
+.day-count { margin-left: auto; color: var(--muted); }
+.day-free { padding: 0 4px; color: var(--muted); font-size: var(--text-sm); }
 .slot-card {
   display: flex;
   align-items: center;
   gap: 8px;
-  min-height: 40px;
-  padding: 6px 8px;
-  border: 1px solid var(--line);
+  min-width: 0;
+  padding: 6px;
   border-radius: var(--radius);
-  background: var(--surface);
+  background: var(--soft);
+  color: var(--ink);
   text-align: left;
-  transition: border-color var(--ease), background-color var(--ease), transform var(--ease);
+  transition: background-color var(--ease), opacity var(--ease);
 }
-.slot-card:hover { border-color: var(--stroke); background: var(--soft); transform: translateY(-1px); }
+.slot-card:hover { background: var(--hover); }
 .slot-card .grow { display: grid; }
-.slot-card b { line-height: 16px; font-variant-numeric: tabular-nums; }
-@media (max-width: 1100px) {
-  .week-grid { grid-template-columns: 1fr; min-height: 0; }
-  .week-day + .week-day { border: 0; border-top: 1px solid var(--line); }
+.slot-card .grow > * { font-size: var(--text-sm); line-height: 18px; }
+.slot-thumb { display: grid; flex: none; place-items: center; overflow: hidden; width: 32px; height: 56px; border-radius: 6px; background: var(--hover); color: var(--muted); }
+.slot-thumb > :is(img, video-frame) { width: 100%; height: 100%; object-fit: cover; }
+.slot-time { display: flex; align-items: center; gap: 6px; }
+.slot-time .dot { margin-left: auto; margin-right: 2px; }
+/* One video in several channels: pointing at a slot shows the others. */
+.week-grid.linking .slot-card:not(.linked) { opacity: .4; }
+.slot-card.linked { background: var(--accent-soft); outline: 2px solid var(--accent); outline-offset: -2px; }
+@media (max-width: 1360px) {
+  .slot-card { flex-direction: column; align-items: stretch; }
+  .slot-thumb { width: 100%; height: 72px; }
 }
-@media (max-width: 480px) { .video-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+@media (max-width: 1100px) {
+  .week-grid { grid-template-columns: minmax(0, 1fr); min-height: 0; }
+  .week-day + .week-day { border-left: 0; border-top: 1px solid var(--line); }
+  .slot-card { flex-direction: row; align-items: center; }
+  .slot-thumb { width: 32px; height: 56px; }
+}

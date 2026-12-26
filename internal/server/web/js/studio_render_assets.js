@@ -6,7 +6,7 @@
   const MAX_BYTES = 50 * 1024 * 1024;
   const TABS = [
     ['music', 'Музика', '.mp3,.wav,.m4a,.ogg,.flac'],
-    ['sfx', 'SFX', '.mp3,.wav,.ogg'],
+    ['sfx', 'Звуки', '.mp3,.wav,.ogg'],
     ['memes', 'Меми', '.mp4,.mov,.webm'],
     ['overlays', 'Накладки', '.png,.jpg,.jpeg,.webp'],
     ['mascots', 'Маскоти', '.png,.webp']
@@ -53,8 +53,8 @@
     let uploading = false;
     let flashTimer = 0;
 
-    const tabs = box('u3-tabs', TABS.map(([id, label]) => el('button', {
-      type: 'button', class: 'btn ghost small', 'data-kind': id,
+    const tabs = box('chips ns-chips', TABS.map(([id, label]) => el('button', {
+      type: 'button', class: 'chip', 'data-kind': id,
       'aria-pressed': String(id === active),
       onclick: () => switchTab(id)
     }, label)));
@@ -65,7 +65,7 @@
       if (file) upload(file);
     } });
 
-    const dropLabel = el('span', {}, 'Перетягніть файл або оберіть (до 50 МБ)');
+    const dropLabel = el('span', {}, 'Перетягніть файл або оберіть, до 50 МБ');
     const drop = el('div', {
       class: 'u3-asset-drop', role: 'button', tabindex: 0, 'aria-label': 'Завантажити файл',
       onclick: () => !uploading && fileInput.click(),
@@ -83,7 +83,7 @@
         const file = e.dataTransfer?.files?.[0];
         if (file && !uploading) upload(file);
       }
-    }, icon('download', 14), dropLabel, fileInput);
+    }, icon('download', 16), dropLabel, fileInput);
 
     const list = box('u3-asset-list');
     const free = box('row');
@@ -139,7 +139,7 @@
         FW.toast(FW.errorText(err), 'bad');
       } finally {
         uploading = false;
-        dropLabel.textContent = 'Перетягніть файл або оберіть (до 50 МБ)';
+        dropLabel.textContent = 'Перетягніть файл або оберіть, до 50 МБ';
       }
     }
 
@@ -228,8 +228,7 @@
     const input = node?.querySelector('input[type=range]');
     if (!input) return;
     input.value = String(value);
-    const min = Number(input.min || 0), max = Number(input.max || 100);
-    input.style.setProperty('--fill', ((Number(value) - min) / (max - min) * 100) + '%');
+    K.paintRange(input);
     const out = node.querySelector('output');
     if (out) {
       const unit = input.getAttribute('aria-label') === 'Позиція знизу' ? '%' : ' px';

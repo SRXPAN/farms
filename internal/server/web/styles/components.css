@@ -1,4 +1,4 @@
-/* Buttons, badges, lists, dialogs. Every control is 32px high, inline ones are 24px. */
+/* Buttons, chips, badges, lists, dialogs. Every control is 36px high, inline ones are 28px. */
 .btn, .text-link { display: inline-flex; align-items: center; justify-content: center; gap: 8px; font-weight: 500; white-space: nowrap; }
 .btn {
   height: var(--control);
@@ -15,22 +15,43 @@
 .btn:active:not(:disabled) { transform: translateY(1px); }
 .btn:disabled { opacity: .5; }
 .btn[aria-busy] { cursor: progress; }
-.btn.primary { border-color: transparent; background: var(--accent); color: #fff; }
-.btn.primary:hover:not(:disabled) { border-color: transparent; background: var(--accent-hover); }
-.btn.danger { color: var(--red); }
+.btn.primary { border-color: transparent; background: var(--primary); color: var(--on-primary); border-radius: var(--pill); font-weight: 600; }
+.btn.primary:hover:not(:disabled) { border-color: transparent; background: var(--primary-hover); }
+.btn.danger { color: var(--bad-text); }
 .btn.danger:hover:not(:disabled) { background: var(--red-soft); border-color: color-mix(in srgb, var(--red) 35%, var(--line)); }
-.btn.danger.solid { border-color: transparent; background: #B93838; color: #fff; box-shadow: inset 0 1px rgb(255 255 255 / 16%); }
-.btn.danger.solid:hover:not(:disabled) { border-color: transparent; background: #9E2C2C; }
+.btn.danger.solid { border-color: transparent; background: #CC0000; color: #fff; border-radius: var(--pill); }
+.btn.danger.solid:hover:not(:disabled) { border-color: transparent; background: #A80000; }
 .btn:is(.primary, .danger) .icon { color: inherit; }
 .btn:is(.primary, .danger):hover:not(:disabled) .icon { color: inherit; }
-.btn.small { height: 24px; padding: 0 8px; font-size: 13px; }
+.btn.small { height: 28px; padding: 0 10px; font-size: var(--text-sm); }
 .btn.ghost { border-color: transparent; background: none; box-shadow: none; }
 .btn.ghost:hover:not(:disabled) { border-color: transparent; background: var(--soft); }
 .btn.icon-only { width: var(--control); padding: 0; }
-.btn.icon-only.small { width: 24px; }
+.btn.icon-only.small { width: 28px; }
 .btn.link, .text-link { height: auto; padding: 0; border: 0; background: none; box-shadow: none; color: var(--accent-ink); gap: 4px; transition: color var(--ease); }
 .btn.link:hover:not(:disabled), .text-link:hover { background: none; text-decoration: underline; }
 .text-link .icon, .btn.link .icon { color: inherit; }
+/* Filter chips of a list. The chosen one is inverted, a counter follows the name. */
+.chips { display: flex; align-items: center; gap: 8px; min-width: 0; overflow-x: auto; scrollbar-width: none; }
+.chip {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: 6px;
+  height: 32px;
+  padding: 0 12px;
+  border-radius: var(--radius);
+  background: var(--soft);
+  color: var(--ink);
+  font-weight: 500;
+  white-space: nowrap;
+  transition: background-color var(--ease), color var(--ease);
+}
+.chip:hover:not(:disabled) { background: var(--hover); }
+.chip:is([aria-pressed="true"], [aria-selected="true"], [aria-current]) { background: var(--primary); color: var(--on-primary); }
+.chip small { color: inherit; opacity: .7; font-variant-numeric: tabular-nums; }
+/* Length of a clip in the corner of its picture. */
+.time-plate { position: absolute; right: 6px; bottom: 6px; padding: 1px 4px; border-radius: 4px; background: var(--plate); color: var(--on-media); font-size: var(--text-xs); line-height: 16px; font-weight: 500; font-variant-numeric: tabular-nums; }
 .dot { flex: none; display: inline-block; width: 8px; height: 8px; border-radius: 50%; background: var(--stroke); }
 .dot.ok { background: var(--green); }
 .dot.warn { background: var(--amber); }
@@ -38,7 +59,7 @@
 .dot.blue { background: var(--accent); }
 .dot.pulse { animation: pulse 1.4s ease-in-out infinite alternate; }
 @keyframes pulse { to { opacity: .35; } }
-.badge { display: inline-flex; align-items: center; gap: 8px; max-width: 100%; color: var(--tone, var(--body)); font-size: 12px; line-height: 16px; white-space: nowrap; }
+.badge { display: inline-flex; align-items: center; gap: 6px; max-width: 100%; color: var(--tone, var(--body)); font-size: var(--text-sm); line-height: 16px; white-space: nowrap; }
 .callout {
   display: flex;
   align-items: flex-start;
@@ -63,7 +84,7 @@
 .values dt { color: var(--muted); }
 .values dd { color: var(--ink); overflow-wrap: anywhere; }
 .ids { display: flex; flex-wrap: wrap; gap: 0 16px; }
-.ids button { color: var(--muted); font: 11px/16px "Cascadia Mono", Consolas, monospace; overflow-wrap: anywhere; text-align: left; opacity: .8; transition: color var(--ease), opacity var(--ease); }
+.ids button { color: var(--muted); font: 12px/16px "Cascadia Mono", Consolas, monospace; overflow-wrap: anywhere; text-align: left; opacity: .8; transition: color var(--ease), opacity var(--ease); }
 .ids button:hover { color: var(--ink); opacity: 1; }
 .details > summary { display: flex; align-items: center; gap: 4px; height: var(--control); color: var(--ink); font-weight: 600; list-style: none; transition: color var(--ease); }
 .details > summary:hover { color: var(--accent-ink); }
@@ -116,18 +137,18 @@ progress:indeterminate::-webkit-progress-bar { background: transparent; }
   padding: 0;
   border: 0;
   border-left: 1px solid var(--line);
-  background: var(--surface);
+  background: var(--dialog);
   color: var(--body);
   box-shadow: var(--popup);
 }
 .drawer[open] { display: flex; flex-direction: column; animation: slide var(--ease); }
-.drawer::backdrop { background: var(--shade); backdrop-filter: blur(2px); }
+.drawer::backdrop { background: var(--shade); }
 @keyframes slide { from { transform: translateX(24px); opacity: .4; } }
 .drawer.wide { width: min(800px, 100vw); }
 .drawer.confirm { inset: 0; width: min(400px, calc(100vw - 32px)); height: fit-content; margin: auto; border: 1px solid var(--line); border-radius: var(--card); box-shadow: inset 0 1px var(--edge), var(--popup); animation: none; }
-.drawer-head { display: flex; align-items: center; justify-content: space-between; gap: 16px; min-height: var(--bar); padding: 0 16px 0 24px; border-bottom: 1px solid var(--line); background: var(--surface); }
+.drawer-head { display: flex; align-items: center; justify-content: space-between; gap: 16px; min-height: var(--bar); padding: 0 16px 0 24px; border-bottom: 1px solid var(--line); background: var(--dialog); }
 .drawer-body { flex: 1; overflow: auto; overscroll-behavior: contain; padding: 24px; }
 .drawer.confirm :is(.drawer-head, .drawer-footer) { border: 0; }
 .drawer.confirm .drawer-body { padding-block: 0 8px; }
-.drawer-footer { display: flex; justify-content: flex-end; gap: 8px; padding: 12px 24px; border-top: 1px solid var(--line); background: var(--surface); }
+.drawer-footer { display: flex; justify-content: flex-end; gap: 8px; padding: 16px 20px; border-top: 1px solid var(--line); background: var(--dialog); }
 .drawer-footer:empty { display: none; }

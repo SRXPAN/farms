@@ -61,9 +61,9 @@
   function cockpit(m, snapshot) {
     const tiles = CORE.map(([key, title, glyph]) => el('div', { class: 'sys-card core-tile', 'data-stage': key,
       title: key === 'gpu' ? 'Блокування GPU в поточному процесі' : null },
-      box('core-icon', FW.icon(glyph, 19)), el('strong', {}, title), el('small', { role: 'status' })));
+      box('core-icon', FW.icon(glyph, 20)), el('strong', {}, title), el('small', { role: 'status' })));
     const panel = box('system-cockpit', box('sys-card storage-panel',
-      box('split', box('storage-heading', el('h2', {}, 'Робочі папки'), el('strong', { class: 'storage-total' })),
+      box('pg-head', box('storage-heading', el('h2', {}, 'Робочі папки'), el('strong', { class: 'storage-total' })),
         btn('Очистити тимчасові', () => clearCache(panel), 'trash', 'cache-clear')),
       box('storage-chart'),
       box('split storage-meta', el('small', { class: 'volume-free' }), el('small', { class: 'storage-time' })),
@@ -254,14 +254,14 @@
         const c = row[engine.toLowerCase()];
         return el('td', {}, c ? checkButton(c, true) : el('span', { title: 'Без перевірки' }, '—'));
       })));
-    return box('sys-card voice-matrix', FW.row(FW.icon('mic', 17), el('h2', {}, 'Озвучення')),
+    return box('sys-card voice-matrix', el('h2', {}, 'Озвучення'),
       rows.length ? el('table', { 'aria-label': 'Перевірка озвучення' },
         el('thead', {}, el('tr', {}, ['Мова', ...engines].map(title => el('th', { scope: 'col' }, title)))), el('tbody', {}, rows)) : small('Немає даних'),
       small('— Без перевірки'));
   }
 
   function modules(checks, selected) {
-    const grid = box('module-groups'), filters = box('module-filters');
+    const grid = box('module-groups'), filters = el('div', { class: 'chips', role: 'group', 'aria-label': 'Стан модулів' });
     const rank = { FAIL: 0, WARN: 1, SKIP: 2, OK: 3 };
     const choices = [
       ['Усі', checks],
@@ -278,15 +278,15 @@
         if (list.length) grid.append(FW.section(group, box('module-tiles', list.map(c => checkButton(c)))));
       }
     };
-    choices.forEach(([label, items], i) => filters.append(el('button', { type: 'button', 'data-filter': i, disabled: !items.length, onclick: () => show(i) },
-      label, el('span', {}, num(items.length)))));
+    choices.forEach(([label, items], i) => filters.append(el('button', { type: 'button', class: 'chip', 'data-filter': i, disabled: !items.length, onclick: () => show(i) },
+      label, small(num(items.length)))));
     show(choices[selected][1].length ? selected : 0);
-    return box('sys-card modules', box('split', el('h2', {}, 'Модулі'), filters), grid);
+    return box('sys-card modules', box('pg-head', el('h2', {}, 'Модулі'), filters), grid);
   }
 
   function doctorPage(info) {
     const build = [info.version, info.git_commit, info.vcs_modified && 'локальні зміни'].filter(Boolean).join(' · ');
-    const buildInfo = box('sys-card build-info', FW.row(FW.icon('layers', 17), el('h2', {}, 'Збірка')),
+    const buildInfo = box('sys-card build-info', el('h2', {}, 'Збірка'),
       FW.values({ Версія: build || 'dev', 'База даних': info.db_migration, Модель: [info.llm_provider, info.llm_model].filter(Boolean).join(' / '),
         'Локальна модель': info.local_llm_model, Обладнання: info.hardware_device, Кодер: info.ffmpeg_encoder }),
       // Inside Frankenstein.exe (?shell=1) the app's own settings page rebuilds and restarts the core.
@@ -336,7 +336,7 @@
     if (!m) return FW.empty('Стан служб недоступний', btn('Оновити', FW.refresh, 'refresh'));
     const free = m.free_gb, total = m.total_gb;
     const next = D['zero-touch']?.next_digest;
-    const head = (title, glyph, ...end) => FW.panelHead({ title, glyph, actions: end });
+    const head = (title, ...end) => FW.panelHead({ title, actions: end });
     const dot = on => el('i', { class: 'dot' + (on ? ' ok' : '') });
     const wdOn = Boolean(m.watchdog?.active), sbOn = Boolean(m.singbox?.running);
     const wdNote = wdOn ? (m.watchdog.last_ok_utc ? 'Працює · ' + FW.when(m.watchdog.last_ok_utc) : 'Працює') : 'Вимкнено';
@@ -346,20 +346,20 @@
     const asBadge = as.warning ? FW.badge('WARN', 'Конфлікт') : as.headless ? FW.badge('SKIP', 'Без GUI') : asOn ? FW.badge('OK', 'З сесією') : FW.badge('SKIP', 'Немає');
     const asNote = el('small', { class: 'ellipsis', title: as.warning || as.detail || asLabel }, as.warning ? asLabel + ' · конфлікт автозапусків' : asLabel);
     return box('system-service',
-      FW.section(head('Диск', 'folder', btn('Очистити', FW.clean)),
+      FW.section(head('Диск', btn('Очистити', FW.clean)),
         el('progress', { class: m.blocked ? 'bad' : free < m.min_free_gb * 1.5 ? 'warn' : 'ok', max: 100, value: total ? 100 * free / total : 0, 'aria-label': 'Вільне місце' }),
         small(`Вільно ${num(free)} з ${num(total)} ГБ, поріг ${num(m.min_free_gb)} ГБ`)),
-      FW.section(head('Бекапи', 'download',
-        btn('Відкрити папку', () => FW.send('maintenance/backup/open', {}, r => r.message || 'Відкрито папку backups'), 'folder', 'small'),
-        btn('Створити бекап', FW.backup)),
+      FW.section(head('Бекапи',
+        btn('Відкрити папку', () => FW.send('maintenance/backup/open', {}, r => r.message || 'Відкрито папку backups'), 'folder'),
+        btn('Створити бекап', FW.backup, 'plus')),
         m.backups?.length ? FW.lines(m.backups.map(b => FW.line(null, FW.when(b.at), bytes(b.bytes),
           b.name && btn('Відновити', () => restoreBackup(b), 'reset', 'small')))) : FW.none()),
-      FW.section(head('Служби', 'settings'), FW.lines(
+      FW.section(head('Служби'), FW.lines(
         FW.line(el('i', { class: 'dot' + (as.warning ? ' warn' : asOn ? ' ok' : '') }), 'Автозапуск', asNote, asBadge),
         FW.line(dot(wdOn), 'Watchdog', wdNote, btn(wdOn ? 'Зупинити' : 'Запустити', () => toggleService('watchdog', wdOn ? 'stop' : 'start'), wdOn ? 'pause' : 'play', 'small')),
         FW.line(dot(sbOn), 'sing-box', sbNote, btn(sbOn ? 'Зупинити' : 'Запустити', () => toggleService('singbox', sbOn ? 'stop' : 'start'), sbOn ? 'pause' : 'play', 'small')))),
-      FW.section(head('Telegram', 'send', FW.badge(m.telegram || 'вимкнено'),
-        btn('Тест сповіщення', () => FW.send('maintenance/telegram/test', {}, r => r.message || 'Тестове сповіщення надіслано'), 'send', 'small')),
+      FW.section(head('Telegram', FW.badge(m.telegram || 'вимкнено'),
+        btn('Тест сповіщення', () => FW.send('maintenance/telegram/test', {}, r => r.message || 'Тестове сповіщення надіслано'), 'send')),
         next && small('Звіт ' + FW.when(next))),
       FW.systemExtras?.cleanupCard());
   }
@@ -371,7 +371,7 @@
     if (!sub) return { nav, body: await FW.settingsPage(openConfig) };
     if (sub === 'logs') {
       const { filters, list } = FW.eventList();
-      return { nav, tools: filters, body: FW.panel({ title: 'Події', glyph: 'flow' }, list) };
+      return { nav, tools: filters, body: FW.panel(null, list) };
     }
     const service = sub === 'maintenance';
     if (!D.doctor) FW.diagnose(); // slow: the report fills in when it arrives

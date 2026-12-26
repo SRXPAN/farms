@@ -26,8 +26,8 @@
       list.push({ node, tone, short, subject, title: subject ? short + ' · ' + subject : short, detail, action, run, shown });
     const m = D.maintenance || {};
     if (m.blocked) add('', 'bad', 'Мало місця на диску', '', `Вільно ${FW.num(m.free_gb)} ГБ`, 'Очистити', () => FW.clean());
-    if (D.info?.config_errors?.length || D.doctor?.has_failures) add('', 'bad', 'Помилка в налаштуваннях', '', '', 'Перевірити', () => FW.go('system/checks'));
-    if (D.autopilot && !D.autopilot.online) add('', 'warn', 'Програму відкрито двічі', '', '', 'Налаштування', () => FW.go('system'));
+    if (D.info?.config_errors?.length || D.doctor?.has_failures) add('', 'bad', 'Помилка в налаштуваннях', '', '', 'Перевірити', () => FW.openSystemTab());
+    if (D.autopilot && !D.autopilot.online) add('', 'warn', 'Програму відкрито двічі', '', '', 'Служби', () => FW.openSystemTab('storage'));
     if (FW.backupDue()) add('', 'warn', 'Давно не було копії даних', '', m.last_backup ? FW.date(m.last_backup) : '', 'Створити', () => FW.backup());
 
     for (const t of (D.topics?.topics || []).filter(t => FW.inBrand(t.brand_id))) {
@@ -71,5 +71,20 @@
     const blind = (D.analytics?.videos || []).filter(v => v.collection_failures >= 3 && FW.inBrand(v.brand_id)).length;
     if (blind) add('analytics', 'warn', 'Немає метрик', FW.count(blind, 'відео', 'відео', 'відео'));
     return list;
+  };
+
+  // ---------- the counter above the schema and its list ----------
+  FW.issueChip = chip => {
+    const items = FW.issues(), tone = items.some(i => i.tone === 'bad') ? 'bad' : 'warn';
+    chip.hidden = !items.length;
+    const key = items.length + tone;
+    if (chip.dataset.key === key) return;
+    chip.dataset.key = key;
+    chip.replaceChildren(FW.el('i', { class: 'dot ' + tone }), FW.count(items.length, 'питання', 'питання', 'питань'));
+  };
+  FW.issueList = () => {
+    const d = FW.drawer('Потребує уваги');
+    d.body.append(FW.lines(...FW.issues().map(item => FW.line(FW.el('i', { class: 'dot ' + item.tone }), item.title, item.detail,
+      FW.btn(item.action, () => { d.close(); return item.run ? item.run() : FW.openNode(item.node); }, null, 'small')))));
   };
 })();

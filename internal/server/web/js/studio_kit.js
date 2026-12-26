@@ -18,16 +18,34 @@
     node.addEventListener('toggle', () => (node.open ? open.add(title) : open.delete(title)));
     return node;
   };
-  K.empty = (text, action) => box('ns-empty', icon('info', 20), el('span', {}, text), action);
+  K.empty = (text, action) => box('ns-empty', el('span', {}, text), action);
+  // State of something set up in «Система», with the way there. Unsaved changes are asked about first.
+  K.systemLine = (ctx, text, tone, tab, key) => box('ns-system-line', el('i', { class: ('dot ' + tone).trim(), 'aria-hidden': 'true' }),
+    el('span', {}, text), el('button', { type: 'button', class: 'btn link small', onclick: async () => {
+      await ctx.close();
+      if (!ctx.panel.dialog.open) FW.openSystemTab(tab, key);
+    } }, 'Налаштувати', icon('right', 16)));
+  // keys: { pexels, pixabay }, or null when a library is connected but its name is not known yet.
+  K.stocksLine = (ctx, keys) => {
+    const { pexels, pixabay } = keys || {}, all = pexels && pixabay;
+    const text = !keys ? 'Pexels / Pixabay: підключено' : all ? 'Pexels і Pixabay: підключено'
+      : pexels ? 'Pexels: підключено, Pixabay: ні' : pixabay ? 'Pixabay: підключено, Pexels: ні' : 'Pexels / Pixabay: не підключено';
+    return K.systemLine(ctx, text, !keys || pexels || pixabay ? 'ok' : 'warn', 'integrations', pexels && !pixabay ? 'stocks:pixabay' : 'stocks:pexels');
+  };
   K.note = (text, tone = '') => el('small', { class: ('ns-note ' + tone).trim() }, text);
+
+  // The filled part of a track. Call it after every change of .value that is made by a script.
+  K.paintRange = input => {
+    const min = Number(input.min || 0), max = Number(input.max || 100);
+    input.style.setProperty('--fill', (max > min ? (Number(input.value) - min) / (max - min) * 100 : 0) + '%');
+  };
 
   // Range with a filled track and the value beside its label. onInput fires on every move.
   K.slider = ({ label, value, min, max, step = 1, format = v => String(v), onInput, disabled = false, marks = null }) => {
     const input = el('input', { type: 'range', min, max, step, value, id: id('range'), disabled, 'aria-label': label });
     const out = el('output', { for: input.id, class: 'ns-value' }, format(Number(value)));
-    const fill = () => input.style.setProperty('--fill', ((Number(input.value) - min) / (max - min) * 100) + '%');
-    input.addEventListener('input', () => { fill(); out.textContent = format(Number(input.value)); onInput?.(Number(input.value)); });
-    fill();
+    input.addEventListener('input', () => { K.paintRange(input); out.textContent = format(Number(input.value)); onInput?.(Number(input.value)); });
+    K.paintRange(input);
     const scale = marks && box('ns-marks', marks.map(m => el('span', {}, m)));
     return box('ns-slider', el('label', { for: input.id, class: 'ns-label' }, label), out, input, scale);
   };
@@ -70,6 +88,17 @@
       input.addEventListener('change', () => onChange?.(v));
       return el('label', {}, input, el('span', {}, glyph && icon(glyph, 16), text));
     }));
+  };
+
+  // Filter chips with counters: [[key, label, count], ...]. One is chosen at a time.
+  K.chips = (label, items, value, onChange) => {
+    const host = el('div', { class: 'chips ns-chips', role: 'group', 'aria-label': label });
+    host.append(...items.map(([key, text, count]) => el('button', { type: 'button', class: 'chip', 'data-key': key, 'aria-pressed': String(key === value),
+      onclick: e => {
+        for (const chip of host.children) chip.setAttribute('aria-pressed', String(chip === e.currentTarget));
+        onChange?.(key);
+      } }, text, count != null && el('small', {}, count))));
+    return host;
   };
 
   // Large choice cards: [{ value, title, note, glyph, disabled, badge }].

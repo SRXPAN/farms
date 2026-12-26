@@ -42,7 +42,7 @@
         input('manual_weight_pct', 'Вага, %', 0, 100)),
       box('geo-fields', format('default_shorts_format', 'Shorts'), format('default_tiktok_format', 'TikTok')),
       box('geo-from', el('small', {}, 'Хіти з'), sources),
-      box('geo-row', btn('Скинути', () => {
+      box('geo-row', btn('Повернути як було', () => {
         form.replaceWith(editor(reg, regions, save));
       }, 'reset', 'small ghost'), submit));
     form.onsubmit = e => {
@@ -185,7 +185,7 @@
       host.replaceChildren(box('geo-row', el('strong', {}, 'ROI-автопідбір'), switcher(plan.mode, mode)),
         box('geo-row', FW.small(plan.window_days + ' днів'), btn('Перерахувати', preview, 'refresh', 'small',
           { 'data-geo-preview': '', title: 'Без запису в базу' }),
-        btn(plan.mode === 'manual' ? 'Записати' : 'Застосувати', apply, 'check', 'small primary', { 'data-geo-apply': '' })),
+        btn(plan.mode === 'manual' ? 'Записати' : 'Застосувати', apply, 'check', 'small', { 'data-geo-apply': '' })),
         matrix, FW.small('Квота → порада за добу · базовий формат'),
         shareTelemetry(plan.share_report),
         box('geo-folds', decisions(plan), decisions(plan, true),

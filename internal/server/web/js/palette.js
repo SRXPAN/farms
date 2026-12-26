@@ -6,10 +6,11 @@
   const KEYS = 'brands accounts topics feeds channels devices sources clips variants publications analytics maintenance';
   const RECENT = 'fastcore.recent';
   const PAGES = [['home', 'Головна', 'home'], ['canvas', 'Схема', 'flow'], ['videos', 'Відео', 'videos'], ['videos/calendar', 'Календар', 'calendar'],
-    ['analytics', 'Статистика', 'chart'], ['analytics/money', 'Гроші', 'chart'], ['analytics/health', 'Захист каналів', 'quality'],
-    ['analytics/reply', 'Відповідь на коментар', 'edit'], ['system', 'Налаштування', 'settings'], ['system/checks', 'Діагностика', 'settings'],
-    ['system/maintenance', 'Обслуговування', 'settings'], ['system/logs', 'Журнал', 'flow']];
-  const MODES = ['home', 'videos', 'analytics', 'canvas', 'system'];
+    ['analytics', 'Аналітика', 'chart'], ['analytics/money', 'Гроші', 'chart'], ['analytics/health', 'Захист каналів', 'quality'],
+    ['analytics/reply', 'Відповідь на коментар', 'edit'], ['system', 'Система', 'settings'],
+    ['system/integrations', 'Інтеграції та ключі', 'chain'], ['system/components', 'Компоненти і TTS', 'settings'],
+    ['system/storage', 'Сховище і служби', 'folder'], ['system/logs', 'Журнал', 'flow'], ['system/build', 'Збірка та оновлення', 'refresh']];
+  const MODES = () => [FW.expert() ? 'canvas' : 'home', 'videos', 'analytics', 'system'];
   const KIND = { topic: 'Тема', feed: 'Стрічка', donor: 'Донор', stage: 'Етап', analytics: 'Етап', channel: 'Канал', phone: 'Телефон', outbox: 'Канал' };
   const ORDER = ['Нещодавні', 'Питання', 'Ноди', 'Бренди', 'Відео', 'Перейти', 'Дії'];
   const recent = () => { const keys = FW.store.read(RECENT, []); return Array.isArray(keys) ? keys.filter(k => typeof k === 'string') : []; };
@@ -32,6 +33,7 @@
       ['act:export', 'Запланувати готові відео', 'calendar', () => FW.exportAll()],
       ['act:metrics', 'Зібрати метрики', 'refresh', () => FW.send('metrics/collect', {}, 'Збір метрик запущено')],
       ['act:backup', 'Створити бекап', 'download', () => FW.backup()],
+      ['act:sources', 'Джерела: стрічки, донори, імпорт', 'rss', () => FW.studioNode({ type: 'sources', brand: FW.brand || '', donor: true })],
       ['act:theme', document.documentElement.dataset.theme === 'dark' ? 'Світла тема' : 'Темна тема', document.documentElement.dataset.theme === 'dark' ? 'sun' : 'moon', () => by('theme').click()],
       ['act:keys', 'Гарячі клавіші', 'info', () => help()],
       ...FW.addItems().map(([glyph, title, fn]) => ['add:' + title, 'Додати: ' + title, glyph, fn])
@@ -43,7 +45,7 @@
   }
   function entries() {
     const issues = FW.issues().map((issue, i) => ({ key: 'issue:' + (issue.node || i) + ':' + issue.short, group: 'Питання', glyph: 'alert', tone: issue.tone,
-      title: issue.title, note: issue.detail, run: issue.run || (issue.node ? () => FW.openNode(issue.node) : () => FW.go('system')) }));
+      title: issue.title, note: issue.detail, run: issue.run || (issue.node ? () => FW.openNode(issue.node) : () => FW.openSystemTab()) }));
     const brands = (D.brands || []).map(b => ({ key: 'brand:' + b.id, group: 'Бренди', glyph: 'layers', title: b.name,
       note: FW.brand === b.id ? 'На екрані' : 'Показати лише цей бренд', run: () => FW.setBrand(b.id), alt: ['Правила', () => FW.openNode('brand:' + b.id)] }));
     const posts = FW.deliveries(D.publications);
@@ -103,7 +105,7 @@
     const list = el('ul', { id: 'pal-list', class: 'pal-list', role: 'listbox', 'aria-label': 'Результати' });
     const hint = box('pal-hint', el('span', {}, el('kbd', {}, '↑'), el('kbd', {}, '↓'), ' вибір'), el('span', {}, el('kbd', {}, 'Enter'), ' відкрити'),
       el('span', {}, el('kbd', {}, 'Shift'), el('kbd', {}, 'Enter'), ' студія'), el('span', {}, el('kbd', {}, 'Esc'), ' закрити'));
-    panel.body.append(box('pal-field', icon('search', 18), input), list, hint);
+    panel.body.append(box('pal-field', icon('search', 20), input), list, hint);
     let all = entries(), shown = [], active = 0;
 
     const choose = (item, alt = false) => {
@@ -130,7 +132,7 @@
         if (item.group !== group) rows.push(el('li', { class: 'pal-group', role: 'presentation' }, group = item.group));
         rows.push(el('li', { id: 'pal-opt-' + i, class: 'pal-item', role: 'option', 'aria-selected': 'false', 'data-index': i, 'data-tone': item.tone || null,
           onpointermove: () => { if (active !== i) mark(i); }, onclick: () => choose(item) },
-        box('pal-glyph', icon(item.glyph || 'right', 16)),
+        box('pal-glyph', icon(item.glyph || 'right', 20)),
         box('pal-text', el('strong', { class: 'ellipsis' }, marked(item.title, input.value)), item.note && el('small', { class: 'ellipsis' }, item.note)),
         item.alt && el('button', { type: 'button', class: 'pal-alt', tabindex: -1, title: item.alt[0] + ' (Shift+Enter)',
           onclick: e => { e.stopPropagation(); choose(item, true); } }, item.alt[0])));
@@ -159,7 +161,7 @@
 
   // ---------- shortcuts ----------
   const SHEET = [
-    ['Усюди', [[['Ctrl', 'K'], 'Пошук і команди'], [['/'], 'Пошук і команди'], [['?'], 'Ця довідка'], [['Alt', '1…5'], 'Розділи за порядком'], [['Esc'], 'Закрити панель']]],
+    ['Усюди', [[['Ctrl', 'K'], 'Пошук і команди'], [['/'], 'Пошук і команди'], [['?'], 'Ця довідка'], [['Alt', '1…4'], 'Розділи за порядком'], [['Esc'], 'Закрити панель']]],
     ['Схема', [[['←', '→', '↑', '↓'], 'Рух полотна'], [['+', '−'], 'Масштаб'], [['0'], 'Уся ферма в кадрі'], [['Enter'], 'Інспектор ноди'], [['Shift', 'Enter'], 'Студія ноди']]],
     ['Галерея', [[['←', '→', '↑', '↓'], 'Між відео'], [['Enter'], 'Відкрити відео'], [['Пробіл'], 'Позначити у режимі вибору'], [['A'], 'Схвалити позначені']]]
   ];
@@ -178,8 +180,8 @@
       return;
     }
     if (e.defaultPrevented || e.ctrlKey || e.metaKey || typing(e.target) || document.querySelector('dialog[open]')) return;
-    const digit = /^Digit([1-5])$/.exec(e.code);
-    if (e.altKey && digit) { e.preventDefault(); FW.go(MODES[digit[1] - 1]); return; }
+    const digit = /^Digit([1-4])$/.exec(e.code);
+    if (e.altKey && digit) { e.preventDefault(); FW.go(MODES()[digit[1] - 1]); return; }
     if (e.altKey) return;
     if (e.key === '?' || (e.code === 'Slash' && e.shiftKey)) { e.preventDefault(); help(); }
     else if (e.key === '/' || e.code === 'Slash') { e.preventDefault(); FW.palette(); }
@@ -187,7 +189,7 @@
 
   document.addEventListener('DOMContentLoaded', () => {
     const find = by('find');
-    find.append(icon('search', 16), el('span', {}, 'Пошук'), el('kbd', {}, 'Ctrl K'));
+    find.append(el('span', {}, 'Пошук відео, тем, нод…'), el('kbd', {}, 'Ctrl K'), icon('search', 20));
     find.title = 'Пошук і команди (Ctrl+K)';
     find.setAttribute('aria-label', 'Пошук і команди');
     find.setAttribute('aria-keyshortcuts', 'Control+K /');

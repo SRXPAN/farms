@@ -51,7 +51,7 @@
     const current = pub.studio_visibility || pub.default_visibility;
     const d = FW.drawer('Опублікувати зараз', 'confirm');
     const visibility = select('visibility', choices, choices.includes(current) ? current : choices[0]);
-    d.body.append(FW.field(pub.handle, visibility));
+    d.body.append(FW.field('Видимість · ' + pub.handle, visibility));
     d.foot.append(btn('Скасувати', d.close), primary('Опублікувати', async () => {
       await FW.send(path(pub) + '/publish', { visibility: visibility.value }, 'Публікацію запущено');
       d.close();

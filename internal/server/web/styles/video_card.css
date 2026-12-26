@@ -1,0 +1,99 @@
+/* Video cards of the gallery and of the home page: picture, length, red progress, title and quiet facts. */
+.video-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(164px, 1fr)); gap: 32px 16px; }
+.video-grid > .empty { grid-column: 1 / -1; }
+.video-tile { position: relative; display: flex; flex-direction: column; min-width: 0; }
+.video-card { display: grid; flex: 1; grid-template-columns: minmax(0, 1fr); align-content: start; gap: 2px; width: 100%; border-radius: var(--card); text-align: left; }
+.video-card:focus-visible { outline: none; }
+.video-card:focus-visible .thumb { outline: 2px solid var(--focus); outline-offset: 2px; }
+.video-card > strong { font-weight: 600; }
+
+.thumb { position: relative; overflow: hidden; aspect-ratio: 9 / 16; margin-bottom: 8px; border-radius: var(--card); background: var(--soft); }
+.thumb img, video-frame img { width: 100%; height: 100%; object-fit: cover; }
+video-frame { display: block; width: 100%; height: 100%; background: var(--soft); }
+.thumb-placeholder { display: grid; place-items: center; height: 100%; color: var(--muted); }
+/* No file yet: footage of the topic under the name of the next step. */
+.thumb-next { position: relative; display: grid; height: 100%; }
+.thumb-next > * { grid-area: 1 / 1; }
+.thumb-next-text { display: grid; align-self: center; justify-items: center; gap: 8px; padding: 0 12px; color: var(--muted); font-size: var(--text-sm); line-height: 16px; text-align: center; }
+.thumb-next > img { min-height: 0; }
+.thumb-next > img + .thumb-next-text { position: relative; align-self: stretch; align-content: center; background: rgb(0 0 0 / 60%); color: var(--on-media); }
+
+/* The red line says how many steps the video has passed. */
+.thumb-progress { position: absolute; inset: auto 0 0; height: 10px; }
+.thumb-progress::before, .thumb-progress::after { content: ""; position: absolute; inset: auto 0 0; height: 4px; background: rgb(255 255 255 / 32%); }
+.thumb-progress::after { background: var(--brand); transform: scaleX(var(--at, 0)); transform-origin: left; }
+.thumb:has(> .thumb-progress) > .time-plate { bottom: 10px; }
+
+.video-state { display: flex; align-items: center; justify-content: space-between; gap: 8px; min-height: 20px; }
+.video-marks { display: flex; flex: none; align-items: center; gap: 6px; color: var(--muted); }
+.video-marks .platform { color: var(--muted); }
+.video-main.btn { height: 32px; margin-top: 8px; border-color: transparent; border-radius: var(--pill); background: var(--soft); }
+.video-main.btn:hover:not(:disabled) { border-color: transparent; background: var(--hover); }
+.video-main.btn .icon { color: inherit; }
+
+/* Rare actions lie on the picture and wait for the pointer, the keyboard or a touch screen. */
+.video-actions { position: absolute; top: 8px; right: 8px; display: flex; gap: 4px; opacity: 0; transition: opacity var(--ease); }
+.video-tile:is(:hover, :focus-within) .video-actions { opacity: 1; }
+@media (hover: none) { .video-actions { opacity: 1; } }
+.video-actions .btn { width: 32px; height: 32px; border-radius: 50%; background: var(--plate); color: var(--on-media); }
+.video-actions .btn .icon { color: inherit; }
+.video-actions .btn:hover:not(:disabled) { background: var(--media); }
+.video-actions .btn:hover:not(:disabled) .icon { color: inherit; }
+.video-actions .btn:focus-visible { outline-color: var(--on-media); outline-offset: -3px; }
+
+/* ---------- skimming: the clip follows the pointer ---------- */
+.thumb-live { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; opacity: 0; pointer-events: none; transition: opacity var(--ease); }
+.thumb.skimming .thumb-live { opacity: 1; }
+.thumb-scrub { position: absolute; inset: auto 0 0; height: 4px; background: rgb(255 255 255 / 32%); pointer-events: none; }
+.thumb-scrub::after { content: ""; position: absolute; inset: 0; background: var(--brand); transform: scaleX(var(--at, 0)); transform-origin: left; }
+.thumb.skimming :is(.time-plate, .thumb-progress) { opacity: 0; }
+
+/* ---------- several videos at once ---------- */
+.tile-check {
+  position: absolute;
+  top: 8px;
+  left: 8px;
+  display: none;
+  place-items: center;
+  width: 24px;
+  height: 24px;
+  border: 2px solid var(--on-media);
+  border-radius: 50%;
+  background: var(--plate);
+  color: transparent;
+  pointer-events: none;
+  transition: background-color var(--ease), border-color var(--ease), color var(--ease);
+}
+.picking .tile-check { display: grid; }
+.picking :is(.video-actions, .video-main) { display: none; }
+.picking .video-tile:not(:has(.tile-check)) { opacity: .4; transition: opacity var(--ease); }
+.picked .tile-check { border-color: var(--accent); background: var(--accent); color: var(--on-accent); }
+.picked .thumb { outline: 3px solid var(--accent); outline-offset: 2px; }
+.pick-bar {
+  position: fixed;
+  left: 50%;
+  bottom: calc(var(--dock) + 16px);
+  z-index: 10;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  max-width: calc(100vw - 32px);
+  padding: 8px 8px 8px 20px;
+  overflow-x: auto;
+  border: 1px solid var(--line);
+  border-radius: var(--card);
+  background: var(--dialog);
+  box-shadow: var(--popup);
+  transform: translateX(-50%);
+  white-space: nowrap;
+  animation: pick-in var(--ease);
+}
+.pick-bar[hidden] { display: none; }
+.pick-bar > * { flex: none; }
+.pick-bar strong { margin-right: 8px; }
+body:has(#task:not([hidden])) .pick-bar { bottom: calc(var(--dock) + 64px); }
+@keyframes pick-in { from { opacity: 0; transform: translate(-50%, 8px); } }
+
+.preview-modal-stage { display: flex; align-items: center; justify-content: center; min-height: 360px; }
+.preview-modal-video { max-height: 75dvh; border-radius: var(--card); background: var(--media); }
+@media (max-width: 480px) { .video-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 24px 12px; } }

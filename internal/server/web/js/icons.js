@@ -37,6 +37,7 @@
     signIn: 'M14 4h6v16h-6m-11-8h12m-5-5 5 5-5 5',
     download: 'M12 3v12m-5-5 5 5 5-5M3 16v5h18v-5',
     flow: 'M3 9h5v6H3Zm13-5h5v6h-5Zm0 10h5v6h-5ZM8 12h4m4-5h-1a3 3 0 0 0-3 3v4a3 3 0 0 0 3 3h1',
+    user: 'M16 8a4 4 0 1 1-8 0 4 4 0 0 1 8 0ZM4 21a8 8 0 0 1 16 0', more: 'M12 5v.4m0 6.4v.4m0 6.4v.4',
     minus: 'M5 12h14', fit: 'M4 9V4h5m6 0h5v5m0 6v5h-5m-6 0H4v-5',
     reset: 'M4 4h6v6H4Zm10 0h6v6h-6ZM4 14h6v6H4Zm10 3h6m-3-3v6',
     bolt: 'M13 2 4 14h7l-1 8 9-12h-7Z',

@@ -14,9 +14,9 @@
 
   // Keep the action and the journal usable while FFmpeg prepares the result.
   function result(node, target, title, content) {
-    const studio = btn('Відкрити студію', () => FW.openNodeStudio(node, target), 'external', 'small inspector-studio');
-    const card = box('section inspector-result result-' + node.id.split(':')[0],
-      box('split', el('h3', { class: 'ellipsis', title }, title), studio), content);
+    // The one door to the studio is in the head of the panel: it opens what this result shows.
+    FW.studioAim = { id: node.id, target };
+    const card = box('section inspector-result result-' + node.id.split(':')[0], el('h3', { class: 'ellipsis', title }, title), content);
     card.addEventListener('focusin', () => card.classList.add('editing'));
     card.addEventListener('focusout', () => card.classList.remove('editing'));
     return card;
@@ -71,16 +71,14 @@
           const reply = await FW.act('topics/' + encodeURIComponent(target.id) + '/text-scan', {});
           FW.toast('Перевірено: ' + (reply?.checked ?? 0));
         };
-        return box('stack-tight',
+        return box('quick-content',
           FW.values({
             'Готових тем': readyTopics + ' / ' + topics.length,
             'Чистих кадрів': totalClean,
             'Без оцінки': totalUntagged || null,
             'PP-OCR': hasOCR ? 'Готово' : 'Немає моделі'
           }),
-          FW.row(
-            target && btn('Скан тексту', scanText, 'search', 'small', { disabled: !hasOCR }),
-            btn('Студія кадрів', () => FW.studioNode('scout'), 'sliders', 'small')));
+          target && FW.row(btn('Скан тексту', scanText, 'search', 'small', { disabled: !hasOCR })));
       });
       return [FW.inspectorShots(node, latest), ocr, topics.length > 0 && section('Запас кадрів', lines(topics.map(t => {
         const need = t.min_clean_shots || 8;
@@ -94,9 +92,8 @@
     actions: node => {
       const topic = (D.topics?.topics || []).find(t => FW.inBrand(t.brand_id) && t.shots_clean > 0) || (D.topics?.topics || []).find(t => FW.inBrand(t.brand_id));
       return [
-        primary('Студія сценарію', () => FW.studioNode('script'), 'sliders'),
-        topic ? btn('Нова чернетка', () => FW.generate(topic, 1, true), 'play')
-          : btn('Запуск черги', () => FW.act('run', { dry_run: false }, 'Обробку запущено'), 'play', '', { disabled: Boolean(FW.run?.running) })
+        topic ? primary('Нова чернетка', () => FW.generate(topic, 1, true), 'play')
+          : btn('Запустити чергу', () => FW.act('run', { dry_run: false }, 'Обробку запущено'), 'play', 'primary', { disabled: Boolean(FW.run?.running) })
       ];
     },
     body(node) {
@@ -312,7 +309,7 @@
   FW.inspectors.analytics = {
     actions: () => [
       primary('Відкрити аналітику', () => FW.go('analytics'), 'chart'),
-      btn('Алокатор GeoROI', () => FW.studioNode('analytics'), 'globe'),
+      btn('GeoROI', () => FW.studioNode('analytics'), 'globe', '', { title: 'Алокатор GeoROI' }),
       FW.ib('Оновити метрики', 'refresh', () => FW.act('metrics/collect', {}, 'Збір метрик запущено'))
     ],
     async body() {

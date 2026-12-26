@@ -94,6 +94,6 @@
         lockButton('lock_format_sec', 'Фіксація формату', () => q.format_sec, manual || q.lock_format_sec > 0));
     }
     render();
-    return K.group('Квота', root);
+    return K.group('Ліміт і формат', root);
   };
 })();

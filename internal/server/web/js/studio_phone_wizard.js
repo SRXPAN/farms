@@ -170,7 +170,7 @@
         if (!keyPattern.test(key)) { FW.toast('Вкажіть назву ключа PROXY_…', 'bad'); proxy.focus(); return; }
         return act('provision', { region, proxy_env_key: key });
       };
-      return box('sd-wizard-row', market, proxy, FW.btn('Підготувати телефон', prepare, 'bolt', 'primary',
+      return box('sd-wizard-row', market, proxy, FW.btn('Підготувати телефон', prepare, 'bolt', 'tonal',
         { 'data-phone-action': 'provision', disabled: !online }),
       editing && FW.btn('Скасувати', () => { editing = false; draw(); }, null, 'small ghost'));
     }
@@ -179,7 +179,7 @@
       if (editing || stageStep[o.onboarding_stage] < 4) return setup();
       const login = o.onboarding_stage === 'awaiting_login';
       return box('sd-wizard-row',
-        login ? FW.btn('Вхід виконано → Запустити прогрів', () => act('confirm-login'), 'check', 'primary',
+        login ? FW.btn('Вхід виконано, почати прогрів', () => act('confirm-login'), 'check', 'tonal',
           { 'data-phone-action': 'confirm-login', disabled: !online })
           : FW.pill('Вхід підтверджено · ' + o.region, 'ok'),
         FW.btn('Налаштувати знову', () => { editing = true; draw(); }, 'reset', 'small ghost'));

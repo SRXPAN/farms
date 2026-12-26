@@ -101,7 +101,7 @@
         el('small', { title: 'Чисті кадри' }, String(t.shots_clean ?? 0) + ' чист.')))))
       : K.note('Немає тем для бренду');
 
-    const genBtn = FW.btn('Згенерувати сценарій', () => activeTopic && FW.generate(activeTopic, 1, true), 'bolt', 'primary', {
+    const genBtn = FW.btn('Згенерувати сценарій', () => activeTopic && FW.generate(activeTopic, 1, true), 'bolt', 'tonal', {
       disabled: !activeTopic || Boolean(FW.run?.running),
       title: activeTopic ? 'Згенерувати чернетку сценарію' : 'Спочатку створіть тему'
     });
@@ -159,20 +159,20 @@
     const openHook = async () => {
       if (activeKey === 'hook') return close();
       activeKey = 'hook';
-      host.replaceChildren(box('u2-inline-edit', el('strong', {}, 'Редагування хука'), K.note('Завантаження…')));
+      host.replaceChildren(box('u2-inline-edit', K.note('Завантаження…')));
       try {
         const { edit } = await fetchEdit(story);
         if (activeKey !== 'hook') return;
-        const ta = el('textarea', { class: 'u2-note-input', maxlength: 300, 'aria-label': 'Текст хука' });
+        const ta = el('textarea', { class: 'u2-note-input', maxlength: 300, 'aria-label': 'Текст початку' });
         ta.value = edit.hook_text || story.hook || '';
         const saveBtn = FW.btn('Зберегти', async () => {
           const hook_text = ta.value.trim();
-          if (!hook_text) { FW.toast('Текст хука порожній', 'bad'); return; }
-          await FW.send(storyPath(story.variant_id), { ...edit, hook_text }, 'Хук оновлено, монтаж запущено', 'PUT');
+          if (!hook_text) { FW.toast('Текст початку порожній', 'bad'); return; }
+          await FW.send(storyPath(story.variant_id), { ...edit, hook_text }, 'Початок оновлено, монтаж запущено', 'PUT');
           await reloadAfterSave();
-        }, 'check', 'primary small');
+        }, 'check', 'small');
         const cancelBtn = FW.btn('Скасувати', close, 'close', 'ghost small');
-        host.replaceChildren(box('u2-inline-edit', el('strong', {}, 'Текст хука'), ta, box('u2-actions', saveBtn, cancelBtn)));
+        host.replaceChildren(box('u2-inline-edit', ta, box('u2-actions', saveBtn, cancelBtn), K.note('Після збереження відео змонтується знову')));
         ta.focus();
       } catch (err) {
         if (activeKey === 'hook') host.replaceChildren(box('u2-inline-edit', K.note(FW.errorText(err), 'warn')));
@@ -194,11 +194,11 @@
           variant_id: story.variant_id, revision: story.revision, scene_idx: idx, narration, shot_id: ''
         }, 'Текст сцени збережено', 'PUT');
         await reloadAfterSave();
-      }, 'check', 'primary small');
+      }, 'check', 'small');
       saveBtn.disabled = true;
       ta.addEventListener('input', () => { saveBtn.disabled = ta.value.trim() === (s.text || '').trim() || !ta.value.trim(); });
       const cancelBtn = FW.btn('Скасувати', close, 'close', 'ghost small');
-      host.replaceChildren(box('u2-inline-edit', el('strong', {}, 'Сцена ' + (idx + 1) + ' · текст'), ta, box('u2-actions', saveBtn, cancelBtn)));
+      host.replaceChildren(box('u2-inline-edit', ta, box('u2-actions', saveBtn, cancelBtn)));
       ta.focus();
     };
 
@@ -247,47 +247,52 @@
     return { host, openHook, openSceneText, openSceneShot };
   }
 
+  // The storyboard reads top to bottom: picture, whole text, actions. A press on the text or the
+  // picture opens its editor right under that scene.
   function board(story, editor) {
     const editable = Boolean(story.revision && editor);
-    const beat = (cls, label, ...kids) => box('st-beat ' + cls, el('small', { class: 'st-beat-label' }, label), kids);
-    const text = value => el('p', { class: 'st-clamp', title: value || null }, value || '—');
-    const hook = story.hook_duration_ms > 0 ? 'Початок 0–' + FW.num(story.hook_duration_ms / 1000) + ' с' : 'Початок';
-    const hookActions = editable && box('u2-beat-actions',
-      FW.btn('Текст', () => editor.openHook(), 'edit', 'small ghost'));
-    const cards = [
-      beat('st-hook', hook, text(story.hook), hookActions),
-      ...(story.scenes || []).map((s, i) => beat('st-scene', 'Сцена ' + (i + 1),
-        K.thumb(s.thumb, 'Сцена ' + (i + 1)), text(s.text),
-        el('small', {}, FW.count(s.words || 0, 'слово', 'слова', 'слів')),
-        editable && box('u2-beat-actions',
-          FW.btn('Текст', () => editor.openSceneText(i), 'edit', 'small ghost'),
-          FW.btn('Кадр', () => editor.openSceneShot(i), 'image', 'small ghost')))),
-      beat('st-cta ' + (story.cta_applied ? 'offer' : 'organic'), 'Заклик',
-        el('strong', {}, story.cta_applied ? (story.offer_url ? 'З посиланням' : 'Є заклик') : 'Без заклику'))
-    ];
-    return box('st-board', cards.map((card, i) => box('st-step', i > 0 && el('i', { class: 'st-arrow', 'aria-hidden': 'true' }), card)));
+    const row = (cls, label, meta, picture, body, onText, actions) => {
+      const slot = box('st-beat-slot');
+      const open = fn => () => { slot.append(editor.host); return fn(); };
+      const text = editable && onText
+        ? el('button', { type: 'button', class: 'st-beat-text', title: 'Змінити текст', onclick: open(onText) }, body)
+        : el('p', { class: 'st-beat-text' }, body);
+      return el('li', { class: 'st-beat ' + cls }, picture && picture(open),
+        box('st-beat-body', box('st-beat-head', el('strong', {}, label), meta && el('small', {}, meta)), text,
+          editable && actions && box('u2-beat-actions', actions.map(([title, glyph, fn]) => FW.btn(title, open(fn), glyph, 'small ghost')))),
+        slot);
+    };
+    const hook = story.hook_duration_ms > 0 ? '0–' + FW.num(story.hook_duration_ms / 1000) + ' с' : '';
+    return el('ol', { class: 'st-board' },
+      row('st-hook', 'Початок', hook, null, story.hook || '—', () => editor.openHook(), [['Змінити', 'edit', () => editor.openHook()]]),
+      (story.scenes || []).map((s, i) => row('st-scene', 'Сцена ' + (i + 1), FW.count(s.words || 0, 'слово', 'слова', 'слів'),
+        open => {
+          const fig = K.thumb(s.thumb, 'Сцена ' + (i + 1));
+          return editable ? el('button', { type: 'button', class: 'st-beat-shot', title: 'Замінити кадр', onclick: open(() => editor.openSceneShot(i)) },
+            fig, el('span', { class: 'st-play', 'aria-hidden': 'true' }, FW.icon('image', 20))) : fig;
+        }, s.text || '—', () => editor.openSceneText(i),
+        [['Текст', 'edit', () => editor.openSceneText(i)], ['Кадр', 'image', () => editor.openSceneShot(i)]])),
+      row('st-cta', 'Заклик', '', null, story.cta_applied ? (story.offer_url ? 'З посиланням' : 'Є заклик') : 'Без заклику'));
   }
+
+  const hintRow = (label, value, note, more) => box('st-hint', el('small', {}, label), el('strong', { class: 'ellipsis', title: value }, value), note, more);
+  const nearestRow = t => hintRow('Найближча тема', t.title,
+    el('small', { title: t.method === 'semantic' ? 'Порівняння за змістом' : 'Порівняння за словами' }, 'схожість ' + t.similarity_pct + '%'));
+  const factsRow = f => hintRow('Факти зі статті', f.domain || 'Джерело', el('small', {}, f.headline_only ? 'Лише заголовок' : 'Повний текст'),
+    f.extracted_text && el('p', { class: 'st-clamp', title: f.extracted_text }, f.extracted_text));
 
   function nearestHint(ctx, story) {
     const key = [ctx.node.brand_id || '', story?.variant_id || '', story?.angle || '', story?.hook || ''].join('|');
     const inline = ctx.data.nearest_topic || story?.nearest_topic || null;
     if (inline && inline.title && Number(inline.similarity_pct) > 0) {
-      return box('u2-strip',
-        el('span', { class: 'ns-note' }, 'Найближча тема:'),
-        el('strong', { class: 'st-grow ellipsis', title: inline.title }, inline.title),
-        el('span', { class: 'ns-note', title: inline.method === 'semantic' ? 'Семантика' : 'Лексика' },
-          String(inline.similarity_pct) + '%'));
+      return nearestRow(inline);
     }
     const host = el('div', { class: 'st-grow' });
     if (!story || (!story.angle && !story.hook)) return null;
     if (ctx._nearestKey === key) {
       const cached = ctx._nearestMatch;
       if (!cached || !cached.title || !(cached.similarity_pct > 0)) return null;
-      return box('u2-strip',
-        el('span', { class: 'ns-note' }, 'Найближча тема:'),
-        el('strong', { class: 'st-grow ellipsis', title: cached.title }, cached.title),
-        el('span', { class: 'ns-note', title: cached.method === 'semantic' ? 'Семантика' : 'Лексика' },
-          String(cached.similarity_pct) + '%'));
+      return nearestRow(cached);
     }
     ctx._nearestKey = key;
     ctx._nearestMatch = null;
@@ -301,11 +306,7 @@
       if (ctx._nearestKey !== key || !ctx.panel.dialog.open) return;
       ctx._nearestMatch = res?.nearest_topic || null;
       if (ctx._nearestMatch && ctx._nearestMatch.title && ctx._nearestMatch.similarity_pct > 0) {
-        host.replaceChildren(box('u2-strip',
-          el('span', { class: 'ns-note' }, 'Найближча тема:'),
-          el('strong', { class: 'st-grow ellipsis', title: ctx._nearestMatch.title }, ctx._nearestMatch.title),
-          el('span', { class: 'ns-note', title: ctx._nearestMatch.method === 'semantic' ? 'Семантика' : 'Лексика' },
-            String(ctx._nearestMatch.similarity_pct) + '%')));
+        host.replaceChildren(nearestRow(ctx._nearestMatch));
       }
     }).catch(() => {});
     return host;
@@ -318,11 +319,7 @@
     if (ctx._factsKey === topicId) {
       const f = ctx._factsData;
       if (!f) return null;
-      return box('u2-strip',
-        el('span', { class: 'ns-note' }, 'Факти статті:'),
-        el('strong', { class: 'ellipsis', title: f.title || f.domain }, f.domain || 'Джерело'),
-        el('span', { class: 'ns-note' }, f.headline_only ? 'Тільки заголовок' : 'Повний текст'),
-        f.extracted_text && el('p', { class: 'st-clamp', title: f.extracted_text }, f.extracted_text));
+      return factsRow(f);
     }
     ctx._factsKey = topicId;
     ctx._factsData = null;
@@ -331,11 +328,7 @@
       const f = res?.fact || null;
       ctx._factsData = f;
       if (!f) return;
-      host.replaceChildren(box('u2-strip',
-        el('span', { class: 'ns-note' }, 'Факти статті:'),
-        el('strong', { class: 'ellipsis', title: f.title || f.domain }, f.domain || 'Джерело'),
-        el('span', { class: 'ns-note' }, f.headline_only ? 'Тільки заголовок' : 'Повний текст'),
-        f.extracted_text && el('p', { class: 'st-clamp', title: f.extracted_text }, f.extracted_text)));
+      host.replaceChildren(factsRow(f));
     }).catch(() => {});
     return host;
   }

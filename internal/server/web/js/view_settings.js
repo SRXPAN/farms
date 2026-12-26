@@ -42,7 +42,7 @@
       return row({ llm: 'script', telegram: 'send' }[name] || 'film', title, note, state,
         btn('Налаштувати', () => openConfig({ name, title, detail: '' }), null, '', { 'aria-label': 'Налаштувати: ' + title }));
     });
-    const brands = (D.brands || []).map(b => row('layers', b.name, [b.niche, b.status !== 'ACTIVE' && 'на паузі'].filter(Boolean).join(' · '),
+    const brands = (D.brands || []).map(b => row(FW.brandAvatar(b), b.name, [b.niche, b.status !== 'ACTIVE' && 'на паузі'].filter(Boolean).join(' · '),
       btn('Змінити', () => FW.brandPanel(b.id), null, '', { 'aria-label': 'Змінити бренд ' + b.name })));
     const accounts = (D.accounts || []).map(a => row(a.platform, a.handle, [FW.label(a.platform), FW.brandName(a.brand_id)].join(' · '),
       FW.needsLogin(a) && FW.pill('Потрібен вхід', 'warn'), btn('Змінити', () => FW.studioNode('acc:' + a.id), null, '', { 'aria-label': 'Змінити канал ' + a.handle })));

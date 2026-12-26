@@ -1,28 +1,29 @@
-/* Video studio, storyboard editor and footage gallery. */
+/* One video: the player, its script, footage and channels. The storyboard editor shares the rows. */
 .studio-grid { display: grid; grid-template-columns: 288px minmax(0, 1fr); gap: 24px; align-items: start; }
 .studio-player { position: sticky; top: 0; }
-.studio-frame { overflow: hidden; aspect-ratio: 9 / 16; border-radius: var(--card); background: #101114; }
+.studio-frame { overflow: hidden; aspect-ratio: 9 / 16; border-radius: var(--card); background: var(--media); }
 .studio-frame > * { width: 100%; height: 100%; object-fit: contain; }
 .studio-copy { color: var(--ink); white-space: pre-wrap; overflow-wrap: anywhere; }
 .cues { display: grid; max-height: 224px; overflow: auto; list-style: none; }
-.cues li { display: grid; grid-template-columns: 40px minmax(0, 1fr); padding: 4px 8px; border-radius: 4px; cursor: pointer; transition: background-color var(--ease); }
+.cues li { display: grid; grid-template-columns: 40px minmax(0, 1fr); padding: 6px 8px; border-radius: var(--radius); cursor: pointer; transition: background-color var(--ease); }
 .cues li:hover { background: var(--soft); }
 .cues li.now { background: var(--accent-soft); color: var(--ink); }
-.cue-time { color: var(--muted); font-variant-numeric: tabular-nums; }
+.cue-time { color: var(--muted); }
 .story-scenes { display: grid; }
 .scene-card { display: grid; grid-template-columns: 176px minmax(0, 1fr); gap: 16px; padding: 16px 0; border-top: 1px solid var(--line); }
-.scene-preview { overflow: hidden; aspect-ratio: 16 / 9; border-radius: var(--radius); background: var(--hover); }
+.scene-preview { overflow: hidden; aspect-ratio: 16 / 9; border-radius: var(--radius); background: var(--soft); }
 .scene-preview :is(img, video) { width: 100%; height: 100%; object-fit: cover; }
 [role="alert"]:empty { display: none; }
 .shot-picker-grid, .shot-gallery { display: grid; grid-template-columns: repeat(auto-fill, minmax(160px, 1fr)); gap: 16px; }
-.shot-choice { display: grid; gap: 4px; text-align: left; }
-.shot-choice > :first-child, .shot-thumb-btn { display: block; overflow: hidden; width: 100%; aspect-ratio: 16 / 9; border-radius: var(--radius); object-fit: cover; background: var(--hover); transition: outline-color var(--ease), opacity var(--ease); }
+.shot-choice { display: grid; gap: 4px; border-radius: var(--radius); text-align: left; }
+.shot-choice > :first-child, .shot-thumb-btn { display: block; overflow: hidden; width: 100%; aspect-ratio: 16 / 9; border-radius: var(--radius); object-fit: cover; background: var(--soft); transition: outline-color var(--ease), opacity var(--ease); }
 .shot-thumb-btn > * { width: 100%; height: 100%; object-fit: cover; }
-.shot-choice:hover:not(:disabled) > :first-child, .shot-choice.active > :first-child { outline: 2px solid var(--accent); }
+.shot-choice:hover:not(:disabled) > :first-child { outline: 2px solid var(--stroke); outline-offset: 1px; }
+.shot-choice.active > :first-child { outline: 3px solid var(--accent); outline-offset: 1px; }
 .shot-choice:disabled { opacity: .4; }
 .shot-card { display: grid; gap: 4px; }
 .shot-card.bad .shot-thumb-btn { opacity: .35; }
-.shot-player { width: 100%; max-height: 280px; border-radius: var(--card); background: #101114; }
+.shot-player { width: 100%; max-height: 280px; border-radius: var(--card); background: var(--media); }
 @media (max-width: 720px) {
   .studio-grid, .scene-card { grid-template-columns: 1fr; }
   .studio-player { position: static; max-width: 240px; }

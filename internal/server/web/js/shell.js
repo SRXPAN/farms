@@ -1,83 +1,21 @@
 'use strict';
-// Navigation, toolbar, modes, brand filter, theme and refresh rules.
+// Navigation, modes, brand filter and refresh rules. The bar lives in topbar.js, the rail in sidebar.js.
 (() => {
   const { el, by, icon, data: D, views } = FW;
-  const TITLES = { home: 'Головна', videos: 'Відео', analytics: 'Статистика', canvas: 'Схема', system: 'Налаштування' };
+  const TITLES = { home: 'Головна', videos: 'Відео', analytics: 'Аналітика', canvas: 'Схема', system: 'Система' };
   const OLD = { dashboard: 'home', outbox: 'videos', calendar: 'videos/calendar', 'outbox/calendar': 'videos/calendar',
-    topics: 'canvas', registry: 'canvas', pipeline: 'canvas', devices: 'canvas' };
-
-  FW.setTheme = name => {
-    document.documentElement.dataset.theme = name;
-    try { localStorage.setItem('fastcore.theme', name); } catch { /* session only */ }
-    theme();
-  };
-  function theme() {
-    const dark = document.documentElement.dataset.theme === 'dark';
-    const title = dark ? 'Світла тема' : 'Темна тема';
-    by('theme').replaceChildren(icon(dark ? 'sun' : 'moon', 16));
-    by('theme').title = title;
-    by('theme').setAttribute('aria-label', title);
-  }
-
-  FW.backupDue = () => {
-    const saved = Date.parse(D.maintenance?.last_backup);
-    const failure = Date.parse(D.backupFailed);
-    return D.maintenance && (!saved || Date.now() - saved > 26 * 3600000 || failure > saved);
-  };
-  FW.pilotOn = () => Boolean(D.autopilot?.online && D.autopilot.enabled);
-  FW.pilotNote = () => {
-    const a = D.autopilot;
-    if (!a?.online) return 'Недоступний';
-    if (a.running) return 'Цикл триває';
-    return a.enabled && a.next_tick ? 'Цикл о ' + FW.clock(a.next_tick) : '';
-  };
-  async function pilot(action) {
-    if (action === 'on' && !await FW.confirm('Увімкнути автопілот?', 'Заплановані відео публікуватимуться без підтвердження.', 'Увімкнути')) return;
-    const message = { on: 'Автопілот увімкнено', off: 'Автопілот вимкнено', tick: 'Цикл запущено' };
-    D.autopilot = await FW.send('autopilot', { action }, message[action]);
-    status();
-    await FW.refresh();
-  }
-  FW.setPilot = pilot;
-
-  function status() {
-    const a = D.autopilot, m = D.maintenance, doctor = D.doctor;
-    const on = FW.pilotOn();
-    const switcher = by('pilot');
-    switcher.setAttribute('aria-checked', String(on));
-    switcher.className = on ? (a.running ? 'on running' : 'on') : '';
-    const z = D['zero-touch'];
-    switcher.title = ['Сам робить і публікує відео за розкладом', FW.pilotNote(), z && `Тем: ${z.topics}, без схвалення: ${z.hands_off}`].filter(Boolean).join(' · ');
-    if (!switcher.hasAttribute('aria-busy')) switcher.disabled = !a?.online;
-    switcher.setAttribute('aria-label', 'Автопілот');
-    switcher.replaceChildren(el('span', {}, 'Автопілот'), el('i'));
-
-    const tick = by('tick');
-    const canTick = on && Boolean(a?.next_tick) && !a.running;
-    if (!tick.hasAttribute('aria-busy')) tick.disabled = !canTick;
-    tick.classList.toggle('is-ready', canTick);
-
-    const runPass = by('run-pass');
-    if (runPass && !runPass.hasAttribute('aria-busy')) runPass.disabled = Boolean(FW.run?.running);
-
-    const issue = m?.blocked || doctor?.has_failures || D.info?.config_errors?.length;
-    // Tuning advice is for the expert mode: the simple one shows only what stops the work.
-    const warning = FW.backupDue() || D.doctorFailed || doctor?.checks?.some(c => c.status === 'FAIL' || FW.expert() && c.status === 'WARN');
-    const dot = by('health');
-    dot.className = 'dot ' + (issue ? 'bad' : warning ? 'warn' : doctor ? 'ok' : '');
-    dot.title = issue ? 'Потрібна увага' : warning ? 'Є попередження' : doctor ? 'Усе гаразд' : 'Перевіряємо';
-  }
-  FW.on('health', status);
-  FW.on('run', status);
+    topics: 'canvas', registry: 'canvas', pipeline: 'canvas', devices: 'canvas',
+    'system/checks': 'system/components', 'system/maintenance': 'system/storage' };
 
   // ---------- brand filter ----------
   FW.syncBrands = () => {
     const filter = by('brand-filter');
     const list = D.brands || [];
     if (FW.brand && list.length && !list.some(b => b.id === FW.brand)) FW.brand = '';
-    filter.replaceChildren(el('option', { value: '' }, 'Усі бренди'), ...list.map(b =>
+    filter.replaceChildren(el('option', { value: '' }, 'Уся ферма'), ...list.map(b =>
       el('option', { value: b.id }, b.name + (b.status === 'ACTIVE' ? '' : ' · пауза'))));
     filter.value = FW.brand;
+    FW.drawBar();
   };
   // The same path as the select: the palette and chart rows narrow the screen to one brand.
   FW.setBrand = id => {
@@ -105,7 +43,7 @@
       const page = await views[FW.mode](FW.sub);
       if (revision !== key) return;
       const top = by('main').scrollTop;
-      host.replaceChildren(el('h1', { class: 'sr-only' }, TITLES[FW.mode]), FW.box('masthead', page.nav, FW.box('tools', page.tools || [])), page.body);
+      host.replaceChildren(FW.box('masthead', el('h1', {}, TITLES[FW.mode]), page.nav, FW.box('tools', page.tools || [])), page.body);
       host.classList.toggle('entering', Boolean(start));
       if (!start) by('main').scrollTop = top;
     } catch (error) {
@@ -117,7 +55,7 @@
   FW.refresh = async () => {
     if (FW.mode === 'canvas') await FW.canvas.refresh(true);
     else await renderPage();
-    status();
+    FW.drawBar();
   };
   // Background completions must leave open edits, players and the live journal intact.
   FW.editing = host => Boolean(host.querySelector(
@@ -134,8 +72,10 @@
     if (route === location.hash.slice(1)) navigate();
     else location.hash = route;
   };
-  // Newcomers see the short version of every screen. The schema and the rare settings wait for this switch.
-  FW.expert = () => Boolean(FW.store.read('fastcore.expert', false));
+  // Opens a tab of «Система» and lights up one card there: openSystemTab('integrations', 'stocks:pexels').
+  FW.openSystemTab = (tab = '', key = '') => FW.go('system' + (tab ? '/' + tab : '') + (tab && key ? '/' + encodeURIComponent(key) : ''));
+  // Without the expert mode every screen is short: the maker replaces the schema, rare settings are out of sight.
+  FW.expert = () => Boolean(FW.store.read('fastcore.expert', true));
   FW.setExpert = on => {
     FW.store.write('fastcore.expert', on);
     document.body.dataset.expert = String(on);
@@ -146,7 +86,7 @@
     if (!FW.expert() && FW.mode !== 'canvas') {
       const [kind, key] = id.split(':');
       if (kind === 'brand') return FW.brandPanel(key);
-      if (kind === 'brands') return FW.go('system');
+      if (kind === 'brands') return FW.brandsPanel();
       if (FW.studioNode(id === 'import' ? { type: 'sources', brand: FW.brand || '', donor: true } : id)) return;
     }
     FW.pendingNode = id;
@@ -157,10 +97,11 @@
     const raw = location.hash.slice(1);
     if (raw === 'main') { by('main').focus(); return; }
     const route = OLD[raw] || raw;
-    const [view, sub] = route.split('/');
-    FW.mode = Object.hasOwn(TITLES, view) ? view : 'home';
+    const [view, sub, anchor] = route.split('/');
+    FW.mode = Object.hasOwn(TITLES, view) ? view : FW.expert() ? 'canvas' : 'home';
     FW.sub = FW.mode === 'canvas' ? '' : sub || '';
     FW.route = FW.mode + (FW.sub ? '/' + FW.sub : '');
+    FW.anchor = anchor ? decodeURIComponent(anchor) : ''; // the card to light up; the page clears it after use
     FW.closeAll();
     document.body.dataset.mode = FW.mode;
     for (const a of nav) {
@@ -174,7 +115,6 @@
         host.replaceChildren();
       }
     }
-    by('page-title').textContent = TITLES[FW.mode];
     document.title = TITLES[FW.mode] + ' · Frankenstein';
     by('main').scrollTop = 0;
     FW.renderTask();
@@ -182,7 +122,6 @@
   }
 
   const nav = [...by('nav').querySelectorAll('a')];
-  function wire(id, fn) { by(id).addEventListener('click', e => FW.busy(e.currentTarget, fn)); }
   document.addEventListener('DOMContentLoaded', () => {
     nav.forEach(a => {
       const title = a.textContent;
@@ -197,26 +136,7 @@
         field.classList.toggle('editing', field.value !== field.defaultValue);
       }
     });
-    theme();
-    by('theme').onclick = () => FW.setTheme(document.documentElement.dataset.theme === 'dark' ? 'light' : 'dark');
     document.body.dataset.expert = String(FW.expert());
-    const area = by('pilot-area');
-    wire('pilot', () => pilot(FW.pilotOn() ? 'off' : 'on').finally(status));
-    by('tick').append(icon('bolt', 16), el('span', {}, 'Цикл зараз'));
-    by('tick').title = 'Запустити цикл автопілоту зараз';
-    wire('tick', () => pilot('tick').finally(status));
-    const runPass = FW.btn(el('span', {}, 'Запустити'), () => FW.act('run', { dry_run: false }, 'Обробку запущено').finally(status),
-      'play', 'primary', { id: 'run-pass', title: 'Запустити обробку черги' });
-    area.insertBefore(runPass, by('pilot'));
-    by('add').append(icon('plus', 16), el('span', {}, 'Додати'));
-    by('add').setAttribute('aria-label', 'Додати');
-    by('add').title = 'Додати';
-    FW.menu(by('add'), by('add-menu'), () => FW.addItems().filter(([,,, rare]) => !rare || FW.expert()));
-    const gear = by('brand-settings');
-    gear.append(icon('sliders', 16));
-    gear.title = 'Бренди';
-    gear.setAttribute('aria-label', gear.title);
-    gear.onclick = () => FW.openNode(FW.brand ? 'brand:' + FW.brand : 'brands');
     FW.brand = FW.store.read('fastcore.brand', '');
     by('brand-filter').onchange = e => {
       FW.brand = e.target.value;
@@ -224,12 +144,12 @@
       FW.canvas.filter();
       FW.refresh();
     };
-    status();
+    FW.drawBar();
     window.addEventListener('hashchange', navigate);
     FW.load('brands').then(FW.syncBrands).catch(() => {});
     navigate();
     FW.connect();
-    FW.load('info autopilot maintenance zero-touch accounts devices variants publications sources').then(status).catch(() => FW.offline(true));
+    FW.load('info autopilot maintenance zero-touch accounts devices variants publications sources activity').then(FW.drawBar).catch(() => FW.offline(true));
     FW.diagnose();
   });
 })();

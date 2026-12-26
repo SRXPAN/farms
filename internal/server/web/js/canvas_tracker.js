@@ -132,12 +132,7 @@
     },
     open() {
       if (current) return FW.studio(current.id);
-      const topics = (D.topics?.topics || []).filter(mine);
-      if (!topics.length) return FW.topicForm();
-      if (topics.length === 1) return FW.openNode('topic:' + topics[0].id);
-      const panel = FW.drawer('Оберіть тему');
-      panel.body.append(FW.lines(topics.map(t => FW.line('bulb', t.query, FW.brandName(t.brand_id),
-        FW.btn('Обрати', () => { panel.close(); FW.openNode('topic:' + t.id); }, null, 'small')))));
+      FW.go('home'); // the maker picks the topic and leads through the rest
     }
   };
 })();

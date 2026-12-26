@@ -29,15 +29,15 @@
     const minW = Math.max(140, Math.round(r.width));
     menu.style.minWidth = minW + 'px';
     menu.style.maxWidth = Math.min(360, vw - 16) + 'px';
-    const mh = Math.min(280, menu.scrollHeight || 220);
-    const below = vh - r.bottom - 8;
-    const above = r.top - 8;
-    const openUp = below < Math.min(180, mh) && above > below;
-    const top = openUp ? Math.max(8, r.top - Math.min(mh, above) - 4) : Math.min(vh - Math.min(mh, below) - 8, r.bottom + 4);
-    const left = Math.max(8, Math.min(vw - minW - 8, r.left));
-    menu.style.top = Math.round(top) + 'px';
-    menu.style.left = Math.round(left) + 'px';
-    menu.style.maxHeight = Math.max(120, Math.round(openUp ? above - 4 : below - 4)) + 'px';
+    // Measured, not guessed: a long label must neither leave the window nor hide under its edge.
+    const mh = Math.min(320, menu.scrollHeight + 2);
+    const below = vh - r.bottom - 12, above = r.top - 12;
+    const up = below < mh && above > below;
+    const height = Math.max(96, Math.min(mh, up ? above : below));
+    menu.style.maxHeight = Math.round(height) + 'px';
+    const top = up ? r.top - height - 4 : r.bottom + 4;
+    menu.style.top = Math.round(Math.max(8, Math.min(vh - height - 8, top))) + 'px';
+    menu.style.left = Math.round(Math.max(8, Math.min(vw - menu.offsetWidth - 8, r.left))) + 'px';
   }
 
   function toggleMenu(sel, btn) {
@@ -59,12 +59,12 @@
     };
 
     const items = opts.map(opt => {
-      const selected = sel.value === opt.value || (sel.selectedIndex === opt.idx && opt.value === sel.value);
+      const selected = sel.selectedIndex === opt.idx;
       const b = el('button', {
         type: 'button', role: 'option', class: 'ui-select-opt' + (selected ? ' is-selected' : ''),
         'aria-selected': String(selected), disabled: opt.disabled || null,
         onclick: () => pick(opt)
-      }, el('span', { class: 'ellipsis' }, opt.label), selected && icon('check', 14));
+      }, el('span', { class: 'ellipsis' }, opt.label), selected && icon('check', 18));
       b.dataset.idx = String(opt.idx);
       return b;
     });
@@ -82,6 +82,13 @@
       enabled[clamped].scrollIntoView({ block: 'nearest' });
     };
 
+    let typed = '', typedAt = 0;
+    const typeAhead = key => {
+      typed = Date.now() - typedAt > 700 ? key : typed + key;
+      typedAt = Date.now();
+      const hit = items.filter(x => !x.disabled).findIndex(x => x.textContent.trim().toLowerCase().startsWith(typed.toLowerCase()));
+      if (hit >= 0) focusIdx(hit);
+    };
     const onDocDown = e => { if (!menu.contains(e.target) && !btn.contains(e.target)) closeOpen(false); };
     const onKey = e => {
       if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); closeOpen(true); return; }
@@ -91,9 +98,16 @@
       else if (e.key === 'ArrowUp') { e.preventDefault(); focusIdx(cur <= 0 ? enabled.length - 1 : cur - 1); }
       else if (e.key === 'Home') { e.preventDefault(); focusIdx(0); }
       else if (e.key === 'End') { e.preventDefault(); focusIdx(enabled.length - 1); }
-      else if (e.key === 'Tab') closeOpen(false);
+      else if (e.key === 'Tab') { e.preventDefault(); closeOpen(true); }
+      else if (e.key.length === 1 && e.key !== ' ' && !e.ctrlKey && !e.metaKey && !e.altKey) { e.preventDefault(); typeAhead(e.key); }
     };
-    const onScroll = e => { if (!menu.contains(e.target)) closeOpen(false); };
+    // A page that is still settling moves the button: the menu follows it, and closes only once it is out of sight.
+    const onScroll = e => {
+      if (menu.contains(e.target)) return;
+      const r = btn.getBoundingClientRect(), clip = btn.closest('.ns-col-body, .drawer-body')?.getBoundingClientRect();
+      if (r.bottom < (clip?.top ?? 0) || r.top > (clip?.bottom ?? window.innerHeight)) closeOpen(false);
+      else positionMenu(menu, btn);
+    };
     const onResize = () => closeOpen(false);
     document.addEventListener('pointerdown', onDocDown, true);
     document.addEventListener('keydown', onKey, true);
@@ -128,7 +142,7 @@
       onkeydown: e => {
         if (['ArrowDown', 'ArrowUp', 'Enter', ' '].includes(e.key)) { e.preventDefault(); toggleMenu(sel, btn); }
       }
-    }, text, icon('down', 14));
+    }, text, icon('down', 18));
 
     const wrap = el('div', { class: 'ui-select' + (sel.className ? ' ' + sel.className : '') });
     if (sel.hidden) wrap.hidden = true;
@@ -146,6 +160,7 @@
       if (openMenu?.btn === btn) closeOpen(false);
     };
     sel.addEventListener('change', sync);
+    sel.addEventListener('focus', () => btn.focus({ preventScroll: true }));
     new MutationObserver(sync).observe(sel, { childList: true, subtree: true, attributes: true, attributeFilter: ['disabled', 'hidden', 'class', 'title'] });
     // Intercept direct .value = ... assignments so text syncs even when callers mutate sel.value without change event.
     const protoDesc = Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, 'value');

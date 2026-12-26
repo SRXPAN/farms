@@ -96,18 +96,8 @@
     syncHudButtons();
     FW.canvasTracker.sync(by('tracker'), cards);
     covered();
-    chips();
+    FW.issueChip(by('attention'));
     if (guideHost) FW.guide?.render?.(guideHost, guideApi());
-  }
-
-  function chips() {
-    const items = FW.issues();
-    const chip = by('attention');
-    chip.hidden = !items.length;
-    const key = items.length + (items.some(i => i.tone === 'bad') ? 'bad' : 'warn');
-    if (chip.dataset.key === key) return;
-    chip.dataset.key = key;
-    chip.replaceChildren(el('i', { class: 'dot ' + (items.some(i => i.tone === 'bad') ? 'bad' : 'warn') }), FW.count(items.length, 'питання', 'питання', 'питань'));
   }
 
   let beside = null;
@@ -138,12 +128,6 @@
     Object.assign(engine.view, back);
     engine.zoom(1);
   }
-  function attention() {
-    const d = FW.drawer('Потребує уваги');
-    d.body.append(FW.lines(...FW.issues().map(item => FW.line(el('i', { class: 'dot ' + item.tone }), item.title, item.detail,
-      btn(item.action, () => { d.close(); return item.run ? item.run() : FW.openNode(item.node); }, null, 'small')))));
-  }
-
   function guideApi() {
     return {
       viewport, world, data: D, graph,
@@ -182,17 +166,17 @@
       hints.setAttribute('aria-pressed', String(on));
     }, 'help', 'ghost', { id: 'toggle-hints', title: 'Підказки', 'aria-label': 'Підказки', 'data-hint': 'Показувати пояснення при наведенні', 'aria-pressed': String(Boolean(FW.guide?.hintsEnabled?.())) });
     const resetName = 'Скинути розкладку';
-    const reset = btn(el('span', {}, resetName), () => { FW.layout.reset(); draw(); engine.fit(); }, 'reset', 'ghost',
+    const reset = btn('', () => { FW.layout.reset(); draw(); engine.fit(); }, 'reset', 'ghost icon-only',
       { id: 'reset-layout', title: resetName, 'aria-label': resetName, 'data-hint': 'Повернути типове розташування карток', hidden: !FW.layout.hasMoved() });
     const controls = box('canvas-controls', FW.ib('Зменшити', 'minus', () => engine.zoom(1 / 1.2)), scale, FW.ib('Збільшити', 'plus', () => engine.zoom(1.2)),
       FW.ib('Вмістити все', 'fit', () => engine.fit()), arrange, snap, hints, reset);
-    const chip = el('button', { id: 'attention', type: 'button', class: 'chip', hidden: true, onclick: attention });
+    const chip = el('button', { id: 'attention', type: 'button', class: 'chip', hidden: true, onclick: FW.issueList });
     const hiddenCards = el('button', { id: 'covered', type: 'button', class: 'chip', hidden: true, title: 'Показати всю ферму', onclick: fitBeside });
     const tracker = el('button', { id: 'tracker', type: 'button', class: 'tracker', hidden: true, onclick: () => FW.canvasTracker.open() });
     guideHost = el('div', { id: 'onboarding', class: 'canvas-guide-host' });
-    const dock = box('canvas-dock', box('canvas-dock-left', tracker, controls), guideHost);
+    const dock = box('canvas-dock', controls, guideHost);
     host.replaceChildren(
-      box('canvas-stage', viewport, box('canvas-top', chip), hiddenCards, dock, FW.inspectorHost()),
+      box('canvas-stage', viewport, box('canvas-top', tracker, chip), hiddenCards, dock, FW.inspectorHost()),
       FW.canvasConsole.mount()
     );
     engine = FW.createEngine({
@@ -233,6 +217,12 @@
       if (hovered === card.dataset.node) { hovered = null; repaintWires(); }
     });
     viewport.addEventListener('pointerleave', () => { if (hovered) { hovered = null; repaintWires(); } });
+    // The keyboard shows the connections of a card as well.
+    world.addEventListener('focusin', e => {
+      const card = e.target.matches(':focus-visible') && e.target.closest('.node[data-node]');
+      if (card) { hovered = card.dataset.node; repaintWires(); }
+    });
+    world.addEventListener('focusout', e => { if (hovered && e.target.closest('.node')?.dataset.node === hovered) { hovered = null; repaintWires(); } });
     viewport.addEventListener('keydown', e => {
       if (e.key === 'Escape') {
         clearGuideFocus();

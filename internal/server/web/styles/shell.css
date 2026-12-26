@@ -1,5 +1,4 @@
-/* Menus, pages and layout primitives. The frame lives in sidebar.css. */
-#run-pass { font-weight: 600; }
+/* Menus, pages and layout primitives. The frame lives in sidebar.css and topbar.css. */
 .menu-host { position: relative; }
 .menu {
   position: absolute;
@@ -8,43 +7,43 @@
   z-index: 15;
   display: grid;
   min-width: 208px;
-  padding: 4px;
+  padding: 8px;
   border: 1px solid var(--line);
   border-radius: var(--card);
-  background: var(--surface);
-  box-shadow: inset 0 1px var(--edge), var(--popup);
+  background: var(--dialog);
+  box-shadow: var(--popup);
 }
 .menu button {
   display: flex;
   align-items: center;
-  gap: 8px;
-  height: var(--control);
-  padding: 0 8px;
-  border-radius: 4px;
+  gap: 12px;
+  height: 40px;
+  padding: 0 12px;
+  border-radius: var(--radius);
   text-align: left;
   transition: background-color var(--ease), color var(--ease);
 }
 .menu button:is(:hover, :focus-visible) { background: var(--soft); color: var(--ink); outline: none; }
 .menu .icon { color: var(--muted); }
-#connection { display: flex; align-items: center; justify-content: center; gap: 8px; height: var(--control); background: var(--red-soft); color: var(--red); }
+#connection { display: flex; align-items: center; justify-content: center; gap: 8px; height: var(--control); background: var(--red-soft); color: var(--bad-text); }
 main { position: relative; min-width: 0; overflow: auto; overscroll-behavior: contain; }
 main:focus { outline: none; }
 [data-mode="canvas"] main { overflow: hidden; }
 #view-canvas { position: absolute; inset: 0; overflow: clip; }
 .page { max-width: 1360px; margin-inline: auto; padding: 24px 24px 64px; }
-.page > .masthead { display: flex; align-items: center; justify-content: space-between; gap: 16px; min-height: var(--control); margin-bottom: 24px; }
+.page > .masthead { display: flex; align-items: center; gap: 24px; min-height: var(--control); margin-bottom: 24px; }
 .tools { display: flex; align-items: center; gap: 8px; margin-left: auto; }
-.subnav { display: flex; gap: 16px; }
+.subnav { display: flex; gap: 24px; }
 .subnav a {
   color: var(--muted);
   font-weight: 500;
-  line-height: 32px;
+  line-height: 40px;
   white-space: nowrap;
   box-shadow: inset 0 -2px transparent;
   transition: color var(--ease), box-shadow var(--ease);
 }
 .subnav a:hover { color: var(--ink); }
-.subnav a[aria-current] { color: var(--ink); box-shadow: inset 0 -2px var(--accent); }
+.subnav a[aria-current] { color: var(--accent-ink); box-shadow: inset 0 -2px var(--accent); }
 .row, .split { display: flex; align-items: center; gap: 8px; }
 .row { flex-wrap: wrap; }
 .split { justify-content: space-between; gap: 16px; }
@@ -73,7 +72,7 @@ main:focus { outline: none; }
 }
 @media (max-width: 1100px) { .pair { grid-template-columns: 1fr; gap: 24px; } }
 @media (max-width: 720px) {
-  .menu { position: fixed; inset: var(--bar) 8px auto; }
+  #toolbar .menu { position: fixed; inset: var(--bar) 8px auto; width: auto; }
   .page { padding-inline: 16px; }
   .page > .masthead, .tools { flex-wrap: wrap; gap: 8px; }
 }

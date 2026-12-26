@@ -1,167 +1,25 @@
 'use strict';
-// Living workstation cards on the canvas: header strip with Run action + dedicated telemetry body.
+// Cards of the schema: a head with the state, the settings and the run button. The body comes from node_media.js.
 (() => {
-  const { el, box, icon, svg } = FW;
+  const { el, box, icon } = FW;
   const busyNodes = new Set();
   FW.isNodeTriggering = id => busyNodes.has(id);
 
-  // The battery fills the phone itself: the charge is readable without reading.
-  function phoneGlyph(node) {
-    const level = Math.max(0, Math.min(100, node.battery ?? 0));
-    const tone = level < 15 ? 'bad' : level < 30 ? 'warn' : 'ok';
-    return svg('svg', { viewBox: '0 0 24 40', width: 18, height: 30, class: 'phone-glyph ' + tone, 'aria-hidden': 'true', fill: 'none' },
-      svg('rect', { x: 1, y: 1, width: 22, height: 38, rx: 4, stroke: 'currentColor', 'stroke-width': 1.6 }),
-      svg('rect', { x: 4, y: 6 + 28 * (1 - level / 100), width: 16, height: 28 * level / 100, rx: 1, class: 'phone-charge' }),
-      svg('path', { d: 'M10 3.5h4', stroke: 'currentColor', 'stroke-width': 1.5, 'stroke-linecap': 'round' }));
-  }
-
-  function waveGlyph(active) {
-    const heights = [6, 14, 20, 10, 24, 16, 11, 22, 15, 8, 18, 12];
-    const bars = heights.map((h, i) => svg('rect', {
-      x: i * 4.5 + 1, y: Math.round((26 - h) / 2), width: 2.5, height: h, rx: 1.2
-    }));
-    return svg('svg', { viewBox: '0 0 54 26', width: 54, height: 26, class: 'node-wave' + (active ? ' active' : ''), 'aria-hidden': 'true' }, ...bars);
-  }
-
-  function ratioBar(ok, bad, pending = 0, labels = null) {
-    const total = ok + bad + pending;
-    const bar = box('node-bar');
-    if (total > 0) {
-      if (ok > 0) {
-        const seg = el('i', { class: 'node-bar-ok' });
-        seg.style.flexGrow = String(ok);
-        bar.append(seg);
-      }
-      if (pending > 0) {
-        const seg = el('i', { class: 'node-bar-warn' });
-        seg.style.flexGrow = String(pending);
-        bar.append(seg);
-      }
-      if (bad > 0) {
-        const seg = el('i', { class: 'node-bar-bad' });
-        seg.style.flexGrow = String(bad);
-        bar.append(seg);
-      }
-    } else {
-      const seg = el('i', { class: 'node-bar-idle' });
-      seg.style.flexGrow = '1';
-      bar.append(seg);
-    }
-    if (!labels) return bar;
-    return box('node-meter', bar, box('node-stat-row',
-      el('span', { class: 'ellipsis' }, labels[0]),
-      labels[1] && el('span', { class: 'node-stat-end' }, labels[1])));
-  }
-
-  function thumbStrip(urls) {
-    if (!urls.length) return null;
-    return box('node-thumbs', urls.map(src => el('span', { class: 'node-thumb' },
-      el('img', { src, alt: '', decoding: 'async', draggable: 'false', onerror: e => e.currentTarget.parentElement?.remove() }))));
-  }
-
+  // The state of the card: a dot and at most a few words, the progress while the stage works.
   function secondLine(node) {
-    if (node.live) {
-      const pct = node.live.pct == null ? null : Math.round(node.live.pct);
-      return box('node-line', el('progress', { max: 100, value: pct, 'aria-label': 'Прогрес' }), pct != null && el('b', {}, pct + '%'));
+    const live = node.live, triggering = busyNodes.has(node.id);
+    const dot = el('i', { class: 'dot ' + (live || triggering ? 'flow pulse' : node.tone || '') });
+    if (live) {
+      const pct = live.pct == null ? null : Math.round(live.pct);
+      return box('node-line', dot, el('progress', { max: 100, value: pct, 'aria-label': 'Прогрес' }), pct != null && el('b', {}, pct + '%'));
     }
     const bad = node.trouble?.tone === 'bad';
-    const text = bad ? node.trouble.items[0].short : node.line;
-    return text && el('div', { class: 'node-line ellipsis' + (bad ? ' bad' : '') }, text);
+    const text = bad ? node.trouble.items[0].short : node.line || node.state;
+    return text && el('div', { class: 'node-line' + (bad ? ' bad' : '') }, dot, el('span', { class: 'ellipsis' }, text));
   }
 
   const tooltip = node => [node.title, node.live ? [node.live.subject, node.live.label].filter(Boolean).join(' · ')
     : node.trouble ? node.trouble.items.map(i => i.title).join('\n') : node.state].filter(Boolean).join('\n');
-
-  const chip = (text, tone = '') => el('span', { class: ('node-chip ellipsis ' + tone).trim() }, text);
-
-  function renderBody(node) {
-    const p = node.preview;
-    if (!p || node.type === 'ghost') return null;
-
-    if (p.kind === 'topic' || p.kind === 'scout') {
-      const thumbs = thumbStrip(p.thumbs || []);
-      const summary = p.kind === 'scout'
-        ? [p.clean + ' чистих', p.rejected + ' брак']
-        : [p.clean + ' / ' + p.rejected, p.lang || ''];
-      return box('node-body', thumbs, ratioBar(p.clean, p.rejected, 0, summary));
-    }
-    if (p.kind === 'feed') {
-      return box('node-body',
-        el('div', { class: 'node-quote ellipsis' }, p.snippet || 'Немає нових ідей'),
-        p.geo && chip(p.geo));
-    }
-    if (p.kind === 'donor') {
-      return box('node-body',
-        chip(p.platform),
-        chip(p.interval),
-        p.failures > 0 && chip('Збоїв ' + p.failures, 'bad'));
-    }
-    if (p.kind === 'import') {
-      const queueLabel = p.pending ? p.pending + ' черга' : p.total + ' всього';
-      const sourcesChip = el('button', {
-        type: 'button',
-        class: 'btn small node-studio-chip',
-        title: 'Відкрити студію «Джерела»',
-        onclick: e => { e.stopPropagation(); FW.openNodeStudio(node); }
-      }, icon('rss', 12), el('span', { class: 'ellipsis' }, 'Стрічки · Імпорт'));
-      sourcesChip.dataset.ui = '';
-      sourcesChip.addEventListener('pointerdown', e => e.stopPropagation());
-      return box('node-body', box('node-stack',
-        sourcesChip,
-        ratioBar(p.done, 0, p.pending + p.active, [queueLabel, p.done ? p.done + ' готово' : ''])));
-    }
-    if (p.kind === 'script') {
-      return box('node-body',
-        el('div', { class: 'node-quote clamp' }, p.hook || 'Очікує сценарію'),
-        p.lang && el('span', { class: 'node-tag' }, p.lang));
-    }
-    if (p.kind === 'voice') {
-      const dur = p.durationSec > 0 ? p.durationSec.toFixed(1) + ' с' : '—';
-      return box('node-body',
-        box('node-stack',
-          el('div', { class: 'node-meta ellipsis' }, p.voice),
-          el('div', { class: 'node-sub' }, dur)),
-        waveGlyph(p.active));
-    }
-    if (p.kind === 'render') {
-      const cover = box('node-cover', p.cover
-        ? el('img', { src: p.cover, alt: '', decoding: 'async', draggable: 'false',
-          onerror: e => e.currentTarget.replaceWith(icon('film', 14)) })
-        : icon('film', 14));
-      return box('node-body', cover, box('node-stack',
-        el('div', { class: 'node-meta ellipsis' }, p.resolution),
-        box('node-chips', p.encoder && chip(p.encoder, 'ok'), chip('9:16'))));
-    }
-    if (p.kind === 'qc') {
-      return box('node-body', box('node-checks', p.chips.map(c =>
-        el('span', { class: 'node-check ' + c.state }, el('i', { class: 'node-check-dot' }), el('span', { class: 'ellipsis' }, c.label)))));
-    }
-    // Phone and channel cards carry a mission line above the chips (mission_nodes.js).
-    const withMission = chips => FW.missionNodes?.body(node, chips) || box('node-body', chips);
-    if (p.kind === 'phone') {
-      return withMission(box('node-chips',
-        p.geo && chip(p.geo),
-        chip(p.proxyLabel, p.proxyOk ? 'ok' : ''),
-        p.model && chip(p.model)));
-    }
-    if (p.kind === 'channel') {
-      return withMission(box('node-chips',
-        p.geo && chip(p.geo),
-        p.proxyOk && FW.missionNodes?.proxyChip(node) || chip(p.proxyOk ? 'Проксі' : 'Прямий', p.proxyOk ? 'ok' : ''),
-        chip(p.limit + '/день')));
-    }
-    if (p.kind === 'outbox') {
-      return box('node-body', box('node-stack',
-        el('div', { class: 'node-kpi ellipsis' }, 'Пакети · ' + p.ready),
-        el('div', { class: 'node-quote ellipsis' }, p.snippet || 'Немає готових пакетів')));
-    }
-    if (p.kind === 'analytics') {
-      return box('node-body', box('node-stack',
-        el('div', { class: 'node-kpi ellipsis' }, 'Перегляди · ' + p.views),
-        el('div', { class: 'node-sub ellipsis' }, 'Кліки · ' + p.clicks + ' · Хіти · ' + p.hits)));
-    }
-    return null;
-  }
 
   async function testChannelProxy(channel) {
     const resp = await fetch('/api/channels/' + encodeURIComponent(channel.id) + '/test-proxy', {
@@ -194,8 +52,7 @@
       if (d.publish_mode === 'camoufox' && FW.needsLogin(d)) return ['Увійти', 'signIn', () => FW.login(d)];
       if (d.proxy_env_key) return ['Тест проксі', 'chain', () => testChannelProxy(d)];
       const next = FW.nextPost([d.id]);
-      if (next) return ['Опублікувати', 'play', () => FW.publishDrawer(next)];
-      return ['Налаштувати', 'play', () => FW.openNodeStudio(node)];
+      return next ? ['Опублікувати', 'play', () => FW.publishDrawer(next)] : null; // the settings button is next to it
     }
     if (node.id === 'outbox') return ['Експорт', 'play', () => FW.exportAll()];
     if (node.id === 'analytics') return ['Оновити метрики', 'refresh', () => FW.act('metrics/collect', {}, 'Збір метрик запущено')];
@@ -211,7 +68,7 @@
       busyNodes.add(node.id);
       const card = button.closest('.node');
       card?.classList.add('is-triggering');
-      const dot = card?.querySelector('.node-head-end .dot');
+      const dot = card?.querySelector('.node-line .dot');
       if (dot) dot.className = 'dot flow pulse';
       FW.emit('trigger', node.id);
       try {
@@ -238,14 +95,14 @@
     return button;
   }
 
-  function quickActions(host) {
-    const node = host.info;
-    if (!node || node.type === 'ghost' || !FW.hasNodeStudio?.(node)) return null;
-    const gear = FW.ib('Налаштувати', 'sliders', () => FW.openNodeStudio(node), 'small node-qbtn node-gear');
+  // Settings of the step. Out of the way until the card is pointed at, focused or selected, always reachable by Tab.
+  function gearButton(node) {
+    if (!FW.hasNodeStudio?.(node)) return null;
+    const gear = FW.ib('Налаштувати', 'sliders', () => FW.openNodeStudio(node), 'small node-gear');
     gear.dataset.ui = '';
     gear.addEventListener('pointerdown', e => e.stopPropagation());
     gear.addEventListener('click', e => e.stopPropagation());
-    return box('node-quick-actions', gear);
+    return gear;
   }
 
   const signature = n => JSON.stringify([
@@ -284,16 +141,10 @@
       return host;
     }
 
-    const glyph = node.type === 'phone' ? phoneGlyph(node)
-      : el('span', { class: 'node-icon' }, icon(node.icon, node.type === 'stage' ? 18 : 16));
-    const headEnd = box('node-head-end',
-      el('i', { class: 'dot ' + (node.live || triggering ? 'flow pulse' : node.tone) }),
-      runButton(node));
-    const head = box('node-head', glyph,
+    const head = box('node-head', FW.nodeMedia.glyph(node),
       box('node-text', el('strong', { class: 'ellipsis' }, node.title), secondLine(node)),
-      headEnd);
-
-    host.replaceChildren(...[head, renderBody(node), quickActions(host), ...ports].filter(Boolean));
+      box('node-actions', gearButton(node), runButton(node)));
+    host.replaceChildren(...[head, FW.nodeMedia.body(node), ...ports].filter(Boolean));
     return host;
   };
 })();

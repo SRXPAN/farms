@@ -21,12 +21,51 @@ SCREENS = ((1440, 900), (1280, 800), (768, 1024), (390, 844))
 
 
 def open_mode(page, mode: str, sub: str = "") -> None:
-    page.locator(f"#nav a[data-view='{mode}']").click()
+    # The logo leads to the maker: the expert menu keeps the schema in its place.
+    page.locator(".logo" if mode == "home" else f"#nav a[data-view='{mode}']").click()
     page.locator(f"#view-{mode}:not([aria-busy]):visible").wait_for()
     if sub:
         page.locator(f"#view-{mode} .subnav a[href='#{mode}/{sub}']").click()
         page.locator(f"#view-{mode} .subnav a[href='#{mode}/{sub}'][aria-current='page']").wait_for()
         page.locator(f"#view-{mode}:not([aria-busy]):visible").wait_for()
+
+
+def set_theme(page, theme: str) -> None:
+    """The one button of the account menu names the theme it switches to."""
+    page.locator("#account").click()
+    button = page.locator("#account-menu #theme")
+    expect(button).to_have_attribute("aria-label", "Світла тема" if theme == "light" else "Темна тема")
+    button.click()
+    page.keyboard.press("Escape")
+    expect(page.locator("#account-menu")).to_be_hidden()
+    assert page.evaluate("document.documentElement.dataset.theme") == theme
+
+
+def set_brand(page, name: str) -> None:
+    page.locator("#account").click()
+    page.locator("#account-menu").get_by_role("radio", name=name, exact=True).click()
+    expect(page.locator("#account-menu")).to_be_hidden()
+    expect(page.locator("#side-brand strong")).to_have_text(name)
+
+
+def check_side(page) -> None:
+    """The rail keeps its width after a reload and every entry keeps a visible name in both widths."""
+    root = page.locator("html")
+    names = page.locator("#side-brand strong, #nav a:visible span, #side-queue span, #side-update span")
+    for state, width in (("rail", 72), ("wide", 224)):
+        page.locator("#side-toggle").click()
+        expect(root).to_have_attribute("data-side", state)
+        page.reload()
+        page.locator(".node").first.wait_for()
+        expect(root).to_have_attribute("data-side", state)
+        expect(page.locator("#side-toggle")).to_have_attribute("aria-expanded", str(state == "wide").lower())
+        assert page.locator("#side").evaluate("e => e.offsetWidth") == width
+        expect(names).to_have_count(7)
+        for name in names.all():
+            expect(name).to_be_visible()
+            assert name.evaluate("e => e.scrollWidth <= e.clientWidth + 1 || getComputedStyle(e).display === 'inline'"), name.inner_text()
+        assert_layout(page, "side " + state)
+    print("Side menu: both widths, names and reload OK", flush=True)
 
 
 def check_home(page) -> None:
@@ -50,21 +89,21 @@ def check_home(page) -> None:
 def check_theme_toggle(page) -> None:
     stored = "localStorage.getItem('fastcore.theme')"
     assert page.evaluate(stored) is None
-    assert page.evaluate("document.documentElement.dataset.theme") == "light"
-    for theme in ("dark", "light"):
-        page.locator("#theme").click()
-        assert page.evaluate("document.documentElement.dataset.theme") == theme
+    assert page.evaluate("document.documentElement.dataset.theme") == "dark"
+    for theme in ("light", "dark"):
+        set_theme(page, theme)
         assert page.evaluate(stored) == theme
         page.reload()
         page.locator(".node").first.wait_for()
-        assert page.evaluate("document.documentElement.dataset.theme || 'light'") == theme
+        assert page.evaluate("document.documentElement.dataset.theme") == theme
     page.evaluate("() => {for (let i=0; i<3; i++) FW.toast('ADB · Вимкнено', 'warn')}")
     notice = page.locator("#toasts .toast")
     expect(notice).to_have_count(1)
     expect(notice.locator(".toast-count")).to_have_text("×3")
     notice.get_by_role("button", name="Закрити").click()
     expect(notice).to_have_count(0)
-    print("Default light, explicit dark/light reload and grouped notices OK", flush=True)
+    check_side(page)
+    print("Default dark, explicit light/dark reload and grouped notices OK", flush=True)
 
 
 def check_modes(page, root: Path) -> None:
@@ -88,9 +127,8 @@ def check_modes(page, root: Path) -> None:
                 page.locator(".trend-hit").last.hover()
                 expect(page.locator(".trend-tip")).to_contain_text("230")
             assert_hygiene(page, root, label)
-            for theme in ("dark", "light"):
-                page.locator("#theme").click()
-                assert page.evaluate("document.documentElement.dataset.theme") == theme
+            for theme in ("light", "dark"):
+                set_theme(page, theme)
                 for w, h in SCREENS:
                     page.set_viewport_size({"width": w, "height": h})
                     assert_layout(page, f"{label} {theme}")
@@ -179,10 +217,12 @@ def check_ukrainian_brand(page, root: Path) -> None:
     expect(dialog.locator("details[open]")).to_have_count(1)  # the expert mode opens the rare fields
     dialog.locator("button[type=submit]").click()
     expect(dialog).to_be_hidden()
-    page.locator("#brand-filter").select_option(label="Київ у кадрі")
+    set_brand(page, "Київ у кадрі")
+    expect(page.locator("#brand-filter")).not_to_have_value("")
     expect(page.locator("[data-node^='topic:'], [data-node^='acc:'], [data-node^='dev:']")).to_have_count(0)
     expect(page.locator(".node.ghost")).to_have_count(2)
-    page.locator("#brand-filter").select_option("")
+    set_brand(page, "Уся ферма")
+    expect(page.locator("#brand-filter")).to_have_value("")
     expect(page.locator("[data-node^='topic:']")).to_have_count(1)
     with database(root) as db:
         row = db.execute("SELECT market_country, target_timezone FROM brands WHERE slug='kyiv_u_kadri'").fetchone()

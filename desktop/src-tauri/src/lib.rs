@@ -65,7 +65,7 @@ fn build_window(app: &AppHandle, visible: bool) -> tauri::Result<()> {
         .inner_size(1360.0, 860.0)
         .min_inner_size(1100.0, 720.0)
         .center()
-        .background_color(Color(0x11, 0x13, 0x18, 0xff))
+        .background_color(Color(0x0f, 0x0f, 0x0f, 0xff))
         .visible(visible)
         .on_navigation(move |url| {
             let inside = stays_inside(url);

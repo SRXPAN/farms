@@ -148,7 +148,10 @@ def exercise(page, url, root):
         page.goto(url)
         page.wait_for_selector("#health.ok, #health.warn, #health.bad", timeout=70000)
         links = page.locator("#nav a")
-        assert links.evaluate_all("l => l.map(a => a.dataset.view)") == ["home", "videos", "analytics", "canvas", "system"]
+        assert links.evaluate_all("l => l.map(a => a.dataset.view)") == ["canvas", "home", "videos", "analytics", "system"]
+        expect(page.locator("#nav a:visible")).to_have_count(4)
+        expect(page.locator("#view-canvas")).to_be_visible()
+        page.locator(".logo").click()
         expect(page.locator("#view-home .home-make")).to_be_visible()
         checks.check_home(page)
         page.locator("#nav a[data-view='canvas']").click()

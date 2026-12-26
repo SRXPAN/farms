@@ -1,85 +1,109 @@
-/* Design tokens: 4 neutral surface depths, one blue-teal accent, colour only for state. */
+/* Shared Studio surfaces. Keep muted captions distinct from decorative lines. */
 @font-face { font-family: Onest; src: url("/fonts/onest.ttf") format("truetype"); font-weight: 100 900; font-display: swap; }
 :root {
-  color-scheme: light;
-  --canvas: #F8F8F6;
-  --lane: #EFEFEC;
-  --surface: #FFFFFF;
-  --soft: #F2F2EF;
-  --hover: #E8E8E4;
-  --line: #E2E2DD;
-  --stroke: #C8C8C2;
-  --edge: rgb(255 255 255 / 95%);
-  --ink: #17181A;
-  --body: #3C3E43;
-  --muted: #62646B;
-  --accent: #0B7A8C;
-  --accent-hover: #096675;
-  --accent-soft: #E3F2F4;
-  --accent-ink: #08697A;
-  --flow: #0B7A8C;
-  --flow-soft: #E3F2F4;
-  --teal: #0B7A8C;
-  --indigo: #4338CA;
-  --violet: #6D28D9;
-  --gold: #B45309;
-  --emerald: #15803D;
-  --green: #15803D;
-  --amber: #B45309;
-  --red: #C82333;
-  --red-soft: #FDECEE;
-  --dots: #D9D9D4;
-  --wire: #9C9EA3;
-  --wire-bad: #DC2626;
-  --focus: #0B7A8C;
-  --shade: rgb(20 20 22 / 32%);
-  --lift: 0 1px 2px rgb(20 20 22 / 4%), 0 4px 16px rgb(20 20 22 / 4%);
-  --popup: 0 12px 28px rgb(20 20 22 / 14%), 0 2px 6px rgb(20 20 22 / 8%);
-  --bar: 56px;
-  --side: 216px;
-  --dock: 0px;
-  --control: 32px;
-  --radius: 8px;
-  --card: 10px;
-  --ease: 150ms cubic-bezier(0.22, 1, 0.36, 1);
-}
-:root[data-theme="dark"] {
   color-scheme: dark;
-  --canvas: #121315;
-  --lane: #17181B;
-  --surface: #1D1E22;
-  --soft: #25262B;
-  --hover: #303137;
-  --line: #2D2F35;
-  --stroke: #41434B;
+  --canvas: #0F0F0F;
+  --shell: #181818;
+  --dialog: #1F1F1F;
+  --lane: #181818;
+  --surface: #212121;
+  --soft: #272727;
+  --hover: #323232;
+  --line: #303030;
+  --stroke: #484848;
   --edge: rgb(255 255 255 / 6%);
-  --ink: #F4F4F5;
-  --body: #CFD0D5;
-  --muted: #9C9EA7;
-  --accent: #0E7F92;
-  --accent-hover: #1291A6;
-  --accent-soft: #15323A;
-  --accent-ink: #5CCBDC;
-  --flow: #2BB3C6;
-  --flow-soft: #15323A;
-  --teal: #2BB3C6;
-  --indigo: #818CF8;
-  --violet: #A78BFA;
-  --gold: #E3A03B;
-  --emerald: #3FB97C;
-  --green: #3FB97C;
-  --amber: #E5A93B;
-  --red: #F06A64;
-  --red-soft: #38181B;
-  --dots: #2A2C31;
-  --wire: #585B64;
-  --wire-bad: #E05D57;
-  --focus: #5CCBDC;
-  --shade: rgb(4 6 10 / 72%);
-  --lift: 0 1px 2px rgb(0 0 0 / 24%);
-  --popup: 0 14px 36px rgb(0 0 0 / 56%), 0 2px 8px rgb(0 0 0 / 28%);
+  --ink: #F1F1F1;
+  --body: #D8D8D8;
+  --muted: #AAAAAA;
+  --dim: #717171;
+  --primary: #F1F1F1;
+  --on-primary: #0F0F0F;
+  --primary-hover: #D9D9D9;
+  --accent: #3EA6FF;
+  --accent-hover: #74BEFF;
+  --accent-soft: #16344C;
+  --on-accent: #0F0F0F;
+  --green: #2BA640;
+  --ok-text: #6ECC7D;
+  --amber: #F5A623;
+  --warn-text: #F5B845;
+  --red: #FF0033;
+  --bad-text: #FF7787;
+  --red-soft: #421B22;
+  --dots: #292929;
+  --wire: #595959;
+  --shade: rgb(0 0 0 / 65%);
+  --lift: 0 2px 6px rgb(0 0 0 / 22%);
+  --popup: 0 8px 24px rgb(0 0 0 / 38%);
+  --brand: #FF0033;
+  /* The schema board, and labels that lie on a picture in both themes. */
+  --board: #0F0F0F;
+  --media: #000000;
+  --on-media: #FFFFFF;
+  --plate: rgb(0 0 0 / 80%);
+  --text-lg: 20px;
+  --text: 14px;
+  --text-sm: 13px;
+  --text-xs: 12px;
+  --accent-ink: var(--accent);
+  --flow: var(--accent);
+  --flow-soft: var(--accent-soft);
+  --wire-bad: var(--red);
+  --focus: var(--accent);
+  --bar: 56px;
+  --side: 224px;
+  --rail: 72px;
+  --dock: 0px;
+  --control: 36px;
+  --radius: 8px;
+  --card: 12px;
+  --pill: 999px;
+  --ease: 160ms cubic-bezier(0.22, 1, 0.36, 1);
 }
-@media (max-width: 1199px) { :root { --side: 104px; } }
+:root[data-theme="light"] {
+  color-scheme: light;
+  --canvas: #FFFFFF;
+  --shell: #FFFFFF;
+  --dialog: #FFFFFF;
+  --lane: #F2F2F2;
+  --surface: #FFFFFF;
+  --soft: #F2F2F2;
+  --hover: #E8E8E8;
+  --line: #E5E5E5;
+  --stroke: #C6C6C6;
+  --edge: rgb(255 255 255 / 95%);
+  --ink: #0F0F0F;
+  --body: #303030;
+  --muted: #606060;
+  --dim: #717171;
+  --primary: #0F0F0F;
+  --on-primary: #FFFFFF;
+  --primary-hover: #2E2E2E;
+  --accent: #065FD4;
+  --accent-hover: #044BA9;
+  --accent-soft: #DEF1FF;
+  --on-accent: #FFFFFF;
+  --green: #2BA640;
+  --ok-text: #13752A;
+  --amber: #F5A623;
+  --warn-text: #955000;
+  --red: #CC0000;
+  --bad-text: #BC001D;
+  --red-soft: #FFEBEE;
+  --dots: #DFDFDF;
+  --wire: #999999;
+  --shade: rgb(0 0 0 / 36%);
+  --lift: 0 2px 6px rgb(0 0 0 / 8%);
+  --popup: 0 8px 24px rgb(0 0 0 / 16%);
+  --board: #F9F9F9;
+}
+:root {
+  --teal: var(--accent);
+  --indigo: var(--accent);
+  --violet: var(--accent);
+  --gold: var(--warn-text);
+  --emerald: var(--ok-text);
+}
 @media (max-width: 720px) { :root { --side: 0px; --dock: 60px; } }
 *, *::before, *::after { box-sizing: border-box; }
 [hidden] { display: none !important; }
@@ -100,7 +124,7 @@ h1, h2, h3, strong, b { color: var(--ink); font-weight: 600; }
 h1 { font-size: 20px; line-height: 24px; letter-spacing: -0.02em; }
 h2 { font-size: 16px; line-height: 24px; letter-spacing: -0.015em; }
 h3, h4 { font-size: 14px; line-height: 20px; }
-small { color: var(--muted); font-size: 12px; line-height: 16px; }
+small { color: var(--muted); font-size: 13px; line-height: 16px; }
 a { color: inherit; text-decoration: none; }
 button, input, select, textarea { font: inherit; font-variant-numeric: tabular-nums; color: inherit; min-width: 0; }
 button { padding: 0; border: 0; background: none; }
@@ -110,15 +134,12 @@ button, select, summary { cursor: pointer; }
 img, video { display: block; max-width: 100%; }
 .icon { flex: none; display: block; }
 .platform { color: var(--ink); }
-.platform.youtube { color: #D9383E; }
-.platform.facebook { color: #3678DF; }
-.platform.instagram { color: #CA4476; }
-.bad { --tone: var(--red); }
-.warn { --tone: var(--amber); }
-.ok { --tone: var(--green); }
+.bad { --tone: var(--bad-text); }
+.warn { --tone: var(--warn-text); }
+.ok { --tone: var(--ok-text); }
 .blue { --tone: var(--accent-ink); }
 .sr-only, .skip:not(:focus) { position: absolute; width: 1px; height: 1px; clip-path: inset(50%); overflow: hidden; white-space: nowrap; }
 .skip:focus { position: fixed; inset: 8px auto auto 8px; z-index: 20; padding: 8px 16px; border-radius: var(--radius); background: var(--surface); box-shadow: var(--popup); }
 @media (prefers-reduced-motion: reduce) {
-  *, *::before, *::after { animation-duration: .001ms !important; transition-duration: .001ms !important; }
+  *, *::before, *::after { animation-duration: .001ms !important; animation-iteration-count: 1 !important; transition-duration: .001ms !important; scroll-behavior: auto !important; }
 }

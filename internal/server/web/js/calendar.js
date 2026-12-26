@@ -10,10 +10,10 @@
     return Number.isFinite(minutes) ? Math.floor(minutes / 60) + ' год ' + minutes % 60 + ' хв' : null;
   }
   const LIVE = new Set(['PUBLISHED', 'DRAFT_UPLOADED']), BAD = new Set(['ACTION_REQUIRED', 'FAILED', 'NEEDS_HUMAN', 'QUARANTINE']);
-  function slotCard(slot, full, title) {
+  function slotCard(slot, full, variant) {
+    const title = variant && FW.videoName(variant);
     function show() {
       const d = FW.drawer(slot.handle);
-      const variant = (D.variants || []).find(v => v.id === slot.variant_id);
       d.body.append(...[FW.lines(FW.line(slot.platform, variant ? FW.videoName(variant) : slot.brand_name, FW.when(slot.scheduled_at), FW.badge(slot.status),
         FW.ib('Відкрити відео', 'play', () => { d.close(); FW.studio(slot.variant_id, slot.id); }, 'small'),
         FW.ib('Розклад каналу', 'calendar', () => { d.close(); FW.openNodeStudio({ type: 'channel', id: slot.account_id }); }, 'small'))),
@@ -24,8 +24,9 @@
     const time = FW.clock(slot.scheduled_at);
     return el('button', { type: 'button', class: 'slot-card', onclick: show, title: FW.label(slot.status), 'aria-label': [time, slot.handle, FW.label(slot.status)].join(' · '),
       'data-video': slot.variant_id, onpointerenter: link, onfocus: link, onpointerleave: unlink, onblur: unlink },
-      icon(slot.platform, 16), box('grow', el('b', {}, time), el('small', { class: 'ellipsis' }, slot.handle), title && el('small', { class: 'ellipsis' }, title)),
-      el('i', { class: 'dot ' + FW.tone(slot.status) }));
+      box('slot-thumb', variant ? FW.preview(variant, '') : icon('film', 16)),
+      box('grow', box('slot-time', icon(slot.platform, 14), el('b', {}, time), el('i', { class: 'dot ' + FW.tone(slot.status) })),
+        title && el('span', { class: 'ellipsis' }, title), el('small', { class: 'ellipsis' }, slot.handle)));
   }
 
   // One video goes to several channels: pointing at a slot lights up its other slots of the week.
@@ -47,7 +48,7 @@
     const query = new URLSearchParams({ start: start.toISOString(), end: end.toISOString() });
     const [slots] = await Promise.all([FW.get('calendar?' + query), FW.load('variants publications')]);
     const posts = new Map((D.publications || []).map(p => [p.id, p]));
-    const names = new Map((D.variants || []).map(v => [v.id, FW.videoName(v)]));
+    const videos = new Map((D.variants || []).map(v => [v.id, v]));
     const week = (slots || []).filter(p => FW.inBrand(p.brand_id));
     const platforms = [...new Set(week.map(p => p.platform))].sort();
     if (!platforms.includes(platform)) platform = '';
@@ -57,8 +58,8 @@
       const d = plusDays(start, i);
       const daySlots = own.filter(p => new Date(p.scheduled_at).toDateString() === d.toDateString());
       return el('section', { class: 'week-day' + (d.toDateString() === today ? ' today' : ''), 'aria-label': shortDate(d) },
-        box('day-heading', d.toLocaleDateString('uk-UA', { weekday: 'short' }), ' ', el('b', {}, d.getDate()), daySlots.length > 0 && el('span', { class: 'day-count' }, daySlots.length)),
-        daySlots.length ? daySlots.map(p => slotCard(p, posts.get(p.id) || {}, names.get(p.variant_id))) : el('span', { class: 'day-free' }, 'Вільно'));
+        box('day-heading', el('span', {}, d.toLocaleDateString('uk-UA', { weekday: 'short' })), el('b', {}, d.getDate()), daySlots.length > 0 && el('span', { class: 'day-count' }, daySlots.length)),
+        daySlots.length ? daySlots.map(p => slotCard(p, posts.get(p.id) || {}, videos.get(p.variant_id))) : el('span', { class: 'day-free' }, 'Вільно'));
     });
     const summary = FW.kpis(FW.kpi('Відео за тиждень', FW.num(own.length)),
       FW.kpi('Опубліковано', FW.num(own.filter(p => LIVE.has(p.status)).length)),

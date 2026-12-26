@@ -52,7 +52,7 @@
   function openQcPlayer(item) {
     if (!item?.variant_id) return;
     const src = item.video || ('/media/variant/' + encodeURIComponent(item.variant_id) + '/video');
-    const d = FW.drawer('Прев’ю QC', 'u3-qc-modal');
+    const d = FW.drawer('Перегляд відео', 'u3-qc-modal');
     const video = el('video', { class: 'u3-qc-player', controls: true, autoplay: true, playsinline: true, poster: item.cover || null, src });
     const errBox = box('stack');
     video.addEventListener('error', () => { video.hidden = true; errBox.replaceChildren(FW.callout('Відеофайл недоступний', 'bad')); });
@@ -61,11 +61,12 @@
   }
 
   function queueActions(ctx, item) {
-    if (item.status !== 'REVIEW_BUFFER') return null;
+    // The shown video has its actions in the result column.
+    if (item.status !== 'REVIEW_BUFFER' || item.variant_id === ctx.data.selected?.variant_id) return null;
     const mk = (label, action, body, msg, cls = '') =>
       FW.btn(label, () => actVariant(ctx, item.variant_id, action, body, msg), null, ('small ' + cls).trim());
-    if (item.qc_status === 'PASSED') return box('u3-q-actions', mk('Схвалити', 'approve', {}, 'Відео схвалено', 'primary'), mk('На переробку', 'reject', {}, 'Відправлено на переробку', 'danger'));
-    if (item.qc_status === 'FAILED') return box('u3-q-actions', mk('Примусово', 'approve', { force: true }, 'Схвалено примусово'), mk('На переробку', 'reject', {}, 'Відправлено на переробку', 'danger'));
+    if (item.qc_status === 'PASSED') return box('u3-q-actions', mk('Схвалити', 'approve', {}, 'Відео схвалено'), mk('На переробку', 'reject', {}, 'Відправлено на переробку', 'danger'));
+    if (item.qc_status === 'FAILED') return box('u3-q-actions', mk('Схвалити попри брак', 'approve', { force: true }, 'Схвалено примусово'), mk('На переробку', 'reject', {}, 'Відправлено на переробку', 'danger'));
     return box('u3-q-actions', FW.btn('Перевірити знову', () => checkVideo(ctx, item.variant_id), 'refresh', 'small'));
   }
 
@@ -81,11 +82,11 @@
       for (const reason of list) if (reason) counts.set(reason, (counts.get(reason) || 0) + 1);
     }
     const top = [...counts.entries()].sort((a, b) => b[1] - a[1]).slice(0, 4);
-    return K.group('Історія й причини', box('u3-qc-summary',
+    return K.group('Історія перевірок',
       K.stats(K.stat('Перевірено', checked), K.stat('Придатне', good, good ? 'ok' : ''), K.stat('Брак', bad, bad ? 'bad' : '')),
       top.length ? el('ul', { class: 'u3-qc-reasons' }, top.map(([reason, n]) =>
         el('li', {}, el('span', { class: 'ellipsis', title: reason }, reason), el('b', {}, '×' + n))))
-        : K.note('Збоїв якості не виявлено', good ? 'ok' : '')));
+        : K.note('Збоїв якості не виявлено', good ? 'ok' : ''));
   }
 
   function input(ctx) {
@@ -251,7 +252,9 @@
     return node;
   }
 
-  function trafficLights(m, audio, av, check, syncLimit, blackLimit) {
+  // The six checks a viewer would notice. Their measured detail replaces a separate list of reasons.
+  const LISTED = ['opening', 'picture', 'freeze', 'audio', 'sync', 'resolution', 'subtitles'];
+  function checklist(m, audio, av, check, syncLimit, blackLimit, pictureOk) {
     const black = m?.opening_black_sec;
     const resOk = check('resolution')?.ok ?? (m && m.width > 0 && m.height > 0 ? m.width === 1080 && m.height === 1920 : null);
     const loudOk = check('audio')?.ok ?? (m?.has_audio === false ? false : known(audio?.peak_db) ? audio.peak_db >= -20 : null);
@@ -260,31 +263,34 @@
     const frozenOk = typeof m?.frozen === 'boolean' ? !m.frozen : check('freeze')?.ok;
     const blackOk = check('opening')?.ok ?? (known(black) ? black < blackLimit : null);
     const subOk = check('subtitles')?.ok ?? null;
+    // The row shows the measured value; the full wording of the check stays in its tooltip.
+    const ms = v => Math.round(Math.abs(v)) + ' мс';
     const items = [
-      ['Чорний старт', blackOk, check('opening')?.detail],
-      ['Фризи', frozenOk, check('freeze')?.detail],
-      ['Гучність', loudOk, check('audio')?.detail],
-      ['Синхрон', syncOk, check('sync')?.detail],
-      ['1080×1920', resOk, check('resolution')?.detail],
+      ['Чорний старт', blackOk, check('opening')?.detail, known(black) && num(black, 2) + ' с'],
+      ['Чорні кадри', pictureOk, check('picture')?.detail, known(m?.black_sec) && num(m.black_sec, 2) + ' с'],
+      ['Завмерла картинка', frozenOk, check('freeze')?.detail, frozenOk == null ? '' : frozenOk ? 'Без зависань' : 'Є зависання'],
+      ['Гучність', loudOk, check('audio')?.detail, known(audio?.lufs) && num(audio.lufs) + ' LUFS'],
+      ['Звук і картинка разом', syncOk, check('sync')?.detail,
+        av && known(av.start_gap_ms) && known(av.end_gap_ms) && 'Розбіжність ' + ms(Math.max(Math.abs(av.start_gap_ms), Math.abs(av.end_gap_ms)))],
+      ['Кадр 1080×1920', resOk, check('resolution')?.detail, m?.width > 0 && m.width + '×' + m.height],
       ['Субтитри', subOk, check('subtitles')?.detail]
     ];
-    return box('u3-lights', items.map(([name, ok, detail]) => {
-      const cls = ok === true ? 'ok' : ok === false ? 'bad' : '';
-      return el('div', { class: ('u3-light ' + cls).trim(), title: detail || null },
-        el('i', { class: ('dot ' + cls).trim() }), el('span', { class: 'ellipsis' }, name));
-    }));
+    return el('ul', { class: 'ns-checks' }, items.map(([name, ok, detail, value]) => el('li', { class: ok === true ? 'ok' : ok === false ? 'bad' : null },
+      icon(ok === true ? 'check' : ok === false ? 'alert' : 'minus', 16), el('span', {}, name),
+      el('small', { class: 'ellipsis', title: detail ? FW.human(detail) : null }, value ? value : detail ? FW.human(detail) : ok == null ? 'Немає даних' : ''))));
   }
 
   function verdictActions(ctx, sel, qcPassed) {
-    const canApprove = sel.status === 'REVIEW_BUFFER' && Boolean(sel.video) && qcPassed;
+    const waiting = sel.status === 'REVIEW_BUFFER', force = waiting && sel.qc_status === 'FAILED';
+    const canApprove = force || waiting && Boolean(sel.video) && qcPassed;
     const canReject = sel.status === 'REVIEW_BUFFER' || sel.status === 'READY';
-    const approveBtn = FW.btn('Схвалити в публікацію',
-      () => actVariant(ctx, sel.variant_id, 'approve', {}, 'Відео схвалено в публікацію'),
-      'check', 'primary', {
+    const approveBtn = FW.btn(force ? 'Схвалити попри брак' : 'Схвалити',
+      () => actVariant(ctx, sel.variant_id, 'approve', force ? { force: true } : {}, force ? 'Схвалено примусово' : 'Відео схвалено'),
+      'check', force ? '' : 'tonal', {
         disabled: !canApprove,
         title: canApprove ? 'Перевести відео в чергу публікації' : 'Спочатку пройдіть перевірку QC'
       });
-    const rejectBtn = FW.btn('Перезібрати відео', () => actVariant(ctx, sel.variant_id, 'reject', {}, 'Відправлено на переробку'),
+    const rejectBtn = FW.btn('На переробку', () => actVariant(ctx, sel.variant_id, 'reject', {}, 'Відправлено на переробку'),
       'refresh', 'danger', { disabled: !canReject, title: canReject ? 'Відхилити поточний варіант на перезбірку' : 'Доступно лише до планування публікації' });
     return box('u3-qc-verdict-actions', approveBtn, rejectBtn, !canApprove && !canReject ? K.note(FW.label(sel.status, '')) : null);
   }
@@ -294,7 +300,6 @@
     const t = ctx.test && !ctx.test.running ? ctx.test : null;
     const result = K.testResult({ test: t ? { ...t, checks: named(t.checks) } : ctx.test });
     if (!sel) return [result, K.empty('Немає відео', FW.btn('До монтажу', () => FW.openNodeStudio({ type: 'render', brand: ctx.node.brand_id }), 'film'))];
-    const recheckBtn = FW.btn('Перевірити останнє відео', () => checkVideo(ctx, sel.variant_id), 'refresh', 'small');
     const fresh = t?.data?.report && t.data.variant_id === sel.variant_id ? t.data.report : null;
     const other = t?.data?.variant_id && t.data.variant_id !== sel.variant_id
       && box('sm-other', K.note('Тест іншого відео'), FW.btn('Показати', () => pick(ctx, t.data.variant_id), null, 'small'));
@@ -312,8 +317,6 @@
 
     const head = box('sm-qc-head', FW.pill(label, tone), fresh ? FW.pill('Перевірено зараз', 'blue') : el('small', {}, FW.when(report.checked_at)),
       fresh && el('small', {}, 'Без зміни черги'));
-    const black = m?.opening_black_sec;
-    const blackOk = check('opening')?.ok ?? (known(black) ? black < blackLimit : null);
     const frame = box('sm-cover', sel.first_frame
       ? el('img', { src: sel.first_frame, alt: 'Перший кадр', title: 'Перший кадр', decoding: 'async' })
       : el('small', { title: 'Перший кадр недоступний' }, 'Кадру немає'),
@@ -321,9 +324,7 @@
         type: 'button', class: 'sm-play-over u3-qc-cover-play',
         title: 'Відтворити відео', 'aria-label': 'Відтворити відео',
         onclick: () => openQcPlayer(sel)
-      }, icon('play', 18)),
-      box('sm-cover-badge', el('span', {}, el('i', { class: 'dot ' + (blackOk == null ? '' : blackOk ? 'ok' : 'bad') }), 'Чорний кадр'),
-        el('b', {}, known(black) ? num(black, 2) + ' с' : '—')));
+      }, icon('play', 20)));
     const loud = meter({ label: 'Гучність', value: audio?.lufs, min: -40, max: 0, format: v => num(v) + ' LUFS',
       zones: limits.qc_lufs_min == null ? [] : [
         { from: -40, to: lo, tone: 'bad' }, { from: lo, to: hi, tone: 'ok' }, { from: hi, to: 0, tone: 'bad' }
@@ -332,26 +333,19 @@
     const peak = meter({ label: 'Пік', value: audio?.peak_db, min: -30, max: 0, format: v => num(v) + ' дБ',
       zones: [{ from: -30, to: -20, tone: 'bad' }, { from: -20, to: 0, tone: 'ok' }] },
     [[-30, '−30'], [-20, '−20'], [-1, '−1']]);
-    const frozenOk = typeof m?.frozen === 'boolean' ? !m.frozen : check('freeze')?.ok;
     const blackSec = m?.black_sec;
     const pictureOk = check('picture')?.ok ?? (known(blackSec) && report.duration_sec > 0 ? blackSec <= report.duration_sec / 4 : null);
-    const pill = (text, ok, title) => FW.pill(text, ok == null ? '' : ok ? 'ok' : 'bad', { title: title || null });
-    const failed = checks.filter(c => !c.ok);
-    const reasons = !failed.length && (report.reasons || []).map(r => ({ label: FW.human(r), ok: false }));
+    const failed = checks.filter(c => !c.ok && !LISTED.includes(c.name));
+    const reasons = checks.every(c => c.ok) && (report.reasons || []).map(r => ({ label: FW.human(r), ok: false }));
 
     const qcPassed = sel.qc_status === 'PASSED' && (!fresh || (checks.length > 0 && checks.every(c => c.ok)));
     return [result, other, box('sm-qc', head,
-      sel.video && box('u3-q-actions', recheckBtn),
-      trafficLights(m, audio, av, check, syncLimit, blackLimit),
+      checklist(m, audio, av, check, syncLimit, blackLimit, pictureOk),
       box('sm-qc-top', frame, box('sm-qc-meters', loud, peak)),
-      K.group('Синхронізація A/V', m?.has_audio === false ? K.note('Немає звукової доріжки', 'bad')
+      K.group('Розбіжність звуку й картинки', m?.has_audio === false ? K.note('Немає звукової доріжки', 'bad')
         : box('sm-gaps', gap('Початок', av?.start_gap_ms, syncLimit), gap('Кінець', av?.end_gap_ms, report.thresholds ? syncLimit : 250))),
-      box('sm-pills',
-        pill(frozenOk == null ? 'Зависання —' : frozenOk ? 'Без зависань' : 'Зависання', frozenOk, check('freeze')?.detail),
-        pill('Чорний екран ' + (known(blackSec) ? num(blackSec, 2) + ' с' : '—'), pictureOk, check('picture')?.detail)),
       duration(report),
-      m ? (failed.length > 0 || reasons?.length > 0) && K.group('Причини', K.checks(failed.length ? named(failed) : reasons))
-        : checks.length > 0 && K.group('Перевірки', K.checks(named(checks))),
+      (failed.length > 0 || reasons?.length > 0) && K.group('Інші причини', K.checks(failed.length ? named(failed) : reasons)),
       // Advisory only: a blurry opening or a voice dropout never fails QC.
       (report.hints || []).length > 0 && K.group('Підказки', K.checks((report.hints || []).map(h => ({
         label: HINTS[h.name] || h.name, ok: h.ok, detail: h.detail })))),

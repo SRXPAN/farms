@@ -35,7 +35,7 @@
       banned && FW.callout(FW.bannedText(p), 'bad'),
       rows([['Проксі', proxy], ['ГЕО / Мова', [p.geo || '—', p.language, p.timezone].filter(Boolean).join(' · ')],
         ['Бренд', p.brand_name || '—'], p.device_id && ['Телефон', p.device_label || 'Телефон']]),
-      FW.btn('Змінити / Після бану', open, 'edit', banned ? 'primary pp-change' : 'pp-change', { 'aria-haspopup': 'dialog' }));
+      FW.btn('Змінити / Після бану', open, 'edit', 'tonal pp-change', { 'aria-haspopup': 'dialog' }));
   }
 
   // ---------- Місія та пріоритет ----------
@@ -55,7 +55,7 @@
     return group('Місія та пріоритет', cards,
       box('pp-prio', el('span', { class: 'pp-label' }, 'Пріоритет'), seg),
       box('pp-hint', M.badge(m.priority, m.mission), own !== def
-        ? [el('small', {}, 'Задано вручну, типово P' + def), FW.btn('Скинути', () => save({ base_mission: base, base_priority: 0 }), null, 'link')]
+        ? [el('small', {}, 'Задано вручну, типово P' + def), FW.btn('Повернути типовий', () => save({ base_mission: base, base_priority: 0 }), null, 'link')]
         : el('small', {}, 'Типово для місії. P1 обслуговується першим.')),
       overlay && FW.callout(overlay, 'blue', 'info'));
   }
@@ -95,7 +95,7 @@
     };
     setMode(mode);
     const note = el('small', { class: 'pp-hint', role: 'status' }, 'Потрібні ліміт відео або кінцева дата і заклик або посилання.');
-    const submit = el('button', { type: 'submit', class: 'btn primary' }, c ? 'Зберегти зміни' : 'Почати кампанію');
+    const submit = el('button', { type: 'submit', class: 'btn tonal' }, c ? 'Зберегти зміни' : 'Почати кампанію');
     const form = el('form', { class: 'pp-form', 'aria-label': 'Кампанія клієнта' },
       FW.field('Назва фірми або кампанії', name),
       box('pp-prio', el('span', { class: 'pp-label' }, 'Режим'), modeSeg),
@@ -224,7 +224,7 @@
         return box('pp-bound' + (banned ? ' banned' : ''), chip(a),
           box('pp-bound-meta', m && M.badge(m.priority, m.mission), m && (banned ? M.bannedBadge() : M.stateBadge(m.state)),
             m?.campaign && M.campaignBar(m.campaign, true),
-            FW.btn('Змінити / Після бану', () => M.openRecovery(a.account_id), 'edit', banned ? 'small primary' : 'small', { disabled: !a.account_id })));
+            FW.btn('Змінити / Після бану', () => M.openRecovery(a.account_id), 'edit', banned ? 'small tonal' : 'small ghost', { disabled: !a.account_id })));
       });
       host.replaceChildren(
         group(lockTitle('Паспорт телефона'), rows([['Проксі', proxyLine(key, status, '')], ['ГЕО', d.geo_tag || '—']]),

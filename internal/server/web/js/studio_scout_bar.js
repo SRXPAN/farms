@@ -1,211 +1,50 @@
 'use strict';
-// Auxiliary widgets for Node Studio «Пошук + Vision»: Left Column topic/sources/stocks
-// controls and Right Column gallery filter & batch action strip.
+// Widgets of Node Studio «Пошук + Vision»: the quick topic field on the left,
+// the gallery filter and the batch actions on the right.
 (() => {
   const { el, box, data: D } = FW;
   const K = FW.studioKit;
 
-  let stocksCache = null;
   let filterKey = 'all';
   let filterTopic = '';
   let searchQuery = '';
 
-  const ocrState = s => {
-    if (s.ocr_status === 'unscanned' || s.ocr_status === 'clean' || s.ocr_status === 'text_detected') {
-      return s.ocr_status;
-    }
-    if (!s.text_hint) return 'unscanned';
-    if (s.text_hint.label === 'duplicate') return 'duplicate';
-    return Number(s.text_hint.hits) > 0 ? 'text_detected' : 'clean';
-  };
-  const isDupShot = (s, thr) =>
-    s.text_hint?.label === 'duplicate' || (Number.isInteger(s.hash_distance) && s.hash_distance >= 0 && s.hash_distance <= thr);
+  const H = FW.scoutHints;
   const shotLabel = (s, thr) => {
-    if (isDupShot(s, thr)) return 'duplicate';
-    const st = ocrState(s);
-    if (st === 'clean') return 'clear';
-    if (st === 'text_detected') return s.text_hint?.label || 'text';
-    return 'unscanned';
+    if (H.isDup(s, thr)) return 'duplicate';
+    const st = H.ocrState(s);
+    return st === 'clean' ? 'clear' : st === 'text_detected' ? s.text_hint?.label || 'text' : 'unscanned';
   };
 
-  const readStocksStatus = ctx => {
-    if (stocksCache) return stocksCache;
-    if (!ctx.caps.stocks) return { pexels: false, pixabay: false };
-    const checks = D.doctor?.checks || [];
-    const byName = n => checks.find(c => c.name === n);
-    const px = byName('stocks:pexels');
-    const pb = byName('stocks:pixabay');
-    if (px || pb) return { pexels: px?.status === 'OK', pixabay: pb?.status === 'OK' };
-    return null;
-  };
-
-  const stockStatusRow = (name, connected) => {
-    const tone = connected === true ? 'ok' : connected === false ? 'warn' : '';
-    const text = connected === true ? 'Підключено' : connected === false ? 'Не підключено' : 'Перевірка…';
-    return box('u2-stock-row',
-      el('i', { class: 'dot' + (tone ? ' ' + tone : ''), 'aria-hidden': 'true' }),
-      el('strong', { class: 'u2-stock-name' }, name),
-      el('small', { class: 'u2-stock-state' + (tone ? ' ' + tone : '') }, text));
-  };
-
-  const stocksWidget = ctx => {
-    const card = box('u2-scout-card');
-    const rowsHost = box('u2-stock-rows');
-    const renderRows = st => {
-      rowsHost.replaceChildren(
-        stockStatusRow('Pexels', st ? st.pexels : null),
-        stockStatusRow('Pixabay', st ? st.pixabay : null)
-      );
-    };
-    const status = readStocksStatus(ctx);
-    renderRows(status);
-    if (!status && ctx.caps.stocks) {
-      Promise.all([
-        FW.get('doctor?check=stocks:pexels').catch(() => null),
-        FW.get('doctor?check=stocks:pixabay').catch(() => null)
-      ]).then(([px, pb]) => {
-        if (!card.isConnected) return;
-        stocksCache = { pexels: px?.check?.status === 'OK', pixabay: pb?.check?.status === 'OK' };
-        renderRows(stocksCache);
-      });
-    }
-
-    const defaultProvider = status?.pexels && !status?.pixabay ? 'pixabay' : 'pexels';
-    const providerSel = el('select', { name: 'provider', 'aria-label': 'Провайдер стоків' },
-      el('option', { value: 'pexels', selected: defaultProvider === 'pexels' }, 'Pexels'),
-      el('option', { value: 'pixabay', selected: defaultProvider === 'pixabay' }, 'Pixabay'));
-    const keyInput = el('input', {
-      type: 'password', name: 'key', autocomplete: 'off', required: true, minlength: 6, maxlength: 256,
-      placeholder: 'API-ключ…', 'aria-label': 'API-ключ'
+  // One field for a quick topic. The full form lives in «+ Створити», the import by link in «Джерела».
+  const topicBar = (ctx, topic, shots) => {
+    const running = Boolean(FW.run?.running) || (D.topics?.topics || []).find(t => t.id === topic?.id)?.status === 'SCOUTING';
+    // An empty topic offers the search in the middle of the result, so the button is not repeated here.
+    const scout = topic && shots.length > 0 && FW.btn('Шукати кадри', () => FW.scout(topic), 'search', 'tonal', {
+      disabled: running, title: 'Запустити пошук кадрів для теми'
     });
-    const saveBtn = el('button', { type: 'submit', class: 'btn small primary' }, FW.icon('check', 14), 'Зберегти ключ');
-    const form = el('form', { class: 'u2-stock-form', hidden: true },
-      box('u2-stock-inputs', providerSel, keyInput),
-      box('u2-actions', saveBtn));
-
-    const toggleBtn = FW.btn('Додати ключ →', () => {
-      const opening = form.hidden;
-      form.hidden = !opening;
-      toggleBtn.setAttribute('aria-expanded', String(opening));
-      if (opening) keyInput.focus();
-    }, 'plus', 'small', { 'aria-expanded': 'false' });
-
+    const field = el('input', { type: 'text', placeholder: 'Нова тема', 'aria-label': 'Нова тема', maxlength: 120, required: true });
+    field.addEventListener('input', () => field.setCustomValidity(/^\s*https?:\/\//i.test(field.value) ? 'Посилання додавайте у вікні «Джерела»' : ''));
+    const add = el('button', { type: 'submit', class: 'btn' }, 'Додати');
+    const form = el('form', { class: 'u2-url-row' }, field, add);
     form.addEventListener('submit', e => {
       e.preventDefault();
-      if (!form.reportValidity()) return;
-      FW.busy(saveBtn, async () => {
-        const res = await FW.send('studio/stocks/key', {
-          provider: providerSel.value,
-          key: keyInput.value.trim()
-        }, 'Ключ стоків збережено');
-        stocksCache = res?.stocks || null;
-        keyInput.value = '';
-        form.hidden = true;
-        toggleBtn.setAttribute('aria-expanded', 'false');
-        FW.diagnose?.();
-        const changes = ctx.changes();
-        await ctx.reload();
-        for (const [k, v] of Object.entries(changes)) ctx.set(k, v);
+      const query = field.value.trim();
+      if (!query) { field.focus(); return; }
+      FW.busy(add, async () => {
+        const created = await FW.send('topics', { brand_id: ctx.node.brand_id, query, modifiers: [] }, 'Тему створено');
+        await FW.load('topics').catch(() => {});
+        const keep = ctx.changes();
+        await ctx.reload(created?.id ? { topic: created.id } : {});
+        for (const [key, value] of Object.entries(keep)) ctx.set(key, value);
+        if (Object.keys(keep).length) ctx.redraw('settings');
       });
     });
-
-    card.append(rowsHost, box('u2-actions', toggleBtn), form);
-    return K.group('Ключі стоків', card);
-  };
-
-  const recentSources = ctx => {
-    if (!D.sources && !ctx._loadingSources) {
-      ctx._loadingSources = true;
-      FW.load('sources clips variants').then(() => {
-        if (ctx.panel.dialog.open) ctx.redraw('input');
-      }).catch(() => {});
-    }
-    const brandId = ctx.node?.brand_id;
-    const brandSourceIDs = new Set();
-    if (brandId) {
-      const clipToSource = new Map((D.clips || []).map(c => [c.id, c.source_id]));
-      for (const v of D.variants || []) {
-        if (v.brand_id === brandId) {
-          const sid = clipToSource.get(v.clip_id);
-          if (sid) brandSourceIDs.add(sid);
-        }
-      }
-    }
-    const list = [...(D.sources || [])].sort((a, b) => {
-      const aMatch = brandSourceIDs.has(a.id) ? 1 : 0;
-      const bMatch = brandSourceIDs.has(b.id) ? 1 : 0;
-      if (aMatch !== bMatch) return bMatch - aMatch;
-      return String(b.updated_at || b.created_at || '').localeCompare(String(a.updated_at || a.created_at || ''));
-    }).slice(0, 4);
-
-    if (!list.length) {
-      return K.group('Останні завантаження',
-        box('u2-scout-card',
-          K.note('Немає завантажених джерел'),
-          box('u2-actions', FW.btn('Додати відео', () => FW.sourceForm(), 'plus', 'small'))));
-    }
-    const rows = list.map(s => {
-      const title = s.title || s.url || FW.label(s.origin_platform, 'Джерело');
-      const tone = FW.tone(s.status);
-      const state = FW.label(s.status, 'У черзі');
-      return box('u2-source-item u2-src-row',
-        el('i', { class: 'dot' + (tone ? ' ' + tone : ''), title: state, 'aria-hidden': 'true' }),
-        el('span', { class: 'ellipsis u2-source-title', title }, title),
-        el('small', { class: 'u2-source-status' + (tone ? ' ' + tone : '') }, state));
-    });
-    return K.group('Останні завантаження', box('u2-scout-card', rows));
-  };
-
-  const quickTopicBar = (ctx, topic) => {
-    const busy = Boolean(FW.run?.running);
-    const scouting = topic && ((D.topics?.topics || []).find(t => t.id === topic.id)?.status === 'SCOUTING' || busy);
-    const scoutBtn = topic && FW.btn('Шукати кадри', () => FW.scout(topic), 'play', 'small primary', {
-      disabled: Boolean(scouting),
-      title: 'Запустити пошук кадрів для теми'
-    });
-    const modalBtn = FW.btn('Додати тему', () => FW.studioAdd(ctx, 'topic'), 'plus', 'small');
-
-    const input = el('input', {
-      type: 'text', placeholder: 'Нова тема або URL…', 'aria-label': 'Нова тема або URL', maxlength: 300
-    });
-    const addSubmit = el('button', { type: 'submit', class: 'btn small' }, FW.icon('plus', 14), 'Додати');
-    const form = el('form', { class: 'u2-url-row' }, input, addSubmit);
-    form.addEventListener('submit', e => {
-      e.preventDefault();
-      const val = input.value.trim();
-      if (!val) { input.focus(); return; }
-      FW.busy(addSubmit, async () => {
-        if (/^https?:\/\//i.test(val)) {
-          const res = await FW.send('sources', { url: val });
-          FW.toast(res?.existed ? 'Вже в черзі' : 'Додано в чергу');
-          input.value = '';
-          await FW.load('sources').catch(() => {});
-          ctx.redraw('input');
-        } else {
-          const created = await FW.send('topics', {
-            brand_id: ctx.node.brand_id, query: val, modifiers: []
-          }, 'Тему створено');
-          input.value = '';
-          await FW.load('topics').catch(() => {});
-          await ctx.reload(created?.id ? { topic: created.id } : {});
-        }
-      });
-    });
-
-    return K.group('Швидкі дії',
-      box('u2-scout-card',
-        box('u2-actions', scoutBtn, modalBtn),
-        form));
+    return K.group(null, form, scout && box('u2-actions', scout));
   };
 
   FW.scoutBar = {
-    leftWidgets(ctx, topic) {
-      return [
-        quickTopicBar(ctx, topic),
-        recentSources(ctx),
-        stocksWidget(ctx)
-      ];
-    },
+    topicBar,
 
     galleryBar({ ctx, topic, shots, cards, wall, onFilterEmpty }) {
       const id = topic?.id || '';
@@ -234,10 +73,7 @@
 
       const emptyNote = K.note('За цим фільтром кадрів немає');
       emptyNote.hidden = true;
-      const tabButtons = [];
       const tabHost = box('u2-filter-tabs');
-      tabHost.setAttribute('role', 'group');
-      tabHost.setAttribute('aria-label', 'Фільтр кадрів');
       const batchRow = box('u2-batch-row');
 
       const applyFilter = () => {
@@ -286,47 +122,37 @@
           if (lbl in cnt) cnt[lbl]++;
           if (s.is_clean === false) rejectedCount++;
           if (s.pin_hook) pinnedCount++;
-          if (ocrState(s) === 'unscanned') {
+          if (H.ocrState(s) === 'unscanned') {
             rawUnscanned++;
             if (s.thumb) missingCount++;
           }
         }
         const checkedCount = total - rawUnscanned;
 
-        const tabs = [
-          ['all', 'Усі · ' + total],
-          ['clear', 'Чистий · ' + cnt.clear],
-          ['text', 'Текст · ' + cnt.text],
-          ['hud', 'HUD · ' + cnt.hud],
-          ['captions', 'Субтитри · ' + cnt.captions],
-          ['duplicate', 'Дубль · ' + cnt.duplicate],
-          ['rejected', 'Брак · ' + rejectedCount],
-          ['unscanned', 'Не перевірено · ' + cnt.unscanned],
-          ['pinned', 'Закріплені · ' + pinnedCount]
-        ];
-        tabButtons.length = 0;
-        tabHost.replaceChildren(...tabs.map(([key, label]) => {
-          const b = FW.btn(label, () => {
-            filterKey = key;
-            for (const item of tabButtons) item.setAttribute('aria-pressed', String(item === b));
-            applyFilter();
-          }, null, 'small ghost', { 'aria-pressed': String(filterKey === key) });
-          tabButtons.push(b);
-          return b;
-        }));
+        const next = K.chips('Фільтр кадрів', [
+          ['all', 'Усі', total], ['clear', 'Чистий', cnt.clear], ['text', 'Текст', cnt.text], ['hud', 'HUD', cnt.hud],
+          ['captions', 'Субтитри', cnt.captions], ['duplicate', 'Дубль', cnt.duplicate], ['rejected', 'Брак', rejectedCount],
+          ['unscanned', 'Не перевірено', cnt.unscanned], ['pinned', 'На старті', pinnedCount]
+        ], filterKey, key => { filterKey = key; applyFilter(); });
+        for (const chip of next.children) chip.classList.toggle('is-empty', chip.lastChild.textContent === '0');
+        const focused = tabHost.contains(document.activeElement);
+        tabHost.replaceChildren(next);
+        if (focused) next.querySelector('[aria-pressed="true"]').focus();
 
         const ocrLabel = !ctx.caps.ppocr && !checkedCount
           ? 'PP-OCR · без моделі'
           : 'PP-OCR · ' + checkedCount + '/' + total;
         batchRow.replaceChildren(...[
-          el('strong', { class: 'u2-ocr-stat' }, ocrLabel),
+          el('span', { class: 'u2-ocr-stat' }, ocrLabel),
+          topic && ctx.caps.ppocr && missingCount > 0 && FW.btn('Знайти текст · ' + missingCount, () => runScan(false), 'search', 'small', {
+            title: 'Перевірити PP-OCR кадри без оцінки'
+          }),
+          topic && ctx.caps.ppocr && checkedCount > 0 && FW.btn('Знайти текст знову', () => runScan(true), 'refresh', 'small', {
+            title: 'Перевірити всі кадри PP-OCR знову'
+          }),
           topic && FW.btn('Очистити брак', clearRejected, 'trash', 'small danger', {
             disabled: rejectedCount === 0,
             title: rejectedCount ? 'Видалити відхилені кадри (' + rejectedCount + ')' : 'Відхилених кадрів немає'
-          }),
-          topic && ctx.caps.ppocr && missingCount > 0 && FW.btn('Доперевірити · ' + missingCount, () => runScan(false), 'search', 'small'),
-          topic && ctx.caps.ppocr && total > 0 && FW.btn('Перевірити знову', () => runScan(true), 'refresh', 'small', {
-            title: 'Перевірити всі кадри PP-OCR знову'
           })
         ].filter(Boolean));
         applyFilter();
@@ -342,7 +168,7 @@
 
       if (wall) wall._refreshFilter = syncBar;
       syncBar();
-      return [box('u2-gallery-bar', tabHost, box('u2-gallery-tools', searchInput), batchRow), emptyNote];
+      return [box('u2-gallery-bar', tabHost, box('u2-gallery-tools', box('search', FW.icon('search', 16), searchInput), batchRow)), emptyNote];
     }
   };
 })();

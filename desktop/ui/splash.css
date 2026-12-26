@@ -20,8 +20,8 @@ body {
 .title {
   margin: 0;
   color: var(--ink);
-  font-size: 18px;
-  line-height: 24px;
+  font-size: 20px;
+  line-height: 28px;
   font-weight: 600;
   letter-spacing: -0.02em;
   text-align: center;
@@ -29,7 +29,7 @@ body {
 
 .progress-track {
   width: 100%;
-  height: 3px;
+  height: 4px;
   overflow: hidden;
   border-radius: 2px;
   background: var(--soft);
@@ -44,7 +44,7 @@ body {
 }
 .splash[data-phase="ready"] .progress-bar {
   width: 100%;
-  background: var(--green);
+  background: var(--ok-text);
   animation: none;
   transition: background-color var(--ease);
 }
@@ -64,20 +64,19 @@ body {
   padding: 16px;
   background: var(--surface);
   border: 1px solid var(--line);
-  border-radius: 12px;
-  box-shadow: inset 0 1px var(--edge);
+  border-radius: var(--card);
 }
 .error-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
-.error-title { margin: 0; color: var(--red); font-size: 15px; line-height: 20px; font-weight: 600; }
+.error-title { margin: 0; color: var(--bad-text); font-size: 16px; line-height: 24px; font-weight: 600; }
 .attempt {
   flex: none;
   padding: 2px 8px;
   color: var(--muted);
-  font-size: 12px;
+  font-size: 13px;
   background: var(--soft);
   border-radius: 999px;
 }
-.error-message { margin: 0; color: var(--body); overflow-wrap: anywhere; user-select: text; }
+.error-message { margin: 0; font-size: 14px; color: var(--body); overflow-wrap: anywhere; user-select: text; }
 @keyframes loading-slide {
   0% { transform: translateX(-110%); }
   100% { transform: translateX(260%); }

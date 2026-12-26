@@ -25,7 +25,7 @@ SIZES = ((1440, 900), (1280, 800))
 MODES = {
     "videos": ["", "calendar"],
     "analytics": ["", "money", "health", "reply"],
-    "system": ["", "checks", "maintenance", "logs"],
+    "system": ["", "integrations", "components", "storage", "logs", "build"],
 }
 
 
@@ -38,7 +38,9 @@ def settle(page) -> None:
 
 def theme(page, name: str) -> None:
     if page.evaluate("document.documentElement.dataset.theme || 'light'") != name:
+        page.locator("#account").click()
         page.locator("#theme").click()
+        page.keyboard.press("Escape")
 
 
 def fit(page) -> None:
@@ -123,7 +125,7 @@ def check_publish(page) -> None:
 
 def check_modes(page, root: Path, label: str) -> None:
     for mode, subs in MODES.items():
-        page.locator(f"#nav a[data-view='{mode}']").click()
+        page.locator(".logo" if mode == "home" else f"#nav a[data-view='{mode}']").click()
         for sub in subs:
             page.evaluate("route => { location.hash = route; }", mode + (f"/{sub}" if sub else ""))
             page.locator(f"#view-{mode}:not([aria-busy]) "

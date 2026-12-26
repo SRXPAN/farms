@@ -4,8 +4,9 @@
   const KEY = 'fastcore.canvas.v2';
   const SNAP_KEY = 'fastcore.canvas.snap';
   const GRID = 8, SNAP = 16, MIN = 16, MAX = 99999;
-  const GAP = { column: 40, stage: 24, row: 12, turn: 24, wrap: 16 };
-  const SCREEN = { w: 1360, h: 720 };
+  const GAP = { column: 40, stage: 40, row: 16, turn: 48, wrap: 24 };
+  // The free room of a 1440×900 window and what the lanes add around the cards.
+  const SCREEN = { w: 1200, h: 680, side: 32, head: 84 };
   const ORIGIN = { x: 400, y: 1200 };
   const snap8 = v => Math.round(v / GRID) * GRID;
   const snap16 = v => Math.round(v / SNAP) * SNAP;
@@ -55,10 +56,10 @@
     const upper = h => -h - GAP.turn / 2;
     const lower = () => GAP.turn / 2;
     const mid = h => -h / 2;
-    const w1 = Math.max(place('scout', x, upper), place('import', x, lower));
-    x = snap8(x + w1 + GAP.stage);
-    for (const [id, top] of [['script', lower], ['voice', lower], ['render', mid], ['qc', mid]]) {
-      x = snap8(x + place(id, x, top) + GAP.stage);
+    // The line folds into two rows: it enters the script below, rises to the voice, passes the montage
+    // and comes down to the check. Straight runs stay straight and the cards keep a readable size.
+    for (const [top, bottom] of [['scout', 'import'], ['voice', 'script'], ['render', 'qc']]) {
+      x = snap8(x + Math.max(place(top, x, upper), place(bottom, x, lower)) + GAP.stage);
     }
     const [channels, end] = column(by('channel'), size, snap8(x + GAP.column - GAP.stage), channelParts);
     Object.assign(at, channels);
@@ -66,7 +67,7 @@
     const right = x + place('analytics', x, mid);
     const top = Math.min(...nodes.map(n => at[n.id][1]));
     const bottom = Math.max(...nodes.map(n => at[n.id][1] + size(n).h));
-    return { at, scale: Math.min(SCREEN.w / (right - ORIGIN.x + 48), SCREEN.h / (bottom - top + 100)) };
+    return { at, scale: Math.min(SCREEN.w / (right - ORIGIN.x + SCREEN.side), SCREEN.h / (bottom - top + SCREEN.head)) };
   }
 
   function auto(nodes, size) {
@@ -122,10 +123,9 @@
         [align(t.x + t.w + GRID, step, 1), align(t.y + t.h + GRID, step, 1)]
       );
     }
-    const ring = useSnap ? SNAP : SNAP;
     const dirs = [[1, 0], [-1, 0], [0, 1], [0, -1], [1, 1], [-1, 1], [1, -1], [-1, -1]];
     for (let r = 1; r <= 32; r++) {
-      for (const [dx, dy] of dirs) candidates.push([tx + dx * r * ring, ty + dy * r * ring]);
+      for (const [dx, dy] of dirs) candidates.push([tx + dx * r * SNAP, ty + dy * r * SNAP]);
     }
     let best = null, bestDist = Infinity;
     for (const [cx, cy] of candidates) {
@@ -139,8 +139,7 @@
   function defaultMeasure(node) {
     const el = document.querySelector(`.node[data-node="${CSS.escape(node.id)}"]`);
     if (el?.offsetWidth && el?.offsetHeight) return { w: el.offsetWidth, h: el.offsetHeight };
-    if (node.type === 'stage' || node.type === 'analytics') return { w: 200, h: 104 };
-    return { w: 216, h: 96 };
+    return node.type === 'stage' ? { w: 208, h: 256 } : node.type === 'analytics' ? { w: 192, h: 256 } : { w: 216, h: 112 };
   }
 
   // Balances nodes into 16px-aligned columns without altering snap preference.

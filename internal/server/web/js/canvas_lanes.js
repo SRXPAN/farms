@@ -8,7 +8,7 @@
     ['Публікація', ['channel']],
     ['Ріст і гроші', ['analytics']]
   ];
-  const SIDE = 20, HEAD = 52, FOOT = 20, INSET = 16, GAP = 8;
+  const SIDE = 16, HEAD = 44, FOOT = 16, INSET = 16, GAP = 8;
 
   function bands(rects, nodes, floor = -Infinity) {
     if (!rects.length) return [];
@@ -48,7 +48,7 @@
           for (const band of list) {
             let lane = lanes.get(band.key);
             if (!lane) {
-              const head = el('div', { class: 'swimlane-head' }, el('b', {}, band.key + '.'), ' ' + band.title);
+              const head = el('div', { class: 'swimlane-head' }, el('b', {}, band.key), band.title);
               lane = { host: box('swimlane', head), head };
               lane.host.dataset.lane = band.key;
               layer.append(lane.host);

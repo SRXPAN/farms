@@ -1,0 +1,68 @@
+/* Controls of a Node Studio. Blue marks what is on or being moved, the filled pill in the header is the only primary. */
+.btn.tonal { border-color: transparent; border-radius: var(--pill); background: var(--soft); padding-inline: 16px; font-weight: 600; }
+.btn.tonal:hover:not(:disabled) { border-color: transparent; background: var(--hover); }
+.btn.tonal .icon { color: var(--ink); }
+.btn.tonal.small { padding-inline: 12px; }
+.ns-chips { flex-wrap: wrap; overflow: visible; }
+
+/* sliders: the track is drawn in forms.css, here are the label, the value and the scale */
+.ns-slider { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 4px 12px; }
+.ns-slider input[type="range"], .ns-slider .ns-marks, .ns-range2-track { grid-column: 1 / -1; }
+.ns-slider input[type="range"] { width: 100%; margin: 0; }
+.ns-slider input[type="range"]:focus-visible { outline: 2px solid var(--focus); outline-offset: 0; }
+.ns-range2-track { position: relative; height: 20px; }
+.ns-range2-track::before { content: ""; position: absolute; top: 8px; right: 0; left: 0; height: 4px; border-radius: 2px; background: linear-gradient(90deg, var(--stroke) var(--lo), var(--accent) var(--lo) var(--hi), var(--stroke) var(--hi)); }
+.ns-range2-track input[type="range"] { position: absolute; inset: 0; background: none; pointer-events: none; }
+.ns-range2-track input[type="range"]::-webkit-slider-runnable-track { background: none; }
+.ns-range2-track input[type="range"]::-webkit-slider-thumb { pointer-events: auto; }
+
+/* switches */
+.ns-toggle { display: flex; align-items: center; gap: 12px; min-height: 32px; cursor: pointer; }
+.ns-toggle .ns-label { flex: 1; min-width: 0; }
+.ns-toggle.off { cursor: not-allowed; }
+.ns-toggle.off > :not(small) { opacity: .5; }
+
+/* a choice of one: a strip of segments or cards */
+.ns-seg, .pp-seg, .geo-switch { display: inline-flex; max-width: 100%; overflow: hidden; border: 1px solid var(--stroke); border-radius: var(--radius); }
+.ns-seg label { position: relative; flex: 1 1 auto; min-width: 0; }
+.ns-seg label + label, .pp-seg button + button, .geo-switch .btn + .btn { border-left: 1px solid var(--stroke); }
+.ns-seg input, .ns-cards input { position: absolute; width: 1px; height: 1px; margin: 0; padding: 0; opacity: 0; pointer-events: none; }
+.ns-seg span { display: flex; align-items: center; justify-content: center; gap: 8px; height: 34px; padding: 0 12px; overflow: hidden; color: var(--body); font-weight: 500; white-space: nowrap; cursor: pointer; transition: background-color var(--ease), color var(--ease); }
+.ns-seg label:hover span { background: var(--soft); }
+.ns-seg input:checked + span { background: var(--accent-soft); color: var(--accent-ink); }
+.ns-seg input:focus-visible + span { outline: 2px solid var(--focus); outline-offset: -2px; }
+.ns-cards { display: grid; grid-template-columns: repeat(var(--cols, 3), minmax(0, 1fr)); gap: 8px; }
+.ns-card { position: relative; display: grid; align-content: start; gap: 2px; min-width: 0; padding: 12px; border: 1px solid var(--line); border-radius: var(--card); cursor: pointer; transition: border-color var(--ease), background-color var(--ease); }
+.ns-card:hover:not(.off) { background: var(--soft); }
+.ns-card:has(input:checked) { border-color: var(--accent); box-shadow: inset 0 0 0 1px var(--accent); }
+.ns-card:has(input:focus-visible) { outline: 2px solid var(--focus); outline-offset: 2px; }
+.ns-card.off { cursor: not-allowed; opacity: .5; }
+.ns-card-icon { margin-bottom: 4px; color: var(--muted); }
+.ns-card:has(input:checked) .ns-card-icon { color: var(--accent-ink); }
+.ns-card .btn { justify-self: start; margin-top: 8px; }
+@container ns-col (max-width: 300px) {
+  .ns-cards { --cols: 1 !important; }
+  .ns-seg { display: flex; }
+  .ns-seg span { padding-inline: 8px; }
+}
+
+/* a row in a list that can be chosen */
+.st-topic, .sm-qitem, .sd-chip { border-radius: var(--radius); color: var(--ink); text-align: left; cursor: pointer; transition: background-color var(--ease); }
+:is(.st-topic, .sm-qitem, .sd-chip):hover:not(:disabled) { background: var(--soft); }
+.st-topic[aria-pressed="true"], .sm-qitem[aria-current="true"] { background: var(--hover); }
+:is(.st-topic, .sm-qitem, .sd-chip, .st-shot, .u3-clip-btn):focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
+
+/* a place to drop files */
+.u2-drop, .u3-asset-drop { display: flex; align-items: center; justify-content: center; gap: 8px; min-height: 48px; padding: 8px 16px; border: 1px dashed var(--stroke); border-radius: var(--card); color: var(--body); text-align: center; cursor: pointer; transition: border-color var(--ease), background-color var(--ease), color var(--ease); }
+:is(.u2-drop, .u3-asset-drop) .icon { color: var(--muted); }
+:is(.u2-drop, .u3-asset-drop):is(:hover, .over, .u3-drop-flash) { border-color: var(--accent); background: var(--accent-soft); color: var(--ink); }
+
+/* a picture in a grid of pictures */
+.u3-shot-grid, .u2-script-shots { display: grid; grid-template-columns: repeat(auto-fill, minmax(112px, 1fr)); gap: 8px; max-height: 260px; overflow-y: auto; }
+.u3-shot-opt { display: grid; gap: 4px; min-width: 0; padding: 4px; border-radius: var(--radius); text-align: left; transition: background-color var(--ease); }
+.u3-shot-opt:hover:not(:disabled) { background: var(--hover); }
+.u3-shot-opt:disabled:not([aria-pressed="true"]) { opacity: .4; }
+.u3-shot-opt[aria-pressed="true"] { box-shadow: inset 0 0 0 2px var(--accent); }
+.u3-shot-opt img, .u3-shot-empty { width: 100%; aspect-ratio: 16 / 9; border-radius: 6px; background: var(--hover); object-fit: cover; }
+.u3-shot-empty { display: grid; place-items: center; color: var(--muted); }
+.u3-shot-opt small { font-size: var(--text-xs); }

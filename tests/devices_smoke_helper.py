@@ -17,6 +17,13 @@ _ONE_PIXEL_PNG = base64.b64decode(
 )
 
 
+def choose_brand(page, name: str) -> None:
+    """The brand on screen is picked in the account menu, as the operator does it."""
+    page.locator("#account").click()
+    page.locator("#account-menu [role=radio]", has_text=name).click()
+    expect(page.locator("#account-menu")).to_be_hidden()
+
+
 def check_policies(page, root: Path) -> None:
     """Selectors are saved immediately; a topic inherits until it has its own value."""
 
@@ -27,8 +34,10 @@ def check_policies(page, root: Path) -> None:
             ).fetchone()
 
     open_mode(page, "canvas")
-    page.locator("#brand-filter").select_option(label="Field Notes")
+    choose_brand(page, "Field Notes")
+    page.locator("#account").click()
     page.locator("#brand-settings").click()
+    expect(page.locator("#account-menu")).to_be_hidden()
     panel = page.locator("#inspector")
     expect(panel.locator("h2")).to_have_text("Field Notes")
     brand = panel.locator(".inspector-body select")
@@ -38,7 +47,7 @@ def check_policies(page, root: Path) -> None:
         brand.nth(1).select_option("always")
     assert reply.value.ok
     assert stored("brands") == ("short_40s", "always", "manual")
-    page.locator("#brand-filter").select_option("")
+    choose_brand(page, "Уся ферма")
     panel = open_node(page, page.locator(".node.topic").get_attribute("data-node"))
     panel.get_by_role("button", name="Змінити", exact=True).click()
     dialog = page.locator("dialog[open]")
@@ -77,12 +86,15 @@ def check_badges(page) -> None:
 
 
 def check_donor_channel(page) -> None:
-    """The "add" menu puts a new node on the canvas, the inspector pauses and removes it."""
+    """«Створити» holds seven things. A donor comes from its studio, the inspector pauses and removes it."""
     open_mode(page, "canvas")
     page.locator("#add").click()
-    expect(page.locator("#add-menu [role=menuitem]")).to_have_count(9)
-    page.locator("#add-menu [role=menuitem]", has_text="Донорський канал").click()
-    dialog = page.locator("dialog.drawer[open]")
+    names = [t.strip() for t in page.locator("#add-menu [role=menuitem]").all_inner_texts()]
+    assert names == ["Відео", "Тема", "Бренд", "Канал", "Телефон", "Офер", "Проксі"], names
+    page.keyboard.press("Escape")
+    page.locator(".node[data-node='import'] .node-studio-chip").click()
+    page.locator("dialog.node-studio[open]").get_by_role("button", name="Додати донора").click()
+    dialog = page.locator("dialog.drawer[open]").last
     dialog.locator("input[name=url]").fill("https://youtube.com/@sample")
     dialog.locator("button[type=submit]").click()
     expect(dialog).to_be_hidden()
@@ -101,7 +113,7 @@ def check_donor_channel(page) -> None:
     page.locator("dialog.drawer.confirm[open] button.danger").click()
     expect(card).to_have_count(0)
     expect(panel).to_be_hidden()
-    print("New node from the menu, pause and delete OK", flush=True)
+    print("Menu of seven, donor from the studio, pause and delete OK", flush=True)
 
 
 def replace_first_shot(drawer, shot_id: str) -> None:

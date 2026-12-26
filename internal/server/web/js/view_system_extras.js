@@ -42,7 +42,7 @@
         el('small', { class: 'sys-commit-date' }, c.date))));
     }).catch(() => { if (list.isConnected) list.replaceChildren(small('Не вдалося прочитати історію змін')); });
     return box('sys-card sys-extras-card',
-      FW.row(FW.icon('flow', 17), el('h2', {}, 'Останні оновлення')),
+      el('h2', {}, 'Останні оновлення'),
       moduleChips(),
       list);
   }
@@ -83,7 +83,7 @@
       } finally {
         dupBtn.disabled = false;
       }
-    }, 'search', 'small');
+    }, 'search');
 
     const cleanBtn = btn('Очистити логи', async () => {
       if (!await FW.confirm('Очистити старі логи й аудити?',
@@ -99,9 +99,9 @@
       } finally {
         cleanBtn.disabled = false;
       }
-    }, 'trash', 'small');
+    }, 'trash');
 
-    return FW.section(FW.panelHead({ title: 'Інструменти чистоти', glyph: 'check', actions: [dupBtn, cleanBtn] }),
+    return FW.section(FW.panelHead({ title: 'Дублі та логи', actions: [dupBtn, cleanBtn] }),
       small('Звіт дублів працює без видалення. Очищення не чіпає БД, активи та живі логи.'),
       resultHost);
   }

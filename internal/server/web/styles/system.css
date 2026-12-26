@@ -1,26 +1,24 @@
-/* Diagnostics and journal. */
-.doctor-groups { columns: 320px 3; column-gap: 48px; }
-.doctor-groups > .section { gap: 0; margin-bottom: 32px; break-inside: avoid; }
-.doctor-groups h3 { margin-bottom: 8px; }
-.check-row { display: flex; align-items: baseline; gap: 8px; padding: 4px 0; color: var(--ink); }
-.check-row .grow { display: grid; grid-template-columns: minmax(0, 1fr); }
+/* The journal, recent changes and the passport of a video. */
 .event-list { max-height: calc(100dvh - 160px); overflow-y: auto; }
-.event { display: grid; grid-template-columns: 56px 8px minmax(0, 1fr); align-items: baseline; gap: 8px; padding: 4px 0; overflow-wrap: anywhere; }
-.event time { color: var(--muted); font-size: 12px; }
-.event.bad span { color: var(--red); }
+.event { display: grid; grid-template-columns: 64px 8px minmax(0, 1fr); align-items: baseline; gap: 12px; padding: 8px 0; overflow-wrap: anywhere; }
+.pg-panel > .event-list > .event + .event { border-top: 1px solid var(--line); }
+.event time { color: var(--muted); font-size: var(--text-sm); }
+.event.bad span { color: var(--bad-text); }
 .event-list.compact { max-height: 224px; }
+.event-list.compact .event { gap: 8px; padding: 4px 0; }
 
-/* Recent updates, feature status chips, cleanup tools and video passport JSON. */
-.sys-extras-card { display: flex; flex-direction: column; gap: 10px; }
-.sys-mod-chips { display: flex; flex-wrap: wrap; gap: 6px; }
-.sys-mod-chip { padding: 2px 8px; border-radius: 999px; font-size: 11px; font-weight: 500; border: 1px solid var(--stroke); background: var(--soft); color: var(--muted); }
-.sys-mod-chip.ok { color: var(--green); border-color: color-mix(in srgb, var(--green) 35%, transparent); background: color-mix(in srgb, var(--green) 10%, transparent); }
-.sys-mod-chip.warn { color: var(--amber); border-color: color-mix(in srgb, var(--amber) 35%, transparent); background: color-mix(in srgb, var(--amber) 10%, transparent); }
-.sys-mod-chip.bad { color: var(--red); border-color: color-mix(in srgb, var(--red) 35%, transparent); background: color-mix(in srgb, var(--red) 10%, transparent); }
-.sys-changelog { display: flex; flex-direction: column; gap: 6px; }
-.sys-commit { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; gap: 8px; align-items: baseline; font-size: 12px; font-variant-numeric: tabular-nums; }
-.sys-commit-hash { color: var(--accent-ink); font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 11px; }
-.sys-commit-msg { color: var(--body); }
+.sys-mod-chips { display: flex; flex-wrap: wrap; gap: 6px 16px; }
+.sys-mod-chip { display: inline-flex; align-items: center; gap: 6px; color: var(--body); font-size: var(--text-sm); }
+.sys-mod-chip::before { content: ""; width: 8px; height: 8px; border-radius: 50%; background: var(--stroke); }
+.sys-mod-chip.ok::before { background: var(--green); }
+.sys-mod-chip.warn::before { background: var(--amber); }
+.sys-mod-chip.bad::before { background: var(--red); }
+.sys-changelog { display: grid; grid-template-columns: minmax(0, 1fr); border-top: 1px solid var(--line); }
+.sys-commit { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 0 12px; align-items: baseline; padding: 8px 0; font-size: var(--text-sm); }
+.sys-commit + .sys-commit { border-top: 1px solid var(--line); }
+.sys-commit-msg { grid-area: 1 / 1; color: var(--ink); }
 .sys-commit-date { color: var(--muted); white-space: nowrap; }
-.sys-clean-result { display: flex; flex-direction: column; gap: 8px; margin-top: 4px; }
-.passport-json { margin: 0; padding: 10px; max-height: 220px; overflow: auto; border: 1px solid var(--stroke); border-radius: var(--radius); background: var(--canvas); color: var(--body); font-size: 11px; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; white-space: pre; user-select: text; }
+.sys-commit-hash { grid-area: 2 / 1; color: var(--muted); font: 13px/16px "Cascadia Mono", Consolas, monospace; }
+.sys-clean-result { display: grid; gap: 8px; }
+.sys-clean-result:empty { display: none; }
+.passport-json { max-height: 220px; margin: 0; padding: 12px; overflow: auto; border: 1px solid var(--line); border-radius: var(--radius); background: var(--canvas); color: var(--body); font: 12px/18px "Cascadia Mono", Consolas, monospace; white-space: pre; user-select: text; }

@@ -8,7 +8,7 @@
   const BRAND_WIDE = new Set(['sources', 'scout', 'script', 'voice', 'render', 'qc', 'analytics']);
 
   // quiet: a newcomer sees the materials column only after pressing its button.
-  // renderer: { title, icon, input(ctx), settings(ctx), output(ctx), update?(ctx, key), valid?(ctx), test?: false, settingsFoot?: false }
+  // renderer: { title, icon, input(ctx), settings(ctx), output(ctx), update?(ctx, key), valid?(ctx), test?: false }
   FW.registerNodeStudio = (type, renderer) => renderers.set(type, renderer);
 
   // Which studio a canvas card opens, with the parameters of its request.
@@ -72,6 +72,7 @@
     };
     ctx.showInputs(!r.quiet || FW.expert());
     ctx.close = guarded;
+    saveBar(ctx);
     ctx.reload();
     return true;
   };
@@ -143,6 +144,7 @@
         }
         ctx.version++;
         ctx.saving = true;
+        paintSave(ctx);
         panel.body.inert = true;
         const header = panel.dialog.querySelector('.drawer-head');
         header.inert = true;
@@ -166,6 +168,7 @@
         } finally {
           ctx.saving = false;
           header.inert = panel.body.inert = false;
+          paintSave(ctx);
         }
       },
       async runTest(extra = {}) {
@@ -209,7 +212,49 @@
   }
 
   // ---------- layout ----------
-  const COLUMNS = [['input', 'Матеріали', 'folder'], ['settings', 'Налаштування', 'sliders'], ['output', 'Результат', 'play']];
+  const COLUMNS = [['input', 'Матеріали'], ['settings', 'Налаштування'], ['output', 'Результат']];
+
+  // The state of the settings, undo and the only main action of a studio stay in the header.
+  // The buttons live as long as the window: a slider never rebuilds them under the pointer.
+  function saveBar(ctx) {
+    const { dialog } = ctx.panel;
+    const state = el('span', { class: 'ns-state', role: 'status' });
+    const reset = FW.btn('Скинути', () => {
+      ctx.version++;
+      ctx.test = null;
+      ctx.preview = null;
+      ctx.draft = structuredClone(ctx.saved);
+      ctx.dirty = false;
+      ctx.dirtyExtra = false;
+      for (const fn of ctx.resetHandlers) fn();
+      draw(ctx);
+    }, null, 'ghost ns-reset', { title: 'Повернути збережені значення' });
+    // Not FW.btn: its busy state would enable the button again right after a successful save.
+    const save = el('button', { type: 'button', class: 'btn primary ns-save', title: 'Зберегти · Ctrl+S',
+      onclick: () => ctx.save().catch(error => FW.toast(FW.errorText(error), 'bad')) }, 'Зберегти');
+    ctx.bar = { host: box('ns-bar', state, reset, save), state, reset, save };
+    ctx.bar.host.hidden = true;
+    dialog.querySelector('.drawer-head h2').after(ctx.bar.host);
+    const shortcut = e => {
+      if (!(e.ctrlKey || e.metaKey) || e.altKey || e.code !== 'KeyS' || [...document.querySelectorAll('dialog[open]')].at(-1) !== dialog) return;
+      e.preventDefault();
+      if (!save.disabled && !ctx.bar.host.hidden) save.click();
+    };
+    document.addEventListener('keydown', shortcut);
+    ctx.cleanup(() => document.removeEventListener('keydown', shortcut));
+  }
+
+  function paintSave(ctx) {
+    const { state, reset, save } = ctx.bar;
+    const mode = ctx.saving ? 'saving' : ctx.dirty ? 'dirty' : 'saved';
+    if (state.dataset.state !== mode) {
+      state.dataset.state = mode;
+      state.replaceChildren(mode === 'saved' ? icon('check', 16) : el('i', { class: 'dot ' + (mode === 'dirty' ? 'warn' : 'blue pulse') }),
+        el('span', {}, { saving: 'Зберігаємо…', dirty: 'Є незбережені зміни', saved: 'Збережено' }[mode]));
+    }
+    reset.hidden = !ctx.dirty;
+    save.disabled = ctx.saving || !ctx.dirty || !ctx.valid;
+  }
 
   function head(ctx) {
     const { panel, node, renderer: r } = ctx;
@@ -221,7 +266,7 @@
       if (ctx.dirty && !await FW.confirm('Змінити бренд без збереження?', '', 'Змінити', true)) { picker.value = node.brand_id; return; }
       ctx.reload({ brand: picker.value, topic: '', variant: '', feed: '', donor: '' });
     };
-    title.replaceChildren(...[el('span', { class: 'node-icon' }, icon(r.icon || 'sliders', 18)), el('span', { class: 'ellipsis' }, r.title),
+    title.replaceChildren(...[el('span', { class: 'node-icon' }, icon(r.icon || 'sliders', 20)), el('span', { class: 'ns-title' }, r.title),
       !picker && ctx.brand && el('small', { class: 'ellipsis' }, ctx.brand.name), picker,
       r.quiet && !FW.expert() && FW.btn('Матеріали', () => ctx.showInputs(panel.dialog.dataset.inputs !== 'open'), 'folder', 'ns-inputs',
         { 'aria-pressed': String(panel.dialog.dataset.inputs === 'open') })].filter(Boolean));
@@ -230,14 +275,17 @@
   function draw(ctx) {
     if (!ctx.panel.dialog.open) return;
     head(ctx);
-    if (!ctx.node.brand_id && BRAND_WIDE.has(ctx.node.type) && ctx.node.type !== 'analytics') {
-      ctx.panel.body.replaceChildren(FW.studioKit.empty('Немає бренду', FW.btn('Додати бренд', () => { ctx.panel.close(); FW.brandForm(); }, 'plus')));
+    const bare = !ctx.node.brand_id && BRAND_WIDE.has(ctx.node.type) && ctx.node.type !== 'analytics';
+    ctx.bar.host.hidden = bare;
+    if (bare) {
+      ctx.panel.body.replaceChildren(FW.studioKit.empty('Немає бренду', FW.btn('Новий бренд', () => { ctx.panel.close(); FW.brandForm(); }, 'plus')));
       return;
     }
-    const grid = box('ns-grid', COLUMNS.map(([key, label, glyph]) => el('section', { class: 'ns-col ns-' + key, 'data-column': key, 'aria-label': label },
-      el('header', { class: 'ns-col-head' }, icon(glyph, 16), el('h3', {}, label)), box('ns-col-body'),
-      !(key === 'settings' && ctx.renderer.settingsFoot === false) && el('footer', { class: 'ns-col-foot' }))));
+    const grid = box('ns-grid', COLUMNS.map(([key, label]) => el('section', { class: 'ns-col ns-' + key, 'data-column': key, 'aria-label': label },
+      el('header', { class: 'ns-col-head' }, el('h3', {}, label)), box('ns-col-body'),
+      key === 'output' && el('footer', { class: 'ns-col-foot' }))));
     ctx.panel.body.replaceChildren(grid);
+    // Renderers register their save handlers while drawing, so the header is painted last.
     for (const [key] of COLUMNS) drawColumn(ctx, key);
     paintFoot(ctx);
   }
@@ -254,30 +302,15 @@
   }
 
   function paintFoot(ctx) {
-    const body = ctx.panel.body;
-    const set = body.querySelector('[data-column="settings"] .ns-col-foot');
-    const out = body.querySelector('[data-column="output"] .ns-col-foot');
-    if (set) {
-      const reset = FW.btn('Скинути', () => {
-        ctx.version++;
-        ctx.test = null;
-        ctx.preview = null;
-        ctx.draft = structuredClone(ctx.saved);
-        ctx.dirty = false;
-        ctx.dirtyExtra = false;
-        for (const fn of ctx.resetHandlers) fn();
-        draw(ctx);
-      },
-        'reset', 'ghost', { disabled: !ctx.dirty });
-      const save = FW.btn('Зберегти', () => ctx.save(), 'check', 'primary', { disabled: !ctx.dirty || !ctx.valid });
-      set.replaceChildren(ctx.dirty ? el('small', { class: 'ns-dirty' }, el('i', { class: 'dot warn' }), 'Не збережено') : el('small', {}, 'Збережено'), reset, save);
-    }
-    if (out) {
-      const running = ctx.test?.running;
-      if (ctx.renderer.test === false && !ctx.test) out.replaceChildren();
-      else out.replaceChildren(ctx.test && !running ? FW.pill(ctx.test.ok ? 'Усе гаразд' : 'Є проблеми', ctx.test.ok ? 'ok' : 'bad') : el('span'),
-        ctx.renderer.test === false ? '' : FW.btn(running ? 'Перевіряємо…' : 'Перевірити', () => ctx.runTest(), 'play', '', { disabled: Boolean(running) || !ctx.valid, 'aria-busy': running ? 'true' : null }));
-    }
+    paintSave(ctx);
+    const out = ctx.panel.body.querySelector('[data-column="output"] .ns-col-foot');
+    if (!out) return;
+    const testable = ctx.renderer.test !== false, running = Boolean(ctx.test?.running);
+    out.replaceChildren(...[
+      ctx.test && !running && FW.pill(ctx.test.ok ? 'Усе гаразд' : 'Є проблеми', ctx.test.ok ? 'ok' : 'bad'),
+      testable && FW.btn(running ? 'Перевіряємо…' : 'Перевірити', () => ctx.runTest(), 'play', 'tonal',
+        { disabled: running || !ctx.valid, 'aria-busy': running ? 'true' : null })
+    ].filter(Boolean));
   }
 
   FW.studioActive = () => active;

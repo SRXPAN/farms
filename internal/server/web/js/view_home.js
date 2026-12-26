@@ -16,6 +16,7 @@
     'Пауза захисту': 'Канал на паузі через малі перегляди', 'Недоступна': 'Стрічка новин не відповідає', 'Недоступний': 'Канал-джерело не відповідає',
     'Перегрів': 'Телефон перегрівся', 'Розряджено': 'Телефон розрядився', 'Не на зв’язку': 'Телефон не підключено', 'Немає метрик': 'Не вдалося отримати перегляди'
   };
+  const SHOWN = 5; // ready topics before «Ще»
   let draft = { query: '', brand: '' };
 
   const part = (title, link, ...body) => el('section', { class: 'home-part' }, el('header', {}, el('h2', {}, title), link), body);
@@ -31,15 +32,21 @@
     const input = el('input', { id: 'home-query', name: 'query', maxlength: 120, required: true, autocomplete: 'off', placeholder: 'Наприклад: GTA 6', value: draft.query });
     const brand = brands.length > 1 ? FW.select('brand_id', brands.map(b => [b.id, b.name]), chosen.id, { 'aria-label': 'Для якого бренду' }) : null;
     const brandId = () => brand?.value || chosen.id;
-    const chips = topics.slice(0, 5).map(t => {
+    const chips = topics.map((t, i) => {
       const still = D.topics.thumbnails?.[t.id]?.[0];
-      return el('button', { type: 'button', class: 'home-topic', 'data-topic': t.id, onclick: () => {
+      return el('button', { type: 'button', class: 'home-topic', 'data-topic': t.id, hidden: i >= SHOWN, onclick: () => {
         input.value = t.query;
         if (brand) { brand.value = t.brand_id; brand.dispatchEvent(new Event('change', { bubbles: true })); }
         mark();
         input.focus();
       } }, still ? el('img', { src: still, alt: '', onerror: e => e.currentTarget.replaceWith(icon('film', 16)) }) : icon('film', 16), el('span', { class: 'ellipsis' }, t.query));
     });
+    const rest = chips.length - SHOWN;
+    const more = rest > 0 && el('button', { type: 'button', class: 'home-topic home-topics-more', onclick: () => {
+      chips.forEach(chip => { chip.hidden = false; });
+      chips[SHOWN].focus();
+      more.remove();
+    } }, 'Ще ' + rest);
     const mark = () => {
       draft = { query: input.value, brand: brandId() };
       chips.forEach((chip, i) => chip.setAttribute('aria-pressed', String(same(topics[i].query, input.value) && topics[i].brand_id === brandId())));
@@ -51,7 +58,7 @@
       el('label', { for: 'home-query' }, 'Про що зробити відео?'),
       box('home-ask', input, brand, go),
       box('home-under', el('p', { class: 'home-note' }), auto),
-      chips.length > 0 && box('home-topics', el('span', {}, 'Або візьміть готову тему:'), chips));
+      chips.length > 0 && box('home-topics', el('span', {}, 'Або візьміть готову тему:'), chips, more));
     form.addEventListener('submit', e => {
       e.preventDefault();
       const alone = e.submitter === auto;
@@ -114,7 +121,7 @@
       const mark = icon('alert', 20);
       mark.classList.add(issue.tone);
       return FW.line(mark, PLAIN[issue.short] || issue.short, [issue.subject, issue.detail].filter(Boolean).join(' · '),
-        btn(issue.action, () => (issue.run ? issue.run() : issue.node ? FW.openNode(issue.node) : FW.go('system'))));
+        btn(issue.action, () => (issue.run ? issue.run() : issue.node ? FW.openNode(issue.node) : FW.openSystemTab())));
     };
     return part('Потрібна ваша допомога', null, box('home-list', FW.lines(list.slice(0, 3).map(row))),
       list.length > 3 && FW.detail('Ще ' + (list.length - 3), FW.lines(list.slice(3).map(row))));
@@ -138,7 +145,7 @@
       const title = FW.videoName(v);
       return el('article', { class: 'home-video', 'data-video': v.id },
         el('button', { type: 'button', class: 'thumb', 'aria-label': 'Дивитися: ' + title, onclick: () => FW.previewVideoModal(v) },
-          FW.preview(v, title), el('span', { class: 'play-mark' }, icon('play', 44))),
+          FW.videoThumb(v, posts.get(v.id), title), el('span', { class: 'play-mark' }, icon('play', 44))),
         box('home-video-text', el('strong', { class: 'ellipsis', title }, title), el('small', {}, STATE[group])),
         group === 'review' ? FW.btn('Схвалити', () => FW.approve(v), 'check')
           : group === 'problem' ? FW.btn('Що сталося?', () => FW.studio(v.id, posts.get(v.id)?.[0]?.id)) : null);

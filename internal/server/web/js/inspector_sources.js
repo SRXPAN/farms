@@ -38,7 +38,7 @@
         t.error_reason && FW.callout(FW.errorText(t.error_reason), 'bad'),
         FW.inspectorShots(node, t, frames),
         section('', lines(
-          line(null, 'Кадри', shotSummary, btn('Студія', () => FW.studioNode('topic:' + t.id), 'sliders', 'small')),
+          line(null, 'Кадри', shotSummary),
           line(null, 'Автопілот', `${t.posts_per_day || 1}/день, запас ${t.min_clean_shots || 8}`, FW.topicSwitch(t)),
           line(null, 'Формат', null, FW.policyEditor('topics', t, brand, true)))),
         drafts.length > 0 && section('Чернетки', lines(drafts.map((id, i) => line('script', 'Чернетка ' + (i + 1), null, btn('Редагувати', () => FW.openStory({ id }), null, 'small'))))),
@@ -65,7 +65,7 @@
       return [
         f.last_error && FW.callout(FW.errorText(f.last_error), 'bad'),
         section('Ідеї', items.length ? lines(items.map(idea)) : FW.none()),
-        section(box('split', el('h3', {}, 'Параметри'), btn('Студія', () => FW.studioNode('feed:' + f.id), 'sliders', 'small')),
+        section('Параметри',
           lines(line(null, 'Авто-теми', null, FW.switcher('Авто-теми', f.auto_draft !== false, next => FW.act('feeds/' + f.id, { auto_draft: next }, next ? 'Авто-теми увімкнено' : 'Авто-теми вимкнено', 'PUT')))),
           FW.values({
             Статус: FW.label(f.status),
@@ -119,9 +119,9 @@
   // Video slots of topics are stored as clips too, but they have nothing to do with the import.
   FW.donorClips = () => (D.clips || []).filter(c => !c.source_id.startsWith('src_top_'));
   FW.inspectors.import = {
-    actions: () => [primary('Обробити чергу', () => FW.act('run', { dry_run: false }, 'Обробку запущено'), 'play'),
-      btn('Пробний запуск', () => FW.act('run', { dry_run: true }, 'Пробний запуск'), null, '', { title: 'Без змін у файлах і базі' }), FW.ib('Відео за посиланням', 'plus', FW.sourceForm)]
-      .map((b, i) => { b.disabled = i < 2 && Boolean(FW.run?.running); return b; }),
+    // «Обробити чергу» lives in the strip under the schema.
+    actions: () => [btn('Пробний запуск', () => FW.act('run', { dry_run: true }, 'Пробний запуск'), null, '', { title: 'Без змін у файлах і базі' })]
+      .map(b => { b.disabled = Boolean(FW.run?.running); return b; }),
     async body() {
       await FW.load('run');
       const sources = D.sources || [], clips = FW.donorClips();
@@ -152,7 +152,7 @@
         last && section('Останній запуск', last),
         section(box('split', el('h3', {}, 'Черга'), FW.pill(readyText, readyTone)),
           recovery,
-          sources.length ? lines(sources.slice(0, 30).map(source)) : FW.none()),
+          sources.length ? lines(sources.slice(0, 30).map(source)) : FW.none('Посилання й канали донорів додаються у студії')),
         list
       ];
     }
