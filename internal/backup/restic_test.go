@@ -3,6 +3,7 @@ package backup
 import (
 	"context"
 	"database/sql"
+	"errors"
 	"io"
 	"os"
 	"path/filepath"
@@ -144,6 +145,34 @@ func TestSyncMissingFileAndTimeout(t *testing.T) {
 	cfg.Extras["BACKUP_SYNC_CMD"] = slowCmd
 	if _, err := Sync(tCtx, cfg, src); err == nil {
 		t.Fatal("expected timeout error from Sync")
+	}
+}
+
+// The shell starts restic as a grandchild. A timeout must end it as well: it may not hold the output
+// pipe, and it may not go on uploading after Sync has returned.
+func TestSyncTimeoutKillsGrandchildren(t *testing.T) {
+	if runtime.GOOS != "windows" {
+		t.Skip("cmd.exe chain")
+	}
+	dir := t.TempDir()
+	src, late := filepath.Join(dir, "factory_20261225_120003.db"), filepath.Join(dir, "late.txt")
+	if err := os.WriteFile(src, []byte("ok"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	cfg := config.Config{Extras: map[string]string{
+		"BACKUP_SYNC_CMD": `cmd /C "ping -n 4 127.0.0.1 > nul & echo late > late.txt"`}}
+	ctx, cancel := context.WithTimeout(context.Background(), 400*time.Millisecond)
+	defer cancel()
+	start := time.Now()
+	if _, err := Sync(ctx, cfg, src); !errors.Is(err, context.DeadlineExceeded) {
+		t.Fatalf("expected the deadline, got %v", err)
+	}
+	if spent := time.Since(start); spent > 2*time.Second {
+		t.Fatalf("Sync waited for the grandchild: %s", spent)
+	}
+	time.Sleep(3500 * time.Millisecond)
+	if _, err := os.Stat(late); err == nil {
+		t.Fatal("the grandchild kept running after the timeout")
 	}
 }
 

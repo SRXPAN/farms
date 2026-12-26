@@ -1,5 +1,6 @@
 param(
-    [string]$Master = "",
+    [string[]]$Master = @(),
+    [string]$MasterDir = "",
     [int]$Count = 10,
     [string]$Encoders = "libx264,h264_amf",
     [string]$FactoryBin = "bin\factory.exe",
@@ -36,56 +37,81 @@ $ffprobe = Resolve-Tool "ffprobe"
 if ($GenerateSynthetic) {
     $workDir = Join-Path $repoRoot "temp\vmaf"
     New-Item -ItemType Directory -Force -Path $workDir | Out-Null
-    $Master = Join-Path $workDir "synthetic_master_1080x1920.mp4"
-    Write-Host "Generating 10-shot synthetic 9:16 master (1080x1920, 30 fps)..."
     $colors = @("0x1e293b", "0x334155", "0x0f766e", "0x1d4ed8", "0x7c2d12",
                 "0x3f6212", "0x4c1d95", "0x831843", "0x164e63", "0x374151")
-    $inputs = @()
-    $labels = ""
-    for ($i = 0; $i -lt $colors.Count; $i++) {
-        $inputs += @("-f", "lavfi", "-i", "color=c=$($colors[$i]):s=1080x1920:d=1:r=30")
-        $labels += "[$($i):v]"
+    Write-Host "Generating $Count different synthetic 9:16 montages (1080x1920, 30 fps)..."
+    for ($m = 0; $m -lt $Count; $m++) {
+        # Shot order, noise and motion change with every montage: each one is a different encoding task.
+        $inputs = @()
+        $labels = ""
+        for ($i = 0; $i -lt 5; $i++) {
+            $color = $colors[($i * 3 + $m) % $colors.Count]
+            $inputs += @("-f", "lavfi", "-i", "color=c=$($color):s=1080x1920:d=1:r=30")
+            $labels += "[$($i):v]"
+        }
+        $speed = [string]::Format([Globalization.CultureInfo]::InvariantCulture, "{0:0.0}", 0.5 + 0.2 * $m)
+        $fc = "$labels" + "concat=n=5:v=1:a=0,noise=alls=$(2 + 3 * $m):allf=t:all_seed=$($m + 1)," +
+              "drawbox=x='100+700*mod(t*$speed,1)':y='300+1100*mod(t*0.7*$speed,1)':w=180:h=180:c=white:t=fill,format=yuv420p[v]"
+        $file = Join-Path $workDir ("synthetic_master_{0:00}.mp4" -f ($m + 1))
+        $ffArgs = @("-y", "-hide_banner", "-loglevel", "error") + $inputs + @(
+            "-filter_complex", $fc, "-map", "[v]",
+            "-c:v", "libx264", "-preset", "veryfast", "-crf", "12",
+            "-fps_mode", "cfr", "-r", "30", "-pix_fmt", "yuv420p", $file
+        )
+        & $ffmpeg @ffArgs
+        if ($LASTEXITCODE -ne 0 -or -not (Test-Path $file)) {
+            throw "Failed to generate synthetic 9:16 master (exit $LASTEXITCODE)"
+        }
+        $Master += $file
     }
-    $fc = "$labels" + "concat=n=$($colors.Count):v=1:a=0,drawbox=x='100+700*mod(t,1)':y='300+1100*mod(t*0.7,1)':w=180:h=180:c=white:t=fill,format=yuv420p[v]"
-    $ffArgs = @("-y", "-hide_banner", "-loglevel", "error") + $inputs + @(
-        "-filter_complex", $fc, "-map", "[v]",
-        "-c:v", "libx264", "-preset", "veryfast", "-crf", "16",
-        "-fps_mode", "cfr", "-r", "30", "-pix_fmt", "yuv420p", $Master
-    )
-    & $ffmpeg @ffArgs
-    if ($LASTEXITCODE -ne 0 -or -not (Test-Path $Master)) {
-        throw "Failed to generate synthetic 9:16 master (exit $LASTEXITCODE)"
+}
+
+if ($MasterDir) {
+    $Master += @(Get-ChildItem -LiteralPath $MasterDir -Filter *.mp4 -File -Recurse | Sort-Object LastWriteTime -Descending |
+        ForEach-Object { $_.FullName })
+}
+if ($Master.Count -eq 0) {
+    throw "Specify -Master <path>[,<path>], -MasterDir <folder> or -GenerateSynthetic"
+}
+
+# Different montages only: measuring one file N times says nothing about the spread between videos.
+$seen = @{}
+$masters = @()
+foreach ($path in $Master) {
+    if ($masters.Count -ge $Count) { break }
+    $full = (Resolve-Path -LiteralPath $path -ErrorAction Stop).Path
+    $hash = (Get-FileHash -LiteralPath $full -Algorithm SHA256).Hash
+    if ($seen.ContainsKey($hash)) {
+        Write-Host "Skipped duplicate: $full"
+        continue
     }
+    $seen[$hash] = $true
+    $dims = @(& $ffprobe -v error -select_streams v:0 -show_entries stream=width,height -of csv=p=0:s=x $full)[0]
+    if ($LASTEXITCODE -ne 0 -or [string]$dims -ne "1080x1920") {
+        if (-not $MasterDir) {
+            throw "Refusing VMAF comparison: master must be vertical 9:16 (1080x1920), got $dims ($full)"
+        }
+        Write-Host "Skipped ${dims}: $full"
+        continue
+    }
+    $masters += $full
 }
-
-if ([string]::IsNullOrWhiteSpace($Master)) {
-    throw "Specify -Master <path> or pass -GenerateSynthetic"
+if ($masters.Count -eq 0) {
+    throw "No vertical 1080x1920 montages found"
 }
-$masterPath = (Resolve-Path $Master -ErrorAction Stop).Path
-
-$probeRaw = & $ffprobe -v error -select_streams v:0 -show_entries stream=width,height -of csv=p=0:s=x $masterPath
-if ($LASTEXITCODE -ne 0 -or [string]::IsNullOrWhiteSpace($probeRaw)) {
-    throw "ffprobe failed to inspect master: $masterPath"
+if ($masters.Count -lt $Count) {
+    Write-Warning "Only $($masters.Count) different montages of the requested $Count"
 }
-$dims = ($probeRaw.Trim() -split "x")
-if ($dims.Count -ne 2) {
-    throw "Unexpected ffprobe resolution output: $probeRaw"
-}
-$w = [int]$dims[0]
-$h = [int]$dims[1]
-if ($w -ne 1080 -or $h -ne 1920) {
-    throw "Refusing VMAF comparison: master must be vertical 9:16 (1080x1920), got ${w}x${h} ($masterPath)"
-}
-
-Write-Host "Master verified: ${w}x${h} (9:16) -> $masterPath"
-Write-Host "Encoders: $Encoders | Passes: $Count"
+$Count = $masters.Count
+Write-Host "Encoders: $Encoders | Montages: $Count"
 
 $stats = @{}
 for ($pass = 1; $pass -le $Count; $pass++) {
-    Write-Host "Pass $pass/$Count..."
+    $masterPath = $masters[$pass - 1]
+    Write-Host "Montage $pass/$Count -> $masterPath"
     $jsonLines = & $binPath report vmaf --root $repoRoot --encoders $Encoders --json $masterPath
     if ($LASTEXITCODE -ne 0) {
-        throw "factory report vmaf failed on pass $pass (exit $LASTEXITCODE)"
+        throw "factory report vmaf failed on montage $pass (exit $LASTEXITCODE)"
     }
     $results = ($jsonLines -join "`n") | ConvertFrom-Json
     foreach ($row in $results) {

@@ -1,6 +1,7 @@
 package backup
 
 import (
+	"bytes"
 	"context"
 	"fmt"
 	"os"
@@ -42,8 +43,18 @@ func Sync(ctx context.Context, cfg config.Config, backupFile string) (bool, erro
 		}
 	}
 	cmd.Env = env
-	if out, err := cmd.CombinedOutput(); err != nil {
-		snippet := strings.TrimSpace(string(out))
+	var out bytes.Buffer
+	cmd.Stdout, cmd.Stderr = &out, &out
+	stop, err := startTree(cmd)
+	if err == nil {
+		err = cmd.Wait()
+		stop()
+	}
+	if err != nil {
+		if ctxErr := runCtx.Err(); ctxErr != nil {
+			err = ctxErr
+		}
+		snippet := strings.TrimSpace(out.String())
 		if len(snippet) > 240 {
 			snippet = snippet[:240]
 		}
