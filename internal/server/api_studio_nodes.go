@@ -210,7 +210,11 @@ func (s *Server) studioScript(ctx context.Context, sc studioScope, out *studioNo
 	if err != nil && sc.Brand.ID != "" {
 		return err
 	}
-	out.Settings = map[string]any{"target_duration_preset": policy.Preset, "cta_rotation_mode": policy.CTA,
+	rules, err := s.opts.Store.GetEditorRules(ctx, sc.Brand.ID)
+	if err != nil {
+		return err
+	}
+	out.Settings = map[string]any{"target_duration_preset": policy.Preset, "cta_rotation_mode": policy.CTA, "use_feedback": rules.Feedback,
 		"auto_approve_policy": policy.Approve, "script_engine": st.ScriptEngine,
 		"tone_preset": st.TonePreset, "custom_instruction": st.CustomInstruction, "angle_strictness": st.AngleStrictness}
 	cfg, _ := s.loadConfig()

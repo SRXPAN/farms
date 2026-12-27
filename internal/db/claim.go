@@ -205,7 +205,18 @@ func (s *Store) RecordFailure(
 		// error_code is stored separately: never repeat it as the reason prefix ("CODE: CODE: ...").
 		finalReason := strings.TrimSpace(strings.TrimPrefix(redactedReason, finalCode+":"))
 
+		spent := false
+		if table == TableVariants && activeStatus == string(models.VariantRendering) && models.IsRetryableError(errCode) {
+			var err error
+			if spent, err = spendRepair(ctx, conn, id, redactedReason); err != nil {
+				return err
+			}
+		}
+
 		switch {
+		case spent:
+			nextStatus = string(models.VariantFailed)
+			finalReason = "вичерпано автоматичні виправлення: " + finalReason
 		case table == TablePublications && commitPoint == 1:
 			nextStatus = string(models.PubNeedsHuman)
 			finalCode = string(models.CoreErrVerifyIfPublished)

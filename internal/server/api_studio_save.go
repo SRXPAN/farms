@@ -40,8 +40,9 @@ var (
 		"script": {"target_duration_preset", "cta_rotation_mode", "auto_approve_policy"},
 		"qc":     {"auto_approve_policy"},
 	}
-	mediaKeys = map[string][]string{"voice": {"vad_trim"}, "render": {"music", "memes", "overlays"}}
-	otherKeys = map[string][]string{
+	editorKeys = map[string][]string{"qc": {"auto_editor"}, "script": {"use_feedback"}}
+	mediaKeys  = map[string][]string{"voice": {"vad_trim"}, "render": {"music", "memes", "overlays"}}
+	otherKeys  = map[string][]string{
 		"sources": {"feeds", "poll_every_min", "max_donor_min", "auto_process_new"},
 		"channel": {"max_posts_per_day", "posting_window_start", "posting_window_end", "cta_mode", "week_mask", "warmup_days"},
 		"phone":   {"label", "geo_tag", "proxy_env_key", "wifi_proxy_host", "wifi_proxy_port"},
@@ -104,7 +105,7 @@ func (s *Server) saveStudio(ctx context.Context, sc studioScope, raw json.RawMes
 		if string(value) == "null" {
 			return errors.New("порожнє значення налаштування")
 		}
-		if !(t == "voice" && slices.Contains(db.SpeechKeys, k)) && !slices.Contains(studioKeys[t], k) && !slices.Contains(policyKeys[t], k) && !slices.Contains(mediaKeys[t], k) && !slices.Contains(otherKeys[t], k) {
+		if !(t == "voice" && slices.Contains(db.SpeechKeys, k)) && !slices.Contains(studioKeys[t], k) && !slices.Contains(policyKeys[t], k) && !slices.Contains(editorKeys[t], k) && !slices.Contains(mediaKeys[t], k) && !slices.Contains(otherKeys[t], k) {
 			return fmt.Errorf("поле %q не належить ноді %s", k, t)
 		}
 	}
@@ -143,6 +144,9 @@ func (s *Server) saveStudio(ctx context.Context, sc studioScope, raw json.RawMes
 	}
 	if sub, ok := pick(fields, policyKeys[t]); ok {
 		patch.Policy = sub
+	}
+	if sub, ok := pick(fields, editorKeys[t]); ok {
+		patch.Editor = sub
 	}
 	if sub, ok := pick(fields, mediaKeys[t]); ok && json.Unmarshal(sub, &patch.Media) != nil {
 		return errors.New("перемикачі мають бути true або false")

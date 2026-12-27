@@ -43,10 +43,12 @@
     if (warnings.length) FW.drawer('Застереження').body.append(...warnings.map(w => FW.callout(FW.human(w), 'warn')));
     await FW.refresh();
   };
-  FW.approve = async (v, onDone) => {
+  FW.approve = async (v, onDone, review) => {
     const force = v.qc_status === 'FAILED';
     if (force && !await FW.confirm('Схвалити брак?', FW.qcReasons(v).join(' · '), 'Схвалити', true)) return;
-    await FW.send('variants/' + encodeURIComponent(v.id) + '/approve', { force }, 'Схвалено');
+    // The list does not know the check of the file: it is read now, so the approval names what was checked.
+    const seen = review || await FW.get('variants/' + encodeURIComponent(v.id) + '/review').catch(() => null);
+    if (!await FW.approveReviewed(v.id, seen, force)) return;
     await onDone?.();
     await FW.refresh();
   };

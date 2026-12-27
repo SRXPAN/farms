@@ -143,6 +143,9 @@ func (g *Gate) checkLanguage(text, lang string) error {
 			bestOtherLang = lCode
 		}
 	}
+	if lang == "uk" && targetHits == 0 && len(words) < 15 && !strings.ContainsAny(strings.ToLower(text), "ыэъё") {
+		return nil // a short caption without function words; its letters already name the language
+	}
 	if targetHits == 0 || targetHits < bestOther {
 		return fmt.Errorf("%w: текст не відповідає мові бренду %q (збіги %s=%d, %s=%d)", ErrContentRejected, lang, lang, targetHits, bestOtherLang, bestOther)
 	}

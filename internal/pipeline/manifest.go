@@ -48,8 +48,10 @@ type renderManifest struct {
 	// Stage is what every planned scene really became, HostProblem is why the host is not in the video.
 	Stage       []stageCut `json:"stage,omitempty"`
 	HostProblem string     `json:"mascot_problem,omitempty"`
-	PunchIns    int        `json:"punch_ins,omitempty"`
-	RenderedMS  int64      `json:"rendered_ms,omitempty"`
+	// Layout is where the drawn things stand, for the check of the finished file.
+	Layout     []sceneLayout `json:"layout,omitempty"`
+	PunchIns   int           `json:"punch_ins,omitempty"`
+	RenderedMS int64         `json:"rendered_ms,omitempty"`
 	// Speech is how the narration was made and checked, Beats the delivery of every scene, Captions the measured
 	// subtitles and Drift the largest distance between a cut and the voice of its scene.
 	Speech   *voiceReport   `json:"speech,omitempty"`

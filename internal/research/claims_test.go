@@ -173,3 +173,20 @@ func TestKindIsDecidedBeforeTheSearch(t *testing.T) {
 		t.Fatal("fiction mark")
 	}
 }
+
+// A refresh reads the sources in another order. The facts keep their IDs, because finished scripts use them.
+func TestARefreshKeepsTheIDsOfTheFacts(t *testing.T) {
+	old := Report{Claims: []Claim{{ID: "F1", Text: "The bus stops at 09:00", Status: Supported}, {ID: "F2", Text: "The bridge is closed", Status: Supported}}}
+	now := Report{Claims: []Claim{{ID: "F1", Text: "A tram runs instead", Status: Supported}, {ID: "F2", Text: "The bridge is closed", Status: Supported}, {ID: "F3", Text: "The bus stops at 09:00", Status: Supported}}}
+	if now.Confirms(old) {
+		t.Fatal("another fact stands under F1")
+	}
+	now.keepIDs(old)
+	if now.Claims[0].ID != "F3" || now.Claims[1].ID != "F2" || now.Claims[2].ID != "F1" || !now.Confirms(old) {
+		t.Fatalf("%+v", now.Claims)
+	}
+	now.keepIDs(Report{})
+	if now.Claims[0].ID != "F3" {
+		t.Fatal("a first report has nothing to keep")
+	}
+}

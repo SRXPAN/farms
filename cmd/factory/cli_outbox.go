@@ -19,6 +19,7 @@ import (
 
 	"farms/internal/models"
 	"farms/internal/outbox"
+	"farms/internal/pipeline"
 )
 
 func runOutbox(args []string, stdout, stderr io.Writer, logger *slog.Logger) int {
@@ -44,6 +45,7 @@ func runOutbox(args []string, stdout, stderr io.Writer, logger *slog.Logger) int
 	defer func() { _ = store.Close() }()
 
 	exitCode := 0
+	var refresh db.Refresh
 	if *doExport && (*status == "" || *status == string(models.PubScheduled)) {
 		if !*dryRun {
 			cfg, err := config.Load(filepath.Join(*root, ".env"))
@@ -64,9 +66,10 @@ func runOutbox(args []string, stdout, stderr io.Writer, logger *slog.Logger) int
 				return 1
 			}
 			defer bot.Changes(ctx, store, time.Now())
+			refresh = pipeline.EvidenceRefresh(pipeline.PassOptions{Root: *root, Config: cfg, Store: store, Logger: logger})
 		}
 		// Broken packages are isolated: logged, moved to FAILED and the rest is still exported.
-		res, err := outbox.ExportDue(ctx, store, *root, *dryRun, func() time.Time { return time.Now().UTC() }, logger)
+		res, err := outbox.ExportDueFor(ctx, store, *root, *dryRun, func() time.Time { return time.Now().UTC() }, logger, nil, refresh)
 		if err != nil {
 			logger.Error("помилка читання черги outbox", "err", err)
 			return 1

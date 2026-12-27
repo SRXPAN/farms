@@ -160,14 +160,7 @@ func (s *Store) ApproveVariant(ctx context.Context, id string, now time.Time) er
 }
 
 func (s *Store) ApproveVariantWithForce(ctx context.Context, id string, now time.Time, force bool) error {
-	err := s.updateVariantStep(ctx, `
-UPDATE variants SET status = 'READY', updated_at = ?
-WHERE id = ? AND status = 'REVIEW_BUFFER' AND storyboard_hold=0 AND COALESCE(video_path,'')!=''
- AND (qc_status='PASSED' OR (qc_status='FAILED' AND ?)) RETURNING id`, FormatTime(now), id, force)
-	if !force && errors.Is(err, errVariantState) {
-		return errors.New("потрібен готовий ролик із завершеним QC. Для відхиленого ролика потрібне явне підтвердження")
-	}
-	return err
+	return s.ApproveReviewed(ctx, id, now, force, 0)
 }
 
 var errVariantState = errors.New("варіант у потрібному статусі не знайдено")

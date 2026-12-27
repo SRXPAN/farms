@@ -220,17 +220,25 @@
   // ---------- step 4: the video ----------
   function player(v) {
     const host = box('cr-screen');
-    const start = async () => {
+    const start = async (at = 0) => {
       const res = await fetch('/media/variant/' + enc(v.id) + '/video');
       if (!res.ok) throw Error('Не вдалося завантажити відео');
       const url = URL.createObjectURL(await res.blob());
       const video = el('video', { controls: true, playsinline: true, src: url });
       held = { video, url };
       host.replaceChildren(video);
+      video.currentTime = at / 1000;
       await video.play().catch(() => {});
     };
-    host.append(box('cr-still', FW.preview(v, FW.videoName(v))), el('button', { type: 'button', class: 'play-mark', 'aria-label': 'Дивитися відео', onclick: e => FW.busy(e.currentTarget, start) }, icon('play', 44)));
-    return el('aside', { class: 'cr-phone' }, host);
+    host.append(box('cr-still', FW.preview(v, FW.videoName(v))), el('button', { type: 'button', class: 'play-mark', 'aria-label': 'Дивитися відео', onclick: e => FW.busy(e.currentTarget, () => start()) }, icon('play', 44)));
+    const node = el('aside', { class: 'cr-phone' }, host);
+    node.showAt = at => { // a reason of the check opens its moment
+      const video = host.querySelector('video');
+      if (!video) return start(at).catch(error => FW.toast(FW.errorText(error), 'bad'));
+      video.currentTime = at / 1000;
+      return video.play().catch(() => {});
+    };
+    return node;
   }
   function result(v) {
     const bad = v.qc_status === 'FAILED', wait = v.status === 'REVIEW_BUFFER', ready = v.status === 'READY' && !v.publication_id;
@@ -239,10 +247,11 @@
     const title = bad ? 'Є зауваження до відео' : wait ? 'Відео готове' : ready ? 'Відео схвалено' : live ? 'Відео опубліковано' : 'Відео вже в розкладі';
     const text = bad ? FW.qcReasons(v).join(' · ') : wait ? 'Подивіться його. Якщо все добре, схваліть.' : !ready ? '' : channel ? 'Залишилося поставити його в розклад.' : 'Підключіть канал, щоб його опублікувати.';
     const again = () => { drafts.set(v.id, { reopen: true, step: 1 }); return FW.refresh(); };
-    return box('cr-split', box('cr-card cr-form', box('cr-intro', el('h3', {}, title), text && el('p', {}, text)),
-      box('cr-actions', wait ? primary('Схвалити', () => FW.approve(v), 'check') : ready && (channel ? primary('Поставити в розклад', FW.exportAll, 'calendar') : FW.placeButton('channel')),
+    const shown = player(v), brief = FW.verdictBrief(v, at => shown.showAt(at));
+    return box('cr-split', box('cr-card cr-form', box('cr-intro', el('h3', {}, title), text && el('p', {}, text)), brief,
+      box('cr-actions', wait ? primary('Схвалити', async () => FW.approve(v, null, await brief.ready), 'check') : ready && (channel ? primary('Поставити в розклад', FW.exportAll, 'calendar') : FW.placeButton('channel')),
         (wait || ready) && btn('Змінити текст або голос', again, 'edit'), (wait || ready) && btn('Видалити', () => remove(v), 'trash', 'ghost'),
-        !wait && !ready && btn('Усі відео', () => FW.go('videos')))), player(v));
+        !wait && !ready && btn('Усі відео', () => FW.go('videos')))), shown);
   }
 
   async function videoPage(v) {

@@ -87,12 +87,7 @@ func patchSpeech(ctx context.Context, c *sql.Conn, brandID string, patch json.Ra
 	if v, err = v.With(patch); err != nil {
 		return err
 	}
-	var one int
-	err = c.QueryRowContext(ctx, `SELECT 1 FROM studio_brand_settings WHERE brand_id=?`, brandID).Scan(&one)
-	if errors.Is(err, sql.ErrNoRows) {
-		err = writeStudio(ctx, c, brandID, DefaultStudioBrand(), now)
-	}
-	if err != nil {
+	if err := ensureStudio(ctx, c, brandID, now); err != nil {
 		return err
 	}
 	dict, err := json.Marshal(v.Pronunciation)

@@ -92,7 +92,8 @@ func (s *Server) handlePublications(w http.ResponseWriter, r *http.Request) {
 func (s *Server) handleApprove(w http.ResponseWriter, r *http.Request) {
 	id := r.PathValue("id")
 	var body struct {
-		Force bool `json:"force"`
+		Force bool  `json:"force"`
+		Seen  int64 `json:"seen"` // the check on the screen of the person, zero for a page without it
 	}
 	if r.ContentLength != 0 {
 		if err := decodeJSON(r, &body); err != nil {
@@ -100,8 +101,8 @@ func (s *Server) handleApprove(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
-	if err := s.opts.Store.ApproveVariantWithForce(r.Context(), id, time.Now(), body.Force); err != nil {
-		writeErr(w, http.StatusBadRequest, err)
+	if err := s.opts.Store.ApproveReviewed(r.Context(), id, time.Now(), body.Force, body.Seen); err != nil {
+		writeErr(w, approvalStatus(err), err)
 		return
 	}
 	s.feed.add("info", "Варіант "+id+" схвалено -> READY")

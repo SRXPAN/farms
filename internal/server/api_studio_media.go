@@ -204,7 +204,11 @@ func (s *Server) studioQC(ctx context.Context, sc studioScope, variantID string,
 	if err != nil && sc.Brand.ID != "" {
 		return err
 	}
-	out.Settings = map[string]any{"auto_approve_policy": policy.Approve}
+	rules, err := s.opts.Store.GetEditorRules(ctx, sc.Brand.ID)
+	if err != nil {
+		return err
+	}
+	out.Settings = map[string]any{"auto_approve_policy": policy.Approve, "auto_editor": rules.Auto}
 	list, err := s.studioVideos(ctx, sc.Brand.ID, "", 12, true)
 	if err != nil {
 		return err
@@ -226,7 +230,11 @@ func (s *Server) studioQC(ctx context.Context, sc studioScope, variantID string,
 		if len(report) == 0 {
 			report = map[string]any{"duration_sec": v.DurationSec}
 		}
-		data["selected"] = map[string]any{"variant_id": v.ID, "status": v.Status, "qc_status": v.QCStatus, "report": report,
+		review, err := pipeline.OpenReview(ctx, s.opts.Store, v)
+		if err != nil {
+			return err
+		}
+		data["selected"] = map[string]any{"variant_id": v.ID, "status": v.Status, "qc_status": v.QCStatus, "report": report, "review": review,
 			"cover": s.coverURL(v), "first_frame": s.firstFrame(ctx, deref(v.VideoPath)), "video": s.videoURL(v), "expected_ms": manifestOf(v).ExpectedMs}
 	}
 	out.Output = data

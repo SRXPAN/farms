@@ -16,6 +16,7 @@ type StudioPatch struct {
 	Production json.RawMessage
 	Speech     json.RawMessage
 	Policy     json.RawMessage
+	Editor     json.RawMessage
 	Media      map[string]bool
 	Feeds      map[string]FeedPatch
 	Sources    json.RawMessage
@@ -45,6 +46,11 @@ func (s *Store) ApplyStudioPatch(ctx context.Context, id string, patch StudioPat
 		}
 		if len(patch.Speech) != 0 {
 			if err := patchSpeech(ctx, c, id, patch.Speech, now); err != nil {
+				return err
+			}
+		}
+		if len(patch.Editor) != 0 {
+			if err := patchEditor(ctx, c, id, patch.Editor, now); err != nil {
 				return err
 			}
 		}

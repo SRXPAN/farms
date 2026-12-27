@@ -138,7 +138,7 @@ func TestRemountRepeatsOnlyWhatChanged(t *testing.T) {
 		t.Fatal(err)
 	}
 	v, sb := f.board(t, id)
-	if v.Status != "REVIEW_BUFFER" || !strings.Contains(v.QCReport, "new_route") {
+	if v.Status != "REVIEW_BUFFER" || !strings.Contains(v.QCReport, `"final"`) {
 		t.Fatal(v.Status, v.QCReport)
 	}
 	spoken := func() int {

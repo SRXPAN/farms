@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"encoding/json"
+	"errors"
 	"time"
 )
 
@@ -15,6 +16,14 @@ type QCRepair struct {
 	Rejected   []string `json:"rejected_shots,omitempty"` // never used again in this video
 	TargetLUFS *float64 `json:"target_lufs,omitempty"`    // corrected loudnorm target of the mix
 	Revoice    bool     `json:"revoice,omitempty"`        // the saved narration itself is silent
+	// The check of the finished file (0039): what it wanted, how good the video was and what is done about it.
+	Reasons  []string `json:"reasons,omitempty"`
+	Keys     []string `json:"keys,omitempty"`
+	Score    int      `json:"score,omitempty"`
+	Video    string   `json:"video_sha256,omitempty"`  // the file that is thrown away
+	Captions float64  `json:"caption_share,omitempty"` // share of the subtitle size of the brand
+	Redraw   bool     `json:"redraw,omitempty"`        // the drawn parts are made again
+	Failed   string   `json:"failed,omitempty"`        // the montage of this attempt has broken down
 }
 
 // 0021 constrains qc_retry_count to a boolean. Keep that legacy marker and
@@ -59,4 +68,22 @@ func (s *Store) QueueQCRebuild(ctx context.Context, id, boot, script, report str
 		return nil
 	})
 	return queued, err
+}
+
+// spendRepair counts a broken montage as one of the automatic attempts, so a repair never hides a second row of
+// retries behind it. It reports that no attempt is left. A first render keeps its own retries.
+func spendRepair(ctx context.Context, c *sql.Conn, id, reason string) (bool, error) {
+	var used int
+	err := c.QueryRowContext(ctx, `UPDATE variants SET render_manifest=json_insert(render_manifest,'$.qc_repairs[#]',json_object('failed',?))
+ WHERE id=? AND json_extract(render_manifest,'$.qc_rebuild')=1 AND json_type(render_manifest,'$.qc_repairs')='array'
+ AND json_array_length(render_manifest,'$.qc_repairs')<? RETURNING json_array_length(render_manifest,'$.qc_repairs')`, reason, id, MaxQCRepairs).Scan(&used)
+	if err == nil {
+		return false, nil // one more attempt is allowed, and this is the last one
+	}
+	if !errors.Is(err, sql.ErrNoRows) {
+		return false, err
+	}
+	var rebuild bool
+	err = c.QueryRowContext(ctx, `SELECT coalesce(json_extract(render_manifest,'$.qc_rebuild'),0) FROM variants WHERE id=?`, id).Scan(&rebuild)
+	return rebuild, err
 }

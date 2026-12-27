@@ -160,9 +160,11 @@ func CompleteJSON[T any](
 			var cached T
 			if json.Unmarshal(raw, &cached) == nil {
 				if validate == nil {
+					c.cacheHit(ctx)
 					return cached, true, nil
 				}
 				if validCached, vErr := validate(cached); vErr == nil {
+					c.cacheHit(ctx)
 					return validCached, true, nil
 				}
 			}

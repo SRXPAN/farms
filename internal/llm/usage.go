@@ -107,3 +107,11 @@ func (c *Client) account(ctx context.Context, ep config.LLMEndpoint, body []byte
 	}
 	return nil
 }
+
+// cacheHit counts an answer that needed no call. A lost count never spoils the answer itself.
+func (c *Client) cacheHit(ctx context.Context) {
+	if c.ledger != nil {
+		bill, _ := ctx.Value(billingKey{}).(billing)
+		_ = c.ledger.RecordCacheHit(ctx, jobID(ctx), bill.variant, c.now())
+	}
+}

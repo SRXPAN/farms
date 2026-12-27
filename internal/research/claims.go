@@ -292,17 +292,41 @@ func (r Report) Usable() []Claim {
 	return out
 }
 
+// keepIDs gives the claims of a new report the IDs their texts had before. The sources come in any order, and a
+// script that names F1 must not find another fact under it after a refresh.
+func (r *Report) keepIDs(old Report) {
+	known, last := map[string]string{}, 0
+	for _, c := range old.Claims {
+		known[same(c.Text)] = c.ID
+		n := 0
+		_, _ = fmt.Sscanf(c.ID, "F%d", &n)
+		last = max(last, n)
+	}
+	if last == 0 {
+		return
+	}
+	taken := map[string]bool{}
+	for i := range r.Claims {
+		id := known[same(r.Claims[i].Text)]
+		if id == "" || taken[id] {
+			last++
+			id = fmt.Sprintf("F%d", last)
+		}
+		taken[id], r.Claims[i].ID = true, id
+	}
+}
+
 // Confirms reports whether every fact the old report allowed still stands under the same or stricter rules.
 func (r Report) Confirms(old Report) bool {
 	if old.Kind == "news" && r.Kind != "news" {
 		return false
 	}
-	now := map[string]string{}
+	now := map[string]Claim{}
 	for _, c := range r.Usable() {
-		now[same(c.Text)] = c.Status
+		now[same(c.Text)] = c
 	}
-	for _, c := range old.Usable() {
-		if status := now[same(c.Text)]; status == "" || c.Status == Supported && status != Supported {
+	for _, c := range old.Usable() { // the script names its facts by ID, so the same text under another ID is no proof
+		if n := now[same(c.Text)]; n.Status == "" || n.ID != c.ID || c.Status == Supported && n.Status != Supported {
 			return false
 		}
 	}

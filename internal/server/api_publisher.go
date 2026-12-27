@@ -40,7 +40,8 @@ func (s *Server) browserJob(login string, o publisher.Options) (runSnapshot, err
 		if err != nil {
 			return nil, "", err
 		}
-		svc := publisher.Service{Root: s.opts.Root, LockPath: s.opts.LockPath, Config: c, Store: s.opts.Store, Bot: s.bot}
+		svc := publisher.Service{Root: s.opts.Root, LockPath: s.opts.LockPath, Config: c, Store: s.opts.Store, Bot: s.bot,
+			Refresh: pipeline.EvidenceRefresh(pipeline.PassOptions{Root: s.opts.Root, Config: c, Store: s.opts.Store})}
 		if login != "" {
 			if err := svc.Login(ctx, login); err != nil {
 				return nil, "", err

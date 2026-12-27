@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"farms/internal/config"
+	"farms/internal/pipeline"
 	"farms/internal/publisher"
 	"farms/internal/telegram"
 	"flag"
@@ -44,7 +45,8 @@ func browserCommand(login bool, args []string, out, stderr io.Writer) int {
 		return fail(err)
 	}
 	defer store.Close()
-	svc := publisher.Service{Root: *root, Config: c, Store: store, LockPath: lock, Bot: telegram.FromConfig(c)}
+	svc := publisher.Service{Root: *root, Config: c, Store: store, LockPath: lock, Bot: telegram.FromConfig(c),
+		Refresh: pipeline.EvidenceRefresh(pipeline.PassOptions{Root: *root, Config: c, Store: store})}
 	if login {
 		if err = svc.Login(ctx, opts.Account); err != nil {
 			return fail(err)

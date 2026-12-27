@@ -2,6 +2,7 @@ package outbox
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"log/slog"
 	"time"
@@ -31,11 +32,12 @@ func ExportDue(
 	now func() time.Time,
 	logger *slog.Logger,
 ) (DueResult, error) {
-	return ExportDueFor(ctx, store, rootDir, dryRun, now, logger, nil)
+	return ExportDueFor(ctx, store, rootDir, dryRun, now, logger, nil, nil)
 }
 
 // ExportDueFor is ExportDue limited to the publications accepted by keep (nil = all); targeted
-// runs use it so a Topics «Generate» exports only its own packages.
+// runs use it so a Topics «Generate» exports only its own packages. refresh renews the evidence of a video that
+// waited too long, without it such a video stays in the queue.
 func ExportDueFor(
 	ctx context.Context,
 	store *db.Store,
@@ -44,6 +46,7 @@ func ExportDueFor(
 	now func() time.Time,
 	logger *slog.Logger,
 	keep func(db.PublicationDetail) bool,
+	refresh db.Refresh,
 ) (DueResult, error) {
 	var res DueResult
 	if now == nil {
@@ -70,8 +73,16 @@ func ExportDueFor(
 			logWarn(logger, "пакет outbox притримано перевіркою каналу", "pub_id", pub.ID, "reason", verdict.Reason)
 			continue
 		}
-		// The rights may have been withdrawn since the render.
-		eErr := store.CheckFootage(ctx, pub.VariantID, pub.Platform)
+		if dryRun {
+			refresh = nil
+		}
+		// Since the approval the rights may be withdrawn, the news may be old and the file may be another one.
+		eErr := store.ClearDelivery(ctx, db.Delivery{VariantID: pub.VariantID, VideoPath: pub.VideoPath, Platform: pub.Platform}, now, refresh)
+		if errors.Is(eErr, db.ErrEvidenceOld) { // the sources may answer later, the package waits for them
+			res.Held++
+			logWarn(logger, "пакет outbox чекає на перевірку джерел", "pub_id", pub.ID, "reason", eErr)
+			continue
+		}
 		pkgDir := ""
 		if eErr == nil {
 			pkgDir, eErr = ExportPackage(rootDir, pub, dryRun)

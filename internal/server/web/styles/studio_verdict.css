@@ -1,0 +1,35 @@
+/* The check of the finished file: score, reasons with their moment, versions */
+.fv-head { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; font-variant-numeric: tabular-nums; }
+.fv-reasons, .fv-marks, .fv-versions, .fv-repairs, .fv-diff ul { display: grid; list-style: none; }
+.fv-reason { display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: start; gap: 4px 12px; padding: 10px 0; }
+.fv-reasons li + li { border-top: 1px solid var(--line); }
+.fv-time { min-width: 84px; font-variant-numeric: tabular-nums; }
+.fv-mark { display: grid; place-items: center; width: 20px; height: 24px; color: var(--muted); }
+.fv-reason.bad .fv-mark, .fv-reason.bad .fv-time .icon { color: var(--bad-text); }
+.fv-reason.warn .fv-mark, .fv-reason.warn .fv-time .icon { color: var(--warn-text); }
+.fv-text { display: grid; gap: 2px; min-width: 0; overflow-wrap: anywhere; }
+.fv-text strong { font-weight: 500; line-height: 20px; }
+.fv-text small { color: var(--muted); }
+.fv-acts { grid-column: 2; display: flex; flex-wrap: wrap; gap: 8px; }
+.fv-acts:empty { display: none; }
+.fv-unknown { display: grid; gap: 4px; padding-top: 12px; border-top: 1px solid var(--line); }
+.fv-marks { gap: 8px; }
+.fv-marks li { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 2px 12px; font-size: 13px; line-height: 20px; font-variant-numeric: tabular-nums; }
+.fv-marks b { font-weight: 500; }
+.fv-marks .unknown b { color: var(--muted); font-weight: 400; }
+.fv-bar { grid-column: 1 / -1; height: 4px; border-radius: 2px; background: var(--line); overflow: hidden; }
+.fv-bar i { display: block; height: 100%; background: var(--ok-text); }
+.fv-marks .warn .fv-bar i { background: var(--warn-text); }
+.fv-marks .bad .fv-bar i { background: var(--bad-text); }
+.fv-marks .unknown .fv-bar { background: repeating-linear-gradient(90deg, var(--line) 0 6px, transparent 6px 12px); }
+.fv-tools { display: flex; flex-wrap: wrap; gap: 8px; }
+.fv-versions { gap: 16px; }
+.fv-versions > li { display: grid; gap: 8px; padding-bottom: 16px; border-bottom: 1px solid var(--line); }
+.fv-diff { display: grid; gap: 4px; }
+.fv-diff ul { gap: 4px; padding-left: 12px; border-left: 2px solid var(--line); }
+.fv-diff.ok ul { border-color: var(--ok-text); }
+.fv-diff.warn ul { border-color: var(--warn-text); }
+.fv-repairs { gap: 8px; }
+.fv-brief { display: grid; justify-items: start; gap: 8px; }
+.fv-brief:empty { display: none; }
+.fv-brief .fv-reasons { width: 100%; }

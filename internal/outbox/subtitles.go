@@ -92,3 +92,26 @@ func VTT(ass string, seconds float64) string {
 	}
 	return b.String()
 }
+
+// Line is one caption as the viewer reads it.
+type Line struct {
+	StartMs, EndMs int
+	Text           string
+}
+
+// Lines lists the captions of the voice in time order.
+func Lines(ass string) (out []Line) {
+	for _, c := range speechCues(ass, 0) {
+		out = append(out, Line{c.start, c.end, c.text})
+	}
+	return out
+}
+
+// Spoken joins the captions of the voice into one text.
+func Spoken(ass string) string {
+	var out []string
+	for _, c := range Lines(ass) {
+		out = append(out, c.Text)
+	}
+	return strings.Join(out, " ")
+}

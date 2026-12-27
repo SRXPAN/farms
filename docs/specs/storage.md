@@ -26,6 +26,8 @@
 
 **Голос бренду (`0038`, `studio_speech.go`):** п’ять колонок `studio_brand_settings`: `pronunciation` (JSON-словник), `guest_voice_id`, `voice_mode` (`auto`, `lines`, `whole`), `voice_roles`, `voice_check`. Часткове збереження не чіпає інших полів. Репліки, титри й подача лежать у `render_manifest` полями `speech`, `captions`, `beats` і `donor_frame`, а записи — у `temp/…/voice/`. Паспорт отримує підсумок без шляхів.
 
+**Рішення за файлом (`0039`, `video_decisions.go`, `delivery_gate.go`, `studio_editor.go`):** `video_decisions` зберігає кожну перевірку: SHA-256 файла, сценарію й доказів, версію правил, стан, бали, частку перевіреного, звіт і хто схвалив (`auto`, `manual`, `force`). Чинний лише останній запис для поточних відбитків. `publication_make` заповнює тригер під час створення публікації, зміни заборонено. `llm_cache_hits` рахує відповіді з кешу. `auto_editor` (типово вимкнено) і `use_feedback` (типово ввімкнено) — колонки `studio_brand_settings`. READY для ролика за жанром ставить лише `CompleteReview` або `ApproveReviewed` за тими самими відбитками.
+
 **Видалення (`delete_items.go`, `api_delete.go`):** `DELETE /api/variants|topics|sources/{id}` бере блокування виробництва й публікації, видаляє рядки однією транзакцією, а файли — після неї. Відео з можливим постом на платформі (`PUBLISHED`, `DRAFT_UPLOADED`, `ACTION_REQUIRED`, commit point, посилання чи метрики) не видаляється, і тема або джерело з ним теж. Пам'ять кутів залишається. `removed_videos` (`0031`) не дає конвеєру знову створити видалене донорське відео.
 
 ### 3.2. Машини станів

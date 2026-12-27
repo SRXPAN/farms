@@ -113,13 +113,13 @@
     const studio = btn('Воронка і GeoROI', () => FW.openNodeStudio({ type: 'analytics', brand: FW.brand || '' }), 'sliders');
     studio.title = 'Студія аналітики: воронка, квоти регіонів, авто-клони';
     const tools = [studio, btn('Оновити', () => send('metrics/collect', {}, 'Збір метрик запущено'), 'refresh')];
-    await FW.load('analytics brands accounts publications variants');
+    await FW.load('analytics brands accounts publications variants script/state');
     const all = D.analytics || {};
     const data = { ...all, videos: (all.videos || []).filter(v => FW.inBrand(v.brand_id)), accounts: (all.accounts || []).filter(a => FW.inBrand(FW.accountBrand(a.id))),
       angles: Object.fromEntries(Object.entries(all.angles || {}).filter(([brand]) => FW.inBrand(brand))) };
     if (sub === 'health') return { nav, tools, body: shield(data.accounts) };
     const measured = data.videos.some(v => v.views != null);
     return { nav, tools, body: box('pg-stack', ...[measured ? box('pg-pair wide', overview(data), FW.compare(data.videos)) : overview(data),
-      videosTable(data.videos), angles(data)].filter(Boolean)) };
+      videosTable(data.videos), await FW.formatResults().catch(() => FW.callout('Порівняння відео зараз недоступне', 'warn')), angles(data)].filter(Boolean)) };
   };
 })();

@@ -156,7 +156,7 @@ func (l *Loop) cycle(ctx context.Context) {
 		return
 	}
 	c := analytics.Collector{Root: o.Root, Lock: o.LockPath, Store: o.Store, Config: o.Config, Bot: o.Bot}
-	svc := publisher.Service{Root: o.Root, LockPath: o.LockPath, Store: o.Store, Config: o.Config, Bot: o.Bot}
+	svc := publisher.Service{Root: o.Root, LockPath: o.LockPath, Store: o.Store, Config: o.Config, Bot: o.Bot, Refresh: pipeline.EvidenceRefresh(o)}
 	// Run reach checks before the next submission. Skip publishing when health cannot be read.
 	_, err := c.Collect(ctx)
 	if err != nil {

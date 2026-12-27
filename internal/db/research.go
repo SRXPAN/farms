@@ -122,7 +122,12 @@ func (s *Store) RebindResearch(ctx context.Context, topic, variant string, old j
 		if n, _ := res.RowsAffected(); n != 1 {
 			return ErrResearchChanged
 		}
-		return nil
+		// The same facts stand, so the check and the approval of this video stay with the new version.
+		_, err = c.ExecContext(ctx, `INSERT INTO video_decisions(variant_id,video_sha256,script_sha256,evidence_sha256,rules,state,score,checked,report,approval,created_at)
+ SELECT variant_id,video_sha256,script_sha256,?,rules,state,score,checked,report,approval,created_at FROM video_decisions
+ WHERE id=(SELECT max(id) FROM video_decisions WHERE variant_id=?) AND evidence_sha256=?`,
+			TextHash(string(snap.Evidence)), variant, TextHash(string(old)))
+		return err
 	})
 }
 

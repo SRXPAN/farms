@@ -156,7 +156,10 @@
     return K.group('Стиль і тон', K.choices('Тон сценарію', TONES, ctx.draft.tone_preset || 'dynamic_facts', v => ctx.set('tone_preset', v), { columns: 2 }), note);
   };
 
-  const settings = ctx => [length(ctx), style(ctx), strictness(ctx), rotation(ctx), writer(ctx)];
+  const lessons = ctx => K.group('Досвід опублікованих відео', K.toggle('Враховувати результати', ctx.draft.use_feedback, v => ctx.set('use_feedback', v),
+    { hint: 'Модель бачить сюжети, що спрацювали чи ні. Це підказка: налаштування й розклад не змінюються' }));
+
+  const settings = ctx => [length(ctx), style(ctx), strictness(ctx), rotation(ctx), lessons(ctx), writer(ctx)];
 
   // Settings change neither the lists nor the open texts: only the notes and the scales that depend on them.
   const update = (ctx, key) => {

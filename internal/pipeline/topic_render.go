@@ -123,6 +123,7 @@ func (e *Engine) renderTopicVariant(ctx context.Context, bootID string, v db.Var
 	montage := e.montageOf(ctx, v.BrandID)
 	encoder := studioEncoder(e.renderEncoder(v), montage)
 	extras := montageExtras(montage)
+	repairs.shrink(extras)
 	for k, val := range map[string]any{
 		"mode": "multi_scene", "scenes": scenes, "audio_path": voice.audioPath, "words_path": voice.wordsPath,
 		"hook_text": sb.HookText, "project_root": e.Root, "ffmpeg_encoder": encoder,
@@ -198,6 +199,7 @@ func (e *Engine) renderTopicVariant(ctx context.Context, bootID string, v db.Var
 	if edit.HostProblem = strVal(out.Result.Data, "mascot_problem"); edit.HostProblem != "" {
 		e.warn(sum, "відео змонтовано без маскота", "variant_id", v.ID, "reason", edit.HostProblem)
 	}
+	edit.Layout = layoutOf(out.Result.Data)
 	if sb.planned() {
 		if why := edit.staged(sb, out.Result.Data); why != "" { // the video lacks what it was made for
 			park(why)

@@ -37,6 +37,7 @@ type VideoPassport struct {
 	Audio             []map[string]any     `json:"audio_assets"`
 	QCStatus          string               `json:"qc_status"`
 	QCChecks          []map[string]any     `json:"qc_checks"`
+	Decision          *PassportDecision    `json:"decision,omitempty"` // nil for a video nobody has compared with its plan
 }
 
 // PassportFact captures sanitized provenance metadata from feed_article_facts.
@@ -209,7 +210,8 @@ func (s *Store) BuildVideoPassport(ctx context.Context, variantID string) (Video
 	if json.Unmarshal([]byte(report), &qc) == nil && qc.Checks != nil {
 		p.QCChecks = qc.Checks
 	}
-	return p, nil
+	p.Decision, err = s.passportDecision(ctx, variantID)
+	return p, err
 }
 
 func (s *Store) passportFactSources(ctx context.Context, topicID string) []string {

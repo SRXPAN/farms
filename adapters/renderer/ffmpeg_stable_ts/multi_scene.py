@@ -120,7 +120,8 @@ def build_command(scenes: list[dict[str, Any]], audio: str, music: str | None, r
     # Only blend around selected boundaries. No overlap, black fade or change in timeline length.
     turns = accents(scenes)
     enable = "+".join(f"between(t,{t:.3f},{t + .08:.3f})" for t in (cuts[::3] if turns is None else turns))
-    blend = f"tmix=frames=3:weights='1 2 3':enable='{enable}'," if enable else ""
+    # tmix gives a picture out two frames late, so the lost tail is repeated and the late start is cut.
+    blend = f"tpad=stop=2:stop_mode=clone,tmix=frames=3:weights='1 2 3':enable='{enable}',trim=start_frame=2,setpts=N/30/TB," if enable else ""
     hits = cuts if turns is None else turns
     if turns is not None and sfx_pct:  # the share of the brand is about all cuts, the story has already chosen
         sfx_pct = 100
@@ -174,12 +175,14 @@ def build_command(scenes: list[dict[str, Any]], audio: str, music: str | None, r
         graph.append(f"[vb][{next_idx}:v]overlay=x={mascot['x']}:y={mascot['y']}:eof_action=pass:shortest=0[vmas]")
         video_in, blend = "[vmas]", ""
     if tracks:
-        graph.append(f"{video_in}{blend}null[vb]")
+        # Both sides count frames of 1/30 s. Matroska rounds to milliseconds, and the host blinked where two scenes meet.
+        graph.append(f"{video_in}{blend}settb=1/30,setpts=N[vb]")
         video_in, blend = "[vb]", ""
         for k, t in enumerate(tracks):
             # The offset belongs to the input, so FFmpeg reads a later track only when its time comes.
             cmd += ["-itsoffset", f"{t['start']:.4f}", "-i", t["path"]]
-            graph.append(f"{video_in}[{next_idx + k}:v]overlay=x={t['x']}:y={t['y']}:eof_action=pass:shortest=0[vh{k}]")
+            graph.append(f"[{next_idx + k}:v]settb=1/30,setpts=N+{round(t['start'] * 30)}[h{k}]")
+            graph.append(f"{video_in}[h{k}]overlay=x={t['x']}:y={t['y']}:eof_action=pass:shortest=0[vh{k}]")
             video_in = f"[vh{k}]"
     graph.append(f"{video_in}{blend}ass=filename='{rel_ass}':fontsdir='data/assets/fonts'[vout]")
     enc_args = ["-c:v", enc, "-preset", "veryfast", "-crf", "21"] if enc == "libx264" else ["-c:v", enc, "-b:v", "5M"]

@@ -36,6 +36,8 @@
       rest.length > 0 && el('details', { class: 'details e1-rest', open: !report.ready }, el('summary', {}, icon('down', 16), 'Не потрапить у сценарій · ' + rest.length), rest.map(c => claim(c, sources))));
   };
 
+  FW.evidence = result; // the frozen evidence of a finished video
+
   // The studio redraws its columns often: one panel lives as long as its topic is chosen.
   const studios = new WeakMap();
   FW.researchForStudio = (ctx, topic_id) => {

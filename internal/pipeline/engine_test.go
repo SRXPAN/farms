@@ -33,7 +33,7 @@ func TestPipelineHelperAdapter(t *testing.T) {
 	_ = json.Unmarshal(raw, &req)
 	_ = os.MkdirAll(req.Workdir, 0o755)
 	// Record what the core sent, so regression tests can assert the adapter contract (B2).
-	if pb, err := json.Marshal(req.Payload); err == nil {
+	if pb, err := json.Marshal(req.Payload); err == nil && req.Payload["mode"] != "final_check" {
 		_ = os.WriteFile(filepath.Join(req.Workdir, "request.json"), pb, 0o644)
 	}
 
@@ -82,14 +82,23 @@ func TestPipelineHelperAdapter(t *testing.T) {
 	case models.StageMutator:
 		helperTTS(req) // edge-tts mock (topic_test.go)
 	case models.StageRenderer:
+		if req.Payload["mode"] == "final_check" {
+			helperFinal(req)
+		}
+		if renderBreaks(req) {
+			b, _ := json.Marshal(models.AdapterResult{Type: "result", ErrorCode: models.ErrTransient, ErrorReason: "encoder died"})
+			_, _ = os.Stdout.Write(append(b, '\n'))
+			os.Exit(0)
+		}
 		vid := filepath.Join(req.Workdir, "video.mp4")
 		cov := filepath.Join(req.Workdir, "cover.jpg")
 		_ = os.WriteFile(vid, make([]byte, 600*1024), 0o644)
 		_ = os.WriteFile(cov, []byte("jpg"), 0o644)
-		_ = os.WriteFile(filepath.Join(req.Workdir, "subs.ass"), []byte("Dialogue: 0,0:00:00.00,0:00:01.00,Default,,0,0,0,,one two\n"), 0o644)
+		helperSubs(req)
 		b, _ := json.Marshal(models.AdapterResult{
 			Type: "result", OK: true,
-			Data: map[string]any{"video_path": vid, "cover_path": cov, "encoder_used": "libx264", "stage": helperStage(req), "mascot": req.Payload["mascot"] != nil},
+			Data: map[string]any{"video_path": vid, "cover_path": cov, "encoder_used": "libx264", "stage": helperStage(req), "mascot": req.Payload["mascot"] != nil,
+				"captions": map[string]any{"count": 9, "rows": 1, "room_px": 900, "widest_px": 700}},
 		})
 		_, _ = os.Stdout.Write(append(b, '\n'))
 		os.Exit(0)

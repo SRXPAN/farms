@@ -244,6 +244,7 @@ func TestTopicAutopilotEndToEnd(t *testing.T) {
 	if !strings.Contains(prompts[len(prompts)-1], "Angle 1") {
 		t.Error("the second storyboard prompt must list the already used angle (topic memory)")
 	}
+	permit(t, store) // nothing with unknown rights approves itself
 	t.Run("single storyboard rerender", func(t *testing.T) {
 		testRenderEdit(t, eng, gen.Created)
 	})

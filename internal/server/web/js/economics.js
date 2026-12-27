@@ -71,6 +71,7 @@
       report.stale > 0 && FW.callout('Дані трекера неповні', 'warn'),
       FW.panel({ title: 'Канали', note: report.last_sync && 'Трекер: ' + FW.when(report.last_sync) },
         rows.length ? FW.table(['Канал', 'Відео', 'Кліки', 'Конверсії', 'Дохід', 'RPM', 'Витрати', 'ШІ', 'Прибуток', 'ROI', ''], rows) : FW.empty('Каналів ще немає')),
+      await FW.acceptedCost(report.month).catch(() => FW.callout('Вартість відео зараз недоступна', 'warn')),
       (pending > 0 || report.unknown > 0) && box('pg-pair even', ...[
         pending > 0 && FW.panel({ title: 'Очікують підтвердження', note: usd(pending) },
           FW.lines(accounts.filter(a => a.pending_cents > 0).map(a => FW.line(null, a.handle, usd(a.pending_cents))))),

@@ -174,9 +174,12 @@ func replaceShots(sb *topicStoryboard, pool []db.TopicShot, cuts []renderCut, at
 	return bad
 }
 
+// cutAt finds the scene on the screen at a measured time. A defect starts with a frame, and the first frame of a
+// scene may begin a few milliseconds before its planned time: then the shot beside the bad one would be replaced.
 func cutAt(cuts []renderCut, ms int64) (renderCut, bool) {
+	frame := (ms*30 + 29) / 1000 // the time is cut to whole milliseconds
 	for _, c := range cuts {
-		if ms >= c.Start && ms < c.End {
+		if c.Limit > 0 && frame >= c.First && frame < c.Limit || c.Limit == 0 && ms >= c.Start && ms < c.End {
 			return c, true
 		}
 	}

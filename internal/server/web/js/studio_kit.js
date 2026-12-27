@@ -68,7 +68,7 @@
       sw.setAttribute('aria-checked', String(next));
       onChange?.(next);
     });
-    return el('label', { class: 'ns-toggle' + (disabled ? ' off' : '') }, el('span', { class: 'ns-label' }, label), hint && el('small', {}, hint), sw);
+    return el('label', { class: 'ns-toggle' + (disabled ? ' off' : '') + (hint.length > 24 ? ' noted' : '') }, el('span', { class: 'ns-label' }, label), hint && el('small', {}, hint), sw);
   };
 
   // Segmented choice: [[value, label, glyph?], ...].

@@ -176,7 +176,7 @@ def prepare(payload: dict[str, Any], scenes: list[dict[str, Any]], framings: lis
                 if entry["problem"] and not fixed:
                     found = []  # an optional host leaves the picture instead of hiding it
                 if found:
-                    entry |= {"host": True, "side": side, "box": found[0].box()}
+                    entry |= {"host": True, "side": side, "box": found[0].box(), "boxes": [s.box() for s in found], "floor": floor_under(found)}
         if at.show in BARE:
             graphic = scenes[at.segments[0]].get("graphic") if at.show == "scheme" else None
             box: Box | None = card(top, hook, found[0] if found else None) if graphic else None

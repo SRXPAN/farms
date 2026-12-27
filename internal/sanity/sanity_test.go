@@ -59,6 +59,18 @@ func TestLanguageMismatchAndRefusalsRejected(t *testing.T) {
 	}
 }
 
+func TestShortUkrainianCaptionWithoutFunctionWords(t *testing.T) {
+	g := loadTestGate(t)
+	if _, err := g.SanitizeAndCheck("Вигадана кухня: два роботи готують піцу.", CheckOptions{Language: "uk-UA"}); err != nil {
+		t.Errorf("a plain Ukrainian caption is refused: %v", err)
+	}
+	for _, text := range []string{"Вымышленная кухня: два робота готовят вкусную пиццу.", strings.Repeat("кухня роботи піца ", 6)} {
+		if _, err := g.SanitizeAndCheck(text, CheckOptions{Language: "uk-UA"}); !errors.Is(err, ErrContentRejected) {
+			t.Errorf("%q passes as Ukrainian: %v", text, err)
+		}
+	}
+}
+
 func TestBlacklistReplacementPreservesPunctuation(t *testing.T) {
 	g := loadTestGate(t)
 

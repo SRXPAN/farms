@@ -4,8 +4,8 @@
 (() => {
   const { el, box, icon } = FW;
   const K = FW.studioKit;
-  const HINTS = { opening_blur: 'Різкий старт', voice_gap: 'Озвучка без провалів', composition: 'Без чужих написів', donor_frame: 'Кадр донора', host: 'Ведучий у кадрі',
-    voice_text: 'Голос збігається з текстом', captions: 'Титри встигають прочитати', sync: 'Сцени збігаються з голосом', new_route: 'Перегляд людиною' };
+  const HINTS = { hook: 'Напис на початку', clone: 'Текст перекладу', rights: 'Дозвіл на кадри', opening_blur: 'Різкий старт', voice_gap: 'Озвучка без провалів', composition: 'Без чужих написів', donor_frame: 'Кадр донора', host: 'Ведучий у кадрі',
+    voice_text: 'Голос збігається з текстом', captions: 'Титри встигають прочитати', sync: 'Сцени збігаються з голосом' };
   const NAMES = FW.QC_NAMES = { file: 'Файл', resolution: 'Кадр', duration: 'Тривалість', audio: 'Звук', opening: 'Старт', freeze: 'Зависання',
     picture: 'Чорний екран', sync: 'Синхронізація', tail: 'Фінал', subtitles: 'Субтитри' };
   const PASSED = ['Придатне', 'ok'], FAILED = ['Брак', 'bad'];
@@ -50,12 +50,13 @@
     ctx.redraw('output');
   }
 
-  function openQcPlayer(item) {
+  function openQcPlayer(item, at = 0) {
     if (!item?.variant_id) return;
     const src = item.video || ('/media/variant/' + encodeURIComponent(item.variant_id) + '/video');
     const d = FW.drawer('Перегляд відео', 'u3-qc-modal');
     const video = el('video', { class: 'u3-qc-player', controls: true, autoplay: true, playsinline: true, poster: item.cover || null, src });
     const errBox = box('stack');
+    if (at > 0) video.addEventListener('loadedmetadata', () => { video.currentTime = at / 1000; }, { once: true });
     video.addEventListener('error', () => { video.hidden = true; errBox.replaceChildren(FW.callout('Відеофайл недоступний', 'bad')); });
     d.cleanup(() => { video.pause(); video.removeAttribute('src'); video.load(); });
     d.body.append(video, errBox, FW.ids(item.variant_id));
@@ -197,12 +198,12 @@
       host.replaceChildren(K.note('Завантаження параметрів перезбірки…'));
       try {
         let { enabled } = await FW.get(path);
-        const row = K.toggle('Невдале відео робити знову (до 2 разів)', enabled, async next => {
+        const row = K.toggle('Повторювати невдале відео', enabled, async next => {
           button.disabled = true;
           try { enabled = (await FW.send(path, { enabled: next }, 'Параметри перезбірки збережено', 'PUT')).enabled; }
           catch (error) { FW.toast(FW.errorText(error), 'bad'); }
           finally { button.setAttribute('aria-checked', String(enabled)); button.disabled = false; }
-        });
+        }, { hint: 'До двох разів на ролик, лише потрібну частину' });
         const button = row.querySelector('button');
         button.dataset.qcRetry = node.brand_id;
         host.replaceChildren(row);
@@ -218,6 +219,8 @@
     return [K.group('Хто схвалює відео',
       K.segmented('Хто схвалює відео', [['manual', 'Вручну', 'edit'], ['qc_pass', 'Саме, якщо все гаразд', 'bolt']], ctx.draft.auto_approve_policy,
         v => ctx.set('auto_approve_policy', v)),
+      K.toggle('Також жанрові відео', ctx.draft.auto_editor, v => ctx.set('auto_editor', v),
+        { hint: 'Лише коли перевірено все й зауважень немає. Публікацію це не вмикає' }),
       retryControl(ctx.node)),
     thresholdGroup(ctx)];
   }
@@ -282,18 +285,25 @@
   }
 
   function verdictActions(ctx, sel, qcPassed) {
-    const waiting = sel.status === 'REVIEW_BUFFER', force = waiting && sel.qc_status === 'FAILED';
-    const canApprove = force || waiting && Boolean(sel.video) && qcPassed;
+    const review = sel.review, stopped = review?.decision?.state === 'stop';
+    const waiting = sel.status === 'REVIEW_BUFFER', force = waiting && (sel.qc_status === 'FAILED' || stopped);
+    const canApprove = !review?.stale && (force || waiting && Boolean(sel.video) && qcPassed);
     const canReject = sel.status === 'REVIEW_BUFFER' || sel.status === 'READY';
     const approveBtn = FW.btn(force ? 'Схвалити попри брак' : 'Схвалити',
-      () => actVariant(ctx, sel.variant_id, 'approve', force ? { force: true } : {}, force ? 'Схвалено примусово' : 'Відео схвалено'),
+      async () => {
+        if (!await FW.approveReviewed(sel.variant_id, review, sel.qc_status === 'FAILED')) return;
+        FW.refresh?.().catch(() => {});
+        await ctx.reload();
+      },
       'check', force ? '' : 'tonal', {
         disabled: !canApprove,
-        title: canApprove ? 'Перевести відео в чергу публікації' : 'Спочатку пройдіть перевірку QC'
+        title: canApprove ? 'Перевести відео в чергу публікації' : review?.stale ? 'Спершу звірте нову версію' : 'Спочатку пройдіть перевірку QC'
       });
+    const holdBtn = review?.revision && sel.status === 'READY' && FW.btn('Залишити на перевірці', async () => { await FW.holdVideo(sel.variant_id); await ctx.reload(); },
+      'pause', '', { title: 'Забрати схвалення: без вас відео не потрапить у розклад' });
     const rejectBtn = FW.btn('На переробку', () => actVariant(ctx, sel.variant_id, 'reject', {}, 'Відправлено на переробку'),
       'refresh', 'danger', { disabled: !canReject, title: canReject ? 'Відхилити поточний варіант на перезбірку' : 'Доступно лише до планування публікації' });
-    return box('u3-qc-verdict-actions', approveBtn, rejectBtn, !canApprove && !canReject ? K.note(FW.label(sel.status, '')) : null);
+    return box('u3-qc-verdict-actions', approveBtn, holdBtn, rejectBtn, !canApprove && !canReject ? K.note(FW.label(sel.status, '')) : null);
   }
 
   function output(ctx) {
@@ -341,16 +351,17 @@
     const failed = checks.filter(c => !c.ok && !LISTED.includes(c.name));
     const reasons = checks.every(c => c.ok) && (report.reasons || []).map(r => ({ label: FW.human(r), ok: false }));
 
+    const hints = (report.hints || []).filter(h => h.name !== 'final'); // the answer about the content stands above
     const qcPassed = sel.qc_status === 'PASSED' && (!fresh || (checks.length > 0 && checks.every(c => c.ok)));
-    return [summary, other, box('sm-qc', head,
-      checklist(m, audio, av, check, syncLimit, blackLimit, pictureOk),
+    return [summary, other, box('sm-qc', head, FW.finalVerdict(ctx, sel, sel.video && (at => openQcPlayer(sel, at))),
+      K.group('Технічна якість', checklist(m, audio, av, check, syncLimit, blackLimit, pictureOk)),
       box('sm-qc-top', frame, box('sm-qc-meters', loud, peak)),
       K.group('Розбіжність звуку й картинки', m?.has_audio === false ? K.note('Немає звукової доріжки', 'bad')
         : box('sm-gaps', gap('Початок', av?.start_gap_ms, syncLimit), gap('Кінець', av?.end_gap_ms, report.thresholds ? syncLimit : 250))),
       duration(report),
       (failed.length > 0 || reasons?.length > 0) && K.group('Інші причини', K.checks(failed.length ? named(failed) : reasons)),
       // Advisory only: a blurry opening or a voice dropout never fails QC.
-      (report.hints || []).length > 0 && K.group('Підказки', K.checks((report.hints || []).map(h => ({
+      hints.length > 0 && K.group('Підказки', K.checks(hints.map(h => ({
         label: HINTS[h.name] || h.name, ok: h.ok, detail: h.detail })))),
       verdictActions(ctx, sel, qcPassed))];
   }

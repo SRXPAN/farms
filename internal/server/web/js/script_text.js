@@ -7,6 +7,8 @@
   const genres = () => (!Array.isArray(D['script/state']) && D['script/state']?.genres) || [];
   const name = pair => (STANCES.find(([id]) => id === pair) || [])[1] || '';
 
+  FW.genreName = id => genres().find(g => g.id === id)?.title || 'Без жанру';
+
   // A choice of a genre with a line about it. «first» is an option before the automatic one.
   FW.genreField = (label, value = 'auto', { first, onchange } = {}) => {
     const note = el('small', { class: 'genre-note', 'aria-live': 'polite' });

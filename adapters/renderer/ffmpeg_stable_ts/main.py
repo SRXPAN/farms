@@ -13,6 +13,7 @@ from typing import Any, Literal
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
 import donor_frame
+import finalcheck
 import multi_scene
 import preview
 from ass_builder import build_ass
@@ -214,6 +215,9 @@ def process_request(req: AdapterRequest) -> AdapterResult:
         helpers = SimpleNamespace(AdapterResult=AdapterResult, emit_step=emit_step,
                                   atomic_finalize=atomic_finalize, probe_input=probe_input)
         return multi_scene.render(req, workdir, root, resolve_encoders(req.payload), helpers)
+    if req.payload.get("mode") == "final_check":  # the finished file against its plan
+        root = Path(str(req.payload.get("project_root") or Path(__file__).resolve().parents[3])).resolve()
+        return finalcheck.check(req, workdir, root, SimpleNamespace(AdapterResult=AdapterResult, emit_step=emit_step))
     if req.payload.get("mode") == "captions":
         return preview.measure_captions(req, SimpleNamespace(AdapterResult=AdapterResult))
     if req.payload.get("mode") == "scene_frame":  # one frame for the studio

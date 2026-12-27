@@ -14,6 +14,7 @@ import workbench_layout as checks
 import workbench_maker as maker
 import workbench_script as script
 import workbench_stage as stage
+import workbench_verdict as verdict
 import workbench_voice as voice
 from devices_smoke_helper import (
     check_badges,
@@ -267,6 +268,7 @@ def exercise(page, url, root):
         script.check_text_draft(page, root)
         stage.check_stage(page, root, errors)
         voice.check_voice(page, root)
+        verdict.check_verdict(page, root)
     finally:
         print("Browser errors and failed requests:", errors, flush=True)
     assert not errors

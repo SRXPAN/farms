@@ -55,7 +55,8 @@ def check_voice(page, root: Path) -> None:
         page.wait_for_timeout(500)
     kept = [name for name, at in files.items() if (p := next((root / "temp").glob(f"*/{VIDEO}/voice/{name}"), None)) and p.stat().st_mtime_ns == at]
     assert after["status"] == "REVIEW_BUFFER" and after["speech"]["spoken"] == len(touched), after["speech"]
-    assert len(kept) == len(files) and after["calls"] == before["calls"], (kept, before["calls"], after["calls"])
+    # Nobody writes the text again. The one call is the reviewer who reads the new film.
+    assert len(kept) == len(files) and after["calls"] == before["calls"] + 1, (kept, before["calls"], after["calls"])
     page.keyboard.press("Escape")
 
     # The montage opens the video at a scene and measures another style without saving it.
@@ -73,4 +74,4 @@ def check_voice(page, root: Path) -> None:
     page.get_by_role("button", name="Виміряти з новим стилем").click()
     expect(page.locator(".mc-report + .u2-actions")).to_contain_text("Зараз", timeout=60000)
     page.keyboard.press("Escape")
-    print(f"One word corrected: {len(touched)} of {len(LINES)} lines recorded, no model call; montage from a scene and measured captions OK", flush=True)
+    print(f"One word corrected: {len(touched)} of {len(LINES)} lines recorded, the text is not written again; montage from a scene and measured captions OK", flush=True)

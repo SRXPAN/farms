@@ -71,8 +71,9 @@ type Rules struct {
 var (
 	supposed = regexp.MustCompile(`(?i)(?:^|[^\p{L}])(?:якби|якщо|уявімо|уяви|уявіть|припустімо|припустимо|if|imagine|suppose|what if|gdyby|wyobraź|wenn|stell dir|si|imagina|imaginez|imagine)(?:[^\p{L}]|$)`)
 	delay    = regexp.MustCompile(`(?i)(?:і |але |and |but )?(?:це ще не все|далі буде цікавіше|дивись до кінця|дивіться до кінця|залишайся з нами|зараз розповім|зараз дізнаєшся|а тепер найцікавіше|that['’]s not all|wait for it|stay tuned|watch (?:till|until|to) the end|keep watching|here['’]s where it gets|you won['’]t believe)`)
-	calls    = map[string]*regexp.Regexp{
-		"link":      regexp.MustCompile(`(?i)link in|\bbio\b|посиланн|в шапці|у профілі|profile link|в описі`),
+	// «В описі версії» is a source and not a call, so the description counts only when it sends the viewer there.
+	calls = map[string]*regexp.Regexp{
+		"link":      regexp.MustCompile(`(?i)link in|\bbio\b|посиланн|в шапці|у профілі|profile link|(?:шука|шукай|дивись|дивіться|знайд|детал|подробиц|більше|решта)\p{L}*[^.!?]{0,30} в описі|в описі\s*(?:[.!?]|$|під|профіл|відео|каналу|ролика|знайд|шука|дивись)`),
 		"subscribe": regexp.MustCompile(`(?i)\bsubscribe\b|\bfollow (?:us|me|for)\b|підпиш|підписуй`),
 		"comment":   regexp.MustCompile(`(?i)\bcomment (?:below|your)\b|напиш\p{L}* (?:в|у) комент|пиш\p{L}* (?:в|у) комент`),
 	}

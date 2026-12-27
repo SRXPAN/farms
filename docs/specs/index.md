@@ -18,7 +18,7 @@
 | [§3–§4](storage.md) | SQLite, стани, блокування, відновлення |
 | [§5, §5.3, §5.12, §5.14](workbench.md) | Workbench, студії, Windows |
 | [§5.1–§5.2, §5.4, §5.9](operations.md) | Бекапи, Telegram, автопілот, запуск |
-| [§5.5–§5.6, §5.15](delivery.md) | Android, QC, місії, паспорт каналу |
+| [§5.5–§5.6, §5.15–§5.16](delivery.md) | Android, QC, рішення за файлом, місії, паспорт каналу |
 | [§5.7, §5.10](editorial.md) | Джерела, Vision, озвучка, монтаж, права |
 | [§5.8, §5.11, §5.13](growth.md) | Когорти, Shield, облік, реплікація, GeoROI |
 | [§6](testing.md) | Обов’язкове покриття тестами |
@@ -34,11 +34,13 @@
 | Озвучка, вимова, подача | `internal/speech/`, `internal/drama/`, `internal/pipeline/{voice_*,topic_voice,languages}.go`, `adapters/mutator/tts/`, `tools/models/{piper,kokoro}` | §5.7, §5.10 | `internal/speech`, `internal/drama`, pytest `tts`, `tests/workbench_voice.py` |
 | Монтаж, титри, донорський кадр | `adapters/renderer/ffmpeg_stable_ts/`, `internal/pipeline/{topic_render,caption_check,donor_frame}.go`, `internal/audioassets/` | §2.4, §5.10 | pytest рендера, `TestM2OfflineRender` |
 | QC | `internal/qc/`, `internal/validator/`, `internal/pipeline/stage_qc.go` | §2.4, §5.6 | `internal/qc`, `internal/validator` |
+| Рішення за готовим файлом | `internal/verdict/`, `internal/pipeline/{final_*,recheck,review_view}.go`, `internal/db/{video_decisions,delivery_gate}.go`, `adapters/renderer/ffmpeg_stable_ts/{finalcheck,shotmatch,soundmatch}.py`, `config/prompts/final_critic.md` | §5.16 | `internal/verdict`, `internal/pipeline`, `test_finalcheck.py`, `tests/editorial_pilot.py`, `tests/pilot_swap.py` |
 | Публікація | `internal/publisher/`, `internal/outbox/`, `internal/meta/`, `adapters/publisher/camoufox_browser/` | §2.5, §5.6 | `internal/publisher`, pytest |
 | Маскоти, вигляд сцен, графіка | `internal/mascots/`, `internal/staging/`, `internal/pipeline/{scene_show,stage_*}.go`, `config/mascots/`, `adapters/renderer/ffmpeg_stable_ts/{mascot,lipsync,polish,stage,host,cards,shapes}.py` | §5.10 | `internal/mascots`, `internal/staging`, `test_stage.py`, `TestM2OfflineRenderStage` |
 | Android | `internal/devices/`, `adapters/publisher/adb_android/`, `config/android_profiles/`, `docs/NEW_PHONE_RUNBOOK.md` | §5.5 | `internal/devices` |
 | Планувальник, автопілот, прогрів | `internal/scheduler/`, `internal/orchestrator/` | §5.2, §5.9 | `internal/scheduler`, `internal/orchestrator` |
 | Аналітика, Shield, економіка | `internal/analytics/`, `internal/shield/`, `internal/tracker/`, `internal/db/economics.go`, `scripts/tracker_worker/` | §5.8 | Go + `node --test` |
+| Порівняння форматів, ціна прийнятого | `internal/ab/`, `internal/db/{format_results,video_cost}.go`, `web/js/format_results.js` | §5.8 | `internal/ab`, `internal/db` |
 | GeoROI, реплікація | `internal/allocator/`, `internal/regions/`, `internal/replication/`, `internal/db/geo_*.go` | §5.11, §5.13 | `internal/allocator`, `internal/replication` |
 | Обслуговування, Telegram | `internal/diskguard/`, `internal/backup/`, `internal/telegram/`, `internal/digest/` | §5.1 | ці пакети |
 | Workbench UI | `internal/server/api_*.go`, `internal/server/web/{js,styles}/` | §5, §5.3, §5.12 | `tests/workbench_*.py`, `node --test` |

@@ -67,6 +67,7 @@ func cleanShots(prompt string, tags ...string) string {
 type writerMock struct {
 	calls                      map[string]int
 	idea, script, critic, mend func(call int) string
+	final                      func(call int) string
 	vision                     func(prompt string) string
 	seen                       map[string]string
 }
@@ -76,7 +77,8 @@ func (m *writerMock) reply(prompt string, _ int) string {
 		name, sign string
 		answer     func(int) string
 	}{{"ideas", "You plan short vertical videos", m.idea}, {"script", "You write one short vertical video", m.script},
-		{"critic", "You are a strict, independent editor", m.critic}, {"fix", "You fix marked parts", m.mend}} {
+		{"critic", "You are a strict, independent editor", m.critic}, {"fix", "You fix marked parts", m.mend},
+		{"final", "You are the final reviewer", m.final}} {
 		if strings.HasPrefix(prompt, k.sign) {
 			m.calls[k.name]++
 			m.seen[k.name] = prompt
@@ -93,6 +95,7 @@ func newWriterMock() *writerMock {
 		idea:   func(int) string { return ideas("Morning on the bridge", "Posters by the river", "Queue at noon") },
 		script: func(int) string { return scriptReply(bridgeScenes()) },
 		critic: func(int) string { return remarks() },
+		final:  func(int) string { return remarks() },
 		mend:   func(int) string { return `{"parts":[]}` },
 		vision: func(p string) string { return cleanShots(p, "city", "bridge") }}
 }

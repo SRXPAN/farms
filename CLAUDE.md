@@ -21,7 +21,7 @@
 | [§3–§4](docs/specs/storage.md) | SQLite, стани, блокування, відновлення |
 | [§5, §5.3, §5.12, §5.14](docs/specs/workbench.md) | Workbench, студії, Windows |
 | [§5.1–§5.2, §5.4, §5.9](docs/specs/operations.md) | Бекапи, Telegram, автопілот, запуск |
-| [§5.5–§5.6, §5.15](docs/specs/delivery.md) | Android, QC, місії, паспорт каналу |
+| [§5.5–§5.6, §5.15–§5.16](docs/specs/delivery.md) | Android, QC, рішення за файлом, місії, паспорт каналу |
 | [§5.7, §5.10](docs/specs/editorial.md) | Джерела, Vision, озвучка, монтаж, права |
 | [§5.8, §5.11, §5.13](docs/specs/growth.md) | Когорти, Shield, облік, реплікація, GeoROI |
 | [§6](docs/specs/testing.md) | Обов’язкове покриття тестами |

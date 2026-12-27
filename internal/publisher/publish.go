@@ -5,7 +5,6 @@ import (
 	"encoding/json"
 	"errors"
 	"farms/internal/db"
-	"farms/internal/outbox"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -26,16 +25,9 @@ func (s Service) prepareContent(ctx context.Context, a db.PublisherAccount, p db
 	if err != nil || variant.Status != "READY" || variant.BrandID != a.BrandID {
 		return uploadContent{}, errors.New("варіант не готовий")
 	}
-	video := p.VideoPath
-	if p.Status == "EXPORTED" {
-		dir, _, _, err := outbox.PackageDir(s.Root, p)
-		if err != nil {
-			return uploadContent{}, err
-		}
-		video = filepath.Join(dir, "video.mp4")
-	}
-	if !filepath.IsAbs(video) {
-		video = filepath.Join(s.Root, video)
+	video, err := s.videoOf(p)
+	if err != nil {
+		return uploadContent{}, err
 	}
 	if !validVideo(s.Root, video) {
 		return uploadContent{}, errors.New("перевірте mp4 у temp або outbox")

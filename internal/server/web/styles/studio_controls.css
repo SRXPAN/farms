@@ -20,6 +20,10 @@
 .ns-toggle { display: flex; align-items: center; gap: 12px; min-height: 32px; cursor: pointer; }
 .ns-toggle .ns-label { flex: 1; min-width: 0; }
 .ns-toggle.off { cursor: not-allowed; }
+/* a sentence goes under the name, the switch stays at the side */
+.ns-toggle.noted { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 2px 12px; }
+.ns-toggle.noted > small { grid-row: 2; }
+.ns-toggle.noted > :last-child { grid-column: 2; grid-row: 1 / span 2; }
 .ns-toggle.off > :not(small) { opacity: .5; }
 
 /* a choice of one: a strip of segments or cards */

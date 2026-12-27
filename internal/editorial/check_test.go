@@ -78,6 +78,21 @@ func TestSpoiledStories(t *testing.T) {
 }
 
 // Without research a number cannot be checked: the author is told, the video is not stopped.
+// «В описі версії» is where a fact was read. A call sends the viewer to the description.
+func TestDescriptionIsNotAlwaysACall(t *testing.T) {
+	for text, call := range map[string]bool{
+		"В описі версії перша функція названа прямо.": false,
+		"Коли вона вийде, в описі поки не сказано.":   false,
+		"Усі деталі шукай в описі":                    true,
+		"Адреса музею в описі.":                       true,
+		"Адреса музею в описі під відео":              true,
+	} {
+		if got := calls["link"].MatchString(text); got != call {
+			t.Errorf("%q: call %v, want %v", text, got, call)
+		}
+	}
+}
+
 func TestNumbersWithoutResearch(t *testing.T) {
 	r := Rules{Given: []string{"5 calm districts"}}
 	if p := r.Numbers("s1", "All 5 districts are calm."); len(p) != 0 {

@@ -24,7 +24,9 @@ type Service struct {
 	Bot            interface {
 		Notify(context.Context, string, string, string)
 	}
-	execute     func(context.Context, string, request) (outcome, error)
+	execute func(context.Context, string, request) (outcome, error)
+	// Refresh renews the evidence of a video whose sources got old while it waited for its hour.
+	Refresh     db.Refresh
 	executeADB  devices.ExecuteFunc
 	metaFactory func(platform string) (metaClient, error)
 	now         func() time.Time

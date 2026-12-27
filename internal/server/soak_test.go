@@ -128,6 +128,8 @@ func TestSoakOffline(t *testing.T) {
 		if sh.TextHint == nil {
 			t.Fatal("PP-OCR did not scan", sh.ID)
 		}
+		// Footage without a known permission never approves itself, so the owner answers for it.
+		call("PUT", "/api/shots/"+sh.ID+"/rights", map[string]any{"kind": "own"}, 200)
 	}
 
 	// 3. Script, voice, montage, failed QC, repair, second QC, Outbox. One paid-like script call.

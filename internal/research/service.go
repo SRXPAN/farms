@@ -87,6 +87,10 @@ func (s Service) Run(ctx context.Context, in Request, state db.ResearchState, re
 	if err := ctx.Err(); err != nil {
 		return Report{}, empty, err
 	}
+	var before Report
+	if json.Unmarshal([]byte(state.Report), &before) == nil && before.Valid() {
+		report.keepIDs(before)
+	}
 	report.Ready = in.Kind == "fiction" || len(report.Usable()) >= minFacts
 	if !report.Ready {
 		report.Until = db.FormatTime(now.Add(5 * time.Minute))

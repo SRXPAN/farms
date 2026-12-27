@@ -54,7 +54,7 @@ func (e *Engine) scheduleAndExportReady(ctx context.Context, sum *RunSummary) er
 	if e.scope != nil { // targeted run: export only the packages of its own variants
 		keep = func(p db.PublicationDetail) bool { return e.scope[p.VariantID] }
 	}
-	res, err := outbox.ExportDueFor(ctx, e.Store, e.Root, false, e.now, e.Logger, keep)
+	res, err := outbox.ExportDueFor(ctx, e.Store, e.Root, false, e.now, e.Logger, keep, e.refreshEvidence)
 	if err != nil {
 		return err
 	}

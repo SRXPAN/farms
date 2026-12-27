@@ -68,6 +68,8 @@ func newMoneyFarm(t *testing.T, reply func(prompt string, call int) string) *mon
 		t.Fatal(err)
 	}
 
+	permit(t, store)
+
 	f := &moneyFarm{topic: topic, measured: "38.0"}
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		var req struct {

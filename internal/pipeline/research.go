@@ -69,7 +69,7 @@ func PreviewResearch(ctx context.Context, o PassOptions, t db.Topic, angle strin
 var researchGate = research.NewGate()
 
 func (e *Engine) research(ctx context.Context, t db.Topic, angle string) (research.Report, *db.ResearchSnapshot, error) {
-	svc := researchService(e.Config, e.Store, e.extractArticle)
+	svc := researchService(e.Config, e.Store, e.pages())
 	svc.Now = e.now
 	report, snap, err := ResearchTopic(ctx, svc, t, angle, nil, 0, false)
 	if err == nil && snap != nil && !report.Ready {
@@ -80,7 +80,7 @@ func (e *Engine) research(ctx context.Context, t db.Topic, angle string) (resear
 
 var (
 	errNoEvidence = errors.New("бракує підтверджених фактів. Перевірте джерела у студії «Сценарій»")
-	errNewFacts   = errors.New("факти змінилися, створіть новий сценарій за оновленим дослідженням")
+	errNewFacts   = db.ErrFactsChanged
 	errNoMark     = errors.New("вигадану історію треба назвати вигаданою в першій сцені та підписі")
 )
 
@@ -166,10 +166,39 @@ func (e *Engine) checkEvidence(ctx context.Context, id string, sb topicStoryboar
 	if err != nil {
 		return err
 	}
-	if snap == nil || now.Kind == "fiction" || !now.Confirms(*r) {
+	if snap == nil { // the research of this topic was switched off, so nobody can confirm the facts
+		return errNoEvidence
+	}
+	if now.Kind == "fiction" || !now.Confirms(*r) {
 		return errNewFacts
 	}
 	return e.Store.RebindResearch(ctx, t.ID, id, raw, snap)
+}
+
+// refreshEvidence renews the evidence of a finished video right before it goes out.
+func (e *Engine) refreshEvidence(ctx context.Context, id string) error {
+	v, err := e.Store.GetVariantView(ctx, id)
+	if err != nil {
+		return err
+	}
+	var sb topicStoryboard
+	if err := json.Unmarshal([]byte(v.ScriptJSON), &sb); err != nil {
+		return errors.New("пошкоджений сценарій ролика")
+	}
+	return e.checkEvidence(ctx, id, sb)
+}
+
+// EvidenceRefresh is the same check for the routes that deliver without a pipeline pass.
+func EvidenceRefresh(o PassOptions) db.Refresh {
+	return (&Engine{Root: o.Root, Config: o.Config, Store: o.Store, Logger: o.Logger}).refreshEvidence
+}
+
+// pages reads article pages with the runner of this engine, or with one built when a page really comes.
+func (e *Engine) pages() feeds.ExtractFunc {
+	if e.Runner != nil {
+		return e.extractArticle
+	}
+	return ArticleExtractor(e.Root, e.Config, e.Store, e.Logger)
 }
 
 // evidenceFailure tells a script that needs its author from a source that may answer later.

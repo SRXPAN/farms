@@ -54,8 +54,8 @@ def environment() -> dict:
 
 
 @contextmanager
-def running(root: Path, prepare=None):
-    """Starts factory.exe in an empty root and yields its address. prepare adds adapters and models."""
+def running(root: Path, prepare=None, **extra):
+    """Starts factory.exe in an empty root and yields its address. prepare adds adapters and models, extra the environment."""
     shutil.copytree(BASE / "config", root / "config")
     shutil.copytree(BASE / "data/assets/fonts", root / "data/assets/fonts")
     shutil.copyfile(BASE / ".env.example", root / ".env")
@@ -64,7 +64,7 @@ def running(root: Path, prepare=None):
     proc = subprocess.Popen(
         [BASE / "bin/factory.exe", "ui", "--addr", "127.0.0.1:0", "--no-browser"],
         cwd=root,
-        env=environment(),
+        env=environment() | extra,
         stdout=subprocess.PIPE,
         encoding="utf8",
     )
