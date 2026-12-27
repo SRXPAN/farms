@@ -135,6 +135,7 @@ func Label(n Need, genre, year string) string {
 var labels = map[string]map[string]string{
 	Illustration:   {"uk": "Ілюстрація", "en": "Illustration", "pl": "Ilustracja", "de": "Symbolbild", "es": "Ilustración", "fr": "Illustration"},
 	Archive:        {"uk": "Архів", "en": "Archive", "pl": "Archiwum", "de": "Archiv", "es": "Archivo", "fr": "Archives"},
+	Scheme:         {"uk": "Умовна схема", "en": "Schematic", "pl": "Schemat umowny", "de": "Schema", "es": "Esquema", "fr": "Schéma"},
 	Reconstruction: {"uk": "Реконструкція", "en": "Reconstruction", "pl": "Rekonstrukcja", "de": "Nachgestellt", "es": "Reconstrucción", "fr": "Reconstitution"},
 }
 

@@ -89,7 +89,7 @@ func TestPipelineHelperAdapter(t *testing.T) {
 		_ = os.WriteFile(filepath.Join(req.Workdir, "subs.ass"), []byte("Dialogue: 0,0:00:00.00,0:00:01.00,Default,,0,0,0,,one two\n"), 0o644)
 		b, _ := json.Marshal(models.AdapterResult{
 			Type: "result", OK: true,
-			Data: map[string]any{"video_path": vid, "cover_path": cov, "encoder_used": "libx264"},
+			Data: map[string]any{"video_path": vid, "cover_path": cov, "encoder_used": "libx264", "stage": helperStage(req), "mascot": req.Payload["mascot"] != nil},
 		})
 		_, _ = os.Stdout.Write(append(b, '\n'))
 		os.Exit(0)

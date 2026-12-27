@@ -139,6 +139,7 @@ func TestWrongFootageIsRefused(t *testing.T) {
 				clip{name: "night", ms: 4000, tags: []string{"night", "city"}, scores: map[string]float64{"*": .22}},
 				clip{name: "car", ms: 4000, tags: []string{"car", "road"}, scores: map[string]float64{"*": .21}})
 			t.Setenv("PIPE_SCOUT_EMPTY", "1")
+			f.style(t, "shots")
 			id := f.held(t)
 			err := f.approve(t, id)
 			v, sb := f.board(t, id)
@@ -225,6 +226,7 @@ func TestRightsDecideBeforeEveryRender(t *testing.T) {
 	}
 	ids := f.library(t, clips...)
 	t.Setenv("PIPE_SCOUT_EMPTY", "1")
+	f.style(t, "shots")
 	id := f.held(t)
 	if err := f.approve(t, id); err == nil {
 		t.Fatal("unknown rights were used")

@@ -14,8 +14,9 @@ from pathlib import Path
 W, H = 640, 760
 INK = "#1d1633"
 MOUTHS = "XABCDEF"  # Hanna-Barbera set: X rest, A m/b/p, B k/s/t, C e, D a, E o, F u/w
-EYES = ("open", "closed", "happy", "wide")
-POSES = ("idle", "point", "wave", "cheer")
+RESTS = ("flat", "sad")  # a closed mouth that does not smile
+EYES = ("open", "closed", "happy", "wide", "left", "right", "up", "squint", "sad", "angry")
+POSES = ("idle", "point", "wave", "cheer", "think", "shrug", "hold")
 DROP = 42  # the head sits this much lower than it is drawn, overlapping the collar
 
 
@@ -42,7 +43,24 @@ def arms(pose: str, fill: str, glove: str) -> str:
         + f'<path d="M604 404 q22 20 20 50 M580 386 q-2 -6 -8 -10" fill="none" stroke="{INK}" stroke-width="7" stroke-linecap="round"/>',
         "cheer": limb("M232 560 Q120 580 78 470", fill) + hand(74, 456, glove, 42)
         + limb("M408 560 Q520 580 562 470", fill) + hand(566, 456, glove, 42),
+        "think": left_down + limb("M412 566 Q548 640 500 540", fill) + limb("M492 530 L470 498", glove, 20) + hand(498, 532, glove, 38),
+        "shrug": limb("M232 560 Q150 640 92 566", fill) + hand(84, 552, glove, 40)
+        + limb("M408 560 Q490 640 548 566", fill) + hand(556, 552, glove, 40),
+        "hold": left_down + limb("M408 560 Q490 620 536 566", fill) + hand(544, 556, glove, 38),
     }[pose]
+
+
+def props() -> dict[str, str]:
+    """Things in the raised hand of the «hold» pose. The fingers close over them."""
+    fingers = "".join(f'<path d="M{x} {y} q18 -8 30 4" fill="none" stroke="{INK}" stroke-width="7" stroke-linecap="round"/>' for x, y in ((520, 546), (522, 564)))
+    return {
+        "card": f'<g transform="rotate(8 548 470)"><rect x="470" y="380" width="152" height="170" rx="18" fill="#fff" stroke="{INK}" stroke-width="8"/>'
+                f'<rect x="492" y="404" width="108" height="16" rx="8" fill="#2f7bff"/><path d="M494 446 H598 M494 474 H598 M494 502 H560" stroke="{INK}" stroke-width="9" '
+                f'stroke-linecap="round" opacity=".55"/></g>{fingers}',
+        "lens": f'<path d="M548 552 L548 486" stroke="{INK}" stroke-width="34" stroke-linecap="round"/><path d="M548 552 L548 486" stroke="#ffb020" stroke-width="20" stroke-linecap="round"/>'
+                f'<circle cx="548" cy="420" r="66" fill="#bfe6ff" fill-opacity=".45" stroke="{INK}" stroke-width="30"/><circle cx="548" cy="420" r="66" fill="none" stroke="#ffb020" stroke-width="16"/>'
+                f'<path d="M514 402 Q526 376 552 374" fill="none" stroke="#fff" stroke-width="10" stroke-linecap="round"/>{fingers}',
+    }
 
 
 def torso(c: dict) -> str:
@@ -106,9 +124,32 @@ PACKS = {
 }
 
 
+LOOKS = {"left": (-20, 0), "right": (12, 0), "up": (0, -22)}
+
+
+def brows(kind: str, colour: str) -> str:
+    d = {"sad": "M182 206 Q214 172 270 162 M458 206 Q426 172 370 162", "angry": "M182 156 Q226 166 276 200 M458 156 Q414 166 364 200",
+         "squint": "M186 192 Q232 182 280 196 M360 168 Q406 142 456 160"}[kind]
+    return f'<path d="{d}" fill="none" stroke="{colour}" stroke-width="13" stroke-linecap="round"/>'
+
+
 def eyes(kind: str, c: dict) -> str:
     out = []
     glow = c["screen"]
+    if kind in LOOKS or kind in ("squint", "sad", "angry"):
+        dx, dy = LOOKS.get(kind, (0, 6))
+        for x in (236, 404):
+            lid = 26 if kind == "squint" else 48
+            if glow:
+                out.append(f'<ellipse cx="{x + dx}" cy="{264 + dy * .7:g}" rx="34" ry="{min(lid, 44)}" fill="{c["iris"]}"/>')
+            else:
+                out.append(f'<ellipse cx="{x}" cy="262" rx="46" ry="{lid}" fill="#fff" stroke="{INK}" stroke-width="7"/>'
+                           f'<circle cx="{x + 4 + dx}" cy="{264 + dy}" r="{min(lid - 4, 28)}" fill="{c["iris"]}"/><circle cx="{x + 4 + dx}" cy="{264 + dy}" r="15" fill="{INK}"/>'
+                           f'<circle cx="{x + 13 + dx}" cy="{252 + dy}" r="8" fill="#fff"/>')
+        if kind not in LOOKS:
+            inside = f'<g transform="translate(64 62) scale(.8)">{brows(kind, c["iris"])}</g>'  # the brows of a robot glow on its screen
+            out.append(inside if glow else brows(kind, INK))
+        return "".join(out)
     for x in (236, 404):
         if kind in ("closed", "happy"):
             d = f"M{x - 38} 262 Q{x} 292 {x + 38} 262" if kind == "closed" else f"M{x - 38} 276 Q{x} 214 {x + 38} 276"
@@ -128,6 +169,9 @@ def eyes(kind: str, c: dict) -> str:
 
 def mouth(shape: str, c: dict) -> str:
     y, inner = 384 if not c["screen"] else 350, "#7a1230"
+    if shape in RESTS:
+        d = f"M282 {y} H358" if shape == "flat" else f"M280 {y + 14} Q320 {y - 20} 360 {y + 14}"
+        return f'<path d="{d}" fill="none" stroke="{c["iris"] if c["screen"] else INK}" stroke-width="{13 if c["screen"] else 9}" stroke-linecap="round"/>'
     if c["screen"]:
         rx, ry = {"X": (0, 0), "A": (0, 0), "B": (44, 10), "C": (44, 19), "D": (48, 31), "E": (31, 27), "F": (18, 17)}[shape]
         if not rx:
@@ -166,7 +210,8 @@ def layers(c: dict) -> dict[str, str]:
     out = {f"body_{p}": svg(c, arms(p, c["arm"], c["glove"]) + torso(c)) for p in POSES}
     out["head"] = svg(c, low(head_round(c)))
     out |= {f"eyes_{k}": svg(c, low(eyes(k, c))) for k in EYES}
-    out |= {f"mouth_{m}": svg(c, low(mouth(m, c))) for m in MOUTHS}
+    out |= {f"mouth_{m}": svg(c, low(mouth(m, c))) for m in (*MOUTHS, *RESTS)}
+    out |= {f"prop_{k}": svg(c, code) for k, code in props().items()}
     out["preview"] = svg(c, arms("wave", c["arm"], c["glove"]) + torso(c) + low(head_round(c) + eyes("open", c) + mouth("C", c)))
     return out
 
@@ -185,7 +230,7 @@ def main() -> int:
                 page.set_content(f'<body style="margin:0;background:transparent">{code}</body>')
                 target = folder / f"{name}.png"
                 page.screenshot(path=str(target), omit_background=True)
-            meta = {"id": pack, "name": c["name"], "host": c["host"], "width": W, "height": H, "neck": [320, 452 + DROP]}
+            meta = {"id": pack, "name": c["name"], "host": c["host"], "width": W, "height": H, "neck": [320, 452 + DROP], "motion": "full"}
             (folder / "mascot.json").write_text(json.dumps(meta, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
         browser.close()
     return 0

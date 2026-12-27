@@ -41,6 +41,7 @@ type scenePick struct {
 	Spare     []string `json:"spare,omitempty"` // continuations and replacements, checked by the same rules
 	Have      float64  `json:"have_sec"`
 	Confirmed bool     `json:"confirmed,omitempty"` // a person looked at it
+	Lost      bool     `json:"lost,omitempty"`      // the author's own shot is gone: only the author decides what comes next
 }
 
 func (p *scenePick) fixed() bool {
@@ -71,6 +72,7 @@ type casting struct {
 	look      []int                   // scenes that get another search even with a good shot
 	only      bool                    // no other scene is searched for
 	note      string                  // why a search did not help
+	hosted    bool                    // the brand has a character for the corner
 	pool      []db.TopicShot
 	scores    *scoreBook
 }
@@ -105,6 +107,7 @@ func (c *casting) load(ctx context.Context) (err error) {
 		}
 		c.wishes = parseShotTagTokens(tags)
 	}
+	_, _, c.hosted = c.e.hostOf(ctx, c.brand)
 	c.scores = openScores(c.e.Root, c.sb.TopicID)
 	return c.reload(ctx)
 }
@@ -144,6 +147,9 @@ func (c *casting) index(id string) int {
 func (c *casting) measure(ctx context.Context) {
 	var texts []string
 	for _, sc := range c.sb.Scenes {
+		if !sc.Show.NeedsShot() {
+			continue
+		}
 		texts = append(texts, strings.TrimSpace(sc.Visual))
 	}
 	var usable []db.TopicShot
@@ -177,7 +183,7 @@ func (c *casting) assign() {
 	lost := map[int]string{}
 	for i, sc := range c.sb.Scenes {
 		slots[i] = direction.Slot{Sec: sc.Sec, Fixed: -1}
-		if sc.Pick == nil || sc.Pick.Shot == "" || !c.keep(sc.Pick) {
+		if !sc.Show.NeedsShot() || sc.Pick == nil || sc.Pick.Shot == "" || !c.keep(sc.Pick) {
 			continue
 		}
 		if j := c.index(sc.Pick.Shot); j < 0 {
@@ -189,7 +195,7 @@ func (c *casting) assign() {
 		}
 	}
 	pinned := false
-	if first := c.sb.Scenes[0].Pick; slots[0].Fixed < 0 && (first == nil || first.By != byAuthor) {
+	if first := c.sb.Scenes[0].Pick; c.sb.Scenes[0].Show.NeedsShot() && slots[0].Fixed < 0 && (first == nil || first.By != byAuthor) {
 		for j, sh := range c.pool { // a pinned shot opens the video, but only a permitted and a clean one
 			if c.pins[sh.ID] && !taken[j] && c.judge(0, j, true).State == direction.Fits {
 				slots[0].Fixed, taken[j], pinned = j, true, true
@@ -199,15 +205,23 @@ func (c *casting) assign() {
 	}
 	for i := range slots {
 		for j := range c.pool {
+			if !c.sb.Scenes[i].Show.NeedsShot() {
+				slots[i].Row = append(slots[i].Row, direction.Verdict{State: direction.Reject})
+				continue
+			}
 			slots[i].Row = append(slots[i].Row, c.judge(i, j, false))
 		}
 	}
 	for i, part := range direction.Cast(slots, ms) {
 		sc := &c.sb.Scenes[i]
+		if !sc.Show.NeedsShot() {
+			sc.Pick = sc.drawn()
+			continue
+		}
 		old := sc.Pick
 		if why, gone := lost[i]; gone && old.By == byAuthor {
 			// Nobody replaces the choice of a person in silence.
-			sc.Pick = &scenePick{State: sceneMissing, Reason: why}
+			sc.Pick = &scenePick{State: sceneMissing, Reason: why, Lost: true}
 			continue
 		}
 		p := &scenePick{State: sceneMissing, Have: math.Round(part.Have*10) / 10}
@@ -236,7 +250,7 @@ func (c *casting) assign() {
 			p.State = sceneReview
 		}
 		if p.Year = direction.Year(sh.TakenAt); slots[i].Fixed != part.Main || pinned && i == 0 {
-			p.Label = direction.Label(c.sb.needOf(i), c.sb.Genre, p.Year)
+			p.Label = c.labelOf(i, sh, p.Year)
 		}
 		for _, j := range part.Spare {
 			p.Spare = append(p.Spare, c.pool[j].ID)

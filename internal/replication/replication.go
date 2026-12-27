@@ -16,6 +16,7 @@ import (
 	"farms/internal/llm"
 	"farms/internal/models"
 	"farms/internal/sanity"
+	"farms/internal/staging"
 )
 
 // Service orchestrates cross-brand viral hit replication.
@@ -46,6 +47,7 @@ type storyScene struct {
 	Visual string          `json:"visual,omitempty"`
 	Need   json.RawMessage `json:"need,omitempty"`
 	Pick   scenePick       `json:"pick,omitempty"`
+	Show   *staging.Show   `json:"show,omitempty"`
 }
 
 type storyboard struct {
@@ -193,7 +195,7 @@ func (s *Service) clonePublication(ctx context.Context, sourcePubID, targetBrand
 	translated.TopicID = tgtTopic.ID
 	translated.ScriptModel = model
 	translated.ShotIDs = srcSB.ShotIDs
-	translated.keepPictures(srcSB)
+	translated.keepPictures(srcSB, sameLanguage(srcVar.Language, targetBrand.Language))
 	rawScript, _ := json.Marshal(translated)
 	now = s.now() // refresh the UTC budget day after the translation
 	rep := &db.VariantReplication{SourcePublicationID: sourcePubID, SourceVariantID: srcVar.ID,

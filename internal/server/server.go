@@ -59,6 +59,7 @@ type Server struct {
 	dupes   dupesJob
 	free    *commons.Client
 	freeMu  sync.Mutex
+	frameMu sync.Mutex // one preview frame is drawn at a time
 
 	digest      digest.Loop
 	watchdog    watchdogState

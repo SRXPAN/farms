@@ -71,13 +71,13 @@
       d.body.replaceChildren(...[
         el('p', { class: 'fr-words' }, view.narration), wanted(view),
         error && FW.callout(error, 'bad'), !view.revision && FW.callout('Відео вже заплановане або монтується, кадр змінити не можна', 'warn'),
-        K.group('Рекомендований кадр', box('st-row', FW.pill(state, tone), el('small', {}, p ? 'є ' + sec(p.have_sec) + ' · сцена ' + sec(view.sec) + ' · із запасом ' + sec(view.want_sec) : 'сцена ' + sec(view.sec))),
+        K.group('Рекомендований кадр', box('st-row', FW.pill(state, tone), el('small', {}, p?.by === 'stage' ? 'сцена ' + sec(view.sec) + ' · кадр не потрібен' : p ? 'є ' + sec(p.have_sec) + ' · сцена ' + sec(view.sec) + ' · із запасом ' + sec(view.want_sec) : 'сцена ' + sec(view.sec))),
           p?.reason && K.note(p.reason, tone === 'ok' ? '' : 'warn'), labelOf(p) && K.note('У відео буде підпис «' + labelOf(p) + '»'),
-          top ? el('ul', { class: 'fr-list' }, choice(top)) : p?.shot ? box('fr-choice', image(p.shot, view.media)) : K.note('У бібліотеці немає кадру, який пояснює цю сцену')),
+          top ? el('ul', { class: 'fr-list' }, choice(top)) : p?.shot ? box('fr-choice', image(p.shot, view.media)) : p?.by !== 'stage' && K.note('У бібліотеці немає кадру, який пояснює цю сцену')),
         K.group('Інші кадри', rest.length ? el('ul', { class: 'fr-list' }, rest.map(choice)) : K.note('Інших кадрів немає')),
         view.need?.kind !== 'illustration' && rest.length > 0 && el('label', { class: 'check' }, mark, 'Кадр, який я беру, показує саму подію')
       ].filter(Boolean));
-      d.foot.replaceChildren(FW.btn(busy && mine ? 'Шукаємо…' : 'Знайти інший', find, 'search', 'tonal', { disabled: busy || !view.revision,
+      d.foot.replaceChildren(FW.btn('Вигляд сцени', () => FW.stageEditor({ variant, scene, changed: after }), 'user', '', { title: 'Кадр, ведучий, схема або реакція' }), FW.btn(busy && mine ? 'Шукаємо…' : 'Знайти інший', find, 'search', 'tonal', { disabled: busy || !view.revision,
         title: busy ? 'Ферма зайнята: ' + FW.job(FW.run) : 'Один додатковий пошук лише для цієї сцени' }));
     }
     d.body.append(K.note('Завантаження…'));

@@ -13,6 +13,7 @@ import workbench_canvas as canvas
 import workbench_layout as checks
 import workbench_maker as maker
 import workbench_script as script
+import workbench_stage as stage
 from devices_smoke_helper import (
     check_badges,
     check_channels,
@@ -263,6 +264,7 @@ def exercise(page, url, root):
         maker.check_studios(page)
         maker.check_maker(page, root, "var_5")
         script.check_text_draft(page, root)
+        stage.check_stage(page, root, errors)
     finally:
         print("Browser errors and failed requests:", errors, flush=True)
     assert not errors

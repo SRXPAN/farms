@@ -160,7 +160,7 @@ func (s *Store) usedFootage(ctx context.Context, variantID string) (brand string
 	}
 	seen := map[string]bool{}
 	for _, id := range ids {
-		if seen[id] {
+		if id == "" || seen[id] {
 			continue
 		}
 		seen[id] = true

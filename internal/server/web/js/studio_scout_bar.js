@@ -71,7 +71,8 @@
       zone.classList.remove('over');
       if (!zone.hasAttribute('aria-busy')) uploadFiles(reload, topic, e.dataTransfer?.files, zone, label, own);
     });
-    return box('u2-gallery-acts', zone, el('label', { class: 'check', title: 'Без цього кадри чекатимуть підтвердження прав' }, own, 'Це мої кадри'));
+    return box('u2-gallery-acts', zone, el('label', { class: 'check', title: 'Без цього кадри чекатимуть підтвердження прав' }, own, 'Це мої кадри'),
+      FW.btn('Ілюстрація', () => FW.illustrationForm(topic, reload), 'image', 'small', { title: 'Додати власне зображення з підтвердженням прав' }));
   };
 
   // ---------- filters and actions above the wall ----------

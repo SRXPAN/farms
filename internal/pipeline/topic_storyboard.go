@@ -15,6 +15,7 @@ import (
 	"farms/internal/llm"
 	"farms/internal/monetize"
 	"farms/internal/sanity"
+	"farms/internal/staging"
 )
 
 const storyMaxShots = 60 // least-used clean shots offered to the LLM
@@ -37,6 +38,8 @@ type storyScene struct {
 	// Need is what the picture has to show, Pick is the shot that shows it. Both belong to the new route.
 	Need *direction.Need `json:"need,omitempty"`
 	Pick *scenePick      `json:"pick,omitempty"`
+	// Show is how the scene is made: footage, the host or a scheme. nil belongs to the videos before it.
+	Show *staging.Show `json:"show,omitempty"`
 }
 
 // topicStoryboard is the LLM output; the core adds ShotIDs (per scene) before storing it as the
@@ -56,6 +59,8 @@ type topicStoryboard struct {
 	Promise string            `json:"promise,omitempty"`
 	Answer  string            `json:"answer,omitempty"`
 	Length  *editorial.Length `json:"length,omitempty"`
+	// Style is the show the whole video was planned for.
+	Style string `json:"show_style,omitempty"`
 }
 
 // GenerateResult lists the topic videos queued for rendering.
@@ -186,6 +191,7 @@ func (e *Engine) orderStories(ctx context.Context, topicID string, count int, or
 		sb.ShotIDs = make([]string, len(sb.Scenes))
 		for k, sc := range sb.Scenes {
 			sb.ShotIDs[k] = pool[sc.Shot-1].ID
+			sb.Scenes[k].Pick, sb.Scenes[k].Show = nil, nil // they belong to the core, not to the model
 		}
 		raw, _ := json.Marshal(sb)
 		v, cErr := e.Store.CreateStoryboard(ctx, t, db.Storyboard{Research: facts.snapshot, CampaignID: plan.campaignID(), VoiceID: brand.VoiceID, Script: string(raw),
@@ -228,6 +234,9 @@ func (e *Engine) validateStoryInMode(s topicStoryboard, shots int, lang string, 
 	}
 	seen := map[int]bool{}
 	for i, sc := range s.Scenes {
+		if !sc.Show.NeedsShot() {
+			continue
+		}
 		if sc.Shot < 1 || sc.Shot > shots || seen[sc.Shot] {
 			return s, fmt.Errorf("сцена %d: шот %d недоступний або повторюється (дозволено 1..%d без повторів)", i+1, sc.Shot, shots)
 		}

@@ -141,6 +141,8 @@ def check_video_form(page, errors: list) -> None:
     form.locator(".ns-card", has_text="Показати готове").click()
     form.locator(".field:has(.genre-note) .ui-select-btn").click()
     page.locator(".ui-select-opt:visible", has_text="Міф").click()
+    form.locator(".field", has_text="Показ").locator(".ui-select-btn").last.click()
+    page.locator(".ui-select-opt:visible", has_text="Ведучий").click()
     more, less = (
         form.get_by_role("button", name="Більше відео"),
         form.get_by_role("button", name="Менше відео"),
@@ -175,8 +177,8 @@ def check_video_form(page, errors: list) -> None:
         3,
         "3 секретні механіки поліції",
     )
-    # The genre is a one-off choice of this order.
-    assert orders[0]["genre"] == "myths", orders[0]
+    # The genre and the show are a one-off choice of this order.
+    assert (orders[0]["genre"], orders[0]["show_style"]) == ("myths", "host"), orders[0]
     assert orders[1]["topic_id"] and "topic_query" not in orders[1]
     check_research_refusal(page, form, topic, start)
     page.keyboard.press("Escape")

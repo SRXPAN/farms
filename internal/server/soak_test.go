@@ -193,6 +193,7 @@ func TestSoakOffline(t *testing.T) {
 	}
 	stage("passport, guard and channel page")
 
+	checkSoakIllustration(t, s, topic.ID)
 	checkSoakLeaks(t, store, root)
 	if len(net.seen) != 2 {
 		t.Fatalf("network fixtures: %v", net.seen)

@@ -23,7 +23,7 @@ func TestEveryPackHasAllLayers(t *testing.T) {
 			t.Errorf("%s has no name or personality", m.ID)
 		}
 		for _, l := range layers {
-			if st, err := os.Stat(filepath.Join(dir(repo), m.ID, l+".png")); err != nil || st.Size() == 0 {
+			if st, err := os.Stat(filepath.Join(m.dir, l+".png")); err != nil || st.Size() == 0 {
 				t.Errorf("%s: layer %s: %v", m.ID, l, err)
 			}
 		}

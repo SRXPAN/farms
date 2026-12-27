@@ -56,6 +56,9 @@ func (e *Engine) newStoryWriter(ctx context.Context, topicID string, order Story
 	if err = e.checkLanguage(w.t.Language, w.brand.VoiceID, true); err != nil {
 		return nil, err
 	}
+	if err = CheckStyle(ctx, e.Store, e.Root, w.t.BrandID, order); err != nil {
+		return nil, err
+	}
 	if w.studio, err = e.Store.GetStudioBrand(ctx, w.t.BrandID); err != nil {
 		return nil, err
 	}
@@ -86,7 +89,11 @@ func (g grounds) count() int {
 
 // key finds the same order again after a restart or a failed search for footage.
 func (o StoryOrder) key(topicID string) string {
-	sum := sha256.Sum256([]byte(strings.Join([]string{topicID, o.Genre, o.Preset, sanitizeBriefText(o.Angle)}, "\n")))
+	parts := []string{topicID, o.Genre, o.Preset, sanitizeBriefText(o.Angle)}
+	if o.Style != "" { // another show is another order; the keys of the older ones stay
+		parts = append(parts, o.Style)
+	}
+	sum := sha256.Sum256([]byte(strings.Join(parts, "\n")))
 	return fmt.Sprintf("%x", sum[:16])
 }
 
@@ -151,6 +158,7 @@ func (w *storyWriter) write(ctx context.Context) (id string, open bool, warnings
 	if err != nil {
 		return "", false, warnings, err
 	}
+	sb.plan(w.stage(ctx, genre, sb))
 	raw, err := json.Marshal(sb)
 	if err != nil {
 		return "", false, warnings, err
@@ -300,7 +308,8 @@ func (d *draft) text(ctx context.Context, length editorial.Length) (topicStorybo
 	if err != nil {
 		return topicStoryboard{}, err
 	}
-	sb, _, err := llm.CompleteJSON(llm.WithRoute(ctx, d.w.studio.ScriptEngine), d.w.e.LLM, req, func(s topicStoryboard) (topicStoryboard, error) {
+	sb, _, err := llm.CompleteJSON(llm.WithRoute(ctx, d.w.studio.ScriptEngine), d.w.e.LLM, req, func(w written) (written, error) {
+		s := w.topicStoryboard
 		if model != "" {
 			s.ScriptModel = model
 		}
@@ -308,21 +317,18 @@ func (d *draft) text(ctx context.Context, length editorial.Length) (topicStorybo
 		s.Promise, s.Answer, s.Length, s.ShotIDs = d.idea.Promise, d.idea.Answer, &length, nil
 		s.CaptionText = d.plan.caption(s.CaptionText)
 		if err := d.w.facts.mark(&s, d.w.t.Language); err != nil {
-			return s, err
+			return w, err
 		}
 		d.w.normalize(&s)
 		s, err := d.accept(s)
-		if err != nil {
-			return s, err
-		}
 		for _, p := range editorial.Check(s.script(), d.w.rules(d.genre, d.plan.cta.Applied)) {
-			if p.Code == "structure" { // a missing step is a new text, not a fix of one scene
-				return s, fmt.Errorf("%s: %s", p.Why, p.Fix)
+			if err == nil && p.Code == "structure" { // a missing step is a new text, not a fix of one scene
+				err = fmt.Errorf("%s: %s", p.Why, p.Fix)
 			}
 		}
-		return s, nil
+		return written{s}, err
 	})
-	return sb, err
+	return sb.topicStoryboard, err
 }
 
 // accept holds the rules without which a text cannot be saved at all.
@@ -335,6 +341,14 @@ func (d *draft) accept(s topicStoryboard) (topicStoryboard, error) {
 	return s, err
 }
 
+func (w *storyWriter) stage(ctx context.Context, g editorial.Genre, sb topicStoryboard) stageSet {
+	var report *research.Report
+	if w.facts.snapshot != nil {
+		report = &w.facts.report
+	}
+	return w.e.stageFor(ctx, w.t.BrandID, w.order.Style, g.ID, report, []string{w.t.Query, w.t.AngleBrief, w.order.Angle}, strings.Join(sb.narration(), " "))
+}
+
 // normalize gives the scenes their permanent IDs and drops links to facts that do not exist.
 func (w *storyWriter) normalize(s *topicStoryboard) {
 	known := map[string]bool{}
@@ -343,7 +357,10 @@ func (w *storyWriter) normalize(s *topicStoryboard) {
 	}
 	for i := range s.Scenes {
 		sc := &s.Scenes[i]
-		sc.ID, sc.Shot, sc.Narration = fmt.Sprintf("s%d", i+1), 0, strings.TrimSpace(sc.Narration)
+		sc.ID, sc.Shot, sc.Pick, sc.Narration = fmt.Sprintf("s%d", i+1), 0, nil, strings.TrimSpace(sc.Narration)
+		if sc.Show != nil {
+			sc.Show.By = "" // only a person speaks for the author
+		}
 		if !slices.Contains(editorial.Stances, sc.Stance) {
 			sc.Stance = editorial.Fact
 		}

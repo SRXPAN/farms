@@ -1,0 +1,16 @@
+/* How a scene is shown (prefix .sg-): the frame, its settings and the data of a scheme. */
+.drawer.sg-editor { width: min(880px, 100vw); }
+.sg-body { display: grid; grid-template-columns: 260px minmax(0, 1fr); align-items: start; gap: 24px; }
+.sg-preview { position: sticky; top: 0; display: grid; gap: 12px; }
+.sg-preview .sm-phone { width: 260px; }
+.sg-wait { position: absolute; inset: auto 8px 8px; z-index: 1; padding: 4px 8px; border-radius: var(--radius); background: rgb(0 0 0 / 72%); color: var(--on-media); font-size: var(--text-sm); text-align: center; }
+.sg-note { display: grid; gap: 4px; }
+.sg-items { display: grid; justify-items: start; gap: 8px; }
+.sg-item { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 120px) auto 32px; align-items: center; gap: 8px; width: 100%; }
+.sg-turns { display: grid; gap: 12px; margin: 0; padding: 0; list-style: none; }
+.sg-turns li { display: grid; gap: 8px; }
+.sg-turns p { margin: 0; color: var(--ink); overflow-wrap: anywhere; }
+@media (max-width: 720px) {
+  .sg-body { grid-template-columns: minmax(0, 1fr); }
+  .sg-preview { position: static; justify-items: center; }
+}

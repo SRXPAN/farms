@@ -4,8 +4,10 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"strings"
 
 	"farms/internal/db"
+	"farms/internal/staging"
 )
 
 // scenePick is the part of a matched scene a clone has to carry: the shot, its spare shots and what the
@@ -74,12 +76,41 @@ func bare(scenes []storyScene) []storyScene {
 }
 
 // keepPictures returns the pictures to the translated scenes.
-func (s *storyboard) keepPictures(src storyboard) {
+func (s *storyboard) keepPictures(src storyboard, sameWords bool) {
 	for i := range s.Scenes {
 		if i < len(src.Scenes) {
+			s.Scenes[i].Show = carried(src.Scenes[i].Show, sameWords)
 			s.Scenes[i].Visual, s.Scenes[i].Need, s.Scenes[i].Pick = src.Scenes[i].Visual, src.Scenes[i].Need, src.Scenes[i].Pick
 		}
 	}
+}
+
+// carried takes the plan of a scene to another brand. The words inside a drawing are not translated, so in
+// another language only a bare number stays and any other drawing is told by the host.
+func carried(s *staging.Show, sameWords bool) *staging.Show {
+	if s == nil {
+		return nil
+	}
+	next := *s
+	if s.Type == staging.Dialogue {
+		next.Type, next.Turns = staging.Host, nil
+	}
+	if s.Graphic == nil || sameWords {
+		return &next
+	}
+	next.Graphic = nil
+	if g := *s.Graphic; g.Kind == staging.Number {
+		g.Title, g.Text, g.Unit = "", "", ""
+		next.Graphic = &g
+	} else if s.Type == staging.Scheme {
+		next.Type = staging.Host
+	}
+	return &next
+}
+
+func sameLanguage(a, b string) bool {
+	short := func(s string) string { return strings.ToLower(strings.SplitN(s, "-", 2)[0]) }
+	return short(a) == short(b)
 }
 
 // split gives the second half of a scene its own shot from the spare ones of the same scene.

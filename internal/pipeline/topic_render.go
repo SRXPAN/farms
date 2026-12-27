@@ -12,6 +12,7 @@ import (
 	"farms/internal/models"
 	"farms/internal/orchestrator"
 	"farms/internal/runner"
+	"farms/internal/staging"
 )
 
 // renderLock acquires GPU_LOCK when AMF hardware encoding is selected so FFmpeg AMF and local
@@ -35,6 +36,7 @@ type segment struct {
 	Scene      int
 	Label      string // what the viewer is told about the picture
 	Year       string
+	Show       *staging.Show // nil for the videos before the plan of the show
 }
 
 // renderTopicVariant voices a MUTATED topic storyboard with the configured TTS provider, cuts scenes on spoken word
@@ -63,6 +65,17 @@ func (e *Engine) renderTopicVariant(ctx context.Context, bootID string, v db.Var
 		fail(evidenceFailure(err), err.Error())
 		return
 	}
+	park := func(reason string) {
+		raw, _ := json.Marshal(sb)
+		if err := e.Store.ParkVideo(ctx, v.ID, string(raw), reason, e.now()); err != nil {
+			fail(models.CoreErrTransient, err.Error())
+		}
+		e.warn(sum, "ролик чекає на автора", "variant_id", v.ID, "reason", reason)
+	}
+	if why := e.stageGap(ctx, v.BrandID, sb); why != "" { // before the voice is paid for
+		park(why)
+		return
+	}
 	voice, code, reason := e.voiceStory(ctx, v, sb, workdir, preset, sum)
 	if code != "" {
 		fail(code, reason)
@@ -78,11 +91,7 @@ func (e *Engine) renderTopicVariant(ctx context.Context, bootID string, v db.Var
 		segments, used, sErr = e.topicSegments(ctx, v.ID, sb, voice.spans, workdir, repairs.rejected())
 	}
 	if gap := (footageGap{}); errors.As(sErr, &gap) {
-		raw, _ := json.Marshal(sb)
-		if err := e.Store.ParkVideo(ctx, v.ID, string(raw), gap.reason, e.now()); err != nil {
-			fail(models.CoreErrTransient, err.Error())
-		}
-		e.warn(sum, "ролик чекає на кадри", "variant_id", v.ID, "reason", gap.reason)
+		park(gap.reason)
 		return
 	}
 	if ctx.Err() != nil || errors.Is(sErr, errScoutDown) {
@@ -138,6 +147,7 @@ func (e *Engine) renderTopicVariant(ctx context.Context, bootID string, v db.Var
 	}
 	host, who, hosted := e.hostOf(ctx, v.BrandID)
 	hostExtras(extras, host, who, hosted, sb, voice.spans)
+	e.stageExtras(extras, who, hosted, sb)
 	renderDir := filepath.Join(e.Root, "adapters", "renderer", "ffmpeg_stable_ts")
 	renderManifest, err := runner.LoadManifest(filepath.Join(renderDir, "adapter.json"))
 	if err != nil {
@@ -149,6 +159,10 @@ func (e *Engine) renderTopicVariant(ctx context.Context, bootID string, v db.Var
 		Locks: []orchestrator.LockKey{renderLock(encoder, e.Hardware.VideoEncoder)},
 		Request: models.AdapterRequest{JobID: db.TopicSourceID(sb.TopicID), Stage: models.StageRenderer, SchemaVersion: "1.1",
 			Workdir: workdir, BrandID: &bID, Payload: extras}})
+	if err != nil && out.CoreErr == models.CoreErrNeedsHuman && sb.planned() { // a scheme that cannot be read, or a broken scene
+		park(out.ErrorReason)
+		return
+	}
 	if err != nil {
 		fail(coreOr(out.CoreErr), out.ErrorReason)
 		return
@@ -172,8 +186,14 @@ func (e *Engine) renderTopicVariant(ctx context.Context, bootID string, v db.Var
 	if out.Result.Data["mascot"] == true {
 		edit.Mascot, edit.MascotSide = who.ID, host.Side
 	}
-	if problem := strVal(out.Result.Data, "mascot_problem"); problem != "" {
-		e.warn(sum, "відео змонтовано без маскота", "variant_id", v.ID, "reason", problem)
+	if edit.HostProblem = strVal(out.Result.Data, "mascot_problem"); edit.HostProblem != "" {
+		e.warn(sum, "відео змонтовано без маскота", "variant_id", v.ID, "reason", edit.HostProblem)
+	}
+	if sb.planned() {
+		if why := edit.staged(sb, out.Result.Data); why != "" { // the video lacks what it was made for
+			park(why)
+			return
+		}
 	}
 	edit.PunchIns = int(floatVal(out.Result.Data, "punch_ins"))
 	if sErr := e.Store.SaveRenderManifest(ctx, v.ID, strVal(out.Result.Data, "video_path"),

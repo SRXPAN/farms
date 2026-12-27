@@ -300,6 +300,9 @@ func touchTopicShots(ctx context.Context, c *sql.Conn, brand, variant string, id
 		return err
 	}
 	for _, id := range ids {
+		if id == "" {
+			continue
+		}
 		// Count each variant once, even after an edit or a second render.
 		res, err := c.ExecContext(ctx, "UPDATE shot_slots SET rendered=1 WHERE shot_id=? AND variant_id=? AND rendered=0", id, variant)
 		if err != nil {
@@ -327,6 +330,9 @@ func reserveShots(ctx context.Context, c *sql.Conn, topic, variant string, ids [
 		return err
 	}
 	for _, id := range ids {
+		if id == "" { // a scene that is drawn has no footage
+			continue
+		}
 		var found string
 		if err := c.QueryRowContext(ctx, `SELECT id FROM editorial_pool e WHERE topic_id=? AND id=? AND (uses<3 OR EXISTS(
    SELECT 1 FROM shot_slots r WHERE r.shot_id=e.id AND r.variant_id=?))`, topic, id, variant).Scan(&found); err != nil {

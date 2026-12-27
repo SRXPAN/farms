@@ -27,6 +27,9 @@ type VideoPassport struct {
 	TTSEngine         string               `json:"tts_engine"`
 	Encoder           string               `json:"encoder"`
 	Shots             []PassportShot       `json:"shots"`
+	Mascot            string               `json:"mascot,omitempty"`
+	MascotProblem     string               `json:"mascot_problem,omitempty"`
+	Stage             json.RawMessage      `json:"stage,omitempty"` // what every scene became: footage, host, scheme or talk
 	Audio             []map[string]any     `json:"audio_assets"`
 	QCStatus          string               `json:"qc_status"`
 	QCChecks          []map[string]any     `json:"qc_checks"`
@@ -99,6 +102,9 @@ func (s *Store) BuildVideoPassport(ctx context.Context, variantID string) (Video
 		Engine  string           `json:"tts_engine"`
 		Encoder string           `json:"encoder"`
 		Audio   []map[string]any `json:"audio_assets"`
+		Mascot  string           `json:"mascot"`
+		Problem string           `json:"mascot_problem"`
+		Stage   json.RawMessage  `json:"stage"`
 		Cuts    []struct {
 			Shot         string `json:"shot_id"`
 			Scene        int    `json:"scene"`
@@ -113,6 +119,7 @@ func (s *Store) BuildVideoPassport(ctx context.Context, variantID string) (Video
 		return p, errors.New("пошкоджено маніфест монтажу")
 	}
 	p.ScriptModel, p.Voice, p.TTSEngine, p.Encoder = m.Model, m.Voice, m.Engine, m.Encoder
+	p.Mascot, p.MascotProblem, p.Stage = m.Mascot, m.Problem, m.Stage
 	if m.Audio != nil {
 		p.Audio = m.Audio
 	}
@@ -154,6 +161,9 @@ func (s *Store) BuildVideoPassport(ctx context.Context, variantID string) (Video
 		return p, err
 	}
 	for _, c := range m.Cuts {
+		if c.Shot == "" && len(m.Stage) > 0 { // drawn by the farm: described in the stage, never as footage
+			continue
+		}
 		shot := PassportShot{
 			ShotID:       c.Shot,
 			Scene:        c.Scene,

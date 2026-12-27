@@ -19,20 +19,11 @@ from uuid import uuid4
 import beats
 from ass_builder import HOOK_DURATION_MS, build_ass
 from mascot import render_track
+from mixer import _music_volume, mix_audio, sfx_cuts
 from overlays import apply_cover_sticker, prepare_overlay
 from polish import punch_ins, punch_zoom, whoosh
 from smart_crop import PATH_POINTS, PATH_POINTS_SHORT, detect_framing
-
-LOUDNORM = "loudnorm=I=-14:TP=-1.0:LRA=11"
-
-
-def loudnorm(lufs: Any = None) -> str:
-    """Final mix target from the voice studio (-18..-10 LUFS); -14 when not set."""
-    try:
-        target = max(-18.0, min(-10.0, float(lufs)))
-    except (TypeError, ValueError):
-        return LOUDNORM
-    return f"loudnorm=I={target:g}:TP=-1.0:LRA=11"
+from stage import Staged, bare, planned, prepare
 
 
 def motion_index(i: int, motion: str) -> int:
@@ -68,7 +59,10 @@ def focus_expr(focus: Any, frames: int) -> str:
 
 def scene_filter(i: int, frames: int, focus_x: Any = 0.5, motion: str = "mix",
                  mode: str = "crop", punches: list[int] | None = None) -> str:
-    """One frame in, one out. Smoothstep crop or blurred 9:16 fill when two faces are wide."""
+    """One frame in, one out. Smoothstep crop or blurred 9:16 fill when two faces are wide. A drawn scene already
+    has its size and its own movement."""
+    if mode == "drawn":
+        return f"[{i}:v]fps=30,trim=end_frame={frames},setpts=PTS-STARTPTS,setsar=1,format=yuv420p[v{i}]"
     if mode == "blur_fill":
         return (f"[{i}:v]fps=30,trim=end_frame={frames},setpts=PTS-STARTPTS,"
                 f"split[bg{i}][fg{i}];"
@@ -93,70 +87,6 @@ def scene_filter(i: int, frames: int, focus_x: Any = 0.5, motion: str = "mix",
             f"zoompan=z='{zoom}':x='(iw-iw/zoom)*{x}':y='(ih-ih/zoom)*{y}':d=1:s=1080x1920:fps=30[v{i}]")
 
 
-def duck_ratio(duck_db: Any) -> float:
-    """Compressor ratio for a target music drop under the voice. Loudnormed speech sits about 20 dB
-    over the sidechain threshold, so a drop of D dB needs ratio 1 / (1 - D/20). None keeps 8:1."""
-    if duck_db is None:
-        return 8.0
-    try:
-        depth = min(19.0, max(1.0, abs(float(duck_db))))
-    except (TypeError, ValueError):
-        return 8.0
-    return round(1 / (1 - depth / 20), 2)
-
-
-def sfx_cuts(cuts: list[float], pct: Any = None) -> list[float]:
-    """Cuts that get a transition hit: every third (at most three) by default, or pct% of all cuts
-    spread evenly as set in the montage studio."""
-    if pct is None:
-        return cuts[::3][:3]
-    try:
-        share = max(0.0, min(100.0, float(pct)))
-    except (TypeError, ValueError):
-        return cuts[::3][:3]
-    count = round(len(cuts) * share / 100)
-    if count <= 0:
-        return []
-    step = len(cuts) / count
-    return [cuts[min(len(cuts) - 1, int(i * step))] for i in range(count)]
-
-
-def mix_audio(cmd: list[str], graph: list[str], n: int, music: str | None,
-              sfx: str | None, cuts: list[float], volume: float = 0.22, ducking: bool = True,
-              duck_db: Any = None, sfx_pct: Any = None, lufs: Any = None, music_skip: float = 0.0) -> None:
-    layers = [f"[{n}:a]"]
-    if music:
-        cmd += ["-stream_loop", "-1", "-i", music]
-        # The filter cuts the start once; a seek on a looped input would repeat it.
-        skip = f"atrim=start={music_skip:.2f},asetpts=PTS-STARTPTS," if music_skip > 0 else ""
-        graph.append(f"[{n + 1}:a]{skip}volume={max(0.0, min(0.6, volume)):.2f}[bg]")
-        if ducking:  # the voice keys a compressor on the music
-            graph.append(f"[{n}:a]asplit=2[voice][key]")
-            graph.append(f"[bg][key]sidechaincompress=threshold=0.04:ratio={duck_ratio(duck_db)}:attack=20:release=300[duck]")
-            layers = ["[voice]", "[duck]"]
-        else:
-            layers = [f"[{n}:a]", "[bg]"]
-    selected = sfx_cuts(cuts, sfx_pct)
-    if sfx and selected:
-        cmd += ["-i", sfx]
-        labels = "".join(f"[fx{i}]" for i in range(len(selected)))
-        graph.append(f"[{n + 1 + bool(music)}:a]atrim=duration=0.55,asetpts=PTS-STARTPTS,"
-                     f"afade=t=out:st=0.4:d=0.15,volume=0.13,asplit={len(selected)}{labels}")
-        for i, t in enumerate(selected):
-            graph.append(f"[fx{i}]adelay={round(t * 1000)}:all=1[hit{i}]")
-            layers.append(f"[hit{i}]")
-    mix = f"amix=inputs={len(layers)}:duration=first:normalize=0," if len(layers) > 1 else ""
-    graph.append(f"{''.join(layers)}{mix}{loudnorm(lufs)},aresample=48000[aout]")
-
-
-def _music_volume(p: dict[str, Any]) -> float:
-    """Music level set per brand in the Node Studio, 0..0.6 of the voice."""
-    try:
-        return max(0.0, min(0.6, float(p.get("music_volume", 0.22))))
-    except (TypeError, ValueError):
-        return 0.22
-
-
 def build_command(scenes: list[dict[str, Any]], audio: str, music: str | None, rel_ass: str,
                   enc: str, out: Path, sfx: str | None = None, meme: str | None = None,
                   focus_xs: list[Any] | None = None, has_hook: bool = False,
@@ -165,7 +95,7 @@ def build_command(scenes: list[dict[str, Any]], audio: str, music: str | None, r
                   motion: str = "mix", duck_db: Any = None, sfx_pct: Any = None,
                   lufs: Any = None, framings: list[dict[str, Any]] | None = None,
                   punches: list[list[int]] | None = None, mascot: dict[str, Any] | None = None,
-                  music_skip: float = 0.0) -> list[str]:
+                  music_skip: float = 0.0, tracks: list[dict[str, Any]] | None = None) -> list[str]:
     n = len(scenes)
     cmd = ["ffmpeg", "-y", "-hide_banner", "-loglevel", "error"]
     durs = [max(0.4, int(s["duration_ms"]) / 1000.0) for s in scenes]
@@ -177,7 +107,7 @@ def build_command(scenes: list[dict[str, Any]], audio: str, music: str | None, r
     if framings and len(framings) == n:
         graph = [
             scene_filter(i, int(scenes[i].get("frames", round(d * 30))),
-                         framings[i].get("path", 0.5), motion, str(framings[i].get("mode") or "crop"), punches[i])
+                         framings[i].get("path", 0.5), camera_of(scenes[i], motion), str(framings[i].get("mode") or "crop"), punches[i])
             for i, d in enumerate(durs)
         ]
     else:
@@ -198,6 +128,9 @@ def build_command(scenes: list[dict[str, Any]], audio: str, music: str | None, r
     after_hook = HOOK_DURATION_MS / 1000 + 0.1
     if has_hook and total_sec >= after_hook + 2.5:
         start_at = after_hook
+    if tracks is not None and meme and total_sec >= 3.0:
+        start_at = free_moment(scenes, start_at, 2.5)
+        meme = meme if start_at >= 0 else None
     if meme and total_sec >= 3.0:
         if placed is not None:
             placed["meme"] = [round(start_at * 1000), round(min(start_at + 2.5, total_sec) * 1000)]
@@ -213,6 +146,10 @@ def build_command(scenes: list[dict[str, Any]], audio: str, music: str | None, r
         ov_start = max(start_at + 2.6, min(total_sec - 2.3, total_sec * 0.55)) if meme else max(
             after_hook if has_hook else 0.2, min(total_sec - 2.3, total_sec * 0.55)
         )
+    if tracks is not None and overlay and total_sec >= 4.0:
+        ov_start = free_moment(scenes, ov_start, 2.2)
+        overlay = overlay if ov_start >= 0 else None
+    if overlay and total_sec >= 4.0:
         if placed is not None and ov_start < total_sec:
             placed["overlay"] = [round(ov_start * 1000), round(min(ov_start + 2.2, total_sec) * 1000)]
         cmd += ["-loop", "1", "-t", "2.2", "-i", str(overlay)]
@@ -220,7 +157,8 @@ def build_command(scenes: list[dict[str, Any]], audio: str, music: str | None, r
             f"[{next_idx}:v]format=rgba,scale=280:280:force_original_aspect_ratio=decrease:force_divisible_by=2,"
             f"setpts=PTS-STARTPTS+{ov_start:.2f}/TB[ov]"
         )
-        at = "120" if mascot and mascot["side"] == "right" else "W-w-120"
+        beside = mascot or next((t for t in tracks or [] if t["start"] <= ov_start), None)
+        at = "120" if beside and beside["side"] == "right" else "W-w-120"
         graph.append(f"{video_in}[ov]overlay=x={at}:y=H-h-560:eof_action=pass:shortest=0[vov]")
         video_in = "[vov]"
         next_idx += 1
@@ -229,12 +167,37 @@ def build_command(scenes: list[dict[str, Any]], audio: str, music: str | None, r
         graph.append(f"{video_in}{blend}null[vb]")
         graph.append(f"[vb][{next_idx}:v]overlay=x={mascot['x']}:y={mascot['y']}:eof_action=pass:shortest=0[vmas]")
         video_in, blend = "[vmas]", ""
+    if tracks:
+        graph.append(f"{video_in}{blend}null[vb]")
+        video_in, blend = "[vb]", ""
+        for k, t in enumerate(tracks):
+            # The offset belongs to the input, so FFmpeg reads a later track only when its time comes.
+            cmd += ["-itsoffset", f"{t['start']:.4f}", "-i", t["path"]]
+            graph.append(f"{video_in}[{next_idx + k}:v]overlay=x={t['x']}:y={t['y']}:eof_action=pass:shortest=0[vh{k}]")
+            video_in = f"[vh{k}]"
     graph.append(f"{video_in}{blend}ass=filename='{rel_ass}':fontsdir='data/assets/fonts'[vout]")
     enc_args = ["-c:v", enc, "-preset", "veryfast", "-crf", "21"] if enc == "libx264" else ["-c:v", enc, "-b:v", "5M"]
     cmd += ["-filter_complex", ";".join(graph), "-map", "[vout]", "-map", "[aout]", *enc_args,
             "-fps_mode", "cfr", "-r", "30", "-pix_fmt", "yuv420p", "-c:a", "aac", "-b:a", "192k", "-ar", "48000",
             "-shortest", "-movflags", "+faststart", str(out)]
     return cmd
+
+
+def camera_of(scene: dict[str, Any], motion: str) -> str:
+    """The emotion of a scene moves the camera only when the brand left the movement to the farm."""
+    return str(scene.get("camera") or motion) if motion == "mix" else motion
+
+
+def free_moment(scenes: list[dict[str, Any]], want: float, length: float) -> float:
+    """The nearest time after want when only footage is on the screen, or -1: a sticker must not hide a drawing."""
+    at, start = 0.0, 0.0
+    runs: list[tuple[float, float]] = []
+    for s in [*scenes, {"show": "host", "duration_ms": 0}]:
+        if bare(s):
+            runs.append((start, at))
+            start = at + int(s["duration_ms"]) / 1000
+        at += int(s["duration_ms"]) / 1000
+    return next((max(a, want) for a, b in runs if b - max(a, want) >= length), -1.0)
 
 
 def words_transcript(words: list[dict[str, Any]]) -> dict[str, Any]:
@@ -295,7 +258,7 @@ def render(req: Any, workdir: Path, project_root: Path, encoders: list[str], h: 
     p = req.payload
     scenes = list(p.get("scenes") or [])
     audio, words_path = str(p.get("audio_path") or ""), str(p.get("words_path") or "")
-    missing = [s.get("shot_path") for s in scenes if not Path(str(s.get("shot_path") or "")).is_file()]
+    missing = [s.get("shot_path") for s in scenes if not bare(s) and not Path(str(s.get("shot_path") or "")).is_file()]
     if not scenes or missing or not Path(audio).is_file() or not Path(words_path).is_file():
         return h.AdapterResult(ok=False, error_code="INVALID_MEDIA",
                                error_reason=f"multi_scene: бракує файлів (scenes={len(scenes)}, missing={missing[:3]})")
@@ -324,11 +287,11 @@ def _montage(req: Any, workdir: Path, project_root: Path, encoders: list[str], h
     part = workdir / "video.part.mp4"
     used, last_err = "", ""
     framings: list[dict[str, Any]] = [
+        {"mode": "drawn", "path": [0.5]} if bare(s) else
         detect_framing(Path(str(s["shot_path"])), used_frames=int(s.get("frames") or 0) or None,
-                       project_root=project_root) for s in scenes
-    ] if p.get("smart_crop", True) else [
-        {"mode": "crop", "path": [0.5], "two_face_ambiguous": False}
-    ] * len(scenes)
+                       project_root=project_root) if p.get("smart_crop", True) else
+        {"mode": "crop", "path": [0.5], "two_face_ambiguous": False} for s in scenes
+    ]
     focus_xs: list[Any] = [fr["path"] for fr in framings]
     overlay_png: Path | None = None
     with tempfile.TemporaryDirectory(dir=workdir) as stage:
@@ -346,11 +309,20 @@ def _montage(req: Any, workdir: Path, project_root: Path, encoders: list[str], h
         pulse: dict[str, Any] = {}
         if music:
             pulse = beats.follow(music, total, beats.cut_times(scenes))
-        if pulse:
-            scenes = beats.nudge(scenes, pulse["beats"])
-        punches = punch_ins(scenes, words, p.get("pace_sec"), pulse.get("beats"))
+        if pulse:  # a drawn scene has any length, footage ends where its file ends
+            scenes = beats.nudge([s | {"source_ms": 1 << 30} if bare(s) else s for s in scenes], pulse["beats"])
+        punches = [[] if bare(s) else marks for s, marks in zip(scenes, punch_ins(scenes, words, p.get("pace_sec"), pulse.get("beats")), strict=True)]
         mascot, mascot_problem = None, ""
-        if isinstance(p.get("mascot"), dict):
+        staged = Staged(scenes)
+        if planned(scenes):
+            h.emit_step(req, "RUNNING", 45, "малюються ведучий і графіка")
+            try:
+                staged = prepare(p, scenes, framings, audio, words, total, req.job_id, project_root, workdir / "stage",
+                                 lambda n, of: h.emit_step(req, "RUNNING", 45, f"малюються ведучий і графіка: сцена {n} з {of}"))
+            except (OSError, ValueError, KeyError, TypeError, RuntimeError) as exc:
+                return h.AdapterResult(ok=False, error_code="NEEDS_HUMAN", error_reason=f"мальовані сцени: {str(exc)[:200]}")
+            scenes, mascot_problem = staged.scenes, staged.problem
+        elif isinstance(p.get("mascot"), dict):
             h.emit_step(req, "RUNNING", 45, "маскот озвучує сценарій")
             try:
                 mascot = render_track(p["mascot"], audio, words, total, req.job_id, project_root, Path(stage) / "mascot.mkv")
@@ -364,7 +336,8 @@ def _montage(req: Any, workdir: Path, project_root: Path, encoders: list[str], h
                                 motion=str(p.get("camera_motion") or "mix"), duck_db=p.get("duck_db"),
                                 sfx_pct=p.get("sfx_freq_pct"), lufs=p.get("voice_lufs"),
                                 framings=framings, punches=punches, mascot=mascot,
-                                music_skip=float(pulse.get("skip") or 0))
+                                music_skip=float(pulse.get("skip") or 0),
+                                tracks=staged.tracks if staged.report else None)
             proc = subprocess.run(cmd, cwd=str(project_root), capture_output=True, text=True,
                                   encoding="utf-8", errors="replace", check=False)
             if proc.returncode == 0 and part.exists() and part.stat().st_size > 0:
@@ -390,5 +363,6 @@ def _montage(req: Any, workdir: Path, project_root: Path, encoders: list[str], h
                                           "punch_ins": sum(map(len, punches)),
                                           "music_bpm": pulse.get("bpm", 0), "cuts_on_beat": beats.on_beat(beats.cut_times(scenes), pulse.get("beats", [])),
                                           "scene_ms": [int(s["duration_ms"]) for s in scenes],
-                                          "mascot": mascot is not None, "mascot_problem": mascot_problem,
+                                          "mascot": mascot is not None or bool(staged.tracks), "mascot_problem": mascot_problem,
+                                          **({"stage": staged.report} if staged.report else {}),
                                           "duration_sec": round(dur, 3) if not err and dur > 0 else round(total, 3)})

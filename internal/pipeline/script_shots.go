@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"strings"
 )
 
 var errNotApproved = errors.New("спершу схваліть текст сценарію")
@@ -40,7 +41,19 @@ func (e *Engine) assignShots(ctx context.Context, id string) error {
 		return err
 	}
 	note, hold := "", false
+	report, _, err := videoEvidence(ctx, e.Store, id)
+	if err != nil {
+		return err
+	}
+	t, err := e.Store.GetTopic(ctx, sb.TopicID)
+	if err != nil {
+		return err
+	}
+	set := e.stageFor(ctx, v.BrandID, sb.Style, sb.Genre, report, []string{t.Query, t.AngleBrief, ReadReview(text).Brief}, strings.Join(sb.narration(), " "))
 	if len(sb.ShotIDs) == 0 {
+		if !sb.planned() { // a text from before the plan of the show
+			sb.plan(set)
+		}
 		cast, err := newCasting(ctx, e, v.ID, v.BrandID, &sb)
 		if err != nil {
 			return err
@@ -48,12 +61,16 @@ func (e *Engine) assignShots(ctx context.Context, id string) error {
 		if err := cast.run(ctx); err != nil {
 			return fmt.Errorf("текст готовий і збережений, %w", err)
 		}
+		sb.cover(set)
 		sb.takePicks()
 		if note = sb.waits(); note != "" {
 			if hold = true; cast.note != "" {
 				note += ". Пошук: " + cast.note
 			}
 		}
+	}
+	if why := sb.stageGap(set.order.Host); why != "" {
+		note, hold = strings.TrimPrefix(note+"; "+why, "; "), true
 	}
 	raw, err := json.Marshal(sb)
 	if err != nil {

@@ -25,6 +25,13 @@
   // The lengths of one order: an inherited one, by the material, or a platform one.
   FW.lengthOptions = inherit => [['', inherit], ...['by_content', 'short_40s', 'rewards_70s'].map(id => [id, FW.label(id)])];
 
+  // How the scenes are shown. An empty choice follows the standing one of the brand, and then the genre.
+  FW.SHOW_STYLES = [['auto', 'Авто за жанром'], ['shots', 'Кадри'], ['host', 'Ведучий'], ['mixed', 'Змішаний']];
+  FW.showField = (value = '', onchange) => {
+    const select = FW.select('show_style', [['', 'Як у бренду'], ...FW.SHOW_STYLES.slice(1)], value, { onchange: () => onchange?.(select.value) });
+    return { select, node: FW.field('Показ', select, 'Чим пояснювати сцени: кадрами, намальованим ведучим чи всім разом') };
+  };
+
   // ---------- the remarks ----------
   const problemsOf = (text, part) => (text?.review?.problems || []).filter(p => p.scene === part);
   FW.textRemarks = (text, part) => {

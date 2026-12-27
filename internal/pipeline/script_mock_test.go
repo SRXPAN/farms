@@ -107,6 +107,15 @@ func textFarm(t *testing.T, m *writerMock) *moneyFarm {
 	return f
 }
 
+// style sets how the videos of the brand are shown.
+func (f *moneyFarm) style(t *testing.T, style string) {
+	t.Helper()
+	if _, err := f.Store.Writer().Exec(`INSERT INTO studio_brand_settings(brand_id,show_style,updated_at) SELECT id,?,'2026-01-01T00:00:00Z' FROM brands WHERE true
+		ON CONFLICT(brand_id) DO UPDATE SET show_style=excluded.show_style`, style); err != nil {
+		t.Fatal(err)
+	}
+}
+
 func (f *moneyFarm) text(t *testing.T, id string) (db.VariantView, *StoryText) {
 	t.Helper()
 	v, err := f.Store.GetVariantView(context.Background(), id)

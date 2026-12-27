@@ -231,7 +231,7 @@ func (s *Server) handleShotUpload(w http.ResponseWriter, r *http.Request) {
 	if len([]rune(title)) > 80 {
 		title = string([]rune(title)[:80])
 	}
-	sh, err := s.registerUpload(r.Context(), topic, mp4Path, thumbPath, title)
+	sh, err := s.registerUpload(r.Context(), topic, mp4Path, thumbPath, title, "local://upload")
 	if err != nil {
 		for _, suffix := range []string{".mp4", ".jpg", ".first.jpg", ".last.jpg", ".part.jpg", ".first.part.jpg", ".last.part.jpg"} {
 			_ = os.Remove(filepath.Join(shotsDir, stem+suffix))

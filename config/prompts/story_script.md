@@ -32,6 +32,11 @@ Rules:
   - `objects`: 1-3 things that must be visible, the most important first. `action`, `place`, `time`: short, "" when they do not matter. Name a real place only when the line is about that very place.
   - `avoid`: things that would mislead the viewer, for example another vehicle or a sunny beach in a line about a flood. [] when nothing would.
   - `similar`: true when a labelled picture of something similar is honest here, false when only the thing itself is. A bridge of another city never stands for the bridge of the news.
+- `show`: optional, only when the scene is clearer without footage. The program checks it and may choose another view.
+  - `type`: "host" (the drawn narrator explains it), "reaction" (the face of the narrator close up) or "scheme" (a drawn card with data).
+  - `emotion`: "neutral", "curious", "shock", "humor", "thinking", "serious", "anger", "suspicion", "delight" or "sadness". No jokes about tragedies.
+  - `prop`: "", "card" or "lens".
+  - `graphic`, only for a scheme, all values are short strings in "{{language}}": `kind` "fact" (`text`), "number" (`value`, `unit`, `text`), "compare" (2 `items`), "bars" (2-6 `items`), "timeline" (2-5 `items` in order), "title" (`text`), "quote" (`text` word for word, `from`), "object" (`shape`: bus, car, house, person, phone, book, clock, coin, tree, bridge, document or bulb, and `text`) or "route" (2-5 `items`). An item is {"label": "name", "value": "number or time"}. Every number, name and quote stands in the narration or in the evidence. Never invent stops, distances or coordinates.
 - `mood`: one English word. `keywords`: 1-2 words copied exactly from the narration of the scene.
 - `hook_text`: 3-9 words for the screen, about the same subject as the first scene.
 - `caption_text`: 1-3 sentences that name the subject. Only what the video says.
@@ -43,4 +48,4 @@ Correction feedback from previous validation attempt (empty if first attempt):
 {{correction_feedback}}
 
 Return ONLY valid JSON (no markdown fences, no commentary):
-{"hook_text": "Text on the screen", "caption_text": "Caption", "hashtags": ["#tag1", "#tag2"], "scenes": [{"role": "riddle", "narration": "Spoken line.", "stance": "question", "facts": [], "link": "opens the story", "visual": "empty bridge at sunrise", "need": {"kind": "illustration", "objects": ["bridge"], "action": "", "place": "", "time": "sunrise", "avoid": ["train"], "similar": true}, "mood": "curious", "keywords": ["word"]}]}
+{"hook_text": "Text on the screen", "caption_text": "Caption", "hashtags": ["#tag1", "#tag2"], "scenes": [{"role": "riddle", "narration": "Spoken line.", "stance": "question", "facts": [], "link": "opens the story", "visual": "empty bridge at sunrise", "need": {"kind": "illustration", "objects": ["bridge"], "action": "", "place": "", "time": "sunrise", "avoid": ["train"], "similar": true}, "show": {"type": "host", "emotion": "curious", "prop": ""}, "mood": "curious", "keywords": ["word"]}]}

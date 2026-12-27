@@ -12,6 +12,7 @@ import (
 	"farms/internal/db"
 	"farms/internal/monetize"
 	"farms/internal/rights"
+	"farms/internal/staging"
 )
 
 // A clone of a matched video keeps the reason, the label and the spare shots of every scene, and asks for
@@ -122,6 +123,31 @@ func TestFittedScenesTakeTheirOwnSpares(t *testing.T) {
 	short, err := svc.fitScenes(ctx, topic.ID, sb, monetize.Preset{MinScenes: 1, MaxScenes: 2})
 	if err != nil || len(short.Scenes) != 2 || !slices.Contains(short.Scenes[0].Pick.spare(), shots[1].ID) {
 		t.Fatalf("%+v %v", short.Scenes, err)
+	}
+}
+
+// The guest and the words of a drawing stay with the first language, a bare number and the plan go on.
+func TestCarriedShow(t *testing.T) {
+	number := &staging.Show{Type: staging.Scheme, Must: true, By: staging.ByAuthor, Graphic: &staging.Graphic{Kind: staging.Number, Value: "09:00–12:00", Text: "інший маршрут"}}
+	route := &staging.Show{Type: staging.Scheme, Graphic: &staging.Graphic{Kind: staging.Route}}
+	talk := &staging.Show{Type: staging.Dialogue, Turns: []staging.Turn{{Who: "a", Text: "Hi"}, {Who: "b", Text: "Hello"}}}
+	if carried(nil, false) != nil {
+		t.Fatal("a scene without a plan got one")
+	}
+	if s := carried(number, false); s.Type != staging.Scheme || !s.Must || s.By != staging.ByAuthor || s.Graphic.Value != "09:00–12:00" || s.Graphic.Text != "" {
+		t.Fatalf("number: %+v %+v", s, s.Graphic)
+	}
+	if s := carried(route, false); s.Type != staging.Host || s.Graphic != nil {
+		t.Fatalf("route: %+v", s)
+	}
+	if s := carried(route, true); s.Type != staging.Scheme || s.Graphic == nil {
+		t.Fatalf("same language: %+v", s)
+	}
+	if s := carried(talk, true); s.Type != staging.Host || s.Turns != nil {
+		t.Fatalf("dialogue: %+v", s)
+	}
+	if number.Graphic.Text == "" || talk.Type != staging.Dialogue {
+		t.Fatal("the first video was changed")
 	}
 }
 

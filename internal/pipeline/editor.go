@@ -53,6 +53,7 @@ type StoryEditor struct {
 	facts   *research.Report
 	given   []string
 	cast    *casting // nil when the scenes were not matched one by one
+	store   *db.Store
 }
 
 // StoryRevision is empty once a render or a publication owns the variant.
@@ -64,7 +65,7 @@ func StoryRevision(v db.VariantView) string {
 }
 
 func OpenStory(ctx context.Context, s *db.Store, id string) (StoryEditor, error) {
-	var e StoryEditor
+	e := StoryEditor{store: s}
 	v, err := s.GetVariantView(ctx, id)
 	if err != nil {
 		return e, err
@@ -165,7 +166,8 @@ func (e StoryEditor) Prepare(root string, edit StoryEdit) (RenderPlan, error) {
 	}
 	b.HookText, b.CaptionText = edit.Hook, edit.Caption
 	for i, sc := range edit.Scenes {
-		if !bare && positions[sc.ShotID] == 0 || !valid(sc.Narration, 1500) {
+		drawn := !b.Scenes[i].Show.NeedsShot() && sc.ShotID == ""
+		if !bare && !drawn && positions[sc.ShotID] == 0 || !valid(sc.Narration, 1500) {
 			return plan, fmt.Errorf("сцена %d: потрібні текст і прийнятий план цієї теми", i+1)
 		}
 		if !bare {
@@ -175,6 +177,9 @@ func (e StoryEditor) Prepare(root string, edit StoryEdit) (RenderPlan, error) {
 		if b.Genre != "" {
 			b.Scenes[i].source(sc, e.facts)
 		}
+	}
+	if err := b.restage(e.story, e.stageSet(root)); err != nil {
+		return plan, err
 	}
 	if e.cast != nil && !bare {
 		c := *e.cast

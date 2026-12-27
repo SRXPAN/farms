@@ -15,6 +15,7 @@ type StoryOrder struct {
 	Angle  string // the idea of these very videos; it outranks the standing focus of the topic
 	Preset string // length for this launch, empty keeps the rule of the topic and the brand
 	Genre  string // empty keeps the old route: the text is written for shots that were already found
+	Style  string // how it is shown; empty follows the brand and the genre
 	Count  int
 	Hold   bool // scripts wait for their author instead of the render
 }

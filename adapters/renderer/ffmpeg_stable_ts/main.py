@@ -13,6 +13,7 @@ from typing import Any, Literal
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
 import multi_scene
+import preview
 from ass_builder import build_ass
 from sub_export import export_editor_subs
 from timeline import compute_render_window
@@ -207,6 +208,9 @@ def process_request(req: AdapterRequest) -> AdapterResult:
         helpers = SimpleNamespace(AdapterResult=AdapterResult, emit_step=emit_step,
                                   atomic_finalize=atomic_finalize, probe_input=probe_input)
         return multi_scene.render(req, workdir, root, resolve_encoders(req.payload), helpers)
+    if req.payload.get("mode") == "scene_frame":  # one frame for the studio
+        return preview.render_frame(req, workdir, Path(str(req.payload.get("project_root") or Path(__file__).resolve().parents[3])),
+                                    SimpleNamespace(AdapterResult=AdapterResult, atomic_finalize=atomic_finalize))
 
     input_video = str(req.payload.get("input_video") or "").strip()
     if not input_video or not Path(input_video).is_file():

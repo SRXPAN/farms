@@ -13,7 +13,7 @@
   // ---------- shared state ----------
   // edits: texts being changed, by script and part. known: drafts already seen, to spot a new one.
   const blank = brand => ({ brand, source: null, pick: '', edits: new Map(), known: null, other: null, ordered: null,
-    failure: '', renderFailure: null, arrived: '', shots: '', open: {}, scroll: {}, genre: null, length: '' });
+    failure: '', renderFailure: null, arrived: '', shots: '', open: {}, scroll: {}, genre: null, length: '', show: '' });
 
   S.state = ctx => {
     let st = states.get(ctx);
@@ -171,7 +171,7 @@
     const st = S.state(ctx);
     Object.assign(st, { failure: '', arrived: '', ordered: { title: src.title, source_type: src.type } });
     try {
-      if (src.type === 'topic') await FW.generate({ id: src.id }, 1, true, { genre: genreOf(ctx, src), duration_preset: st.length });
+      if (src.type === 'topic') await FW.generate({ id: src.id }, 1, true, { genre: genreOf(ctx, src), duration_preset: st.length, show_style: st.show });
       else await FW.act('sources/' + encodeURIComponent(src.id) + '/draft', { brand_id: ctx.node.brand_id }, 'Чернетка готується');
     } catch (error) {
       if (FW.run?.running && /^Draft/.test(FW.run.kind)) return;
@@ -217,7 +217,7 @@
     const genre = FW.genreField('Жанр', genreOf(ctx, src), { onchange: value => { st.genre = value; } });
     const length = FW.select(null, FW.lengthOptions('Як у налаштуваннях'), st.length, { onchange: e => { st.length = e.target.value; } });
     genre.select.setAttribute('data-key', 'genre');
-    return box('sc-wishes', genre.node, FW.field('Тривалість', length));
+    return box('sc-wishes', genre.node, FW.field('Тривалість', length), FW.showField(st.show, value => { st.show = value; }).node);
   };
   const orderBox = (ctx, src) => {
     const busy = S.busy(ctx), need = src?.type === 'topic' && lengthOf(ctx, src)?.min_shots || 0, short = need > (src?.accepted || 0);

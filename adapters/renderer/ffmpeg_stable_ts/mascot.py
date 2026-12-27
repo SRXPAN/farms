@@ -54,6 +54,15 @@ def over(bottom: np.ndarray, top: np.ndarray) -> np.ndarray:
     return top + bottom * (1 - top[..., 3:])
 
 
+# A pack of the owner may lack the newer layers. Each falls back to the nearest simpler one.
+INSTEAD = {
+    "body_think": "body_point", "body_shrug": "body_cheer", "body_hold": "body_point", "body_cheer": "body_wave", "body_wave": "body_idle",
+    "body_point": "body_idle", **{f"eyes_{e}": "eyes_open" for e in ("closed", "happy", "wide", "left", "right", "up", "squint", "sad", "angry")},
+    "mouth_flat": "mouth_X", "mouth_sad": "mouth_X", "mouth_A": "mouth_X", "mouth_B": "mouth_C", "mouth_C": "mouth_D", "mouth_E": "mouth_D", "mouth_F": "mouth_E",
+}
+NEEDED = ("head", "body_idle", "eyes_open", "mouth_X", "mouth_D")
+
+
 class Character:
     """Layers of one mascot. The head group turns around the neck, the body only breathes."""
 
@@ -65,12 +74,23 @@ class Character:
             meta = json.loads((source / "mascot.json").read_text(encoding="utf-8"))
             if (meta["width"], meta["height"]) != (W, H):
                 raise ValueError("маскот: несподіваний розмір шарів")
+            lost = [name for name in NEEDED if not (source / f"{name}.png").is_file()]
+            if lost:
+                raise ValueError(f"маскот: у наборі немає шару {lost[0]}.png")
             self.neck = (float(meta["neck"][0]), float(meta["neck"][1]))
 
     def layer(self, name: str) -> np.ndarray:
         if name not in self.cache:
-            self.cache[name] = load_layer(self.source / f"{name}.png", self.hue)
+            found = name
+            while not (self.source / f"{found}.png").is_file() and found in INSTEAD:
+                found = INSTEAD[found]
+            self.cache[name] = load_layer(self.source / f"{found}.png", self.hue)
+            if self.cache[name].shape != (H, W, 4):
+                raise ValueError(f"маскот: шар {found}.png має інший розмір")
         return self.cache[name]
+
+    def prop(self, name: str) -> np.ndarray | None:
+        return self.layer(f"prop_{name}") if self.layered and name and (self.source / f"prop_{name}.png").is_file() else None
 
     def body(self, pose: str) -> np.ndarray | None:
         return self.layer(f"body_{pose}") if self.layered else None
@@ -138,6 +158,21 @@ def _warp(img: np.ndarray, scale: float, stretch: float, angle: float, pivot: tu
     return cv2.warpAffine(img, m, size, flags=cv2.INTER_AREA if scale < 0.5 else cv2.INTER_LINEAR)
 
 
+def outline_of(width: int) -> np.ndarray:
+    return cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (2 * max(3, width // 55) + 1,) * 2)
+
+
+def sticker(shot: np.ndarray, outline: np.ndarray) -> np.ndarray:
+    """Straight-alpha RGBA with a white edge that keeps the character readable over any footage."""
+    edge = cv2.dilate(shot[..., 3], outline)
+    alpha = shot[..., 3] + edge * (1 - shot[..., 3])
+    rgb = shot[..., :3] + (edge * (1 - shot[..., 3]))[..., None]
+    out = np.empty((*alpha.shape, 4), np.uint8)
+    out[..., :3] = np.clip(rgb / np.maximum(alpha, 1e-3)[..., None] * 255 + 0.5, 0, 255)
+    out[..., 3] = np.clip(alpha * 255 + 0.5, 0, 255)
+    return out
+
+
 def frames_of(who: Character, mouths: list[str], level: np.ndarray, scenes: list[dict[str, Any]], width: int,
               seed: str, hook_ms: int) -> Iterator[bytes]:
     """Straight-alpha RGBA frames of size canvas(width)."""
@@ -145,7 +180,7 @@ def frames_of(who: Character, mouths: list[str], level: np.ndarray, scenes: list
     total = len(mouths)
     pose, eyes, since = plan(total, scenes, seed)
     soft = np.convolve(level, np.ones(5) / 5, mode="same") if total >= 5 else level
-    outline = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (2 * max(3, width // 55) + 1,) * 2)
+    outline = outline_of(width)
     base = width / W
 
     def draw(f: int) -> bytes:
@@ -165,14 +200,7 @@ def frames_of(who: Character, mouths: list[str], level: np.ndarray, scenes: list
             tilt = 2.6 * math.sin(t * 1.7) + 1.6 * math.sin(t * 5.1) * loud
             shot = over(_warp(body, scale, breath, 0, (W / 2, H), 0, drop - hop, size),
                         _warp(head, scale, 1.0, tilt, who.neck, 0, drop - hop - (9 * loud + 3 * breath) * scale, size))
-        # A white sticker edge keeps the character readable over any footage.
-        edge = cv2.dilate(shot[..., 3], outline)
-        alpha = shot[..., 3] + edge * (1 - shot[..., 3])
-        rgb = shot[..., :3] + (edge * (1 - shot[..., 3]))[..., None]
-        out = np.empty((*alpha.shape, 4), np.uint8)
-        out[..., :3] = np.clip(rgb / np.maximum(alpha, 1e-3)[..., None] * 255 + 0.5, 0, 255)
-        out[..., 3] = np.clip(alpha * 255 + 0.5, 0, 255)
-        return out.tobytes()
+        return sticker(shot, outline).tobytes()
 
     # OpenCV and NumPy release the GIL. Small batches keep only a few dozen frames in memory.
     with ThreadPoolExecutor(max_workers=4) as pool:
@@ -196,22 +224,31 @@ def position(width: int, side: str, sub_pos_pct: int, sub_size: int) -> tuple[in
     return round(centre - cw / 2), max(0, y)
 
 
-def render_track(spec: dict[str, Any], audio: str, words: list[dict[str, Any]], total_sec: float, seed: str,
-                 root: Path, target: Path) -> dict[str, Any]:
-    """Write the transparent mascot video and return what the montage needs to place it."""
+def source_of(spec: dict[str, Any], root: Path) -> Path:
     source = Path(str(spec["path"])).resolve(strict=True)
     if not any(source.is_relative_to((root / p).resolve()) for p in ("config/mascots", "data/assets/mascots")):
         raise ValueError("маскот поза дозволеними теками")
+    return source
+
+
+def encoder_of(target: Path, size: tuple[int, int], log: Any) -> subprocess.Popen:
+    """FFmpeg that turns raw RGBA frames into a transparent track."""
+    return subprocess.Popen(["ffmpeg", "-y", "-v", "error", "-f", "rawvideo", "-pix_fmt", "rgba", "-s", f"{size[0]}x{size[1]}", "-r", str(FPS),
+                             "-i", "-", "-c:v", "ffv1", "-level", "3", "-slices", "4", "-pix_fmt", "yuva420p", str(target)],
+                            stdin=subprocess.PIPE, stderr=log)
+
+
+def render_track(spec: dict[str, Any], audio: str, words: list[dict[str, Any]], total_sec: float, seed: str,
+                 root: Path, target: Path) -> dict[str, Any]:
+    """Write the transparent mascot video and return what the montage needs to place it."""
+    source = source_of(spec, root)
     width = max(216, min(486, round(1080 * float(spec.get("size_pct") or 38) / 100)))
     side = "right" if spec.get("side") == "right" else "left"
     frames = max(1, round(total_sec * FPS))
     mouths, level = lipsync.analyse(audio, words, frames)
     who = Character(source, float(spec.get("hue") or 0))
-    cw, ch = canvas(width)
     with target.with_suffix(".log").open("wb") as log:
-        enc = subprocess.Popen(["ffmpeg", "-y", "-v", "error", "-f", "rawvideo", "-pix_fmt", "rgba", "-s", f"{cw}x{ch}", "-r", str(FPS),
-                                "-i", "-", "-c:v", "ffv1", "-level", "3", "-slices", "4", "-pix_fmt", "yuva420p", str(target)],
-                               stdin=subprocess.PIPE, stderr=log)
+        enc = encoder_of(target, canvas(width), log)
         try:
             for frame in frames_of(who, mouths, level, list(spec.get("scenes") or []), width, seed, int(spec.get("hook_ms") or 0)):
                 enc.stdin.write(frame)

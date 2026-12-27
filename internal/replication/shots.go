@@ -26,6 +26,9 @@ func (s *Service) loadCleanSourceShots(ctx context.Context, variantID string, sb
 	unique := make([]db.TopicShot, 0, len(sb.ShotIDs))
 	seen := make(map[string]bool, len(sb.ShotIDs))
 	for _, id := range sb.ShotIDs {
+		if id == "" {
+			continue
+		}
 		sh, ok := byID[id]
 		if !ok {
 			return db.Topic{}, nil, fmt.Errorf("шот джерела %s не знайдено", id)

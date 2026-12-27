@@ -30,30 +30,7 @@ var errInvalidShot = errors.New("перевірте відеодоріжку MP4
 // Reuse the adapter's installed, offline environment and the same Windows Job Object.
 func (s *Server) inspectShots(ctx context.Context, topic string, payload map[string]any) (localInspection, error) {
 	var result localInspection
-	layout := toolchain.Resolve(s.opts.Root)
-	dir := filepath.Join(layout.Root, "adapters", "ingestion", "footage_scout")
-	manifest, err := runner.LoadManifest(filepath.Join(dir, "adapter.json"))
-	if err != nil {
-		return result, err
-	}
-	manifest.TimeoutSec = 100
-	manifest.IdleTimeoutSec = 90
-	payload["project_root"] = layout.Root
-	req := models.AdapterRequest{
-		JobID: topic, Stage: models.StageIngestion, SchemaVersion: "1.1",
-		Workdir: filepath.Join(layout.Root, "temp", topic, "inspect"), Payload: payload,
-	}
-	executor := runner.New(nil, nil, nil, nil).WithToolchain(layout)
-	env := []string{"UV_OFFLINE=1", "UV_NO_SYNC=1", "PYTHONDONTWRITEBYTECODE=1"}
-	for _, kv := range toolchain.FilterAllowedEnv(os.Environ()) {
-		if !strings.HasPrefix(strings.ToUpper(kv), "UV_OFFLINE=") {
-			env = append(env, kv)
-		}
-	}
-	out, err := executor.Execute(ctx, runner.Call{
-		Manifest: manifest, AdapterDir: dir, Request: req,
-		Env: env,
-	})
+	out, err := s.runLocal(ctx, models.StageIngestion, []string{"ingestion", "footage_scout"}, topic, filepath.Join(s.opts.Root, "temp", topic, "inspect"), payload)
 	if err != nil || out.Result == nil || !out.Result.OK {
 		if out.CoreErr == models.CoreErrInvalidMedia {
 			return result, errInvalidShot
@@ -65,6 +42,31 @@ func (s *Server) inspectShots(ctx context.Context, topic string, payload map[str
 		err = json.Unmarshal(raw, &result)
 	}
 	return result, err
+}
+
+// runLocal starts an installed adapter for a request of the UI, without network access.
+func (s *Server) runLocal(ctx context.Context, stage models.Stage, folder []string, job, work string, payload map[string]any) (runner.Outcome, error) {
+	layout := toolchain.Resolve(s.opts.Root)
+	dir := filepath.Join(append([]string{layout.Root, "adapters"}, folder...)...)
+	manifest, err := runner.LoadManifest(filepath.Join(dir, "adapter.json"))
+	if err != nil {
+		return runner.Outcome{}, err
+	}
+	manifest.TimeoutSec = 100
+	manifest.IdleTimeoutSec = 90
+	payload["project_root"] = layout.Root
+	req := models.AdapterRequest{JobID: job, Stage: stage, SchemaVersion: "1.1", Workdir: work, Payload: payload}
+	executor := runner.New(nil, nil, nil, nil).WithToolchain(layout)
+	env := []string{"UV_OFFLINE=1", "UV_NO_SYNC=1", "PYTHONDONTWRITEBYTECODE=1"}
+	for _, kv := range toolchain.FilterAllowedEnv(os.Environ()) {
+		if !strings.HasPrefix(strings.ToUpper(kv), "UV_OFFLINE=") {
+			env = append(env, kv)
+		}
+	}
+	return executor.Execute(ctx, runner.Call{
+		Manifest: manifest, AdapterDir: dir, Request: req,
+		Env: env,
+	})
 }
 
 func (s *Server) handleScanText(w http.ResponseWriter, r *http.Request) {
@@ -131,7 +133,7 @@ func (s *Server) handleScanText(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]int{"checked": saved, "skipped": len(files) - saved})
 }
 
-func (s *Server) registerUpload(ctx context.Context, t db.Topic, video, thumb, title string) (db.TopicShot, error) {
+func (s *Server) registerUpload(ctx context.Context, t db.Topic, video, thumb, title, source string, tags ...string) (db.TopicShot, error) {
 	st, err := s.opts.Store.GetStudioBrand(ctx, t.BrandID)
 	if err != nil {
 		return db.TopicShot{}, err
@@ -145,8 +147,8 @@ func (s *Server) registerUpload(ctx context.Context, t db.Topic, video, thumb, t
 		return db.TopicShot{}, errInvalidShot
 	}
 	return s.opts.Store.InsertUploadedTopicShot(ctx, db.TopicShot{
-		TopicID: t.ID, SourceURL: "local://upload", SourceTitle: title,
+		TopicID: t.ID, SourceURL: source, SourceTitle: title,
 		FilePath: video, ThumbPath: thumb, DurationMs: checked.Duration, DHash: d, PHash: p, TextHint: checked.TextHint,
-		VisualTags: []string{"uploaded"}, SHA256: db.FileSHA256(video),
+		VisualTags: append([]string{"uploaded"}, tags...), SHA256: db.FileSHA256(video),
 	}, time.Now())
 }

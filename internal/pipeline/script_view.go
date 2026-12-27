@@ -9,6 +9,7 @@ import (
 	"farms/internal/editorial"
 	"farms/internal/monetize"
 	"farms/internal/research"
+	"farms/internal/staging"
 )
 
 // TextScene is the editorial side of one scene as its author sees it.
@@ -22,6 +23,8 @@ type TextScene struct {
 	Sec    float64  `json:"sec"`
 	// Pick is the shot of the scene and the reason for it, nil until footage was looked for.
 	Pick *scenePick `json:"pick,omitempty"`
+	// Show is how the scene is made, nil before the plan of the show existed.
+	Show *staging.Show `json:"show,omitempty"`
 }
 
 // TextFact is one checked statement a scene may rest on.
@@ -73,7 +76,7 @@ func ReadStoryText(ctx context.Context, s *db.Store, v db.VariantView) (*StoryTe
 		out.Blocked = out.Blocked || p.Level == editorial.Block
 	}
 	for _, sc := range sb.Scenes {
-		out.Scenes = append(out.Scenes, TextScene{ID: sc.ID, Role: g.RoleTitle(sc.Role), Stance: sc.Stance, Facts: append([]string{}, sc.Facts...), Visual: sc.Visual, Link: sc.Link, Sec: sc.Sec, Pick: sc.Pick})
+		out.Scenes = append(out.Scenes, TextScene{ID: sc.ID, Role: g.RoleTitle(sc.Role), Stance: sc.Stance, Facts: append([]string{}, sc.Facts...), Visual: sc.Visual, Link: sc.Link, Sec: sc.Sec, Pick: sc.Pick, Show: sc.Show})
 	}
 	if report != nil {
 		for _, f := range report.Usable() {

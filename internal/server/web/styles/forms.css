@@ -64,6 +64,8 @@ input:disabled, select:disabled, textarea:disabled { background: var(--soft); co
   .search { flex: 1 1 100%; }
 }
 /* Sliders: a filled track up to the thumb. The script keeps --fill in per cent, without it the track is plain. */
+input[type="file"] { padding: 3px; color: var(--muted); }
+input[type="file"]::file-selector-button { height: 28px; margin-right: 12px; padding: 0 12px; border: 0; border-radius: var(--radius); background: var(--soft); color: var(--ink); font: inherit; cursor: pointer; }
 input[type="range"] { appearance: none; height: 20px; padding: 0; border: 0; border-radius: 10px; background: none; cursor: pointer; }
 input[type="range"]::-webkit-slider-runnable-track { height: 4px; border-radius: 2px; background: linear-gradient(90deg, var(--accent) var(--fill, 0%), var(--stroke) var(--fill, 0%)); }
 input[type="range"]::-webkit-slider-thumb { appearance: none; width: 16px; height: 16px; margin-top: -6px; border-radius: 50%; background: var(--accent); transition: transform var(--ease); }

@@ -35,6 +35,8 @@ type hostChoice struct {
 	Name string `json:"name"`
 	URL  string `json:"url"`
 	Hue  int    `json:"hue"`
+	// Motion is what the picture can do: full, basic or flat.
+	Motion string `json:"motion"`
 }
 
 func (s *Server) hostView(r *http.Request, brandID string) (hostView, error) {
@@ -44,14 +46,14 @@ func (s *Server) hostView(r *http.Request, brandID string) (hostView, error) {
 	}
 	out := hostView{Settings: style, Mascots: []hostChoice{}}
 	for _, m := range mascots.List(s.opts.Root) {
-		out.Mascots = append(out.Mascots, hostChoice{ID: m.ID, Name: m.Name, URL: "/media/mascot/" + m.ID})
+		out.Mascots = append(out.Mascots, hostChoice{ID: m.ID, Name: m.Name, URL: "/media/mascot/" + m.ID, Motion: m.Motion})
 	}
 	if c, ok := mascots.Resolve(s.opts.Root, style.Mascot, style.MascotHue, order); ok {
 		link := "/media/mascot/" + c.ID
 		if file := c.File(); file != "" {
 			link = "/media/asset/mascots/" + url.PathEscape(file)
 		}
-		out.Now = &hostChoice{ID: c.ID, Name: c.Name, URL: link, Hue: c.Hue}
+		out.Now = &hostChoice{ID: c.ID, Name: c.Name, URL: link, Hue: c.Hue, Motion: c.Motion}
 	}
 	return out, nil
 }

@@ -7,7 +7,7 @@
   const sec = n => FW.num(n) + ' с';
   const row = (label, value, tone) => box('u2-summary-row', el('dt', {}, label), el('dd', { class: tone || null }, value));
 
-  FW.sceneState = pick => STATES[pick?.state] || ['Ще не обрано', ''];
+  FW.sceneState = pick => pick?.by === 'stage' ? ['Намальовано', 'ok'] : STATES[pick?.state] || ['Ще не обрано', ''];
   FW.footageReport = (topic, reload) => {
     const K = FW.studioKit, host = box('stack');
     const draw = r => {
@@ -23,7 +23,7 @@
       const scenes = r.scenes.length > 0 && K.group('Сцени відео · ' + ready + ' з ' + r.scenes.length, el('ol', { class: 'fr-list' }, r.scenes.map(s => {
         const [text, tone] = FW.sceneState(s);
         return el('li', {}, el('button', { type: 'button', class: 'fr-scene', onclick: () => FW.sceneInspector({ variant: r.variant_id, scene: s.scene, changed: reload }) },
-          el('strong', {}, s.scene), box('fr-text', el('span', { class: 'ellipsis', title: s.text }, s.text), el('small', {}, FW.num(s.have_sec) + ' з ' + sec(s.sec))), FW.pill(text, tone)));
+          el('strong', {}, s.scene), box('fr-text', el('span', { class: 'ellipsis', title: s.text }, s.text), el('small', {}, s.by === 'stage' ? 'без кадру · ' + sec(s.sec) : FW.num(s.have_sec) + ' з ' + sec(s.sec))), FW.pill(text, tone)));
       })));
       host.replaceChildren(...[stock, scenes, rights].filter(Boolean));
     };

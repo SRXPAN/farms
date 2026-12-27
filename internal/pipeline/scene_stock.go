@@ -25,6 +25,7 @@ type FootageSource struct {
 
 // SceneCover is one scene of the newest text of a topic.
 type SceneCover struct {
+	By    string  `json:"by,omitempty"` // «stage» marks a scene the farm draws itself
 	Scene int     `json:"scene"`
 	State string  `json:"state"`
 	Sec   float64 `json:"sec"`
@@ -90,8 +91,11 @@ func ReadFootage(ctx context.Context, s *db.Store, root string, t db.Topic) (Foo
 		out.VariantID, target = id, 0
 		for i, sc := range story.Scenes {
 			cover := SceneCover{Scene: i + 1, Sec: sc.Sec, Text: sc.Narration}
-			if target += sc.Sec; sc.Pick != nil {
-				cover.State, cover.Have = sc.Pick.State, sc.Pick.Have
+			if sc.Show.NeedsShot() {
+				target += sc.Sec
+			}
+			if sc.Pick != nil {
+				cover.State, cover.Have, cover.By = sc.Pick.State, sc.Pick.Have, sc.Pick.By
 			}
 			out.Scenes = append(out.Scenes, cover)
 		}

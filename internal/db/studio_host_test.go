@@ -26,7 +26,7 @@ func TestHostStyleRoundTripAndBrandOrder(t *testing.T) {
 	if got, _, err := s.GetHostStyle(ctx, first.ID); err != nil || got != DefaultHostStyle() {
 		t.Fatalf("column defaults: %+v %v", got, err)
 	}
-	want := HostStyle{Mascot: "file:me.png", MascotHue: 200, SizePct: 30, Side: "right", PaceSec: 0, SubKeyColor: "", AutoSFX: false}
+	want := HostStyle{Mascot: "file:me.png", MascotHue: 200, SizePct: 30, Side: "right", PaceSec: 0, SubKeyColor: "", AutoSFX: false, ShowStyle: "host"}
 	for _, id := range []string{first.ID, second.ID} { // with and without an existing row
 		if err := s.SetHostStyle(ctx, id, want, now); err != nil {
 			t.Fatal(err)
@@ -43,7 +43,7 @@ func TestHostStyleRoundTripAndBrandOrder(t *testing.T) {
 	}
 	for name, change := range map[string]func(*HostStyle){
 		"path": func(h *HostStyle) { h.Mascot = "file:../x.png" }, "hue": func(h *HostStyle) { h.MascotHue = 360 },
-		"size": func(h *HostStyle) { h.SizePct = 90 }, "side": func(h *HostStyle) { h.Side = "top" },
+		"style": func(h *HostStyle) { h.ShowStyle = "3d" }, "size": func(h *HostStyle) { h.SizePct = 90 }, "side": func(h *HostStyle) { h.Side = "top" },
 		"pace": func(h *HostStyle) { h.PaceSec = 0.2 }, "colour": func(h *HostStyle) { h.SubKeyColor = "red" },
 	} {
 		bad := want

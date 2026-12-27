@@ -36,11 +36,16 @@ func (s topicStoryboard) waits() string {
 	return strings.Join(out, "; ")
 }
 
-// takePicks fills the plain list of shots the rest of the farm reads. A text with an open scene has none.
+// takePicks fills the plain list of shots the rest of the farm reads. A text with an open scene has none. A
+// drawn scene keeps its place in the list empty: there is no shot, and nothing pretends to be one.
 func (s *topicStoryboard) takePicks() (complete bool) {
 	s.ShotIDs = nil
 	ids := make([]string, len(s.Scenes))
 	for i, sc := range s.Scenes {
+		if !sc.Show.NeedsShot() {
+			s.Scenes[i].Pick = sc.drawn()
+			continue
+		}
 		if sc.Pick == nil || sc.Pick.Shot == "" || sc.Pick.State == sceneMissing || sc.Pick.State == sceneShort {
 			return false
 		}
@@ -113,6 +118,9 @@ func (e *Engine) fitToVoice(ctx context.Context, v db.Variant, sb *topicStoryboa
 // enough reports whether every shot is still permitted and every scene has seconds for the voice.
 func (c *casting) enough() bool {
 	for i, sc := range c.sb.Scenes {
+		if !sc.Show.NeedsShot() {
+			continue
+		}
 		if sc.Pick == nil || c.index(sc.Pick.Shot) < 0 {
 			return false
 		}
@@ -138,7 +146,11 @@ func (c *casting) enough() bool {
 // of a scene, shorter than a readable cut, may repeat.
 func (c *casting) segments(spans []span) (segs []segment, used []string) {
 	for i, sp := range spans {
-		p := c.sb.Scenes[i].Pick
+		p, show := c.sb.Scenes[i].Pick, c.sb.Scenes[i].Show
+		if !show.NeedsShot() {
+			segs = append(segs, segment{Scene: i + 1, DurationMs: sp.EndMs - sp.StartMs, Label: p.Label, Show: show})
+			continue
+		}
 		ids := append([]string{p.Shot}, p.Spare...)
 		remaining := sp.EndMs - sp.StartMs
 		for k, id := range ids {
@@ -151,7 +163,7 @@ func (c *casting) segments(spans []span) (segs []segment, used []string) {
 					chunk -= minSegmentMs - tail
 				}
 			}
-			segs = append(segs, segment{Scene: i + 1, SourceMs: sh.DurationMs, ShotID: sh.ID, ShotPath: sh.FilePath, DurationMs: chunk, Label: p.Label, Year: p.Year})
+			segs = append(segs, segment{Scene: i + 1, SourceMs: sh.DurationMs, ShotID: sh.ID, ShotPath: sh.FilePath, DurationMs: chunk, Label: p.Label, Year: p.Year, Show: show})
 			used = append(used, sh.ID)
 			if remaining -= chunk; remaining <= 0 {
 				break
@@ -166,7 +178,7 @@ func (c *casting) segments(spans []span) (segs []segment, used []string) {
 func replacePicked(sb *topicStoryboard, cuts []renderCut, at []float64, banned map[string]bool) (bad []string) {
 	for _, sec := range at {
 		cut, ok := cutAt(cuts, int64(sec*1000))
-		if !ok || cut.Scene < 1 || cut.Scene > len(sb.Scenes) || slices.Contains(bad, cut.Shot) {
+		if !ok || cut.Scene < 1 || cut.Scene > len(sb.Scenes) || cut.Shot == "" || slices.Contains(bad, cut.Shot) {
 			continue
 		}
 		p := *sb.Scenes[cut.Scene-1].Pick

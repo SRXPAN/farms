@@ -89,6 +89,9 @@ func (e *Engine) checkQuality(ctx context.Context, v db.Variant, bootID string, 
 	if hint, ok := manifest.Composition.hint(); ok {
 		rep.Hints, clean = append(rep.Hints, hint), !manifest.Composition.Clash
 	}
+	if hint, ok := manifest.hostHint(); ok {
+		rep.Hints = append(rep.Hints, hint)
+	}
 	policy, err := e.Store.PolicyFor(ctx, v.BrandID, topicID)
 	if err != nil {
 		return err

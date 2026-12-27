@@ -66,6 +66,9 @@ func (s *Store) PinTopicShot(ctx context.Context, shotID string, pinned bool) er
 	})
 }
 
+// IllustrationSource marks a picture the owner has added as an illustration of a scene.
+const IllustrationSource = "local://illustration"
+
 // InsertUploadedTopicShot registers a user-uploaded MP4 shot marked clean and manual.
 func (s *Store) InsertUploadedTopicShot(ctx context.Context, sh TopicShot, now time.Time) (TopicShot, error) {
 	if !models.IsValidSafeID(sh.TopicID) {

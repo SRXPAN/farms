@@ -21,6 +21,9 @@ func (s *Service) fitScenes(ctx context.Context, topic string, src storyboard, p
 		available[shot.ID] = true
 	}
 	for _, id := range src.ShotIDs {
+		if id == "" { // a drawn scene
+			continue
+		}
 		if _, ok := available[id]; !ok {
 			return storyboard{}, fmt.Errorf("шот %s недоступний у цільовій темі", id)
 		}
@@ -71,7 +74,7 @@ func (s *Service) fitScenes(ctx context.Context, topic string, src storyboard, p
 		words := strings.Fields(scene.Narration)
 		parts := end - start
 		for j := 0; j < parts; j++ {
-			if j > 0 && scene.Pick != nil {
+			if j > 0 && scene.Pick != nil && scene.Show.NeedsShot() {
 				next, id, err := out.Scenes[start+j-1].split()
 				if err != nil {
 					return storyboard{}, err
@@ -84,7 +87,7 @@ func (s *Service) fitScenes(ctx context.Context, topic string, src storyboard, p
 			cut.Shot = start + j + 1
 			cut.Narration = strings.Join(words[j*len(words)/parts:(j+1)*len(words)/parts], " ")
 			id := src.ShotIDs[i]
-			if j > 0 {
+			if j > 0 && scene.Show.NeedsShot() {
 				if len(spares) > 0 {
 					id, spares = spares[0], spares[1:]
 				} else {

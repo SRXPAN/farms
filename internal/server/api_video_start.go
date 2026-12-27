@@ -41,7 +41,8 @@ type videoOrder struct {
 	Mode       string `json:"mode"` // steps: the text waits for its author, auto: up to the finished video
 	Count      int    `json:"count"`
 	Preset     string `json:"duration_preset"`
-	Genre      string `json:"genre"` // empty keeps the old route: footage first
+	Genre      string `json:"genre"`      // empty keeps the old route: footage first
+	ShowStyle  string `json:"show_style"` // shots, host, mixed; empty follows the brand and the genre
 }
 
 // handleVideoStart is the form «Нове відео»: it finds or adds the topic and starts the work in one call.
@@ -77,7 +78,7 @@ func (s *Server) handleVideoStart(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusBadRequest, err)
 		return
 	}
-	order := pipeline.StoryOrder{Angle: angle, Preset: f.Preset, Genre: f.Genre, Count: f.Count, Hold: f.Mode == "steps"}
+	order := pipeline.StoryOrder{Angle: angle, Preset: f.Preset, Genre: f.Genre, Style: f.ShowStyle, Count: f.Count, Hold: f.Mode == "steps"}
 	if err := s.checkOrder(r.Context(), f, order); err != nil {
 		writeErr(w, http.StatusBadRequest, err)
 		return
@@ -104,7 +105,15 @@ func (s *Server) handleVideoStart(w http.ResponseWriter, r *http.Request) {
 
 // checkOrder refuses an impossible genre before the topic is added.
 func (s *Server) checkOrder(ctx context.Context, f videoOrder, order pipeline.StoryOrder) error {
-	id := f.TopicID
+	id, brand := f.TopicID, f.BrandID
+	if id != "" {
+		if t, err := s.opts.Store.GetTopic(ctx, id); err == nil {
+			brand = t.BrandID
+		}
+	}
+	if err := pipeline.CheckStyle(ctx, s.opts.Store, s.opts.Root, brand, order); err != nil {
+		return err
+	}
 	if id == "" {
 		t, err := s.opts.Store.FindTopic(ctx, f.BrandID, f.TopicQuery)
 		if err != nil {

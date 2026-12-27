@@ -14,6 +14,7 @@ import (
 	"farms/internal/db"
 	"farms/internal/direction"
 	"farms/internal/rights"
+	"farms/internal/staging"
 )
 
 // SceneChoice is one shot the author may put into a scene, with the reason for its place in the list.
@@ -129,7 +130,7 @@ func (c *casting) choose(i int, id string, own bool) error {
 		}
 	}
 	p := &scenePick{Shot: id, By: byAuthor, State: sceneOK, Reason: "обрано вручну", Spare: spare, Year: direction.Year(c.pool[j].TakenAt)}
-	if p.Label = direction.Label(c.sb.needOf(i), c.sb.Genre, p.Year); own && p.Label == direction.Illustration {
+	if p.Label = c.labelOf(i, c.pool[j], p.Year); own && c.pool[j].SourceURL != db.IllustrationSource && p.Label == direction.Illustration {
 		p.Label = ""
 	}
 	for _, x := range append([]string{id}, spare...) {
@@ -138,6 +139,9 @@ func (c *casting) choose(i int, id string, own bool) error {
 		}
 	}
 	p.Have = math.Round(p.Have*10) / 10
+	if sc := &c.sb.Scenes[i]; !sc.Show.NeedsShot() {
+		sc.Show = sc.Show.Footage(c.hosted && c.sb.Style != staging.Shots)
+	}
 	c.sb.Scenes[i].Pick = p
 	return nil
 }
@@ -168,22 +172,8 @@ func PickShot(ctx context.Context, s *db.Store, root, id, revision string, scene
 }
 
 func (c *casting) save(ctx context.Context, v db.VariantView, now time.Time) error {
-	text, err := c.e.Store.ScriptText(ctx, v.ID)
-	if err != nil {
-		return err
-	}
 	c.sb.takePicks()
-	raw, err := json.Marshal(c.sb)
-	if err != nil {
-		return err
-	}
-	if err := c.e.Store.SaveStoryboard(ctx, v.Variant, c.sb.TopicID, c.sb.ShotIDs, string(raw), c.sb.HookSummary, true, text, now); err != nil {
-		return ErrScriptChanged
-	}
-	if why := c.sb.waits(); why != "" {
-		return c.e.Store.NoteScript(ctx, v.ID, why)
-	}
-	return nil
+	return c.store(ctx, v, now)
 }
 
 // FindShots makes one more search for a single scene. A scene without a shot takes the best answer, any
@@ -234,6 +224,12 @@ func (c *casting) syncPicks(before topicStoryboard) error {
 	var changed []int
 	for i := range c.sb.Scenes {
 		sc, id := &c.sb.Scenes[i], c.sb.ShotIDs[i]
+		if !sc.Show.NeedsShot() {
+			if id == "" {
+				continue
+			}
+			sc.Show = sc.Show.Footage(c.hosted && c.sb.Style != staging.Shots) // a shot was put into a drawn scene
+		}
 		p := *before.Scenes[i].Pick
 		sc.Pick = &p
 		switch {

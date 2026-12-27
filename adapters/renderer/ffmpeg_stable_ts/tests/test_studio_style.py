@@ -3,6 +3,7 @@ import sys
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+import mixer
 import multi_scene as ms
 from ass_builder import build_ass
 
@@ -46,12 +47,12 @@ def test_camera_motion_modes():
 
 
 def test_ducking_depth_and_sfx_frequency():
-    assert ms.duck_ratio(None) == 8.0
-    assert ms.duck_ratio(-12) == 2.5 and ms.duck_ratio(-4) == 1.25 and ms.duck_ratio(-24) == 20.0
+    assert mixer.duck_ratio(None) == 8.0
+    assert mixer.duck_ratio(-12) == 2.5 and mixer.duck_ratio(-4) == 1.25 and mixer.duck_ratio(-24) == 20.0
     cuts = [float(i) for i in range(1, 11)]
-    assert ms.sfx_cuts(cuts) == [1.0, 4.0, 7.0]
-    assert ms.sfx_cuts(cuts, 0) == [] and len(ms.sfx_cuts(cuts, 100)) == 10
-    assert ms.sfx_cuts(cuts, 40) == [1.0, 3.0, 6.0, 8.0]
+    assert mixer.sfx_cuts(cuts) == [1.0, 4.0, 7.0]
+    assert mixer.sfx_cuts(cuts, 0) == [] and len(mixer.sfx_cuts(cuts, 100)) == 10
+    assert mixer.sfx_cuts(cuts, 40) == [1.0, 3.0, 6.0, 8.0]
     cmd = ms.build_command([{"shot_path": "a.mp4", "duration_ms": 2000}, {"shot_path": "b.mp4", "duration_ms": 2000}],
                            "voice.wav", "music.wav", "subs.ass", "libx264", Path("out.mp4"), sfx="hit.wav",
                            ducking=True, duck_db=-12, sfx_pct=0)
@@ -60,5 +61,5 @@ def test_ducking_depth_and_sfx_frequency():
 
 
 def test_voice_loudness_target():
-    assert ms.loudnorm(None) == ms.LOUDNORM and ms.loudnorm(-16) == "loudnorm=I=-16:TP=-1.0:LRA=11"
-    assert ms.loudnorm(-30).startswith("loudnorm=I=-18:") and ms.loudnorm(-13.5).startswith("loudnorm=I=-13.5:")
+    assert mixer.loudnorm(None) == mixer.LOUDNORM and mixer.loudnorm(-16) == "loudnorm=I=-16:TP=-1.0:LRA=11"
+    assert mixer.loudnorm(-30).startswith("loudnorm=I=-18:") and mixer.loudnorm(-13.5).startswith("loudnorm=I=-13.5:")

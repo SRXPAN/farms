@@ -3,8 +3,10 @@
 (() => {
   const { el, box } = FW;
   const K = FW.studioKit;
-  const KEYS = ['mascot', 'mascot_hue', 'mascot_size_pct', 'mascot_side', 'pace_sec', 'sub_key_color', 'auto_sfx'];
+  const KEYS = ['mascot', 'mascot_hue', 'mascot_size_pct', 'mascot_side', 'pace_sec', 'sub_key_color', 'auto_sfx', 'show_style'];
   const pace = v => v === 0 ? 'Вимкнено' : v.toFixed(1).replace('.', ',') + ' с';
+
+  const MOTION = { basic: 'Мало поз: частину емоцій покаже лише обличчя', flat: 'Одне зображення рухається цілим, без міміки, жестів і рота' };
 
   // Several settings blocks share the footer, so each reports its own unsaved state.
   FW.studioDirty = (ctx, part, dirty) => {
@@ -78,13 +80,18 @@
         [['left', 'Ліворуч'], ['right', 'Праворуч']].map(([v, text]) => el('option', { value: v, selected: v === s.mascot_side }, text)));
       const colour = el('input', { type: 'color', value: s.sub_key_color || '#FFB020', 'aria-label': 'Колір ключових слів', disabled: !s.sub_key_color,
         oninput: e => set('sub_key_color', e.target.value.toUpperCase()) });
+      const motion = s.mascot.startsWith('file:') ? 'flat' : (all.find(m => m.id === s.mascot) || (s.mascot === 'auto' && saved) || {}).motion;
+      const style = el('select', { 'aria-label': 'Чим пояснювати сцени', onchange: e => set('show_style', e.target.value) },
+        FW.SHOW_STYLES.map(([v, text]) => el('option', { value: v, selected: v === (s.show_style || 'auto') }, text)));
       host.replaceChildren(...[
+        box('field', el('span', { class: 'ns-label' }, 'Чим пояснювати сцени'), style),
         box('mc-grid', option('auto', automatic ? 'Авто · ' + saved.name : 'Авто', (automatic || all[0])?.url, automatic ? saved.hue : s.mascot_hue),
           all.map(m => option(m.id, m.name, m.url, s.mascot_hue)),
           st.files.map(f => option('file:' + f.name, f.name, f.url, s.mascot_hue)),
           option('', 'Без ведучого')),
+        on && MOTION[motion] && K.note(MOTION[motion]),
         missing && K.note('Зображення маскота видалено або вимкнено. Оберіть іншого.', 'warn'),
-        FW.btn('Своє зображення з прозорим тлом', () => ctx.smFocusAssetTab?.('mascots'), 'plus', 'link small'),
+        FW.btn('Своє зображення', () => ctx.smFocusAssetTab?.('mascots'), 'plus', 'link small'),
         K.slider({ label: 'Відтінок', value: s.mascot_hue, min: 0, max: 359, format: v => v + '°', disabled: !on, onInput: v => {
           set('mascot_hue', v);
           for (const b of host.querySelectorAll('.mc-option:not([data-mascot="auto"]) img')) b.style.filter = 'hue-rotate(' + v + 'deg)';

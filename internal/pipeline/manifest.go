@@ -6,12 +6,13 @@ import (
 
 	"farms/internal/audioassets"
 	"farms/internal/direction"
+	"farms/internal/staging"
 )
 
 // Cuts use half-open output intervals. Frame boundaries are rounded cumulatively,
 // never per shot, so rounding cannot accumulate across the narration.
 type renderCut struct {
-	Shot        string `json:"shot_id"`
+	Shot        string `json:"shot_id,omitempty"`
 	Scene       int    `json:"scene,omitempty"`
 	Start       int64  `json:"start_ms"`
 	End         int64  `json:"end_ms"`
@@ -43,8 +44,11 @@ type renderManifest struct {
 	OverlaysMS map[string][2]int64 `json:"overlays_ms,omitempty"`
 	Mascot     string              `json:"mascot,omitempty"`
 	MascotSide string              `json:"mascot_side,omitempty"`
-	PunchIns   int                 `json:"punch_ins,omitempty"`
-	RenderedMS int64               `json:"rendered_ms,omitempty"`
+	// Stage is what every planned scene really became, HostProblem is why the host is not in the video.
+	Stage       []stageCut `json:"stage,omitempty"`
+	HostProblem string     `json:"mascot_problem,omitempty"`
+	PunchIns    int        `json:"punch_ins,omitempty"`
+	RenderedMS  int64      `json:"rendered_ms,omitempty"`
 	// Composition is known only for donor clips, and only when the local detector works.
 	Composition *composition `json:"composition,omitempty"`
 }
@@ -67,9 +71,18 @@ func montage(segments []segment, voice storyVoice, model, language string) (rend
 	scenes := make([]map[string]any, len(segments))
 	for i, s := range segments {
 		end := pos + s.DurationMs
-		cut := renderCut{Shot: s.ShotID, Scene: s.Scene, Start: pos, End: end, First: frameAt(pos), Limit: frameAt(end), SourceMs: s.SourceMs, SourceEnd: min(s.SourceMs, s.DurationMs), Loop: s.DurationMs > s.SourceMs}
+		cut := renderCut{Shot: s.ShotID, Scene: s.Scene, Start: pos, End: end, First: frameAt(pos), Limit: frameAt(end), SourceMs: s.SourceMs, SourceEnd: min(s.SourceMs, s.DurationMs), Loop: s.ShotID != "" && s.DurationMs > s.SourceMs}
 		m.Cuts = append(m.Cuts, cut)
 		scenes[i] = map[string]any{"shot_path": s.ShotPath, "duration_ms": s.DurationMs, "source_ms": s.SourceMs, "frames": cut.Limit - cut.First}
+		if s.Show != nil {
+			scenes[i]["scene"], scenes[i]["show"], scenes[i]["emotion"] = s.Scene, s.Show.Type, s.Show.Emotion
+			if s.Show.Graphic != nil && s.Show.Type == staging.Scheme {
+				scenes[i]["graphic"] = s.Show.Graphic
+			}
+			if camera := staging.ActOf(s.Show.Emotion).Camera; camera != "" && s.Show.Type != staging.Shot {
+				scenes[i]["camera"] = camera
+			}
+		}
 		if note := direction.LabelText(s.Label, language, s.Year); note != "" {
 			scenes[i]["note"] = note
 		}
@@ -94,7 +107,7 @@ func (m *renderManifest) moveCuts(lengths []int64) {
 	for i, ms := range lengths {
 		c := &m.Cuts[i]
 		c.Start, c.End, c.First, c.Limit = pos, pos+ms, frameAt(pos), frameAt(pos+ms)
-		c.SourceEnd, c.Loop = min(c.SourceMs, ms), ms > c.SourceMs
+		c.SourceEnd, c.Loop = min(c.SourceMs, ms), c.Shot != "" && ms > c.SourceMs
 		pos += ms
 	}
 }

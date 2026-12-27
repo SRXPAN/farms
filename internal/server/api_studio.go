@@ -29,6 +29,7 @@ func (s *Server) studioRoutes() {
 	s.studioU3Routes()
 	s.deleteRoutes()
 	s.mascotRoutes()
+	s.stageRoutes()
 }
 
 type studioBrandRef struct {

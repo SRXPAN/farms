@@ -167,6 +167,7 @@ func (s *Server) handleTopicGenerate(w http.ResponseWriter, r *http.Request) {
 		Draft  bool   `json:"draft"`
 		Genre  string `json:"genre"`
 		Preset string `json:"duration_preset"`
+		Show   string `json:"show_style"`
 	}
 	if err := decodeJSON(r, &body); err != nil {
 		writeErr(w, http.StatusBadRequest, err)
@@ -187,7 +188,7 @@ func (s *Server) handleTopicGenerate(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if body.Genre != "" {
-		s.startStory(w, r, opts, t, pipeline.StoryOrder{Genre: body.Genre, Preset: body.Preset, Count: body.Count, Hold: body.Draft})
+		s.startStory(w, r, opts, t, pipeline.StoryOrder{Genre: body.Genre, Preset: body.Preset, Style: body.Show, Count: body.Count, Hold: body.Draft})
 		return
 	}
 	if body.Draft {

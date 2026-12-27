@@ -139,7 +139,8 @@
     ctx.smVoice?.pause();
     ctx.smMonitor = null;
     const last = ctx.data.last;
-    if (!last) return [K.testResult(ctx), K.empty('Немає відео', FW.btn('До відео', async () => {
+    const scenes = K.group('Сцени: як показувати', FW.stageScenes(ctx));
+    if (!last) return [K.testResult(ctx), scenes, K.empty('Немає відео', FW.btn('До відео', async () => {
       await ctx.close();
       if (!ctx.panel.dialog.open) FW.go('videos');
     }, 'film'))];
@@ -152,7 +153,7 @@
       if (toggle) toggle.after(links);
       else phone.append(links);
     }
-    return [K.testResult(ctx), K.group('Останній монтаж', ctx.smTL), phone];
+    return [K.testResult(ctx), K.group('Останній монтаж', ctx.smTL), scenes, phone];
   }
 
   // Only the timeline follows the draft: the phone keeps playing. The volume slider moves the

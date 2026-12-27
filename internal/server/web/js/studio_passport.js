@@ -44,6 +44,14 @@
       kv['Походження'] = 'Клон хіта · ' + (p.replication_origin.source_brand_id || p.replication_origin.source_publication_id);
     }
 
+    if (Array.isArray(p.stage) && p.stage.length) {
+      const drawn = p.stage.filter(s => s.type !== 'shot' && s.type !== 'corner').length;
+      kv['Сцени'] = FW.num(p.stage.length) + (drawn ? ', без кадру ' + FW.num(drawn) : '');
+      kv['Ведучий'] = p.stage.some(s => s.host) ? 'У сценах: ' + FW.num(p.stage.filter(s => s.host).length) : 'Немає';
+      const lost = p.stage.filter(s => s.problem).map(s => 'сцена ' + s.scene + ': ' + s.problem);
+      if (lost.length) kv['Зауваження до ведучого'] = lost.join('; ');
+    } else if (p.mascot_problem) kv['Зауваження до ведучого'] = p.mascot_problem;
+
     const credits = creditLines(p.shots);
     if (credits.length) kv['Автори кадрів'] = credits.slice(0, 4).join('; ') + (credits.length > 4 ? ' і ще ' + FW.num(credits.length - 4) : '');
 
