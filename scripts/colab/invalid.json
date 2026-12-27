@@ -1,0 +1,10 @@
+{
+  "id": "unsafe",
+  "name": "Blocked",
+  "files": [
+    {
+      "role": "base",
+      "name": "../head.png"
+    }
+  ]
+}

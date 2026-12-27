@@ -41,6 +41,7 @@ func (e *Engine) examine(ctx context.Context, v db.Variant, m renderManifest, re
 	cards, bad := in.graphicFindings()
 	found = append(found, bad...)
 	found = append(found, in.shotFindings()...)
+	found = append(found, in.wornFindings()...)
 	found = append(found, in.readingFindings()...)
 	found = append(found, in.voiceFindings(e.Root, e.platformsOf(ctx, v.BrandID))...)
 	found = append(found, in.stageFindings()...)

@@ -14,6 +14,7 @@ import numpy as np
 import backdrop
 import cards
 import mascot
+from art_layers import dress
 from ass_builder import build_ass
 from host import Voice, picture
 from layout import card, corner, subtitle_top
@@ -114,6 +115,8 @@ def compose(p: dict[str, Any], scene: dict[str, Any], spec: dict[str, Any] | Non
         if not part:
             raise ValueError("немає другого персонажа")
         who = mascot.Character(mascot.source_of(part, root), float(part.get("hue") or 0))
+        if a.spot.who == "a" and at.spec.get("art"):
+            who, _ = dress(who, "", at.spec["art"], a, voice, data)
         backdrop.put(out, picture(who, a, voice, min(AT, max(0, a.hold - 1)) if a.pose != "idle" else AT, mascot.outline_of(a.spot.width), True), *corner(a.spot))
         if a.spot.who == "a":
             data |= {"host": True, "side": side, "box": a.spot.box(), "motion": "full" if who.layered else "flat"}

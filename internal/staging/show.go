@@ -5,6 +5,7 @@ package staging
 
 import (
 	"errors"
+	"regexp"
 	"slices"
 	"strings"
 )
@@ -56,7 +57,8 @@ type Show struct {
 	Must    bool     `json:"must,omitempty"` // the scene makes no sense without its host
 	Graphic *Graphic `json:"graphic,omitempty"`
 	Turns   []Turn   `json:"turns,omitempty"`
-	By      string   `json:"by,omitempty"` // «author» is never replaced by a rule
+	Layers  []string `json:"layers,omitempty"` // drawings an author has picked from the library of the host
+	By      string   `json:"by,omitempty"`     // «author» is never replaced by a rule
 }
 
 // Turn is one line of a dialogue. Who ties the voice, the order and the mouth to one character: «a» is the
@@ -83,12 +85,14 @@ func (s *Show) HasHost() bool { return s != nil && s.Type != Shot }
 // Footage returns the plan of a scene that has got a shot by the choice of its author.
 func (s *Show) Footage(host bool) *Show {
 	next := *s
-	next.Type, next.Turns, next.Prop, next.Pose, next.Must, next.By = Shot, nil, "", "", false, ByAuthor
+	next.Type, next.Turns, next.Prop, next.Pose, next.Must, next.Layers, next.By = Shot, nil, "", "", false, nil, ByAuthor
 	if host {
 		next.Type = Corner
 	}
 	return &next
 }
+
+var layer = regexp.MustCompile(`^[a-z][a-zA-Z0-9_-]{0,60}\.png$`)
 
 // Check refuses everything outside the lists. It is the only gate for the answers of a model and for edits.
 func (s Show) Check() error {
@@ -105,6 +109,8 @@ func (s Show) Check() error {
 		return errors.New("розмір ведучого має бути 20–45%")
 	case !slices.Contains(Props, s.Prop):
 		return errors.New("невідомий предмет")
+	case len(s.Layers) > 4 || slices.ContainsFunc(s.Layers, func(n string) bool { return !layer.MatchString(n) }):
+		return errors.New("невідомий шар ведучого")
 	case s.Type == Scheme && s.Graphic == nil:
 		return errors.New("для схеми потрібні дані")
 	case s.Type == Dialogue:

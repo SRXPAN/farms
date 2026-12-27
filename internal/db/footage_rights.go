@@ -178,6 +178,9 @@ func (s *Store) usedFootage(ctx context.Context, variantID string) (brand string
 
 // CheckFootage repeats the check of the rights right before a render, an export or an upload.
 func (s *Store) CheckFootage(ctx context.Context, variantID string, platforms ...string) error {
+	if err := s.checkArt(ctx, variantID, platforms...); err != nil {
+		return err
+	}
 	brand, directed, shots, err := s.usedFootage(ctx, variantID)
 	if err != nil || len(shots) == 0 {
 		return err

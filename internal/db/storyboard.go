@@ -24,6 +24,11 @@ func (s *Store) SaveStoryboard(ctx context.Context, before Variant, topic string
 		if err != nil {
 			return err
 		}
+		// An explicit edit can replace a revoked character. Ordinary retries keep the pinned edition.
+		if _, err = c.ExecContext(ctx, `DELETE FROM art_cast WHERE variant_id=? AND EXISTS(
+ SELECT 1 FROM art_library l WHERE l.brand_id=art_cast.brand_id AND l.digest=art_cast.digest AND l.status='revoked')`, updated); err != nil {
+			return err
+		}
 		if err = saveScriptText(ctx, c, updated, text); err != nil {
 			return err
 		}

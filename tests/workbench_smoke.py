@@ -11,6 +11,7 @@ from pathlib import Path
 
 import workbench_canvas as canvas
 import workbench_layout as checks
+import workbench_library as library
 import workbench_maker as maker
 import workbench_script as script
 import workbench_stage as stage
@@ -267,6 +268,7 @@ def exercise(page, url, root):
         maker.check_maker(page, root, "var_5")
         script.check_text_draft(page, root)
         stage.check_stage(page, root, errors)
+        library.check_library(page, root, errors, scenes=True)
         voice.check_voice(page, root)
         verdict.check_verdict(page, root)
     finally:

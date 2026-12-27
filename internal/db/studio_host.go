@@ -6,6 +6,7 @@ import (
 	"errors"
 	"regexp"
 	"slices"
+	"strings"
 	"time"
 
 	"farms/internal/models"
@@ -82,6 +83,12 @@ func (s *Store) SetHostStyle(ctx context.Context, brandID string, h HostStyle, n
 	return s.WithWriteTx(ctx, func(c *sql.Conn) error {
 		if err := mustExist(ctx, c, "brands", brandID, "бренд не знайдено"); err != nil {
 			return err
+		}
+		if strings.HasPrefix(h.Mascot, "art_") && len(h.Mascot) == 28 {
+			a, err := scanEdition(c.QueryRowContext(ctx, artSelect+" AND substr(digest,1,24)=?", brandID, h.Mascot[4:]))
+			if err != nil || a.Allowed() != nil {
+				return ErrArtChanged
+			}
 		}
 		var one int
 		err := c.QueryRowContext(ctx, `SELECT 1 FROM studio_brand_settings WHERE brand_id=?`, brandID).Scan(&one)

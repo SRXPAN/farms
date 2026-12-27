@@ -2,8 +2,10 @@ package server
 
 import (
 	"errors"
+	"fmt"
 	"net/http"
 	"net/url"
+	"strings"
 	"time"
 
 	"farms/internal/db"
@@ -11,6 +13,7 @@ import (
 )
 
 func (s *Server) mascotRoutes() {
+	s.artRoutes()
 	s.mux.HandleFunc("GET /api/studio/host", s.handleHostGet)
 	s.mux.HandleFunc("PUT /api/studio/host", s.handleHostPut)
 	s.mux.HandleFunc("GET /media/mascot/{id}", func(w http.ResponseWriter, r *http.Request) {
@@ -48,6 +51,22 @@ func (s *Server) hostView(r *http.Request, brandID string) (hostView, error) {
 	for _, m := range mascots.List(s.opts.Root) {
 		out.Mascots = append(out.Mascots, hostChoice{ID: m.ID, Name: m.Name, URL: "/media/mascot/" + m.ID, Motion: m.Motion})
 	}
+	editions, err := s.opts.Store.ArtLibrary(r.Context(), brandID)
+	if err != nil {
+		return out, err
+	}
+	for _, a := range editions {
+		if a.Allowed() != nil {
+			continue
+		}
+		link := "/media/art/" + url.PathEscape(brandID) + "/" + a.Key + "/head.png"
+		item := hostChoice{ID: a.Choice(), Name: fmt.Sprintf("%s · %d", a.Pack.Name, a.Pack.Revision), URL: link, Motion: mascots.Basic}
+		out.Mascots = append(out.Mascots, item)
+		if style.Mascot == item.ID {
+			item.Hue = style.MascotHue
+			out.Now = &item
+		}
+	}
 	if c, ok := mascots.Resolve(s.opts.Root, style.Mascot, style.MascotHue, order); ok {
 		link := "/media/mascot/" + c.ID
 		if file := c.File(); file != "" {
@@ -76,7 +95,13 @@ func (s *Server) handleHostPut(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusBadRequest, err)
 		return
 	}
-	if _, ok := mascots.Resolve(s.opts.Root, req.Settings.Mascot, 0, 0); !ok && req.Settings.Mascot != "" {
+	if strings.HasPrefix(req.Settings.Mascot, "art_") && len(req.Settings.Mascot) == 28 {
+		a, err := s.opts.Store.ArtHost(r.Context(), req.BrandID, req.Settings.Mascot)
+		if err != nil || a.Allowed() != nil || a.Pack.Verify(s.opts.Root) != nil {
+			writeErr(w, 409, db.ErrArtChanged)
+			return
+		}
+	} else if _, ok := mascots.Resolve(s.opts.Root, req.Settings.Mascot, 0, 0); !ok && req.Settings.Mascot != "" {
 		writeErr(w, http.StatusBadRequest, errors.New("такого маскота немає або його вимкнено"))
 		return
 	}

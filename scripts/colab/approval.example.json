@@ -1,0 +1,15 @@
+{
+ "approved": false,
+ "source": "",
+ "model": "",
+ "revision": "",
+ "license": "",
+ "weights": {},
+ "gpu": "G4",
+ "min_vram_mib": 0,
+ "budget_units": 0,
+ "max_images": 0,
+ "max_minutes": 0,
+ "size": 1024,
+ "steps": 30
+}

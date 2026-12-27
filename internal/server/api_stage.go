@@ -131,5 +131,5 @@ func (s *Server) handleStageFrame(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"image": "data:image/jpeg;base64," + base64.StdEncoding.EncodeToString(img),
-		"host": data["host"], "side": data["side"], "motion": data["motion"], "problem": data["problem"], "subtitle_top": data["subtitle_top"]})
+		"host": data["host"], "side": data["side"], "motion": data["motion"], "problem": data["problem"], "fallback": data["fallback"], "subtitle_top": data["subtitle_top"]})
 }

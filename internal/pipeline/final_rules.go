@@ -39,6 +39,7 @@ type finalInput struct {
 	rules  editorial.Rules
 	stale  error // why the evidence could not be confirmed again
 	shots  []db.FootageState
+	host   error  // why the drawn character may not be published any more
 	words  string // what the viewer reads
 	starts map[int]int64
 	ends   map[int]int64
@@ -348,6 +349,9 @@ func (e *Engine) readInput(ctx context.Context, v db.Variant, sb topicStoryboard
 	genre, _ := editorial.Find(sb.Genre)
 	in.rules = textRules(e.Root, v.Language, genre, report, []string{topic.Query, topic.AngleBrief, ReadReview(text).Brief}, view.CTAApplied)
 	if in.shots, err = e.Store.FootageStates(ctx, v.ID); err != nil {
+		return nil, err
+	}
+	if in.host, err = e.wornRefusal(ctx, v); err != nil {
 		return nil, err
 	}
 	if raw, err := os.ReadFile(filepath.Join(filepath.Dir(*v.VideoPath), "subs.ass")); err == nil {

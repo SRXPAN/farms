@@ -13,6 +13,7 @@ import (
 	"slices"
 	"strings"
 
+	"farms/internal/artpack"
 	"farms/internal/audioassets"
 )
 
@@ -40,6 +41,7 @@ type Mascot struct {
 
 // Choice is the character of one brand, ready for the renderer.
 type Choice struct {
+	Edition              *artpack.Edition
 	ID, Name, Host, Path string
 	Motion               string
 	Hue                  int

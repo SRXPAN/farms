@@ -70,7 +70,7 @@ func (s *Store) PinTopicShot(ctx context.Context, shotID string, pinned bool) er
 const IllustrationSource = "local://illustration"
 
 // InsertUploadedTopicShot registers a user-uploaded MP4 shot marked clean and manual.
-func (s *Store) InsertUploadedTopicShot(ctx context.Context, sh TopicShot, now time.Time) (TopicShot, error) {
+func (s *Store) InsertUploadedTopicShot(ctx context.Context, sh TopicShot, now time.Time, art ...Picture) (TopicShot, error) {
 	if !models.IsValidSafeID(sh.TopicID) {
 		return TopicShot{}, errors.New("некоректний ідентифікатор теми")
 	}
@@ -93,6 +93,9 @@ func (s *Store) InsertUploadedTopicShot(ctx context.Context, sh TopicShot, now t
  VALUES(?,?,?,?,?,?,?,?,1,1,0,?,?,0,?,?,?)`,
 			sh.ID, sh.TopicID, sh.SourceURL, sh.SourceTitle, sh.FilePath, sh.ThumbPath,
 			sh.DurationMs, string(tagsRaw), sh.DHash, sh.PHash, ts, sh.TextHint.encoded(), sh.SHA256)
+		if err == nil && len(art) > 0 {
+			return linkPicture(ctx, conn, sh, art[0], ts)
+		}
 		return err
 	})
 	return sh, err

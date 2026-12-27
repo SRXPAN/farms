@@ -1,0 +1,78 @@
+{
+  "id": "bolt_demo",
+  "name": "Болт",
+  "revision": 1,
+  "neck": [
+    320,
+    494
+  ],
+  "origin": {
+    "author": "Factory",
+    "date": "2026-12-27",
+    "terms": "Local QA only",
+    "proof": "Fixture 07",
+    "method": "drawn"
+  },
+  "files": [
+    {
+      "name": "head.png",
+      "role": "base"
+    },
+    {
+      "name": "body_idle.png",
+      "role": "base"
+    },
+    {
+      "name": "body_hold.png",
+      "role": "base"
+    },
+    {
+      "name": "body_point.png",
+      "role": "base"
+    },
+    {
+      "name": "eyes_open.png",
+      "role": "base"
+    },
+    {
+      "name": "eyes_closed.png",
+      "role": "base"
+    },
+    {
+      "name": "eyes_right.png",
+      "role": "base"
+    },
+    {
+      "name": "mouth_X.png",
+      "role": "base"
+    },
+    {
+      "name": "mouth_D.png",
+      "role": "base"
+    },
+    {
+      "name": "mouth_A.png",
+      "role": "base"
+    },
+    {
+      "name": "mouth_B.png",
+      "role": "base"
+    },
+    {
+      "name": "mouth_C.png",
+      "role": "base"
+    },
+    {
+      "name": "mouth_E.png",
+      "role": "base"
+    },
+    {
+      "name": "mouth_F.png",
+      "role": "base"
+    },
+    {
+      "name": "prop_card.png",
+      "role": "base"
+    }
+  ]
+}

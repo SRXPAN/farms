@@ -134,6 +134,9 @@ func (s *Server) handleScanText(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) registerUpload(ctx context.Context, t db.Topic, video, thumb, title, source string, tags ...string) (db.TopicShot, error) {
+	return s.registerPicture(ctx, t, video, thumb, title, source, tags)
+}
+func (s *Server) registerPicture(ctx context.Context, t db.Topic, video, thumb, title, source string, tags []string, pic ...db.Picture) (db.TopicShot, error) {
 	st, err := s.opts.Store.GetStudioBrand(ctx, t.BrandID)
 	if err != nil {
 		return db.TopicShot{}, err
@@ -150,5 +153,5 @@ func (s *Server) registerUpload(ctx context.Context, t db.Topic, video, thumb, t
 		TopicID: t.ID, SourceURL: source, SourceTitle: title,
 		FilePath: video, ThumbPath: thumb, DurationMs: checked.Duration, DHash: d, PHash: p, TextHint: checked.TextHint,
 		VisualTags: append([]string{"uploaded"}, tags...), SHA256: db.FileSHA256(video),
-	}, time.Now())
+	}, time.Now(), pic...)
 }

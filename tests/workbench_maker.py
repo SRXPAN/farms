@@ -295,7 +295,8 @@ def check_maker(page, root: Path, video: str) -> None:
     screens(page, "maker text")
     assert_hygiene(page, root, "maker text")
     ahead = maker.get_by_role("button", name="Далі: голос")
-    text = scenes.first.input_value()
+    # Every take of Piper is a little different: the seeded text alone lasts 19.9-20.5 s with a limit of 20.5 s.
+    text = scenes.first.input_value().rstrip(".") + ", even on a quiet night."
     scenes.first.fill("Short.")
     for i in range(1, 6):
         scenes.nth(i).fill("Too short.")

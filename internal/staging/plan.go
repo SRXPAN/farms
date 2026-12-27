@@ -32,7 +32,7 @@ func Plan(lines []Line, o Order, ev Evidence) []*Show {
 			continue
 		}
 		s.Emotion, s.By, s.Must = Feel(s.Emotion, l.Mood, o.Sober), "", false
-		s.Pose, s.Side, s.Size = "", "", 0
+		s.Pose, s.Side, s.Size, s.Layers = "", "", 0, nil
 		if !slices.Contains(Props, s.Prop) {
 			s.Prop = ""
 		}

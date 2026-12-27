@@ -13,6 +13,7 @@ import numpy as np
 import backdrop
 import lipsync
 import mascot
+from art_layers import dress
 from ass_builder import HOOK_DURATION_MS
 from host import Act, digest, track, voice_of
 from layout import BARE, Box, Spot, card, corner, covered, spots, subtitle_top
@@ -190,6 +191,8 @@ def prepare(payload: dict[str, Any], scenes: list[dict[str, Any]], framings: lis
         try:
             for a in acts_of(at, found, not before, greet) if found else []:
                 person, mark = cast[a.spot.who]
+                if a.spot.who == "a" and at.spec.get("art"):
+                    person, mark = dress(person, mark, at.spec["art"], a, voice, entry)
                 path, old = track(person, mark, a, voice, folder)
                 used.add(path)
                 x, y = corner(a.spot)

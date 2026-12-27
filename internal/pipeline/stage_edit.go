@@ -8,6 +8,7 @@ import (
 	"strings"
 	"time"
 
+	"farms/internal/artpack"
 	"farms/internal/db"
 	"farms/internal/direction"
 	"farms/internal/staging"
@@ -30,13 +31,14 @@ type StageScene struct {
 
 // StageView is everything the editor of the show needs.
 type StageView struct {
-	Revision string       `json:"revision"`
-	Style    string       `json:"style"`
-	Host     string       `json:"host"` // the name of the character, empty when it is off
-	Motion   string       `json:"motion"`
-	Side     string       `json:"side"`
-	Size     int          `json:"size_pct"`
-	Scenes   []StageScene `json:"scenes"`
+	Revision string         `json:"revision"`
+	Style    string         `json:"style"`
+	Host     string         `json:"host"` // the name of the character, empty when it is off
+	Motion   string         `json:"motion"`
+	Side     string         `json:"side"`
+	Size     int            `json:"size_pct"`
+	Layers   []artpack.File `json:"layers,omitempty"` // drawings of the library the author may pick
+	Scenes   []StageScene   `json:"scenes"`
 }
 
 func (c *casting) stage(ctx context.Context) (stageSet, error) {
@@ -77,12 +79,18 @@ func OpenStage(ctx context.Context, s *db.Store, root, id string) (StageView, er
 		return StageView{}, err
 	}
 	c.sb.settle(set.order.Host)
-	style, who, _ := c.e.hostOf(ctx, c.brand)
+	style, who, _, err := c.host(ctx, v.ID)
+	if err != nil {
+		return StageView{}, err
+	}
 	out := StageView{Revision: StoryRevision(v), Style: set.order.Style, Side: style.Side, Size: style.SizePct}
 	if set.order.Host {
 		out.Host, out.Motion = who.Name, who.Motion
 		if out.Host == "" {
 			out.Host = "Власний персонаж"
+		}
+		if who.Edition != nil {
+			out.Layers = who.Edition.Pack.Extra()
 		}
 	}
 	shows, sec := c.sb.shows()
@@ -225,10 +233,14 @@ func StageFrame(ctx context.Context, s *db.Store, root, id string, scene int, sh
 	}
 	_, scenes := montage([]segment{seg}, storyVoice{}, "", v.Language)
 	out := montageExtras(c.e.montageOf(ctx, c.brand))
-	style, who, hosted := c.e.hostOf(ctx, c.brand)
-	one := topicStoryboard{Scenes: []storyScene{*sc}}
+	style, who, hosted, err := c.host(ctx, v.ID)
+	if err != nil {
+		return nil, err
+	}
+	one := topicStoryboard{Scenes: []storyScene{*sc}, Genre: c.sb.Genre}
 	hostExtras(out, style, who, hosted && set.order.Host, one, []span{{EndMs: seg.DurationMs}})
 	c.e.stageExtras(out, who, hosted && set.order.Host, one)
+	c.e.wear(out, style, who, *c.sb, i)
 	out["mode"], out["scene"], out["text"], out["project_root"] = "scene_frame", scenes[0], sc.Narration, root
 	if i == 0 {
 		out["hook_text"] = c.sb.HookText

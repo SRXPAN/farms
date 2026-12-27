@@ -6,6 +6,7 @@ import (
 	"slices"
 	"strings"
 
+	"farms/internal/artpack"
 	"farms/internal/mascots"
 	"farms/internal/qc"
 	"farms/internal/staging"
@@ -13,31 +14,34 @@ import (
 
 // stageCut is what one planned scene became in the finished file. It goes to the passport as it is.
 type stageCut struct {
-	Scene   int      `json:"scene"`
-	Start   int64    `json:"start_ms"`
-	End     int64    `json:"end_ms"`
-	Type    string   `json:"type"`
-	Emotion string   `json:"emotion,omitempty"`
-	Pose    string   `json:"pose,omitempty"`
-	Prop    string   `json:"prop,omitempty"`
-	Side    string   `json:"side,omitempty"`
-	Host    bool     `json:"host"` // the character is really on the screen
-	Must    bool     `json:"host_required,omitempty"`
-	Graphic string   `json:"graphic,omitempty"`
-	Label   string   `json:"label,omitempty"`
-	Facts   []string `json:"facts,omitempty"`
-	Reused  bool     `json:"reused,omitempty"` // taken from the render before this one
-	Problem string   `json:"problem,omitempty"`
+	Art     []artpack.Credit `json:"art,omitempty"`
+	Scene   int              `json:"scene"`
+	Start   int64            `json:"start_ms"`
+	End     int64            `json:"end_ms"`
+	Type    string           `json:"type"`
+	Emotion string           `json:"emotion,omitempty"`
+	Pose    string           `json:"pose,omitempty"`
+	Prop    string           `json:"prop,omitempty"`
+	Side    string           `json:"side,omitempty"`
+	Host    bool             `json:"host"` // the character is really on the screen
+	Must    bool             `json:"host_required,omitempty"`
+	Graphic string           `json:"graphic,omitempty"`
+	Label   string           `json:"label,omitempty"`
+	Facts   []string         `json:"facts,omitempty"`
+	Reused  bool             `json:"reused,omitempty"` // taken from the render before this one
+	Problem string           `json:"problem,omitempty"`
 }
 
 // stageAnswer is the part of the renderer's answer about the drawn scenes.
 type stageAnswer struct {
-	Scene   int    `json:"scene"`
-	Host    bool   `json:"host"`
-	Side    string `json:"side"`
-	Pose    string `json:"pose"`
-	Reused  bool   `json:"reused"`
-	Problem string `json:"problem"`
+	Layers   []string `json:"layers"`
+	Fallback string   `json:"fallback"`
+	Scene    int      `json:"scene"`
+	Host     bool     `json:"host"`
+	Side     string   `json:"side"`
+	Pose     string   `json:"pose"`
+	Reused   bool     `json:"reused"`
+	Problem  string   `json:"problem"`
 }
 
 // stageExtras adds the plan of the show to a render request. Every value is one of the short lists of the
@@ -49,6 +53,13 @@ func (e *Engine) stageExtras(extras map[string]any, who mascots.Choice, hosted b
 	}
 	shows, sec := sb.shows()
 	scenes := mascot["scenes"].([]map[string]any)
+	for i, sc := range scenes {
+		if i < len(sec) && sec[i] <= 0 {
+			end, _ := sc["end_ms"].(int64)
+			start, _ := sc["start_ms"].(int64)
+			sec[i] = float64(end-start) / 1000
+		}
+	}
 	for i, m := range staging.Moves(shows, sec) {
 		if i >= len(scenes) || shows[i] == nil {
 			break
@@ -56,6 +67,23 @@ func (e *Engine) stageExtras(extras map[string]any, who mascots.Choice, hosted b
 		scenes[i]["scene"] = i + 1
 		for k, v := range stagePayload(shows[i], m) {
 			scenes[i][k] = v
+		}
+	}
+	if who.Edition != nil {
+		var plan []artpack.Scene
+		for i, sc := range scenes {
+			pose := strVal(sc, "pose")
+			if strVal(sc, "prop") != "" {
+				pose = "hold"
+			}
+			one := artpack.Scene{Pose: pose, Emotion: strVal(sc, "emotion"), Show: strVal(sc, "show"), Prop: strVal(sc, "prop"), Side: strVal(sc, "side"), Text: strVal(sc, "text")}
+			if i < len(shows) && shows[i] != nil {
+				one.Want = shows[i].Layers
+			}
+			plan = append(plan, one)
+		}
+		for i, sel := range who.Edition.Pack.Choose(sb.Genre, plan) {
+			scenes[i]["art"] = sel
 		}
 	}
 	if partner, ok := mascots.Partner(e.Root, who); ok && slices.ContainsFunc(shows, func(s *staging.Show) bool { return s != nil && s.Type == staging.Dialogue }) {
@@ -136,12 +164,17 @@ func (m *renderManifest) staged(sb topicStoryboard, data map[string]any) string 
 	return "ведучий обов’язковий, але " + strings.Join(lost, "; ")
 }
 
-// hostHint tells the reviewer that an optional character is missing. It does not change the verdict.
+// hostHint tells the reviewer that an optional character is missing or wears a reserve layer. It does not change the verdict.
 func (m renderManifest) hostHint() (qc.Check, bool) {
 	var list []string
 	for _, s := range m.Stage {
 		if s.Problem != "" {
 			list = append(list, fmt.Sprintf("сцена %d: %s", s.Scene, s.Problem))
+		}
+		for _, a := range s.Art {
+			if a.Fallback != "" {
+				list = append(list, fmt.Sprintf("сцена %d: %s", s.Scene, a.Fallback))
+			}
 		}
 	}
 	if len(list) == 0 && m.HostProblem != "" {

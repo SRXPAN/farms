@@ -43,8 +43,8 @@
         if (mine === ticket) {
           image.src = f.image;
           image.hidden = false;
-          const texts = [f.problem, show.type !== 'shot' && f.host && MOTION[f.motion]].filter(Boolean);
-          note.replaceChildren(...texts.map((t, n) => K.note(t, n === 0 && f.problem ? 'warn' : '')));
+          const texts = [f.problem, f.fallback, show.type !== 'shot' && f.host && MOTION[f.motion]].filter(Boolean);
+          note.replaceChildren(...texts.map((t, n) => K.note(t, t === f.problem || t === f.fallback ? 'warn' : '')));
         }
       } catch (e) {
         if (mine === ticket) {
@@ -72,6 +72,19 @@
       form.querySelector('input[value="' + type + '"]')?.focus();
       touched();
     }
+    // Drawings of the library: a gesture brings its own pose, a look belongs to the emotion.
+    const PICKS = [['pose', 'Жест із набору'], ['expression', 'Вираз із набору'], ['outfit', 'Одяг на все відео']];
+    const layerOf = role => (view.layers || []).find(f => f.role === role && show.layers?.includes(f.name));
+    const pickLayer = (role, name) => {
+      const f = view.layers.find(l => l.name === name), rest = (show.layers || []).filter(n => n !== layerOf(role)?.name);
+      set({ layers: f ? [...rest, f.name] : rest, ...(role === 'pose' && f ? { pose: f.poses[0], prop: f.poses[0] === 'hold' ? show.prop : '' } : {}),
+        ...(role === 'expression' && f ? { emotion: f.tags[0] } : {}) }, true);
+    };
+    const wardrobe = () => PICKS.map(([role, label]) => {
+      const list = (view.layers || []).filter(f => f.role === role);
+      return list.length > 0 && FW.field(label, FW.select(null, [['', 'Автоматично'], ...list.map(f => [f.name, [f.name.slice(0, -4).replaceAll('_', ' '), POSES[f.poses?.length === 1 && f.poses[0]] || EMOTIONS[f.tags?.[0]]].filter(Boolean).join(' · ')])],
+        layerOf(role)?.name || '', { 'data-key': 'layer-' + role, onchange: e => pickLayer(role, e.target.value) }));
+    }).filter(Boolean);
     const dialogue = () => K.group('Хто говорить', show.turns.length < 2 ? K.note('Для діалогу потрібно щонайменше два речення', 'warn')
       : el('ol', { class: 'sg-turns' }, show.turns.map((t, n) => el('li', {}, el('p', {}, t.text),
         K.segmented('Хто каже репліку ' + (n + 1), [['a', view.host || 'Ведучий'], ['b', 'Гість']], t.who, v => { t.who = v; touched(); })))),
@@ -88,7 +101,7 @@
         show.type === 'scheme' && K.group('Дані схеми', FW.stageGraphic(show.graphic, touched)), show.type === 'dialogue' && dialogue(),
         host && !off && K.group('Ведучий', box('fields',
           FW.field('Емоція', FW.select(null, Object.entries(EMOTIONS), show.emotion, { 'data-key': 'emotion', onchange: e => set({ emotion: e.target.value }) })),
-          FW.field('Поза', FW.select(null, [['', 'За емоцією'], ...Object.entries(POSES)], show.pose || '', { 'data-key': 'pose', onchange: e => set({ pose: e.target.value }) }))),
+          FW.field('Поза', FW.select(null, [['', 'За емоцією'], ...Object.entries(POSES)], show.pose || '', { 'data-key': 'pose', onchange: e => set({ pose: e.target.value }) })), wardrobe()),
         show.type !== 'dialogue' && K.segmented('Місце ведучого', [['', corner ? 'Як у бренду' : 'Авто'], ['left', 'Ліворуч'], ['right', 'Праворуч']], show.side || '', v => set({ side: v })),
         corner && K.toggle('Свій розмір', Boolean(show.size_pct), on => set({ size_pct: on ? view.size_pct : 0 }, true)),
         corner && show.size_pct > 0 && K.slider({ label: 'Розмір', value: show.size_pct, min: 20, max: 45, format: v => v + '%', onInput: v => set({ size_pct: v }) }),

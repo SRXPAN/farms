@@ -72,7 +72,12 @@ func (e *Engine) renderTopicVariant(ctx context.Context, bootID string, v db.Var
 		}
 		e.warn(sum, "ролик чекає на автора", "variant_id", v.ID, "reason", reason)
 	}
-	if why := e.stageGap(ctx, v.BrandID, sb); why != "" { // before the voice is paid for
+	host, who, hosted, artErr := e.artPlan(ctx, v, sb)
+	if artErr != nil {
+		park(artErr.Error())
+		return
+	}
+	if why := sb.stageGap(hosted && drawable(who), func() bool { return e.canTalk(ctx, v.BrandID) }); why != "" {
 		park(why)
 		return
 	}
@@ -109,7 +114,6 @@ func (e *Engine) renderTopicVariant(ctx context.Context, bootID string, v db.Var
 		media = db.BrandMediaSettings{VADTrim: true, Music: true, Memes: true, Overlays: true}
 	}
 	studio := e.studioOf(ctx, v.BrandID)
-	host, who, hosted := e.hostOf(ctx, v.BrandID)
 	var sounds []string // both kinds need a confirmed file and the switch of the brand
 	if media.Music && studio.MusicVolumePct > 0 {
 		sounds = append(sounds, "music")
@@ -203,6 +207,10 @@ func (e *Engine) renderTopicVariant(ctx context.Context, bootID string, v db.Var
 	if sb.planned() {
 		if why := edit.staged(sb, out.Result.Data); why != "" { // the video lacks what it was made for
 			park(why)
+			return
+		}
+		if err := e.artCredits(ctx, v, sb, &edit, who, out.Result.Data); err != nil {
+			park(err.Error())
 			return
 		}
 	}

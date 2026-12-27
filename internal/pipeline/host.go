@@ -2,7 +2,9 @@ package pipeline
 
 import (
 	"context"
+	"farms/internal/artpack"
 	"fmt"
+	"strings"
 
 	"farms/internal/db"
 	"farms/internal/mascots"
@@ -18,8 +20,19 @@ func (e *Engine) hostOf(ctx context.Context, brandID string) (db.HostStyle, masc
 			e.warn(nil, "налаштування маскота не прочитано, використано типові", "brand_id", brandID, "err", err)
 		}
 	}
+	if e.Store != nil && strings.HasPrefix(style.Mascot, "art_") && len(style.Mascot) == 28 {
+		a, err := e.Store.ArtHost(ctx, brandID, style.Mascot)
+		if err != nil || a.Allowed() != nil {
+			return style, mascots.Choice{}, false
+		}
+		return style, libraryChoice(e.Root, a, style.MascotHue), true
+	}
 	who, ok := mascots.Resolve(e.Root, style.Mascot, style.MascotHue, order)
 	return style, who, ok
+}
+
+func libraryChoice(root string, a artpack.Edition, hue int) mascots.Choice {
+	return mascots.Choice{ID: a.Choice(), Name: a.Pack.Name, Path: artpack.Dir(root, a.Key), Hue: hue, Motion: mascots.Basic, Edition: &a}
 }
 
 // hostExtras adds the host, the pace and the caption accents to a render request.

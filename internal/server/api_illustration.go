@@ -76,7 +76,7 @@ func (s *Server) handleIllustration(w http.ResponseWriter, r *http.Request) {
 }
 
 // keepIllustration turns the picture into a silent clip, so every later step treats it like any other shot.
-func (s *Server) keepIllustration(ctx context.Context, t db.Topic, raw []byte, ext, title string, grant rights.Grant) (sh db.TopicShot, err error) {
+func (s *Server) keepIllustration(ctx context.Context, t db.Topic, raw []byte, ext, title string, grant rights.Grant, pics ...db.Picture) (sh db.TopicShot, err error) {
 	buf := make([]byte, 10)
 	if _, err = rand.Read(buf); err != nil {
 		return sh, err
@@ -120,8 +120,15 @@ func (s *Server) keepIllustration(ctx context.Context, t db.Topic, raw []byte, e
 	if title = strings.TrimSpace(title); len([]rune(title)) > 80 {
 		title = string([]rune(title)[:80])
 	}
-	if sh, err = s.registerUpload(ctx, t, clip, stem+".jpg", title, db.IllustrationSource, "illustration"); err != nil {
+	tags := []string{"illustration"}
+	if len(pics) > 0 {
+		tags = append(tags, pics[0].Tags...)
+	}
+	if sh, err = s.registerPicture(ctx, t, clip, stem+".jpg", title, db.IllustrationSource, tags, pics...); err != nil {
 		return sh, errors.New("зображення не пройшло перевірку: " + err.Error())
+	}
+	if len(pics) > 0 {
+		return sh, nil
 	}
 	if err := s.opts.Store.SetFootageGrant(ctx, sh.ID, &grant, time.Now()); err != nil {
 		return sh, nil // the picture stays unusable until its rights are confirmed in the window of the shot

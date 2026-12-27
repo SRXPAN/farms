@@ -64,6 +64,7 @@ type casting struct {
 	brand     string
 	platforms []string
 	grants    map[string]rights.Grant
+	pictures  map[string]db.Picture
 	pins      map[string]bool
 	wishes    []string // tags of the client
 	banned    map[string]bool
@@ -95,6 +96,9 @@ func (c *casting) load(ctx context.Context) (err error) {
 		return err
 	}
 	if c.grants, err = s.FootageGrants(ctx, c.brand); err != nil {
+		return err
+	}
+	if c.pictures, err = s.Pictures(ctx, c.brand, c.sb.TopicID); err != nil {
 		return err
 	}
 	if c.pins, err = s.ShotPinMap(ctx, c.sb.TopicID); err != nil {
@@ -165,6 +169,9 @@ func (c *casting) measure(ctx context.Context) {
 
 func (c *casting) judge(i, j int, chosen bool) direction.Verdict {
 	sh, sc := c.pool[j], c.sb.Scenes[i]
+	if p, ok := c.pictures[sh.ID]; ok && (p.Key == "" || len(p.Scenes) > 0 && !slices.Contains(p.Scenes, i+1)) {
+		return direction.Verdict{State: direction.Reject, Reason: "ілюстрацію не дозволено для цієї сцени"}
+	}
 	v := direction.Judge(c.sb.needOf(i), sc.Visual, c.facts(sh), c.scores.of(strings.TrimSpace(sc.Visual), sh.ID), chosen)
 	if v.State == direction.Fits && len(c.wishes) > 0 && shotMatchesTags(sh, c.wishes) {
 		v.Rank += direction.Gain // what the client asked for goes first among equals

@@ -12,6 +12,8 @@ import (
 	"testing"
 	"time"
 
+	"farms/internal/artpack"
+	"farms/internal/artpack/testkit"
 	"farms/internal/db"
 	"farms/internal/mascots"
 	"farms/internal/models"
@@ -32,7 +34,7 @@ func TestM2OfflineRenderStage(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), 4*time.Minute)
+	ctx, cancel := context.WithTimeout(context.Background(), 8*time.Minute)
 	defer cancel()
 	layout, project := toolchain.Resolve(root), t.TempDir()
 	work := filepath.Join(project, "temp", "render")
@@ -102,6 +104,13 @@ func TestM2OfflineRenderStage(t *testing.T) {
 	render := func(host string) (map[string]any, []stageAnswer) {
 		t.Helper()
 		who, ok := mascots.Resolve(project, host, 0, 0)
+		if host == "library" {
+			pack, files := testkit.Bolt(t, project)
+			if err := pack.Save(project, files); err != nil {
+				t.Fatal(err)
+			}
+			who, ok = libraryChoice(project, artpack.Edition{Pack: pack, Key: pack.Key()}, 0), true
+		}
 		if !ok {
 			t.Fatal("no character ", host)
 		}
@@ -144,6 +153,19 @@ func TestM2OfflineRenderStage(t *testing.T) {
 	if _, answers = render("neko"); !answers[0].Reused || !answers[1].Reused || answers[2].Reused {
 		t.Fatalf("%+v", answers)
 	}
+	sb.Scenes[1].Show.Pose = "point"
+	sb.Scenes[2].Show.Prop = "lens"
+	sb.Scenes[2].Show.Pose = "hold"
+	art, drawn := render("library")
+	if art["lost"] != "" || !strings.Contains(fmt.Sprint(drawn[1].Layers), "point.png") || !strings.Contains(fmt.Sprint(drawn[2].Layers), "glass.png") || !strings.Contains(fmt.Sprint(drawn[0].Layers), "tie.png") {
+		t.Fatalf("%+v %v", drawn, art["mascot_problem"])
+	}
+	if path := os.Getenv("E7_CONTACT"); path != "" {
+		if log, err := command(ctx, "ffmpeg", "-v", "error", "-i", strVal(art, "video_path"), "-vf", fmt.Sprintf("fps=%.4f,scale=180:-2,tile=5x3", 14980/float64(total)), "-frames:v", "1", "-y", path); err != nil {
+			t.Fatal(log)
+		}
+	}
+	sb.Scenes[2].Show.Prop = ""
 	// A pack that has lost its body cannot act: a required host is named, scene by scene.
 	if err := os.Remove(filepath.Join(project, "config", "mascots", "neko", "head.png")); err != nil {
 		t.Fatal(err)

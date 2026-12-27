@@ -90,7 +90,12 @@
           st.files.map(f => option('file:' + f.name, f.name, f.url, s.mascot_hue)),
           option('', 'Без ведучого')),
         on && MOTION[motion] && K.note(MOTION[motion]),
+        s.mascot.startsWith('art_') && !all.some(m => m.id === s.mascot) && K.note('Права на обраний набір відкликано. Оберіть іншого ведучого', 'bad'),
         missing && K.note('Зображення маскота видалено або вимкнено. Оберіть іншого.', 'warn'),
+        FW.btn('Бібліотека наборів', () => FW.artLibrary(brand, s.mascot, async id => {
+          await load(true);
+          if (id && alive && ctx.hostState === st) set('mascot', id, true);
+        }), 'plus', 'tonal small', { 'data-art-library': brand }),
         FW.btn('Своє зображення', () => ctx.smFocusAssetTab?.('mascots'), 'plus', 'link small'),
         K.slider({ label: 'Відтінок', value: s.mascot_hue, min: 0, max: 359, format: v => v + '°', disabled: !on, onInput: v => {
           set('mascot_hue', v);

@@ -1,0 +1,30 @@
+[
+ {
+  "name": "smile_soft.png",
+  "role": "expression",
+  "tags": [
+   "delight"
+  ],
+  "prompt": "friendly round robot, soft smile, eyes only, flat colours, plain green background",
+  "seed": 1
+ },
+ {
+  "name": "point_up.png",
+  "role": "pose",
+  "poses": [
+   "point"
+  ],
+  "prompt": "friendly round robot pointing up with one hand, flat colours, plain green background",
+  "avoid": "text, watermark, second character",
+  "seed": 2
+ },
+ {
+  "name": "bus_stop.png",
+  "role": "illustration",
+  "tags": [
+   "bus"
+  ],
+  "prompt": "empty bus stop in the morning, flat colours, no people, no text",
+  "seed": 3
+ }
+]
