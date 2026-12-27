@@ -5,6 +5,7 @@ import "context"
 // CanvasHead contains only the data used to choose and draw a HUD item.
 type CanvasHead struct {
 	ID, BrandID, SourceID, Status, UpdatedAt         string
+	SourceTitle                                      string
 	Script, Video, Cover, Publication, Account, Mode string
 	Held, Voiced                                     bool
 }
@@ -29,8 +30,8 @@ WITH ranked AS (
 )
 SELECT v.id,v.brand_id,c.source_id,v.status,v.updated_at,v.script_json,
  coalesce(v.video_path,''),coalesce(v.cover_path,''),coalesce(p.status,''),
- coalesce(p.account_id,''),coalesce(a.publish_mode,''),v.storyboard_hold,coalesce(v.tts_duration_sec,0)>0
-FROM latest l JOIN variants v ON v.id=l.id JOIN source_clips c ON c.id=v.clip_id
+ coalesce(p.account_id,''),coalesce(a.publish_mode,''),v.storyboard_hold,coalesce(v.tts_duration_sec,0)>0,src.title
+FROM latest l JOIN variants v ON v.id=l.id JOIN source_clips c ON c.id=v.clip_id JOIN sources src ON src.id=c.source_id
 LEFT JOIN publications p ON p.id=(
  SELECT id FROM publications WHERE variant_id=v.id AND status NOT IN ('CANCELLED','SUPERSEDED')
  ORDER BY status='PUBLISHING' DESC, created_at DESC, id DESC LIMIT 1)
@@ -44,7 +45,7 @@ WHERE l.position=1 ORDER BY l.priority,v.updated_at DESC,v.id DESC`)
 	for rows.Next() {
 		var h CanvasHead
 		if err := rows.Scan(&h.ID, &h.BrandID, &h.SourceID, &h.Status, &h.UpdatedAt, &h.Script,
-			&h.Video, &h.Cover, &h.Publication, &h.Account, &h.Mode, &h.Held, &h.Voiced); err != nil {
+			&h.Video, &h.Cover, &h.Publication, &h.Account, &h.Mode, &h.Held, &h.Voiced, &h.SourceTitle); err != nil {
 			return nil, err
 		}
 		heads = append(heads, h)

@@ -54,12 +54,29 @@
     channel: () => FW.label(d.platform) + ' · ' + FW.brandName(d.brand_id), phone: () => [d.model, d.geo_tag].filter(Boolean).join(' · '),
     brand: () => d.niche + ' · ' + FW.label(d.language) })[type]?.();
 
+  // The node «Сценарій» knows its job from the core, the other nodes from their events.
+  const liveOf = node => {
+    const job = node.id === 'script' && FW.scriptState().job;
+    return job ? { subject: FW.human(job.title), label: job.stage_label, pct: job.progress_pct } : node.live;
+  };
+  function liveRow(node, { label, pct, subject }) {
+    const percent = pct != null && el('b', {}, Math.round(pct) + '%');
+    const bar = el('progress', { max: 100, value: pct == null ? null : Math.round(pct), 'aria-label': 'Прогрес' });
+    if (node.id !== 'script') {
+      return box('inspector-live', box('split', el('span', { class: 'ellipsis' }, [subject, label].filter(Boolean).join(' · ')), percent), bar);
+    }
+    // A long title is cut on its own line, the stage is always whole. The bar of a job is in the body, next to the button.
+    return box('inspector-live', subject && el('strong', { class: 'ellipsis', title: subject }, subject), box('split live-stage', el('span', {}, label), percent),
+      !FW.scriptState().job && bar);
+  }
+
   function drawHead(node) {
-    const state = node.live ? ['Працює', 'blue'] : node.trouble ? [node.trouble.items[0].short, node.trouble.tone] : node.state && [node.state, node.tone];
+    const live = liveOf(node);
+    const state = live ? ['Працює', 'blue'] : node.trouble ? [node.trouble.items[0].short, node.trouble.tone] : node.state && [node.state, node.tone];
     const sub = subtitle(node);
     const items = (node.trouble?.items || []).filter(i => !i.shown.split(' ').includes(node.type === 'stage' ? node.id : node.type));
     // Polling calls this every few seconds. The same content keeps its elements, focus and references.
-    const key = JSON.stringify([node.id, node.title, node.icon, state, sub, node.live && [node.live.label, node.live.subject, node.live.pct],
+    const key = JSON.stringify([node.id, node.title, node.icon, state, sub, live && [live.label, live.subject, live.pct],
       items.map(i => [i.short, i.subject, i.detail, i.action]), node.data?.updated_at, node.data?.query,
       node.data?.autopilot_enabled, node.data?.posts_per_day, node.data?.min_clean_shots, node.data?.angle_brief, node.data?.search_modifiers]);
     if (key === headKey) return;
@@ -70,11 +87,7 @@
       ...headActions,
       FW.hasNodeStudio(node) && btn('Студія', () => FW.openNodeStudio(node, FW.studioAim?.id === node.id ? FW.studioAim.target : {}), 'sliders', 'small', { title: 'Відкрити студію ноди' }),
       FW.ib('Закрити', 'close', () => FW.closeInspector()))];
-    if (node.live) {
-      const { label, pct, subject } = node.live;
-      parts.push(box('inspector-live', box('split', el('span', { class: 'ellipsis' }, [subject, label].filter(Boolean).join(' · ')), pct != null && el('b', {}, Math.round(pct) + '%')),
-        el('progress', { max: 100, value: pct == null ? null : Math.round(pct), 'aria-label': 'Прогрес' })));
-    }
+    if (live) parts.push(liveRow(node, live));
     const single = ['topic', 'feed', 'donor', 'channel'].includes(node.type);
     for (const item of items.slice(0, 3)) {
       const text = [(items.length > 1 || !item.detail) && item.short, !single && item.subject, item.detail].filter(Boolean).join(' · ');
@@ -110,15 +123,17 @@
     const upstream = pick((state.edges || []).filter(e => e.to === graphId).map(e => e.from));
     const downstream = pick((state.edges || []).filter(e => e.from === graphId).map(e => e.to));
     const role = FLOW_ROLES[node.type === 'stage' ? node.id : node.type] || 'Нода';
-    const tone = node.live ? 'blue' : (node.tone || 'blue');
+    const tone = liveOf(node) ? 'blue' : (node.tone || 'blue');
     const key = JSON.stringify([node.id, role, tone, upstream.map(n => [n.id, n.title]), downstream.map(n => [n.id, n.title])]);
     if (key === flowKey) return;
     flowKey = key;
+    // The script takes from every column, so its inputs are all named instead of «+1».
+    const shown = node.id === 'script' ? Infinity : 2;
     const renderChips = list => {
       if (!list.length) return el('small', { class: 'flow-empty' }, '—');
       return box('flow-chips',
-        list.slice(0, 2).map(n => btn(el('span', { class: 'ellipsis' }, shortChip(n.title)), () => goNode(n.id), n.icon, 'small flow-chip', { title: n.title })),
-        list.length > 2 && el('small', { class: 'flow-more', title: list.slice(2).map(n => n.title).join(', ') }, '+' + (list.length - 2)));
+        list.slice(0, shown).map(n => btn(el('span', { class: 'ellipsis' }, shortChip(n.title)), () => goNode(n.id), n.icon, 'small flow-chip', { title: n.title })),
+        list.length > shown && el('small', { class: 'flow-more', title: list.slice(shown).map(n => n.title).join(', ') }, '+' + (list.length - shown)));
     };
     const currentPill = FW.pill(role, tone);
     currentPill.classList.add('flow-current');
@@ -155,7 +170,7 @@
   const eventCount = node => 'Події · ' + FW.live.filter(FW.entryOf(node.id)).length;
   function journal(node) {
     const match = FW.entryOf(node.id);
-    if (['scout', 'import'].includes(node.id)) {
+    if (['scout', 'import', 'script'].includes(node.id)) {
       // The list appends new entries itself, countJournal keeps the number in step.
       const log = FW.detail(el('span', { class: 'journal-count' }, eventCount(node)), FW.eventList({ compact: true, match }));
       log.classList.add('node-journal');

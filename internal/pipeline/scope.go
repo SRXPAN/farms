@@ -18,7 +18,7 @@ func GenerateAndRender(ctx context.Context, o PassOptions, topicID string, count
 }
 
 // errFewShots stops a storyboard before any model call.
-var errFewShots = errors.New("замало чистих планів")
+var errFewShots = errors.New("замало прийнятих планів")
 
 // makeScoutRounds caps the footage searches before one script.
 const makeScoutRounds = 2
@@ -30,6 +30,9 @@ func (e *Engine) orderWithFootage(ctx context.Context, topicID string, order Sto
 	for round := 0; ; round++ {
 		gen, err := e.orderStories(ctx, topicID, 1, order)
 		if errors.Is(err, errFewShots) && round < makeScoutRounds {
+			if e.script != nil && order.Hold {
+				e.script.set(ScriptFootage)
+			}
 			res, scoutErr := e.scoutTopic(ctx, topicID)
 			warnings = append(warnings, res.Warnings...)
 			if scoutErr == nil {

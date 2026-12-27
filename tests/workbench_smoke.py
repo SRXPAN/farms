@@ -178,6 +178,8 @@ def exercise(page, url, root):
         panel.locator("summary", has_text="Сюжети").click()
         expect(panel).to_contain_text("Hidden streets")
         panel = open_node(page, "script")
+        maker.check_script_node(page, node(page, "script"), panel)
+        panel = open_node(page, "script")
         panel.get_by_role("button", name="Змінити текст").first.click()
         drawer = page.locator("dialog.drawer[open]")
         drawer.locator(".scene-card").first.wait_for()

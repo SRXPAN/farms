@@ -206,6 +206,25 @@ def check_studios(page) -> None:
     print("Edit windows: three columns with every setting OK", flush=True)
 
 
+def check_script_node(page, card, panel) -> None:
+    """The card, the inspector and the studio show the same draft and the same number of drafts."""
+    hook = card.locator(".node-hook").inner_text()
+    expect(panel.locator(".script-preview .quick-hook")).to_have_text(hook)
+    expect(card).to_contain_text("1 чернетка")
+    expect(panel).to_contain_text("1 чернетка")
+    panel.locator(".script-preview").click()
+    studio = page.locator("dialog.node-studio[open]")
+    expect(studio.locator(".st-hook .st-beat-text")).to_have_text(hook)
+    expect(studio).to_contain_text("Чернетки · 1")
+    expect(studio.locator(".sc-source[aria-pressed=true]")).to_have_count(1)
+    expect(studio.get_by_role("button", name="Згенерувати сценарій")).to_be_enabled()
+    expect(studio.get_by_role("button", name="Схвалити")).to_be_enabled()
+    expect(studio.get_by_role("button", name="Перевірити")).to_have_count(0)
+    page.keyboard.press("Escape")
+    expect(studio).to_have_count(0)
+    print("Script node: one draft in the card, inspector and studio OK", flush=True)
+
+
 def check_maker(page, root: Path, video: str) -> None:
     """Text, voice, video: every step keeps the work, a wrong length stops only the button."""
     open_page(page, "videos/" + video)

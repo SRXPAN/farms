@@ -9,12 +9,12 @@
   function secondLine(node) {
     const live = node.live, triggering = busyNodes.has(node.id);
     const dot = el('i', { class: 'dot ' + (live || triggering ? 'flow pulse' : node.tone || '') });
-    if (live) {
+    if (live && node.id !== 'script') { // the script card has its own bar in the body
       const pct = live.pct == null ? null : Math.round(live.pct);
       return box('node-line', dot, el('progress', { max: 100, value: pct, 'aria-label': 'Прогрес' }), pct != null && el('b', {}, pct + '%'));
     }
     const bad = node.trouble?.tone === 'bad';
-    const told = bad && !node.keepLine;
+    const told = bad && !node.keepLine && !live;
     const text = told ? node.trouble.items[0].short : node.line || node.state;
     return text && el('div', { class: 'node-line' + (told ? ' bad' : '') }, dot, el('span', { class: 'ellipsis' }, text));
   }
@@ -70,7 +70,8 @@
     const spec = runSpec(node);
     if (!spec) return null;
     const [title, glyphName, fn] = spec;
-    const triggering = busyNodes.has(node.id);
+    const writing = node.id === 'script' && Boolean(node.live);
+    const triggering = busyNodes.has(node.id) || writing;
     const wrapped = async button => {
       busyNodes.add(node.id);
       const card = button.closest('.node');
@@ -91,7 +92,7 @@
         FW.emit('trigger', node.id);
       }
     };
-    const button = FW.ib(title, glyphName, wrapped, 'small node-run');
+    const button = FW.ib(writing ? 'Сценарій готується' : title, writing ? 'refresh' : glyphName, wrapped, 'small node-run');
     button.dataset.ui = '';
     if (triggering) {
       button.disabled = true;

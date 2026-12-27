@@ -146,6 +146,7 @@ func (s *Server) routes() error {
 	s.missionRoutes()
 	s.passportRoutes()
 	s.uiExtrasRoutes()
+	s.scriptRoutes()
 	return nil
 }
 

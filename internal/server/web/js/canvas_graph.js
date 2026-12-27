@@ -131,12 +131,12 @@
     const scoutLine = allShots && scanned !== allShots ? 'PP-OCR: ' + scanned + '/' + allShots
       : FW.count(ownTopics.length, 'тема', 'теми', 'тем') + (allShots ? ' · PP-OCR OK' : '');
 
-    const drafts = count(v => v.storyboard_hold);
-    const scriptVar = vars.find(v => FW.json(v.script_json).hook_text) || vars[0];
-    const scriptJson = FW.json(scriptVar?.script_json, {});
-    const hookText = FW.human(scriptJson.hook_text || '').trim();
-    const scriptTopic = ownTopics.find(t => t.id === (scriptVar?.topic_id || scriptJson.topic_id));
-    const scriptLang = langTag(scriptVar?.language || scriptTopic?.language || brandOf(scriptVar?.brand_id)?.language);
+    // The core says what is written now and which text is the newest; its row only adds the scenes.
+    const script = FW.scriptState(), scriptVar = vars.find(v => v.id === script.last?.variant_id);
+    const scenes = FW.json(scriptVar?.script_json, {}).scenes || [];
+    const hookText = FW.human(script.last?.hook || '').trim();
+    const ownBrands = list('brands').filter(b => FW.inBrand(b.id));
+    const scriptBrand = brandOf(FW.brand || script.job?.brand_ids?.[0] || !script.job && scriptVar?.brand_id) || (ownBrands.length === 1 ? ownBrands[0] : null);
 
     const voiced = count(v => v.tts_duration_sec > 0);
     const exported = vars.some(v => v.has_video && v.recipe_id === 'topic_autopilot');
@@ -180,11 +180,12 @@
         text: FW.sum(ownTopics, 'shots_text'), untagged
       }),
       importStage,
-      stage('script', 'script', count(v => FW.json(v.script_json).hook_text) + ' готово', drafts,
-        FW.plural(drafts, 'чернетка', 'чернетки', 'чернеток'), {
-          kind: 'script', hook: hookText, lang: scriptLang, scenes: scriptJson.scenes?.length || 0,
-          text: FW.human(scriptJson.scenes?.find(s => s?.narration && s.narration !== hookText)?.narration || '')
-        }),
+      stage('script', 'script', FW.draftsLabel(script.count), 0, '', {
+        kind: 'script', job: script.job, hook: hookText, sec: !script.job && script.last?.source_type === 'topic' && script.last.sec || script.sec, scenes: scenes.length,
+        geo: scriptBrand?.market_country || langTag(scriptBrand?.language),
+        text: FW.human(scenes.find(s => s?.narration && s.narration !== script.last?.hook)?.narration || ''),
+        empty: ownTopics.length || list('sources').some(s => s.state === 'ready') ? 'Натисніть «Нова чернетка», і програма напише перший текст' : 'Додайте тему або відео донора, щоб написати перший текст'
+      }),
       stage('voice', 'mic', voiceText, count(v => v.status === 'MUTATED' && !v.storyboard_hold), 'у черзі', {
         kind: 'voice', voice: rawVoice || 'Голос авто', engine: voiceEngine, lang: langTag(voiceVar?.language || brandOf(voiceVar?.brand_id)?.language), durationSec: voiceDur, voiced,
         peaks: FW.nodeMedia.peaks(voiceDur ? voiceVar : null)

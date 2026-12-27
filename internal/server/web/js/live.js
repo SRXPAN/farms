@@ -113,7 +113,8 @@
     if (closed.size > 64) closed.delete(closed.values().next().value);
     if (requested || before?.running || before && before.started_at !== run.started_at) {
       const failed = run.error || run.summary?.publications_failed;
-      FW.toast(FW.job(run) + (failed ? ' · ' + FW.errorText(run.error) : ' · Готово'), failed ? 'bad' : 'ok');
+      const reason = /^Draft/.test(run.kind) ? FW.scriptStudio.reason : FW.errorText;
+      FW.toast(FW.job(run) + (failed ? ' · ' + reason(run.error) : ' · Готово'), failed ? 'bad' : 'ok');
       FW.backgroundRefresh();
       FW.refreshStudio?.();
     }
@@ -149,6 +150,7 @@
     es.addEventListener('pipeline', e => log(JSON.parse(e.data), true));
     es.addEventListener('log', e => log(JSON.parse(e.data), false));
     es.addEventListener('run', e => receive(JSON.parse(e.data)));
+    es.addEventListener('script', e => FW.scriptChanged(JSON.parse(e.data)));
     let polling = false;
     setInterval(async () => {
       if (document.hidden || polling) return;

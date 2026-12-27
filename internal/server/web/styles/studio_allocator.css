@@ -1,7 +1,7 @@
 /* Regional allocation and delivery controls, scoped to the existing studios. */
 .geo-panel, .geo-quota, .geo-editor, .geo-decision { display: grid; grid-template-columns: minmax(0, 1fr); gap: 12px; min-width: 0; }
 .geo-panel[inert] { opacity: .7; }
-.geo-row, .geo-next, .geo-from, .geo-from label { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; min-width: 0; }
+.geo-row, .geo-from, .geo-from label { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; min-width: 0; }
 .geo-row { justify-content: space-between; }
 .geo-switch .btn { flex: 1 1 auto; height: 34px; border: 0; border-radius: 0; background: none; color: var(--body); }
 .geo-switch .btn:hover:not(:disabled) { background: var(--soft); }
@@ -44,8 +44,6 @@
 .geo-decision small { overflow-wrap: anywhere; }
 .geo-quota { gap: 16px; }
 .geo-quota .ui-select { min-width: 72px; }
-.geo-next { min-height: 40px; }
-.geo-next strong { margin-left: auto; }
 .voice-matrix tbody th small { display: block; font-weight: 400; }
 @container ns-col (max-width: 300px) {
   .geo-fields.three { grid-template-columns: repeat(2, minmax(0, 1fr)); }

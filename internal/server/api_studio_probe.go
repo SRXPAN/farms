@@ -195,7 +195,7 @@ func (s *Server) testScript(ctx context.Context, sc studioScope, fields map[stri
 			clean = max(clean, t.ShotsClean)
 		}
 	}
-	out.add("Чисті плани", clean >= preset.MinShots, fmt.Sprintf("%d з %d", clean, preset.MinShots))
+	out.add("Прийняті плани", clean >= preset.MinShots, fmt.Sprintf("%d з %d", clean, preset.MinShots))
 	out.add("CTA", p.CTA == monetize.CTAOff || sc.Brand.CTAText != "" || sc.Brand.OfferURL != "", map[bool]string{true: "є текст або офер", false: "без офера"}[sc.Brand.CTAText != "" || sc.Brand.OfferURL != ""])
 	if len(stories) == 0 {
 		out.add("Сценарій", false, "ще немає")

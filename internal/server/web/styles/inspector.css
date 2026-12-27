@@ -30,6 +30,9 @@
 .inspector-head > .btn + .btn { margin-left: -8px; }
 .inspector-head h2 { font-size: 18px; }
 .inspector-live { display: grid; gap: 8px; padding-right: 8px; }
+.inspector-live strong { color: var(--ink); font-weight: 600; }
+.live-stage { color: var(--muted); font-size: var(--text-sm); line-height: 18px; font-variant-numeric: tabular-nums; }
+.live-stage > span { white-space: nowrap; }
 .trouble { display: flex; align-items: center; gap: 10px; min-height: 28px; padding-right: 8px; color: var(--ink); }
 .trouble.bad > .grow { color: var(--bad-text); }
 .trouble.warn > .grow { color: var(--warn-text); }
@@ -110,6 +113,21 @@ dialog .stack > .section + .section { padding-top: 20px; border-top: 1px solid v
 .node-journal > .detail-body { padding-bottom: 0; }
 .node-journal .event-list { max-height: none; overflow: visible; } /* the panel scrolls, a list of its own would cut a row */
 .node-journal .event-list:empty::before { content: "Ще немає подій"; color: var(--muted); font-size: var(--text-sm); }
+
+/* Inspector of the node "Script": the button and its topic, the running job, one clickable preview. */
+.script-order { display: flex; flex: 1 0 100%; align-items: center; gap: 12px; min-width: 0; }
+.script-order > .btn { flex: none; }
+.script-topic, .script-topic-select { flex: 1; min-width: 0; }
+.script-topic-select > .ui-select { display: grid; width: 100%; }
+.script-topic strong { color: var(--ink); }
+.script-wide, .script-note, .script-writing { flex: 1 0 100%; min-width: 0; color: var(--muted); font-variant-numeric: tabular-nums; }
+.script-note { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 12px; }
+.script-writing { display: grid; grid-template-columns: minmax(0, 1fr); gap: 8px; }
+.script-writing > p { display: flex; gap: 4px; min-width: 0; color: var(--ink); font-size: var(--text-sm); line-height: 18px; }
+.script-writing .script-stage { flex: none; color: var(--muted); white-space: nowrap; }
+.script-preview { display: grid; grid-template-columns: minmax(0, 1fr); gap: 6px; width: 100%; padding: 12px; border-radius: var(--radius); background: var(--soft); text-align: left; transition: background-color var(--ease); }
+.script-preview:hover { background: var(--hover); }
+.script-preview > small { color: var(--muted); font-variant-numeric: tabular-nums; }
 
 /* The latest result of the step, first in the panel. */
 .inspector-result .split > :is(.btn, .badge, strong) { flex: none; }

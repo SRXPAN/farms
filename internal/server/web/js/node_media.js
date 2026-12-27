@@ -87,6 +87,13 @@
   }
   const CHECK = { ok: ['check', 'Гаразд'], bad: ['close', 'Брак'], idle: ['minus', 'Немає оцінки'] };
 
+  // ---------- the script being written ----------
+  function writing(job) {
+    const title = FW.human(job.title) || 'Новий сценарій';
+    return box('node-writing', el('p', { class: 'node-hook', title }, title),
+      pair(job.stage_label, job.progress_pct != null && job.progress_pct + '%'), FW.scriptBar(job));
+  }
+
   // ---------- bodies ----------
   const BODY = {
     topic: p => {
@@ -118,9 +125,11 @@
         video.retry && el('div', { class: 'node-sub ellipsis' }, video.retry))
         : box('node-import', el('div', { class: 'node-quote none' }, 'Додайте посилання, донора або стрічку в налаштуваннях')),
       box('node-stack import-shares', FW.sourcesBar(sum), el('div', { class: 'node-sub ellipsis' + (sum.failed ? ' bad' : '') }, FW.sourcesLine(sum)))),
-    script: p => box('node-body tall',
-      box('node-text-flow', el('p', { class: 'node-hook' + (p.hook ? '' : ' none') }, p.hook || 'Очікує сценарію'), p.text && el('p', { class: 'node-quote' }, p.text)),
-      box('node-chips', p.lang && chip(p.lang), p.scenes > 0 && chip(FW.count(p.scenes, 'сцена', 'сцени', 'сцен')))),
+    // The text being written now, otherwise the newest draft or finished text.
+    script: p => box('node-body tall script-body',
+      box('node-text-flow', p.job ? writing(p.job) : p.hook ? el('p', { class: 'node-hook', title: p.hook }, p.hook) : el('p', { class: 'node-quote none' }, p.empty),
+        !p.job && p.text && el('p', { class: 'node-quote', title: p.text }, p.text)),
+      box('node-chips', p.geo && chip(p.geo), p.sec > 0 && chip(p.sec + ' с'), !p.job && p.scenes > 0 && chip(FW.count(p.scenes, 'сцена', 'сцени', 'сцен')))),
     voice: p => box('node-body tall',
       el('div', { class: 'node-meta ellipsis', title: p.voice }, p.voice),
       box('node-sound', wave(p.peaks), p.durationSec > 0 && el('span', { class: 'time-plate' }, FW.duration(p.durationSec))),

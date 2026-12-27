@@ -156,21 +156,27 @@ func (s *Server) studioScout(ctx context.Context, sc studioScope, topicID string
 // ---------- script ----------
 
 type storyView struct {
-	Revision     string       `json:"revision,omitempty"`
-	Held         bool         `json:"storyboard_hold,omitempty"`
-	VariantID    string       `json:"variant_id"`
-	Status       string       `json:"status"`
-	Angle        string       `json:"angle"`
-	Hook         string       `json:"hook"`
-	HookDuration int64        `json:"hook_duration_ms,omitempty"`
-	Caption      string       `json:"caption"`
-	Hashtags     []string     `json:"hashtags"`
-	Scenes       []storyScene `json:"scenes"`
-	Words        int          `json:"words"`
-	Model        string       `json:"model"`
-	Preset       string       `json:"preset"`
-	CTAApplied   bool         `json:"cta_applied"`
-	Offer        string       `json:"offer_url,omitempty"`
+	Revision     string         `json:"revision,omitempty"`
+	Held         bool           `json:"storyboard_hold,omitempty"`
+	VariantID    string         `json:"variant_id"`
+	Status       string         `json:"status"`
+	Angle        string         `json:"angle"`
+	Hook         string         `json:"hook"`
+	HookDuration int64          `json:"hook_duration_ms,omitempty"`
+	Caption      string         `json:"caption"`
+	Hashtags     []string       `json:"hashtags"`
+	Scenes       []storyScene   `json:"scenes"`
+	Words        int            `json:"words"`
+	Model        string         `json:"model"`
+	Preset       string         `json:"preset"`
+	CTAApplied   bool           `json:"cta_applied"`
+	Offer        string         `json:"offer_url,omitempty"`
+	SourceType   string         `json:"source_type"` // topic | donor
+	SourceTitle  string         `json:"source_title"`
+	TopicID      string         `json:"topic_id,omitempty"`
+	SourceID     string         `json:"source_id,omitempty"`
+	Seconds      int            `json:"est_sec"`
+	Fragment     *storyFragment `json:"fragment,omitempty"` // the speech a donor script is written for
 }
 
 type storyScene struct {
@@ -239,6 +245,9 @@ func (s *Server) studioScript(ctx context.Context, sc studioScope, out *studioNo
 	if len(stories) > 0 {
 		out.Output["story"] = s.parseStory(ctx, stories[0])
 	}
+	if err := s.scriptMaterials(ctx, sc.Brand, out); err != nil {
+		return err
+	}
 	if usage, uErr := s.opts.Store.LatestScriptUsage(ctx, sc.Brand.ID); uErr == nil && usage != nil {
 		out.Output["usage"] = usage
 	}
@@ -259,7 +268,7 @@ func (s *Server) parseStory(ctx context.Context, v db.VariantView) storyView {
 		} `json:"scenes"`
 	}
 	_ = json.Unmarshal([]byte(v.ScriptJSON), &raw)
-	out := storyView{Revision: pipeline.StoryRevision(v), Held: v.StoryboardHold, VariantID: v.ID, Status: v.Status, Angle: raw.Angle, Hook: raw.Hook, Caption: raw.Caption, Hashtags: raw.Hashtags,
+	out := storyView{Revision: pipeline.DraftRevision(v), Held: v.StoryboardHold, VariantID: v.ID, Status: v.Status, Angle: raw.Angle, Hook: raw.Hook, Caption: raw.Caption, Hashtags: raw.Hashtags,
 		Model: raw.Model, Preset: v.DurationPreset, CTAApplied: v.CTAApplied, Offer: v.OfferURL, Scenes: []storyScene{}}
 	if raw.Hook != "" && deref(v.VideoPath) != "" {
 		out.HookDuration = s.hookDuration(deref(v.VideoPath))
@@ -273,5 +282,6 @@ func (s *Server) parseStory(ctx context.Context, v db.VariantView) storyView {
 		out.Words += row.Words
 		out.Scenes = append(out.Scenes, row)
 	}
+	s.storyOrigin(ctx, v, &out)
 	return out
 }

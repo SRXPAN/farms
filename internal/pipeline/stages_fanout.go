@@ -154,6 +154,8 @@ func (e *Engine) fanoutSourceClips(
 			return pErr
 		}
 		bounds := e.clipBoundsFor(recipe)
+		task := beginScript(e.Store, e.donorJob(ctx, src.ID, ScriptFragments, "", activeBrandIDs...))
+		defer task.end()
 		clipCount := max(plan.AdditionalClipsNeeded, min(len(activeBrandIDs)+2, 5))
 		extracted, _, gErr := llm.CompleteJSON(ctx, e.LLM, llm.GenerateRequest{Brands: activeBrandIDs,
 			SourceID: src.ID,
@@ -170,6 +172,7 @@ func (e *Engine) fanoutSourceClips(
 		}, func(res extractClipsResult) (extractClipsResult, error) {
 			return res, validateExtractedClips(res, bounds)
 		})
+		task.end()
 		if gErr != nil {
 			return gErr
 		}

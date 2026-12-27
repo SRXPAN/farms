@@ -108,7 +108,6 @@
     const p = v && {
       at: complete || v.stage === 'qc' && row?.qc_status === 'PASSED' ? null : v.stage,
       done: {
-        script: Boolean(FW.json(row?.script_json).hook_text || v.has_video),
         voice: row?.tts_duration_sec > 0,
         render: v.has_video,
         qc: row?.qc_status === 'PASSED'
@@ -120,7 +119,7 @@
       let state = '';
       if (p && id === p.at) { state = 'at'; behind = false; }
       else if (behind && p.done[id]) state = 'done';
-      if (card) mark(card, state);
+      if (card && id !== 'script') mark(card, state); // the script card says its state in words
     }
   }
 

@@ -66,36 +66,9 @@ func (e *Engine) processPendingVariants(ctx context.Context, bootID string, sum 
 		if plan.warning != "" {
 			e.warn(sum, plan.warning)
 		}
-		clipText := e.sliceTranscriptText(clip)
-
-		var model string
-		capOut, _, gErr := llm.CompleteJSON(ctx, e.LLM, llm.GenerateRequest{Brands: []string{v.BrandID}, VariantID: v.ID,
-			ModelUsed: &model,
-			SourceID:  clip.SourceID,
-			Prompt:    prompt,
-			Vars: map[string]string{
-				"language": v.Language, "brand_name": brand.Name, "niche": brand.Niche,
-				"persona_prompt": brand.PersonaPrompt, "cta_rule": plan.rule(), "clip_transcript": clipText,
-			},
-		}, func(res captionLLMOutput) (captionLLMOutput, error) {
-			if model != "" {
-				res.ScriptModel = model
-			}
-			if err := plan.check(res.HookText, res.CaptionText); err != nil {
-				return res, err
-			}
-			res.CaptionText = plan.caption(res.CaptionText)
-			h, hErr := e.Sanity.SanitizeAndCheck(res.HookText, sanity.CheckOptions{Language: v.Language})
-			if hErr != nil {
-				return res, hErr
-			}
-			ct, ctErr := e.Sanity.SanitizeAndCheck(res.CaptionText, sanity.CheckOptions{Language: v.Language})
-			if ctErr != nil {
-				return res, ctErr
-			}
-			res.HookText, res.CaptionText = h, ct
-			return res, nil
-		})
+		task := beginScript(e.Store, e.donorJob(ctx, clip.SourceID, ScriptWriting, v.ID, v.BrandID))
+		capOut, gErr := e.writeCaption(ctx, v, clip, brand, plan, prompt, nil)
+		task.end()
 		if gErr != nil {
 			code := models.CoreErrTransient
 			if errors.Is(gErr, sanity.ErrContentRejected) {

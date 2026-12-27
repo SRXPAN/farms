@@ -3,13 +3,15 @@
 (() => {
   const { el, box, btn, icon, studioKit: K } = FW;
 
-  FW.quotaPreset = data => {
+  // The next automatic video of the brand against the chosen length: one line while they agree, one reason when not.
+  FW.quotaPreset = (data, sec) => {
     if (data.geo_paused) return K.note('Регіони на паузі', 'warn');
-    if (!data.geo_preset) return null;
-    const tt = data.geo_platform === 'tiktok';
-    return box('geo-next', icon(tt ? 'tiktok' : 'youtube', 17),
-      el('span', {}, 'Наступний · ', tt ? 'TikTok' : 'Shorts'),
-      el('strong', {}, data.geo_preset === 'rewards_70s' ? '70 с' : '40 с'));
+    const slot = data.next_slot;
+    if (!slot) return null;
+    const tiktok = slot.platform === 'tiktok', name = tiktok ? 'TikTok' : 'Shorts', mark = icon(tiktok ? 'tiktok' : 'youtube', 17);
+    if (slot.sec === sec) return box('sc-slot', mark, el('span', {}, 'Наступний · ' + name), el('strong', {}, sec + ' с'));
+    return box('sc-slot sc-slot-hint', mark, box('st-grow', el('strong', {}, 'Обмеження слоту ' + name + ': ' + slot.sec + ' с'),
+      K.note(slot.note + '. Чернетки пишуться на ' + sec + ' с' + (slot.reason === 'lock' ? '. Відео на ' + sec + ' с на цей канал не піде' : ''))));
   };
 
   function inherited(q) {

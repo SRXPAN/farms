@@ -186,13 +186,7 @@ func (s *Server) handleTopicGenerate(w http.ResponseWriter, r *http.Request) {
 			invalid(w)
 			return
 		}
-		snap, err := s.startJob("Кадрівка · "+t.Query, false, func(ctx context.Context) (*pipeline.RunSummary, string, error) {
-			id, e := pipeline.DraftStory(ctx, opts, t.ID)
-			if e != nil {
-				return nil, "", fmt.Errorf("не вдалося створити кадрівку, перевірте чисті шоти та LLM")
-			}
-			return nil, "Чернетка " + id + " готова до редагування в Topics", nil
-		})
+		snap, err := s.startOrder(opts, t, pipeline.StoryOrder{Hold: true})
 		respondJob(w, snap, err)
 		return
 	}

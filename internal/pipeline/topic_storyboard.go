@@ -78,6 +78,11 @@ func (e *Engine) orderStories(ctx context.Context, topicID string, count int, or
 	}
 
 	meaning := e.newAngleVectors(t)
+	task := e.script
+	if task == nil {
+		task = beginScript(e.Store, topicJob(t))
+		defer task.end()
+	}
 	for i := 0; i < count; i++ {
 		if err := e.checkSpace(ctx); err != nil {
 			return res, err
@@ -184,6 +189,7 @@ func (e *Engine) orderStories(ctx context.Context, topicID string, count int, or
 		}
 		doctor := newScriptDoctor(e.Root, t.Language)
 		var model, job string
+		task.set(ScriptWriting)
 		sb, _, gErr := llm.CompleteJSON(llm.WithRoute(ctx, studio.ScriptEngine), e.LLM, llm.GenerateRequest{Brands: []string{t.BrandID}, SourceID: db.TopicSourceID(t.ID), ModelUsed: &model, Job: &job, Prompt: prompt, Vars: vars},
 			func(s topicStoryboard) (topicStoryboard, error) {
 				if err := plan.check(append(s.narration(), s.HookText, s.CaptionText)...); err != nil {
@@ -199,6 +205,9 @@ func (e *Engine) orderStories(ctx context.Context, topicID string, count int, or
 				}
 				return s, meaning.check(ctx, studio.AngleStrictness, s.AngleTitle, s.HookSummary)
 			})
+		if !hold { // a held order stays in sight until its last text is saved
+			task.set("")
+		}
 		if gErr != nil {
 			return res, fmt.Errorf("сценарій %d/%d: %w", i+1, count, gErr)
 		}

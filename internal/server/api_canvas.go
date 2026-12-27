@@ -63,7 +63,8 @@ func canvasStage(h db.CanvasHead) (stage, label, previous string) {
 	case "FAILED", "QUARANTINE", "NEEDS_HUMAN":
 		return "error", "Потрібна дія", ""
 	}
-	return "script", "Чернетка", ""
+	// A row without a text is not a draft: nobody has written it yet.
+	return "script", "Чекає сценарію", ""
 }
 
 func (s *Server) canvasVideos(ctx context.Context, thumbs map[string][]string) (*canvasVideo, map[string]*canvasVideo, error) {
@@ -95,7 +96,7 @@ func (s *Server) canvasVideos(ctx context.Context, thumbs map[string][]string) (
 		}
 		v := &canvasVideo{ID: h.ID, BrandID: h.BrandID, TopicID: script.TopicID, AccountID: h.Account, UpdatedAt: h.UpdatedAt}
 		v.Stage, v.Label, v.Previous = canvasStage(h)
-		for _, t := range []string{script.Hook, script.Angle, "Ролик"} {
+		for _, t := range []string{script.Hook, script.Angle, strings.TrimPrefix(h.SourceTitle, "Тема: "), "Ролик"} {
 			if title := strings.TrimSpace(t); title != "" {
 				v.Title = title
 				break

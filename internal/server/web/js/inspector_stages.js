@@ -22,55 +22,6 @@
     return card;
   }
 
-  function studioSummary(node, brandId, title, render) {
-    const host = box('quick-content', el('small', { role: 'status' }, 'Завантаження…'));
-    const card = box('section', el('h3', {}, title), host);
-    const load = async () => {
-      try {
-        const res = await FW.get('studio/node?' + new URLSearchParams({ type: node.id, brand: brandId || '' }));
-        if (!card.isConnected || card.closest('[inert], [hidden]')) return;
-        host.replaceChildren(render(res));
-      } catch {
-        if (card.isConnected) host.replaceChildren(FW.none('Немає даних'));
-      }
-    };
-    queueMicrotask(load);
-    return card;
-  }
-
-  FW.inspectors.script = {
-    actions: node => {
-      const topic = (D.topics?.topics || []).find(t => FW.inBrand(t.brand_id) && t.shots_clean > 0) || (D.topics?.topics || []).find(t => FW.inBrand(t.brand_id));
-      return [
-        topic ? primary('Нова чернетка', () => FW.generate(topic, 1, true), 'play')
-          : btn('Запустити чергу', () => FW.act('run', { dry_run: false }, 'Обробку запущено'), 'play', 'primary', { disabled: Boolean(FW.run?.running) })
-      ];
-    },
-    body(node) {
-      const hook = v => FW.human(FW.json(v.script_json).hook_text).trim();
-      const stories = recent(variants()).filter(v => v.storyboard_hold || hook(v));
-      const latest = stories.find(hook);
-      const drafts = stories.filter(v => v !== latest && v.storyboard_hold);
-      const rest = stories.filter(v => v !== latest && !v.storyboard_hold).slice(0, 8);
-      const edit = v => FW.editButton(v) || open(v);
-      const item = v => line(null, FW.videoName(v), v.brand_name, edit(v));
-      const scenes = FW.json(latest?.script_json).scenes?.length;
-      const preview = result(node, latest ? { brand: latest.brand_id } : {}, latest?.storyboard_hold ? 'Чернетка' : 'Останній сценарій',
-        latest ? [el('p', { class: 'quick-hook clamp', title: hook(latest) }, hook(latest)),
-          box('split', meta(latest.brand_name, scenes && FW.count(scenes, 'сцена', 'сцени', 'сцен')), edit(latest))] : FW.none('Ще немає сценарію'));
-      const llm = studioSummary(node, latest?.brand_id || FW.brand, 'Стан LLM', res => {
-        const c = res.capabilities || {}, s = res.settings || {};
-        const model = s.script_engine === 'local' ? c.local_model : s.script_engine === 'cloud' ? c.cloud_model : (c.primary_model || c.cloud_model || c.local_model);
-        return FW.values({
-          Маршрут: FW.label(s.script_engine === 'auto' ? c.routing : s.script_engine, 'Авто'),
-          Модель: model || 'Не задано',
-          Чернеток: stories.filter(v => v.storyboard_hold).length
-        });
-      });
-      return [preview, llm, drafts.length > 0 && section('Чернетки', lines(drafts.map(item))), rest.length > 0 && section('Попередні', lines(rest.map(item)))];
-    }
-  };
-
   // A response belongs to a single mounted panel. Switching nodes invalidates it.
   function mediaResult(node, pick, title, render) {
     const target = { brand: FW.brand || pick?.brand_id || '' };

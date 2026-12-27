@@ -17,14 +17,6 @@ import (
 	"farms/internal/sanity"
 )
 
-func DraftStory(ctx context.Context, o PassOptions, topicID string) (string, error) {
-	gen, _, err := MakeOrder(ctx, o, topicID, StoryOrder{Hold: true})
-	if err != nil {
-		return "", err
-	}
-	return gen.Created[0], nil
-}
-
 type SceneEdit struct {
 	ShotID    string `json:"shot_id"`
 	Narration string `json:"narration"`
@@ -135,7 +127,7 @@ func (e StoryEditor) Prepare(root string, edit StoryEdit) (RenderPlan, error) {
 	b.HookText, b.CaptionText = edit.Hook, edit.Caption
 	for i, sc := range edit.Scenes {
 		if positions[sc.ShotID] == 0 || !valid(sc.Narration, 1500) {
-			return plan, fmt.Errorf("сцена %d: потрібні текст і чистий шот цієї теми", i+1)
+			return plan, fmt.Errorf("сцена %d: потрібні текст і прийнятий план цієї теми", i+1)
 		}
 		b.ShotIDs[i] = sc.ShotID
 		b.Scenes[i].Shot = positions[sc.ShotID]
@@ -181,7 +173,12 @@ func (e Engine) renderEdit(ctx context.Context, boot string, p RenderPlan) (RunS
 	if err := e.Store.SaveStoryboard(ctx, p.before, p.topic, p.ids, p.raw, p.summary, false, e.now()); err != nil {
 		return sum, errors.New("дані змінилися, оновіть кадрівку")
 	}
-	id := p.before.ID
+	return e.renderOne(ctx, boot, p.before.ID)
+}
+
+// renderOne takes one saved script to the quality check. A value receiver keeps the scope inside.
+func (e Engine) renderOne(ctx context.Context, boot, id string) (RunSummary, error) {
+	var sum RunSummary
 	e.scope = map[string]bool{id: true}
 	if err := e.processMutatedVariants(ctx, boot, &sum); err != nil {
 		return sum, err

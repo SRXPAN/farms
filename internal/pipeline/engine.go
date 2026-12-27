@@ -52,6 +52,7 @@ type Engine struct {
 	subscriptions db.Subscriptions
 	sourceScope   map[string]bool
 	scope         map[string]bool // non-nil: targeted run limited to these variant IDs (see runScoped)
+	script        *scriptTask     // the script order this engine is working on
 }
 
 type transcriptFile struct {

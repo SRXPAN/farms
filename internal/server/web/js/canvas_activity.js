@@ -6,8 +6,9 @@
   FW.STAGES = { scout: 'Кадри', import: 'Імпорт', script: 'Сценарій', voice: 'Озвучка', render: 'Монтаж', qc: 'Якість', analytics: 'Аналітика' };
   const NEXT = {
     scout: ['scout', 'Vision'], voice: ['render', 'Підготовка'],
-    render: ['qc', 'Перевірка файлу'], import: ['script', 'Вибір фрагментів']
+    render: ['qc', 'Перевірка файлу']
   };
+  let written = ''; // the run that already had a script job: what follows is not a preparation
 
   FW.stageOf = event => {
     const job = String(event.job_id || '');
@@ -48,9 +49,15 @@
     const back = (stage, event) => {
       const topic = FW.topicOf(event);
       if (stage === 'scout') return [topic && 'topic:' + topic];
-      if (stage === 'script') return [topic ? 'scout' : 'import'];
       return { voice: ['script'], render: ['voice'], qc: ['render'] }[stage] || [];
     };
+
+    // 0. The script: only the core knows who writes it. The model and the search for fragments emit no events.
+    const job = FW.scriptState().job, run = FW.run?.running ? FW.run : null;
+    if (FW.scriptState('').job && run) written = run.started_at;
+    if (job) {
+      put('script', job.stage_label, { subject: FW.human(job.title), pct: job.progress_pct, from: [job.source_type === 'donor' ? 'import' : 'scout'] });
+    }
 
     // 1. Adapter progress: the last state of every job and stage of the current pass.
     const jobs = new Map();
@@ -81,7 +88,6 @@
     if ((D.clips || []).some(c => c.status === 'CUTTING')) put('import', FW.label('CUTTING'));
     for (const v of D.variants || []) {
       const info = { subject: FW.videoName(v) };
-      if (v.status === 'MUTATING') put('script', 'Сценарій', { ...info, from: back('script', v) });
       if (v.status === 'VALIDATING') put('qc', 'Перевірка файлу', { ...info, from: ['render'] });
       if (v.status === 'RENDERING' && !out.has('voice') && !out.has('render')) {
         put('render', 'Монтаж', { ...info, from: ['voice'] });
@@ -97,9 +103,8 @@
     }
 
     // 3. The job itself, until its first event or state arrives.
-    const run = FW.run?.running ? FW.run : null;
     const kind = run?.kind || '';
-    const query = kind.match(/«(.+)»/)?.[1] || kind.match(/^Кадрівка · (.+)/)?.[1];
+    const query = kind.match(/«(.+)»/)?.[1];
     const topic = query && topicBy(t => t.query === query);
     const from = topic ? ['topic:' + topic.id] : [];
     const login = kind.match(/login (\S+)/)?.[1];
@@ -116,7 +121,11 @@
       donors.forEach(id => put(id, 'Перевірка'));
     } else if (run && !out.size && !/publish/.test(kind)) {
       if (/Scout/.test(kind)) put('scout', 'Пошук кадрів', { subject: query, from });
-      else if (/Generate|Make|Draft|^Кадрівка ·/.test(kind)) put('script', 'Сценарій', { subject: query, from: ['scout'] });
+      else if (/Generate|Make|Draft/.test(kind)) {
+        // The core has no script job at this moment: the order is still being prepared or the text is already done.
+        if (written !== run.started_at) put(!topic && (D.sources || []).some(s => s.title === query) ? 'import' : 'scout', 'Підготовка', { subject: query, from });
+        else if (!/Draft/.test(kind)) put('voice', 'Підготовка', { subject: query, from: ['script'] });
+      }
       else if (/^Кадрівка|Retry/.test(kind)) put('voice', 'Озвучка', { from: ['script'] });
       else put('import', run.dry_run ? 'Пробний запуск' : 'Обробка черги');
     }

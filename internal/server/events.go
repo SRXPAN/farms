@@ -76,6 +76,7 @@ func (s *Server) handleEventStream(w http.ResponseWriter, r *http.Request) {
 
 	ticker := time.NewTicker(time.Second)
 	guard := s.jsonGuard(w)
+	var script string
 	defer ticker.Stop()
 	for {
 		evs, err := s.opts.Store.ListRecentEvents(r.Context(), lastEventID, 100)
@@ -94,6 +95,13 @@ func (s *Server) handleEventStream(w http.ResponseWriter, r *http.Request) {
 		lastSeq = newest
 		b, _ := json.Marshal(guard.clean(s.run.snapshot()))
 		_, _ = fmt.Fprintf(w, "event: run\ndata: %s\n\n", b)
+		// Only a change is sent: the panels reload the state of the scripts on it.
+		if job, err := s.activeScript(r.Context()); err == nil {
+			if b, _ := json.Marshal(guard.clean(job)); string(b) != script {
+				script = string(b)
+				_, _ = fmt.Fprintf(w, "event: script\ndata: %s\n\n", b)
+			}
+		}
 		flusher.Flush()
 
 		select {

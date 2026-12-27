@@ -39,8 +39,20 @@ func (o StoryOrder) briefVar(topicBrief string) string {
 func MakeOrder(ctx context.Context, o PassOptions, topicID string, order StoryOrder) (GenerateResult, RunSummary, error) {
 	var gen GenerateResult
 	var sum RunSummary
+	// A held order is shown from the first moment: the checks before the model take seconds.
+	job := ScriptJob{TopicID: topicID}
+	if t, err := o.Store.GetTopic(ctx, topicID); err == nil {
+		job = topicJob(t)
+	}
+	job.Total = max(1, min(order.Count, MaxOrderVideos))
+	if order.Hold {
+		job.Stage = ScriptPrepare
+	}
+	task := beginScript(o.Store, job)
+	defer task.end()
 	err := withLockedEngine(ctx, o, func(e *Engine, bootID string) error {
 		var err error
+		e.script = task
 		gen, sum, err = e.makeOrder(ctx, bootID, topicID, order)
 		return err
 	})
@@ -52,6 +64,9 @@ func (e *Engine) makeOrder(ctx context.Context, bootID, topicID string, order St
 	var err error
 	count := max(1, min(order.Count, MaxOrderVideos))
 	for i := range count {
+		if e.script != nil {
+			e.script.count(i, count)
+		}
 		gen, genErr := e.orderWithFootage(ctx, topicID, order)
 		all.Created = append(all.Created, gen.Created...)
 		all.Warnings = append(all.Warnings, gen.Warnings...)
@@ -64,6 +79,9 @@ func (e *Engine) makeOrder(ctx context.Context, bootID, topicID string, order St
 		}
 	}
 	var sum RunSummary
+	if e.script != nil {
+		e.script.end()
+	}
 	if !order.Hold {
 		// A later script can fail after the earlier ones were saved: those are still rendered.
 		var runErr error
