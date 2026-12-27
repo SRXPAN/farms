@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"errors"
 	"farms/internal/db"
+	"farms/internal/editorial"
 	"farms/internal/pipeline"
 	"farms/internal/research"
 	"net/http"
@@ -94,7 +95,11 @@ func (s *Server) researchPreview(w http.ResponseWriter, r *http.Request) {
 		topic, err = opts.Store.GetTopic(ctx, in.Topic)
 	} else {
 		if _, err = opts.Store.GetBrandByID(ctx, in.Brand); err == nil {
-			topic, _, err = opts.Store.EnsureTopic(ctx, in.Brand, in.Query, pipeline.DefaultTopicModifiers, time.Now())
+			var created bool
+			topic, created, err = opts.Store.EnsureTopic(ctx, in.Brand, in.Query, pipeline.DefaultTopicModifiers, time.Now())
+			if err == nil && created {
+				err = opts.Store.SetTopicGenre(ctx, topic.ID, editorial.Auto)
+			}
 		}
 	}
 	if err != nil || in.Brand != topic.BrandID {

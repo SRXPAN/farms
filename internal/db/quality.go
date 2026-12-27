@@ -29,7 +29,7 @@ func (s *Store) CompleteVariantQC(ctx context.Context, id, verdict string, appro
 		var ctaRotate, ctaCounted int
 		if target == string(models.VariantReady) {
 			var review bool
-			if err := conn.QueryRowContext(ctx, "SELECT EXISTS(SELECT 1 FROM variant_research WHERE variant_id=?)", id).Scan(&review); err != nil {
+			if err := conn.QueryRowContext(ctx, "SELECT EXISTS(SELECT 1 FROM variant_research WHERE variant_id=?1 UNION ALL SELECT 1 FROM variant_editorial WHERE variant_id=?1)", id).Scan(&review); err != nil {
 				return err
 			}
 			if review {

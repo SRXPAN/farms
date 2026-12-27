@@ -79,3 +79,5 @@
   .cr-scene { grid-template-columns: 84px minmax(0, 1fr); }
   .cr-steps li { flex-direction: column; align-items: flex-start; gap: 4px; font-size: 13px; }
 }
+.cr-scene.cr-bare { grid-template-columns: minmax(0, 1fr); gap: 8px; }
+.cr-bare > strong { font-weight: 500; }

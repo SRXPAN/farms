@@ -181,6 +181,12 @@ func CompleteJSON[T any](
 		if rErr != nil {
 			return zero, false, rErr
 		}
+		if err := takeAttempt(ctx); err != nil {
+			if lastErr != nil {
+				err = fmt.Errorf("%w: %v", err, lastErr)
+			}
+			return zero, false, err
+		}
 		rawContent, model, httpErr := c.complete(ctx, req.Prompt.ID, rendered, req.Images)
 		if httpErr != nil {
 			return zero, false, httpErr

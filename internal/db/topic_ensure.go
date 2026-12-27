@@ -16,17 +16,22 @@ func sameTopic(a, b string) bool {
 // EnsureTopic returns the topic of the brand with this name and adds it when there is none, so a
 // name typed twice never makes two cards.
 func (s *Store) EnsureTopic(ctx context.Context, brandID, query string, modifiers []string, now time.Time) (t Topic, created bool, err error) {
-	list, err := s.ListTopics(ctx)
-	if err != nil {
-		return Topic{}, false, err
-	}
-	for _, t := range list {
-		if t.BrandID == brandID && sameTopic(t.Query, query) {
-			return t, false, nil
-		}
+	if t, err = s.FindTopic(ctx, brandID, query); err != nil || t.ID != "" {
+		return t, false, err
 	}
 	t, err = s.CreateTopic(ctx, brandID, strings.Join(strings.Fields(query), " "), modifiers, now)
 	return t, err == nil, err
+}
+
+// FindTopic returns the topic of a brand by its name, an empty one when there is none.
+func (s *Store) FindTopic(ctx context.Context, brandID, query string) (Topic, error) {
+	list, err := s.ListTopics(ctx)
+	for _, t := range list {
+		if t.BrandID == brandID && sameTopic(t.Query, query) {
+			return t, err
+		}
+	}
+	return Topic{}, err
 }
 
 // freeTopicID gives a topic another ID when the usual one belongs to a topic that was renamed since.

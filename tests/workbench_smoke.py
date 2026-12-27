@@ -12,6 +12,7 @@ from pathlib import Path
 import workbench_canvas as canvas
 import workbench_layout as checks
 import workbench_maker as maker
+import workbench_script as script
 from devices_smoke_helper import (
     check_badges,
     check_channels,
@@ -261,6 +262,7 @@ def exercise(page, url, root):
         maker.check_keys(page)
         maker.check_studios(page)
         maker.check_maker(page, root, "var_5")
+        script.check_text_draft(page, root)
     finally:
         print("Browser errors and failed requests:", errors, flush=True)
     assert not errors

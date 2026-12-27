@@ -292,14 +292,18 @@ func (s *Server) handleScriptSceneEdit(w http.ResponseWriter, r *http.Request) {
 		Revision  string `json:"revision"`
 		Narration string `json:"narration"`
 		ShotID    string `json:"shot_id"`
+		// A text written before its footage also says how to take a line and what it rests on.
+		Stance string    `json:"stance"`
+		Facts  *[]string `json:"facts"`
 	}
 	if err := decodeJSON(r, &body); err != nil {
 		writeErr(w, http.StatusBadRequest, err)
 		return
 	}
 	ctx := r.Context()
+	source := body.Stance != "" || body.Facts != nil
 	if !models.IsValidSafeID(body.VariantID) || body.SceneIdx == nil || *body.SceneIdx < 0 ||
-		(strings.TrimSpace(body.Narration) == "" && body.ShotID == "") || len([]rune(body.Narration)) > 600 {
+		(strings.TrimSpace(body.Narration) == "" && body.ShotID == "" && !source) || len([]rune(body.Narration)) > 600 {
 		invalid(w)
 		return
 	}
@@ -315,7 +319,7 @@ func (s *Server) handleScriptSceneEdit(w http.ResponseWriter, r *http.Request) {
 	}
 	scene := &edit.Scenes[*body.SceneIdx]
 	if (body.Narration == "" || strings.TrimSpace(body.Narration) == strings.TrimSpace(scene.Narration)) &&
-		(body.ShotID == "" || body.ShotID == scene.ShotID) {
+		(body.ShotID == "" || body.ShotID == scene.ShotID) && !source {
 		writeJSON(w, http.StatusOK, map[string]any{"variant_id": body.VariantID, "scene_idx": body.SceneIdx, "changed": false})
 		return
 	}
@@ -324,6 +328,9 @@ func (s *Server) handleScriptSceneEdit(w http.ResponseWriter, r *http.Request) {
 	}
 	if body.ShotID != "" {
 		scene.ShotID = body.ShotID
+	}
+	if scene.Stance = body.Stance; body.Facts != nil {
+		scene.Facts = append([]string{}, *body.Facts...)
 	}
 	plan, err := editor.Prepare(s.opts.Root, edit)
 	if err != nil {

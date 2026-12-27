@@ -60,7 +60,9 @@
 
   // ---------- topic actions ----------
   FW.scout = t => FW.act(path(t) + '/scout', {}, 'Пошук запущено');
-  FW.generate = (t, count = 1, draft = false) => FW.act(path(t) + '/generate', { count, draft }, draft ? 'Чернетка готується' : 'Створення запущено');
+  // A draft is a text that needs no footage yet. A finished video follows the standing genre of its topic.
+  FW.generate = (t, count = 1, draft = false, more = {}) => FW.act(path(t) + '/generate', { count, draft, ...(draft && { genre: t.genre || 'auto' }), ...more },
+    draft ? 'Чернетка готується' : 'Створення запущено');
   const automation = (t, enabled) => ({ autopilot_enabled: enabled, posts_per_day: t.posts_per_day || 1, min_clean_shots: t.min_clean_shots || 8, share_footage: !!t.share_footage });
   FW.topicSwitch = t => FW.switcher('Автопілот теми', !!t.autopilot_enabled, next =>
     FW.act(path(t) + '/autopilot', automation(t, next), next ? 'Автопілот теми увімкнено' : 'Автопілот теми вимкнено', 'PUT'));
@@ -68,14 +70,16 @@
   FW.topicSettings = t => {
     const brand = (D.brands || []).find(b => b.id === t.brand_id) || {};
     const before = automation(t, !!t.autopilot_enabled);
+    const genre = FW.genreField('Сценарії теми', t.genre || '', { first: ['', 'Під наявні кадри', 'Текст пишеться після пошуку кадрів, як раніше'] });
     FW.form(FW.drawer(t.query), 'Зберегти', async values => {
       const auto = { ...before, posts_per_day: Number(values.posts_per_day), min_clean_shots: Number(values.min_clean_shots), share_footage: !!values.share_footage };
       const policy = { target_duration_preset: values.target_duration_preset, cta_rotation_mode: values.cta_rotation_mode, auto_approve_policy: values.auto_approve_policy };
+      if ((t.genre || '') !== genre.select.value) await FW.send(path(t), { genre: genre.select.value }, null, 'PUT');
       if (Object.entries(policy).some(([k, v]) => (t[k] || '') !== v)) await FW.send(path(t) + '/policy', policy, null, 'PUT');
       if (Object.entries(auto).some(([k, v]) => before[k] !== v)) await FW.send(path(t) + '/autopilot', auto, null, 'PUT');
       FW.toast('Збережено');
     },
-    ...FW.policyFields(t, brand),
+    genre.node, ...FW.policyFields(t, brand),
     FW.fields(FW.field('Відео на день', FW.number('posts_per_day', before.posts_per_day, 1, 20)), FW.field('Запас кадрів', FW.number('min_clean_shots', before.min_clean_shots, 1, 500))),
     FW.check('share_footage', 'Кадри інших брендів', before.share_footage, 'Дозволити цій темі брати кадри, знайдені іншим брендом'));
   };

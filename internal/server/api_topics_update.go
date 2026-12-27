@@ -10,6 +10,7 @@ import (
 	"farms/internal/db"
 	"farms/internal/models"
 	"farms/internal/monetize"
+	"farms/internal/pipeline"
 )
 
 type topicView struct {
@@ -116,10 +117,17 @@ func (s *Server) handleTopicUpdate(w http.ResponseWriter, r *http.Request) {
 		MinCleanShots     *int      `json:"min_clean_shots"`
 		AutopilotMinStock *int      `json:"autopilot_min_stock"`
 		ShareFootage      *bool     `json:"share_footage"`
+		Genre             *string   `json:"genre"`
 	}
 	if err := decodeJSON(r, &body); err != nil {
 		invalid(w)
 		return
+	}
+	if body.Genre != nil {
+		if err := pipeline.CheckOrder(r.Context(), s.opts.Store, id, pipeline.StoryOrder{Genre: *body.Genre}); err != nil {
+			writeErr(w, http.StatusBadRequest, err)
+			return
+		}
 	}
 	cur, err := s.opts.Store.GetTopic(r.Context(), id)
 	if err != nil {
@@ -135,6 +143,13 @@ func (s *Server) handleTopicUpdate(w http.ResponseWriter, r *http.Request) {
 	if err != nil {
 		writeErr(w, http.StatusBadRequest, err)
 		return
+	}
+	if body.Genre != nil {
+		if err := s.opts.Store.SetTopicGenre(r.Context(), id, *body.Genre); err != nil {
+			writeErr(w, http.StatusBadRequest, err)
+			return
+		}
+		updated.Genre = *body.Genre
 	}
 	autoOn := cur.AutopilotEnabled
 	posts := cur.PostsPerDay

@@ -29,6 +29,7 @@ func (s *Store) CreateTopicVideo(ctx context.Context, t Topic, voiceID, storyboa
 // Storyboard is a finished script with the length and CTA decision it was written for.
 type Storyboard struct {
 	Research                *ResearchSnapshot
+	Text                    *ScriptText // set for a script written before its footage
 	Route                   GeoRoute
 	VoiceID, Script, Preset string
 	Hold                    bool // operator draft, skipped by automatic passes
@@ -74,6 +75,9 @@ VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, 'MUTATED', ?, ?, ?, ?)`,
 			return err
 		}
 		if err := bindResearch(ctx, conn, t.ID, v.ID, b.Research); err != nil {
+			return err
+		}
+		if err := addScriptText(ctx, conn, v.ID, b.Text); err != nil {
 			return err
 		}
 		if err := saveGeoRoute(ctx, conn, v, b, now); err != nil {

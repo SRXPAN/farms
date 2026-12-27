@@ -272,6 +272,9 @@ func (s *Server) storyboard(w http.ResponseWriter, r *http.Request) {
 			writeErr(w, 500, errors.New("не вдалося перевірити кадри теми"))
 			return
 		}
+		if v, err := s.opts.Store.GetVariantView(r.Context(), id); err == nil {
+			preview.Text, _ = pipeline.ReadStoryText(r.Context(), s.opts.Store, v)
+		}
 		writeJSON(w, 200, preview)
 		return
 	}
@@ -305,6 +308,9 @@ func (s *Server) storyboard(w http.ResponseWriter, r *http.Request) {
 	snap, err := s.startJob("Кадрівка "+id, false, func(ctx context.Context) (*pipeline.RunSummary, string, error) {
 		sum, e := plan.Render(ctx, opts)
 		if e != nil {
+			if plan.TextFirst() { // its text is safe, the author needs to know what is missing
+				return nil, "", e
+			}
 			return nil, "", fmt.Errorf("перевірте %s у Pipeline та доступність factory.lock", id)
 		}
 		return &sum, runMessage(sum), nil

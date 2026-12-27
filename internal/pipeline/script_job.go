@@ -14,10 +14,11 @@ const (
 	ScriptFootage   = "footage"   // a held order looks for the shots it lacks
 	ScriptFragments = "fragments" // the best parts of a donor are being chosen
 	ScriptWriting   = "writing"
+	ScriptReviewing = "review" // the editor reads and fixes a text written before its footage
 )
 
 var scriptStages = map[string]string{ScriptPrepare: "Підготовка", ScriptFootage: "Пошук кадрів",
-	ScriptFragments: "Вибір фрагментів", ScriptWriting: "Написання сценарію"}
+	ScriptFragments: "Вибір фрагментів", ScriptWriting: "Написання сценарію", ScriptReviewing: "Редактура"}
 
 // ScriptJob is the work on a script right now. The card, the inspector and the studio draw this and
 // never guess from events.
@@ -80,7 +81,7 @@ func (t *scriptTask) end() {
 // ActiveScript returns the script work of this process that went the furthest. A second order that only
 // waits for the lock never hides the one being written.
 func ActiveScript(store *db.Store) *ScriptJob {
-	order := []string{"", ScriptPrepare, ScriptFootage, ScriptFragments, ScriptWriting}
+	order := []string{"", ScriptPrepare, ScriptFootage, ScriptFragments, ScriptWriting, ScriptReviewing}
 	scripts.Lock()
 	defer scripts.Unlock()
 	var best *ScriptJob

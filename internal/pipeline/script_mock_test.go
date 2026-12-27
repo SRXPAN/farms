@@ -1,0 +1,136 @@
+package pipeline
+
+import (
+	"context"
+	"encoding/json"
+	"strings"
+	"testing"
+
+	"farms/internal/db"
+)
+
+type part map[string]any
+
+func scene(role, stance, text string, facts ...string) part {
+	return part{"role": role, "stance": stance, "narration": text, "facts": facts, "link": "next thought", "visual": "city bridge at sunrise", "mood": "calm", "keywords": []string{}}
+}
+
+func bridgeScenes() []part {
+	return []part{
+		scene("event", "question", "Want to walk the GTA 6 map on a real bridge in Lantern before everyone else does?"),
+		scene("source", "fact", "The city site of Lantern published the map tour notice, so this is a plan and not a rumour.", "F1"),
+		scene("context", "fact", "You will notice the GTA 6 posters first, they hang near the Lantern river park beside the water.", "F2"),
+		scene("effects", "fact", "Then head for the bridge itself, the place where the map tour really happens that morning.", "F1"),
+		scene("unknown", "opinion", "Nobody says yet how many visitors will fit, so I would come early and bring some patience."),
+		scene("answer", "fact", "So remember the bridge and the hours: the GTA 6 map tour opens from 09:00 to 12:00.", "F1"),
+	}
+}
+
+func scriptReply(scenes []part) string {
+	raw, _ := json.Marshal(part{"hook_text": "Walk the GTA 6 map on a bridge", "caption_text": "The GTA 6 map tour in Lantern opens on the bridge. Check the hours before you go.",
+		"hashtags": []string{"#gta6"}, "scenes": scenes})
+	return string(raw)
+}
+
+func ideas(titles ...string) string {
+	var list []part
+	for _, title := range titles {
+		list = append(list, part{"genre": "news", "title": title, "hook": "Walk the map", "promise": "When does " + title + " start?",
+			"answer": "The map tour opens from 09:00 to 12:00 on the bridge", "facts": []string{"F1"}, "benefit": "arrive at the right hour", "fit": 2})
+	}
+	raw, _ := json.Marshal(part{"concepts": list})
+	return string(raw)
+}
+
+func remarks(list ...part) string {
+	raw, _ := json.Marshal(part{"problems": append([]part{}, list...)})
+	return string(raw)
+}
+
+const cleanShots = `{"shots":[{"n":1,"tags":["bridge","sunrise"],"is_clean":true},{"n":2,"tags":["park"],"is_clean":true},{"n":3,"tags":["city"],"is_clean":true},{"n":4,"tags":["city"],"is_clean":true},{"n":5,"tags":["city"],"is_clean":true},{"n":6,"tags":["city"],"is_clean":true},{"n":7,"tags":["city"],"is_clean":true},{"n":8,"tags":["city"],"is_clean":true}]}`
+
+// writerMock answers every prompt of the new route and counts the calls of each kind.
+type writerMock struct {
+	calls                      map[string]int
+	idea, script, critic, mend func(call int) string
+	seen                       map[string]string
+}
+
+func (m *writerMock) reply(prompt string, _ int) string {
+	for _, k := range []struct {
+		name, sign string
+		answer     func(int) string
+	}{{"ideas", "You plan short vertical videos", m.idea}, {"script", "You write one short vertical video", m.script},
+		{"critic", "You are a strict, independent editor", m.critic}, {"fix", "You fix marked parts", m.mend}} {
+		if strings.HasPrefix(prompt, k.sign) {
+			m.calls[k.name]++
+			m.seen[k.name] = prompt
+			return k.answer(m.calls[k.name])
+		}
+	}
+	m.calls["vision"]++
+	return cleanShots
+}
+
+func newWriterMock() *writerMock {
+	return &writerMock{calls: map[string]int{}, seen: map[string]string{},
+		idea:   func(int) string { return ideas("Morning on the bridge", "Posters by the river", "Queue at noon") },
+		script: func(int) string { return scriptReply(bridgeScenes()) },
+		critic: func(int) string { return remarks() },
+		mend:   func(int) string { return `{"parts":[]}` }}
+}
+
+// textFarm has checked evidence and no footage at all.
+func textFarm(t *testing.T, m *writerMock) *moneyFarm {
+	t.Helper()
+	f := evidenceFarm(t, "news", cityFacts, m.reply)
+	if _, err := f.Store.Writer().Exec("DELETE FROM topic_shots"); err != nil {
+		t.Fatal(err)
+	}
+	return f
+}
+
+func (f *moneyFarm) text(t *testing.T, id string) (db.VariantView, *StoryText) {
+	t.Helper()
+	v, err := f.Store.GetVariantView(context.Background(), id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	text, err := ReadStoryText(context.Background(), f.Store, v)
+	if err != nil || text == nil {
+		t.Fatal(text, err)
+	}
+	return v, text
+}
+
+func (f *moneyFarm) approve(t *testing.T, id string) error {
+	t.Helper()
+	editor, err := OpenStory(context.Background(), f.Store, id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	plan, err := editor.Prepare(f.Root, editor.Edit)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, err = f.renderEdit(context.Background(), "boot", plan)
+	return err
+}
+
+func (f *moneyFarm) scouts(t *testing.T) int {
+	t.Helper()
+	topic, err := f.Store.GetTopic(context.Background(), f.topic.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return topic.ScoutRound
+}
+
+func spokenOf(t *testing.T, v db.VariantView) string {
+	t.Helper()
+	var sb topicStoryboard
+	if err := json.Unmarshal([]byte(v.ScriptJSON), &sb); err != nil {
+		t.Fatal(err)
+	}
+	return strings.Join(append(sb.narration(), sb.HookText, sb.CaptionText), "|")
+}

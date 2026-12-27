@@ -14,12 +14,16 @@ import (
 	"farms/internal/db"
 	"farms/internal/models"
 	"farms/internal/monetize"
+	"farms/internal/research"
 	"farms/internal/sanity"
 )
 
 type SceneEdit struct {
 	ShotID    string `json:"shot_id"`
 	Narration string `json:"narration"`
+	// Stance and Facts are sent only for a script of the new route. Empty keeps what was there.
+	Stance string   `json:"stance,omitempty"`
+	Facts  []string `json:"facts,omitempty"`
 }
 
 type StoryEdit struct {
@@ -45,6 +49,9 @@ type StoryEditor struct {
 	preset  monetize.Preset
 	policy  videoPlan
 	fiction bool
+	text    *db.ScriptText // nil for the old route
+	facts   *research.Report
+	given   []string
 }
 
 // StoryRevision is empty once a render or a publication owns the variant.
@@ -66,7 +73,7 @@ func OpenStory(ctx context.Context, s *db.Store, id string) (StoryEditor, error)
 		return e, errors.New("редагування доступне до планування публікації")
 	}
 	b := &e.story
-	if json.Unmarshal([]byte(v.ScriptJSON), b) != nil || len(b.Scenes) == 0 || len(b.Scenes) != len(b.ShotIDs) ||
+	if json.Unmarshal([]byte(v.ScriptJSON), b) != nil || len(b.Scenes) == 0 || len(b.Scenes) != len(b.ShotIDs) && !b.textOnly() ||
 		!models.IsValidSafeID(b.TopicID) || db.TopicSourceID(b.TopicID) != v.SourceID {
 		return e, errors.New("некоректна кадрівка")
 	}
@@ -86,16 +93,28 @@ func OpenStory(ctx context.Context, s *db.Store, id string) (StoryEditor, error)
 	if err != nil {
 		return e, err
 	}
-	e.fiction = facts != nil && facts.Kind == "fiction"
+	e.fiction, e.facts = facts != nil && facts.Kind == "fiction", facts
+	if e.text, err = s.ScriptText(ctx, id); err != nil {
+		return e, err
+	}
+	topic, err := s.GetTopic(ctx, b.TopicID)
+	if err != nil {
+		return e, err
+	}
+	e.given = []string{topic.Query, topic.AngleBrief, ReadReview(e.text).Brief}
 	e.policy.mode, e.policy.text = resolveBrandCTA(brand, accounts)
 	e.policy.cta.Applied = v.CTAApplied
-	e.before, e.preset = v.Variant, monetize.PresetFor(v.DurationPreset)
+	e.before, e.preset = v.Variant, b.budget(v.DurationPreset)
 	e.Words = [2]int{e.preset.AcceptMinWords, e.preset.AcceptMaxWords}
 	e.Angle = b.AngleTitle
 	e.Edit.Hook = b.HookText
 	e.Edit.Caption = b.CaptionText
 	for i, scene := range b.Scenes {
-		e.Edit.Scenes = append(e.Edit.Scenes, SceneEdit{b.ShotIDs[i], scene.Narration})
+		edit := SceneEdit{Narration: scene.Narration, Stance: scene.Stance, Facts: scene.Facts}
+		if !b.textOnly() {
+			edit.ShotID = b.ShotIDs[i]
+		}
+		e.Edit.Scenes = append(e.Edit.Scenes, edit)
 	}
 	e.Choices = []Choice{}
 	for _, sh := range shots {
@@ -110,7 +129,12 @@ type RenderPlan struct {
 	ids     []string
 	raw     string
 	summary string
+	text    *db.ScriptText
+	blocked error // why nobody may approve this text
 }
+
+// textOnly is a script that has no footage yet.
+func (s topicStoryboard) textOnly() bool { return s.Genre != "" && len(s.ShotIDs) == 0 }
 
 func (e StoryEditor) Prepare(root string, edit StoryEdit) (RenderPlan, error) {
 	var plan RenderPlan
@@ -129,22 +153,33 @@ func (e StoryEditor) Prepare(root string, edit StoryEdit) (RenderPlan, error) {
 	}
 	b := e.story
 	b.Scenes = append([]storyScene(nil), b.Scenes...)
-	b.ShotIDs = make([]string, len(b.Scenes))
+	bare := b.textOnly()
+	if !bare {
+		b.ShotIDs = make([]string, len(b.Scenes))
+	}
 	b.HookText, b.CaptionText = edit.Hook, edit.Caption
 	for i, sc := range edit.Scenes {
-		if positions[sc.ShotID] == 0 || !valid(sc.Narration, 1500) {
+		if !bare && positions[sc.ShotID] == 0 || !valid(sc.Narration, 1500) {
 			return plan, fmt.Errorf("сцена %d: потрібні текст і прийнятий план цієї теми", i+1)
 		}
-		b.ShotIDs[i] = sc.ShotID
-		b.Scenes[i].Shot = positions[sc.ShotID]
+		if !bare {
+			b.ShotIDs[i], b.Scenes[i].Shot = sc.ShotID, positions[sc.ShotID]
+		}
 		b.Scenes[i].Narration = strings.TrimSpace(sc.Narration)
+		if b.Genre != "" {
+			b.Scenes[i].source(sc, e.facts)
+		}
 	}
 	gate, err := sanity.LoadDir(filepath.Join(root, "config"))
 	if err != nil {
 		return plan, errors.New("не вдалося завантажити Sanity Gate")
 	}
 	eng := Engine{Sanity: gate}
-	b, err = eng.validateStoryboard(b, len(positions), e.before.Language, e.preset, nil)
+	if bare {
+		b, err = eng.validateText(b, e.before.Language, e.preset)
+	} else {
+		b, err = eng.validateStoryboard(b, len(positions), e.before.Language, e.preset, nil)
+	}
 	if err != nil {
 		return plan, err
 	}
@@ -159,13 +194,18 @@ func (e StoryEditor) Prepare(root string, edit StoryEdit) (RenderPlan, error) {
 	if b.HookText != e.story.HookText {
 		b.HookSummary = strings.Join(strings.Fields(b.HookText), " ")
 	}
+	b.timing()
+	text, blocked, err := e.reviewed(root, b)
+	if err != nil {
+		return plan, err
+	}
 	raw, err := json.Marshal(b)
-	return RenderPlan{e.before, b.TopicID, b.ShotIDs, string(raw), b.HookSummary}, err
+	return RenderPlan{e.before, b.TopicID, b.ShotIDs, string(raw), b.HookSummary, text, blocked}, err
 }
 
 // SaveDraft reserves only clean shots and holds the edited script until explicitly rendered.
 func (p RenderPlan) SaveDraft(ctx context.Context, s *db.Store, now time.Time) error {
-	return s.SaveStoryboard(ctx, p.before, p.topic, p.ids, p.raw, p.summary, true, now)
+	return s.SaveStoryboard(ctx, p.before, p.topic, p.ids, p.raw, p.summary, true, p.text, now)
 }
 
 func (p RenderPlan) Render(ctx context.Context, o PassOptions) (RunSummary, error) {
@@ -185,11 +225,17 @@ func (e Engine) renderEdit(ctx context.Context, boot string, p RenderPlan) (RunS
 	if err := json.Unmarshal([]byte(p.raw), &sb); err != nil {
 		return sum, err
 	}
+	if p.blocked != nil {
+		return sum, p.blocked
+	}
 	// The draft stays a draft while its facts are not confirmed.
 	if err := e.checkEvidence(ctx, p.before.ID, sb); err != nil {
 		return sum, err
 	}
-	if err := e.Store.SaveStoryboard(ctx, p.before, p.topic, p.ids, p.raw, p.summary, false, e.now()); err != nil {
+	if sb.textOnly() {
+		return e.approveText(ctx, boot, p)
+	}
+	if err := e.Store.SaveStoryboard(ctx, p.before, p.topic, p.ids, p.raw, p.summary, false, confirmed(p.text), e.now()); err != nil {
 		return sum, errors.New("дані змінилися, оновіть кадрівку")
 	}
 	return e.renderOne(ctx, boot, p.before.ID)

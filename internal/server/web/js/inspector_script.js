@@ -61,8 +61,8 @@
   };
   function footage(t) {
     if (t.shots_clean >= need(t)) return null;
-    const text = t.shots_clean ? 'Прийнятих кадрів ' + t.shots_clean + ' з ' + need(t) + '. Якщо їх не вистачить, ферма спершу пошукає нові.'
-      : 'Прийнятих кадрів ще немає. Ферма спершу пошукає їх, потім напише текст.';
+    const text = t.shots_clean ? 'Прийнятих кадрів ' + t.shots_clean + ' з ' + need(t) + '. Тексту це не заважає: кадрів ферма дошукає після схвалення.'
+      : 'Прийнятих кадрів ще немає. Спершу буде текст, кадри знайдуться після схвалення.';
     return box('script-note', el('small', {}, text),
       btn('Шукати кадри', () => FW.scout(t), 'search', 'small', { 'data-key': 'scout' }));
   }

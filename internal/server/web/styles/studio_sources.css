@@ -90,7 +90,7 @@
 .st-board { display: grid; list-style: none; margin: 0; padding: 0; }
 .st-beat { display: grid; grid-template-columns: 144px minmax(0, 1fr); gap: 8px 16px; padding: 16px 0; border-top: 1px solid var(--line); }
 .st-beat:first-child { padding-top: 4px; border-top: 0; }
-.st-beat:not(.st-scene) { grid-template-columns: minmax(0, 1fr); }
+.st-beat:not(.st-scene), .st-scene:not(:has(.ns-thumb)) { grid-template-columns: minmax(0, 1fr); }
 .st-beat-shot { position: relative; display: block; width: 100%; border-radius: var(--card); }
 .st-beat .ns-thumb { border-radius: var(--radius); }
 .st-beat-body { display: grid; align-content: start; gap: 4px; min-width: 0; }

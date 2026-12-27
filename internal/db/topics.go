@@ -38,7 +38,8 @@ type Topic struct {
 	MinCleanShots    int  `json:"min_clean_shots"`
 	// Overrides of the brand policy. Empty fields inherit.
 	monetize.Policy
-	ScoutRound int `json:"-"` // finished footage searches
+	ScoutRound int    `json:"-"`     // finished footage searches
+	Genre      string `json:"genre"` // empty keeps the old route of the topic
 }
 
 // TopicAngle remembers an angle already turned into a video so storyboards never repeat it.
@@ -103,7 +104,8 @@ SELECT t.id, t.brand_id, t.query, t.search_modifiers, COALESCE(t.angle_brief, ''
        (SELECT COUNT(*) FROM topic_shots s WHERE s.topic_id = t.id AND s.text_hint_json IS NOT NULL),
        (SELECT COUNT(*) FROM topic_shots s WHERE s.topic_id = t.id AND json_extract(s.text_hint_json,'$.hits') > 0),
        (SELECT COUNT(*) FROM topic_angles a WHERE a.topic_id = t.id), t.autopilot_enabled,t.posts_per_day,t.min_clean_shots,
-       COALESCE(t.target_duration_preset, ''), COALESCE(t.cta_rotation_mode, ''), COALESCE(t.auto_approve_policy, ''), t.scout_round,t.share_footage
+       COALESCE(t.target_duration_preset, ''), COALESCE(t.cta_rotation_mode, ''), COALESCE(t.auto_approve_policy, ''), t.scout_round,t.share_footage,
+       COALESCE((SELECT e.genre FROM topic_editorial e WHERE e.topic_id = t.id), '')
 FROM topics t`
 
 func scanTopic(r rowScanner) (Topic, error) {
@@ -111,7 +113,7 @@ func scanTopic(r rowScanner) (Topic, error) {
 	var mods string
 	err := r.Scan(&t.ID, &t.BrandID, &t.Query, &mods, &t.AngleBrief, &t.Language, &t.Status, &t.ErrorReason, &t.CreatedAt, &t.UpdatedAt,
 		&t.ShotsClean, &t.ShotsRejected, &t.ShotsUntagged, &t.ShotsScanned, &t.ShotsText, &t.AnglesUsed, &t.AutopilotEnabled, &t.PostsPerDay, &t.MinCleanShots,
-		&t.Preset, &t.CTA, &t.Approve, &t.ScoutRound, &t.ShareFootage)
+		&t.Preset, &t.CTA, &t.Approve, &t.ScoutRound, &t.ShareFootage, &t.Genre)
 	if err == nil {
 		_ = json.Unmarshal([]byte(mods), &t.SearchModifiers)
 	}

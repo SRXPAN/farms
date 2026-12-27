@@ -4,8 +4,8 @@
   const { el, box, icon, data: D } = FW;
   const MAX = 10;
   const MODES = [
-    ['steps', 'З перевіркою кроків', 'Програма знайде кадри й напише сценарій, ти перевіриш текст і голос перед монтажем'],
-    ['auto', 'Повний автомат', 'Програма сама збере ролик до кінця (сценарій, голос, монтаж, QC)']
+    ['steps', 'З перевіркою кроків', 'Спершу лише текст, без пошуку кадрів. Ти читаєш його, схвалюєш і обираєш голос перед монтажем'],
+    ['auto', 'Показати готове', 'Програма сама напише й перевірить текст, знайде кадри та змонтує. Готове відео чекатиме на твій перегляд']
   ];
 
   const modeCards = () => el('div', { class: 'ns-cards video-modes', role: 'radiogroup', 'aria-label': 'Як робити відео' }, MODES.map(([value, title, note]) =>
@@ -46,7 +46,8 @@
       create: text => `+ Створити нову тему «${text}»`, onChange: () => sync() });
     const topicField = FW.field('Тема', topic.node);
     topicField.querySelector('label').htmlFor = topic.input.id;
-    const format = FW.select('duration_preset', [['', ''], ...['short_40s', 'rewards_70s'].map(id => [id, FW.label(id)])], '');
+    const genre = FW.genreField('Жанр');
+    const format = FW.select('duration_preset', FW.lengthOptions(''), '');
     const count = stepper(() => sync());
     const countField = FW.field('Кількість', count.node);
     count.node.setAttribute('aria-labelledby', (countField.querySelector('label').id = count.node.id + '-name'));
@@ -74,7 +75,7 @@
       ...(topic.picked ? { topic_id: topic.picked.id } : { topic_query: topic.input.value.trim() }) }));
     let sent = false;
     FW.form(d, 'Запустити', async v => {
-      const known = topic.picked, order = { brand_id: brand.id, story_angle: v.story_angle, mode: v.mode, count: count.value, duration_preset: v.duration_preset };
+      const known = topic.picked, order = { brand_id: brand.id, story_angle: v.story_angle, mode: v.mode, count: count.value, duration_preset: v.duration_preset, genre: genre.select.value };
       Object.assign(order, known ? { topic_id: known.id } : { topic_query: v.topic });
       problem.replaceChildren();
       sent = true;
@@ -95,7 +96,7 @@
     },
     busy, brand.node, topicField,
     FW.field('Про що саме це відео', angle), research.node,
-    modeCards(), box('video-row', countField, FW.field('Формат', format)), problem);
+    modeCards(), genre.node, box('video-row', countField, FW.field('Тривалість', format)), problem);
 
     const start = d.foot.querySelector('.primary');
     const free = () => {

@@ -79,6 +79,9 @@
 /* the size of the script and its approval stand under the column, so they are always in sight */
 .sc-bar { display: flex; flex: none; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 8px 12px; min-height: 64px; padding: 12px 20px; border-top: 1px solid var(--line); }
 .sc-bar[hidden] { display: none; }
-.node-studio:has(.sc-bar:not([hidden])) > #toasts { bottom: 80px; }
+.node-studio:has(.sc-bar:not([hidden])) > #toasts { bottom: 112px; }
 .sc-size { margin-right: auto; font-weight: 600; }
 .sc-bar .sc-line { gap: 4px 8px; }
+
+/* materials: the genre and the length of the next text */
+.sc-wishes { display: grid; grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); align-items: start; gap: 12px; }

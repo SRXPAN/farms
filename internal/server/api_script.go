@@ -23,6 +23,7 @@ func (s *Server) scriptRoutes() {
 	s.mux.HandleFunc("PUT /api/studio/script/hook", s.handleScriptHook)
 	s.mux.HandleFunc("POST /api/studio/script/rewrite", s.handleScriptRewrite)
 	s.mux.HandleFunc("POST /api/studio/script/approve", s.handleScriptApprove)
+	s.mux.HandleFunc("POST /api/studio/script/restore", s.handleScriptRestore)
 }
 
 type scriptDraftView struct {
@@ -49,6 +50,7 @@ type scriptState struct {
 	Brands map[string]scriptBrandState `json:"brands"`
 	// MinShots is what one text of each length needs before the model is called.
 	MinShots map[string]int `json:"min_shots"`
+	Genres   []genreView    `json:"genres"`
 }
 
 // presetSec is the length as the operator names it, not the target of the prompt.
@@ -63,6 +65,10 @@ func draftView(d db.ScriptDraft) scriptDraftView {
 	var raw struct {
 		Hook  string `json:"hook_text"`
 		Angle string `json:"angle_title"`
+		Size  struct {
+			Led bool `json:"by_content"`
+			Sec int  `json:"sec"`
+		} `json:"length"`
 	}
 	_ = json.Unmarshal([]byte(d.Script), &raw)
 	v := scriptDraftView{VariantID: d.VariantID, Hook: strings.TrimSpace(raw.Hook), Angle: strings.TrimSpace(raw.Angle), UpdatedAt: d.UpdatedAt,
@@ -70,6 +76,9 @@ func draftView(d db.ScriptDraft) scriptDraftView {
 	if d.Origin == db.TopicOrigin {
 		v.SourceType, v.SourceID, v.TopicID = "topic", "", d.ExternalID
 		v.Source, v.Sec = strings.TrimPrefix(d.SourceTitle, "Тема: "), presetSec(d.Preset)
+		if raw.Size.Led {
+			v.Sec = raw.Size.Sec
+		}
 	}
 	return v
 }
@@ -86,7 +95,7 @@ func (s *Server) activeScript(ctx context.Context) (*pipeline.ScriptJob, error) 
 }
 
 func (s *Server) scriptState(ctx context.Context) (scriptState, error) {
-	out := scriptState{Brands: map[string]scriptBrandState{}, MinShots: map[string]int{}}
+	out := scriptState{Brands: map[string]scriptBrandState{}, MinShots: map[string]int{}, Genres: genreViews()}
 	for _, id := range []string{monetize.Short40, monetize.Rewards70} {
 		out.MinShots[id] = monetize.PresetFor(id).MinShots
 	}

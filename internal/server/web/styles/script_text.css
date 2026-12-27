@@ -1,0 +1,30 @@
+/* A script written before its footage (prefix .tx-): remarks, facts and the answer it promises. */
+.genre-note { color: var(--muted); line-height: 18px; }
+.tx-head { gap: 12px; }
+.tx-head > .callout { align-items: center; }
+.tx-head > .callout > .icon { margin-top: 0; }
+.tx-promise { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 4px 12px; margin: 0; }
+.tx-promise dt { color: var(--muted); font-size: var(--text-sm); line-height: 20px; }
+.tx-promise dd { margin: 0; color: var(--ink); overflow-wrap: anywhere; }
+.tx-reason { color: var(--muted); line-height: 18px; overflow-wrap: anywhere; }
+.tx-remarks { display: grid; gap: 8px; margin: 0; padding: 0; list-style: none; }
+.tx-remarks li { display: grid; grid-template-columns: 16px minmax(0, 1fr); gap: 8px; color: var(--warn-text); }
+.tx-remarks li[data-level="block"] { color: var(--bad-text); }
+.tx-remarks li[data-level="note"] { color: var(--muted); }
+.tx-remarks .icon { margin-top: 2px; }
+.tx-remarks p { display: grid; margin: 0; font-size: var(--text-sm); line-height: 20px; }
+.tx-remarks strong { font-weight: 500; }
+.tx-remarks span { color: var(--body); }
+.tx-fixes { display: grid; gap: 16px; margin: 0; padding: 0; list-style: none; }
+.tx-fixes li { display: grid; gap: 4px; line-height: 20px; }
+.tx-fixes strong { font-weight: 500; }
+.tx-fixes del { color: var(--muted); }
+.tx-fixes ins { color: var(--ink); text-decoration: none; }
+.tx-source { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; min-width: 0; }
+.tx-source .ui-select { flex: none; width: 148px; }
+.tx-facts { display: flex; flex-wrap: wrap; gap: 4px; }
+.tx-fact { min-width: 36px; height: 28px; padding: 0 8px; border: 1px solid var(--stroke); border-radius: var(--radius); color: var(--muted); font-size: var(--text-sm); font-variant-numeric: tabular-nums; }
+.tx-fact:hover:not(:disabled) { background: var(--hover); }
+.tx-fact[aria-pressed="true"] { border-color: var(--accent); background: var(--accent-soft); color: var(--accent-ink); }
+.tx-visual { display: flex; flex-basis: 100%; align-items: flex-start; gap: 6px; min-width: 0; color: var(--muted); line-height: 18px; }
+.tx-visual .icon { flex: none; margin-top: 2px; }

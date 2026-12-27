@@ -26,7 +26,7 @@
   async function orderAgain(topic) {
     const last = orders()[topic.id];
     // Texts that are already written stay: only the missing ones are ordered again.
-    await FW.orderVideo(last ? { ...last.order, count: Math.max(1, last.order.count - freshOf(topic).length) } : { brand_id: topic.brand_id, topic_id: topic.id, story_angle: '', mode: 'steps', count: 1, duration_preset: '' }, last?.known);
+    await FW.orderVideo(last ? { ...last.order, count: Math.max(1, last.order.count - freshOf(topic).length) } : { brand_id: topic.brand_id, topic_id: topic.id, story_angle: '', mode: 'steps', count: 1, duration_preset: '', genre: topic.genre || 'auto' }, last?.known);
     await FW.refresh();
   }
 
@@ -45,7 +45,8 @@
   function working(title, stages) {
     const list = el('ol', { class: 'cr-work' }, stages.map(([, name]) => el('li', {}, el('span', {}), el('strong', {}, name), el('small', {}))));
     work = () => {
-      const seen = FW.activity(), at = stages.findIndex(([key]) => seen.some(a => a.key === key));
+      // The editor reads the text inside the job of the script.
+      const seen = FW.activity(), reading = FW.scriptState('').job?.stage === 'review', at = stages.findIndex(([key]) => reading ? key === 'review' : seen.some(a => a.key === key));
       const now = at < 0 ? 0 : at, live = seen.find(a => a.key === stages[now][0]);
       [...list.children].forEach((row, i) => {
         const state = i < now ? 'done' : i === now ? 'now' : 'next';
@@ -68,7 +69,7 @@
     const run = FW.run, mine = /^Draft /.test(run?.kind || '') && queryOf(run) === topic.query;
     const again = () => orderAgain(topic), last = orders()[topic.id], ready = textsOf(topic.id), fresh = last ? freshOf(topic) : [];
     const many = last?.order.count > 1;
-    if (mine && run.running) return frame(1, topic.query, working(many ? 'Готуємо тексти: ' + last.order.count : 'Готуємо текст', [['scout', 'Шукаємо кадри'], ['script', many ? 'Пишемо тексти' : 'Пишемо текст']]));
+    if (mine && run.running) return frame(1, topic.query, working(many ? 'Готуємо тексти: ' + last.order.count : 'Готуємо текст', [['script', many ? 'Пишемо тексти' : 'Пишемо текст'], ['review', 'Редактор перечитує']]));
     if (mine && run.error) {
       return frame(1, topic.query, message('alert', fresh.length ? 'Вийшли не всі тексти' : 'Текст не вийшов', FW.errorText(run.error), primary('Спробувати ще раз', again, 'refresh')),
         fresh.length > 0 && textList(fresh));
@@ -79,7 +80,7 @@
       return frame(1, topic.query, FW.skeleton(2));
     }
     return frame(1, topic.query, run?.running ? message('info', 'Програма зараз зайнята', 'Почніть, щойно вона закінчить: ' + FW.job(run) + '.')
-      : message('script', 'Тексту ще немає', 'Програма знайде кадри й напише текст, а ви його перевірите.', primary('Написати текст', again)));
+      : message('script', 'Тексту ще немає', 'Програма напише текст і покаже його вам. Кадри вона шукатиме після схвалення.', primary('Написати текст', again)));
   }
 
   // ---------- step 2: the script ----------
@@ -87,7 +88,7 @@
     const kept = drafts.get(v.id);
     if (kept?.stamp === v.updated_at) return kept;
     const res = await FW.get('variants/' + enc(v.id) + '/storyboard');
-    const st = { ...kept, stamp: v.updated_at, step: kept?.step || 1, scene: 0, words: res.words || [1, 9999],
+    const st = { ...kept, stamp: v.updated_at, step: kept?.step || 1, scene: 0, words: res.words || [1, 9999], text: res.text || null,
       edit: { ...res.edit, scenes: res.edit.scenes.map(s => ({ ...s })) }, choices: (res.choices || []).map(c => ({ ...c, ...res.media?.[c.id] })) };
     drafts.set(v.id, st);
     return st;
@@ -114,8 +115,8 @@
       if (!v.has_video) {
         await save(v, st, true);
         await FW.load('variants');
-        const { edit } = await FW.get('variants/' + enc(v.id) + '/storyboard');
-        Object.assign(st, { stamp: D.variants.find(x => x.id === v.id)?.updated_at, edit });
+        const { edit, text = null } = await FW.get('variants/' + enc(v.id) + '/storyboard');
+        Object.assign(st, { stamp: D.variants.find(x => x.id === v.id)?.updated_at, edit, text });
       }
       st.step = 2;
       await FW.refresh();
@@ -142,7 +143,9 @@
       const swap = el('button', { type: 'button', class: 'cr-swap', onclick: () => FW.pickShot(i, st.edit.scenes, st.choices, chosen => { scene.shot_id = chosen.id; paint(); view.show(i); }) },
         thumb, el('span', {}, 'Замінити'));
       swap.setAttribute('aria-label', 'Замінити кадр сцени ' + (i + 1));
-      return el('li', { class: 'cr-scene' }, swap, area);
+      const role = st.text?.scenes?.[i]?.role, notes = FW.textRemarks(st.text, 's' + (i + 1));
+      if (st.text?.text_only) return el('li', { class: 'cr-scene cr-bare' }, el('strong', {}, (i + 1) + '. ' + (role || 'Сцена')), area, notes);
+      return el('li', { class: 'cr-scene' }, swap, notes ? box('stack', area, notes) : area);
     });
     const hook = bind(FW.input(null, st.edit.hook_text, { maxlength: 300 }), value => { st.edit.hook_text = value; });
     hook.addEventListener('focus', () => view.show(0));
@@ -150,9 +153,10 @@
     note.append(FW.btn('Видалити', () => remove(v), 'trash', 'ghost'), next);
     measure();
     const form = box('cr-card cr-form',
-      box('cr-intro', el('h3', {}, 'Прочитайте текст'), el('p', {}, 'Його скаже голос. Виправте, що не подобається, або залиште як є.')),
+      box('cr-intro', el('h3', {}, 'Прочитайте текст'), el('p', {}, st.text?.text_only ? 'Його скаже голос. Виправте, що не подобається. Кадри програма добере до готового тексту.' : 'Його скаже голос. Виправте, що не подобається, або залиште як є.')),
+      st.text && FW.textSummary(st.text),
       v.error_reason && FW.callout(FW.errorText(v.error_reason), 'bad'),
-      FW.field('Напис на початку відео', hook), el('ol', { class: 'cr-scenes' }, scenes), FW.field('Підпис до публікації', caption), note);
+      FW.field('Напис на початку відео', hook), FW.textRemarks(st.text, 'hook'), el('ol', { class: 'cr-scenes' }, scenes), FW.field('Підпис до публікації', caption), FW.textRemarks(st.text, 'caption'), note);
     return box('cr-split', form, view.node);
   }
 
@@ -243,7 +247,7 @@
 
   async function videoPage(v) {
     const title = FW.videoName(v), run = FW.run;
-    if (run?.running && run.kind === 'Кадрівка ' + v.id) return frame(3, title, working('Робимо відео', [['voice', 'Озвучуємо текст'], ['render', 'Монтуємо відео'], ['qc', 'Перевіряємо якість']]));
+    if (run?.running && run.kind === 'Кадрівка ' + v.id) return frame(3, title, working('Робимо відео', [...(FW.json(v.script_json).genre && !FW.json(v.script_json).shot_ids ? [['scout', 'Шукаємо кадри']] : []), ['voice', 'Озвучуємо текст'], ['render', 'Монтуємо відео'], ['qc', 'Перевіряємо якість']]));
     if (v.has_video && !drafts.get(v.id)?.reopen) return frame(v.status === 'REVIEW_BUFFER' ? 3 : 4, title, result(v));
     if (v.publication_id || !['MUTATED', 'REVIEW_BUFFER', 'READY'].includes(v.status)) {
       return frame(3, title, message('alert', 'Відео не вийшло', v.error_reason ? FW.errorText(v.error_reason) : FW.label(v.status), FW.retryButton('variant', v), btn('Видалити', () => remove(v), 'trash')));

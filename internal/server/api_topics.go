@@ -163,8 +163,10 @@ func (s *Server) handleTopicMake(w http.ResponseWriter, r *http.Request) {
 // A single draft can be held for editing before any TTS or rendering.
 func (s *Server) handleTopicGenerate(w http.ResponseWriter, r *http.Request) {
 	var body struct {
-		Count int  `json:"count"`
-		Draft bool `json:"draft"`
+		Count  int    `json:"count"`
+		Draft  bool   `json:"draft"`
+		Genre  string `json:"genre"`
+		Preset string `json:"duration_preset"`
 	}
 	if err := decodeJSON(r, &body); err != nil {
 		writeErr(w, http.StatusBadRequest, err)
@@ -182,6 +184,10 @@ func (s *Server) handleTopicGenerate(w http.ResponseWriter, r *http.Request) {
 	}
 	if err := pipeline.ValidateTopicLanguage(r.Context(), opts, t); err != nil {
 		writeErr(w, 400, err)
+		return
+	}
+	if body.Genre != "" {
+		s.startStory(w, r, opts, t, pipeline.StoryOrder{Genre: body.Genre, Preset: body.Preset, Count: body.Count, Hold: body.Draft})
 		return
 	}
 	if body.Draft {

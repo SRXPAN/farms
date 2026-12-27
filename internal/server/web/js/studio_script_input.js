@@ -13,7 +13,7 @@
   // ---------- shared state ----------
   // edits: texts being changed, by script and part. known: drafts already seen, to spot a new one.
   const blank = brand => ({ brand, source: null, pick: '', edits: new Map(), known: null, other: null, ordered: null,
-    failure: '', renderFailure: null, arrived: '', shots: '', open: {}, scroll: {} });
+    failure: '', renderFailure: null, arrived: '', shots: '', open: {}, scroll: {}, genre: null, length: '' });
 
   S.state = ctx => {
     let st = states.get(ctx);
@@ -171,7 +171,7 @@
     const st = S.state(ctx);
     Object.assign(st, { failure: '', arrived: '', ordered: { title: src.title, source_type: src.type } });
     try {
-      if (src.type === 'topic') await FW.generate({ id: src.id }, 1, true);
+      if (src.type === 'topic') await FW.generate({ id: src.id }, 1, true, { genre: genreOf(ctx, src), duration_preset: st.length });
       else await FW.act('sources/' + encodeURIComponent(src.id) + '/draft', { brand_id: ctx.node.brand_id }, 'Чернетка готується');
     } catch (error) {
       if (FW.run?.running && /^Draft/.test(FW.run.kind)) return;
@@ -210,13 +210,22 @@
   // The length a draft from this source will get: a topic may keep its own.
   const lengthOf = (ctx, src) => (ctx.data.presets || []).find(p => src.sec ? (src.sec === 70) === (p.id === 'rewards_70s') : p.id === ctx.draft.target_duration_preset);
 
+  // The genre and the length of the next text. They belong to this order, not to the settings of the brand.
+  const genreOf = (ctx, src) => S.state(ctx).genre ?? (src.genre || 'auto');
+  const wishes = (ctx, src) => {
+    const st = S.state(ctx);
+    const genre = FW.genreField('Жанр', genreOf(ctx, src), { onchange: value => { st.genre = value; } });
+    const length = FW.select(null, FW.lengthOptions('Як у налаштуваннях'), st.length, { onchange: e => { st.length = e.target.value; } });
+    genre.select.setAttribute('data-key', 'genre');
+    return box('sc-wishes', genre.node, FW.field('Тривалість', length));
+  };
   const orderBox = (ctx, src) => {
     const busy = S.busy(ctx), need = src?.type === 'topic' && lengthOf(ctx, src)?.min_shots || 0, short = need > (src?.accepted || 0);
     const button = FW.btn(busy?.label || 'Згенерувати сценарій', () => order(ctx, src), 'bolt', 'tonal', { disabled: Boolean(busy || !src), 'data-key': 'order' });
     const waiting = Object.keys(ctx.changes()).length > 0;
     return box('sc-order', button,
       busy ? K.note(busy.note) : !src ? K.note('Немає прийнятих тем і вільних фрагментів')
-        : [short && K.note('Прийнятих планів ' + src.accepted + ' з ' + need + '. Спершу буде пошук кадрів'),
+        : [short && K.note('Прийнятих планів ' + src.accepted + ' з ' + need + '. Спершу буде текст, кадри знайдуться після схвалення'),
           waiting && K.note('Нові налаштування подіють після «Зберегти»')]);
   };
   // The note under the button follows the settings without redrawing the lists.
@@ -294,7 +303,7 @@
       K.group('Відео з джерел · ' + donors.length, donors.length ? box('st-topics', donors)
         : box('sc-line', el('span', {}, 'Готових відео немає'), el('button', { type: 'button', class: 'btn link',
           onclick: () => FW.openNodeStudio({ type: 'sources', brand: ctx.node.brand_id }) }, 'Джерела →'))),
-      orderBox(ctx, now)),
+      now?.type === 'topic' && wishes(ctx, now), orderBox(ctx, now)),
     now?.type === 'topic' && FW.researchForStudio(ctx, now.id),
     box('ns-group', facts(ctx, now)), drafts(ctx), offer(ctx)];
   };

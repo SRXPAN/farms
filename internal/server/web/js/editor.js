@@ -16,7 +16,10 @@
 
   FW.pickShot = pickShotDrawer;
 
-  function sceneCard(sc, i, scenes, choices) {
+  function sceneCard(sc, i, scenes, choices, text) {
+    if (text?.text_only) {
+      return FW.field((i + 1) + '. ' + (text.scenes?.[i]?.role || 'Сцена'), FW.area('narration_' + i, sc.narration, 3, { maxlength: 1500, required: true, oninput: e => { sc.narration = e.target.value; } }));
+    }
     const preview = box('scene-preview');
     let playing = false;
     const playBtn = btn('Переглянути', () => toggleVideo(), 'play', 'small ghost');
@@ -89,9 +92,9 @@
       }
 
       FW.form(d, 'Зробити відео', async data => {
-        const missing = scenes.findIndex(s => !available.has(s.shot_id));
+        const missing = res.text?.text_only ? -1 : scenes.findIndex(s => !available.has(s.shot_id));
         if (missing >= 0) return warn('Немає кадру · сцена ' + (missing + 1));
-        if (new Set(scenes.map(s => s.shot_id)).size !== scenes.length) {
+        if (!res.text?.text_only && new Set(scenes.map(s => s.shot_id)).size !== scenes.length) {
           return warn('Кадри в сценах повторюються');
         }
         notice.replaceChildren();
@@ -100,11 +103,11 @@
           hook_text: data.hook_text,
           caption_text: data.caption_text,
           scenes
-        }, 'Монтаж запущено', 'PUT');
+        }, res.text?.text_only ? 'Шукаємо кадри для готового тексту' : 'Монтаж запущено', 'PUT');
       },
-      notice, FW.field('Напис на початку відео', FW.input('hook_text', edit.hook_text || '', { required: true, maxlength: 300 })),
+      notice, res.text && FW.textSummary(res.text), FW.field('Напис на початку відео', FW.input('hook_text', edit.hook_text || '', { required: true, maxlength: 300 })),
       FW.field('Підпис до публікації', FW.area('caption_text', edit.caption_text || '', 2, { required: true, maxlength: 2200 })),
-      box('story-scenes', scenes.map((sc, i) => sceneCard(sc, i, scenes, choices))));
+      box('story-scenes', scenes.map((sc, i) => sceneCard(sc, i, scenes, choices, res.text))));
     } catch (err) {
       if (d.dialog.open) d.body.replaceChildren(FW.failure(err, () => { d.close(); FW.openStory(v); }));
     }

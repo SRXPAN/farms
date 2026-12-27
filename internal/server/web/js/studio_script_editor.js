@@ -33,13 +33,13 @@
   const isDonor = story => story.source_type === 'donor';
   const partsOf = story => {
     const list = [{ key: 'hook', kind: 'hook', label: 'Хук', text: story.hook || '', max: 300, rewrite: true }];
-    if (!isDonor(story)) (story.scenes || []).forEach((s, idx) => list.push({ key: 'scene:' + idx, kind: 'scene', idx, label: 'Сцена ' + (idx + 1), text: s.text, max: 600, rewrite: true, shot: s }));
+    if (!isDonor(story)) (story.scenes || []).forEach((s, idx) => list.push({ key: 'scene:' + idx, kind: 'scene', idx, label: 'Сцена ' + (idx + 1) + (story.text?.scenes?.[idx]?.role ? ' · ' + story.text.scenes[idx].role : ''), text: s.text, max: 600, rewrite: true, shot: !story.text?.text_only && s }));
     else if (story.fragment) list.push({ key: 'fragment', kind: 'fragment', label: 'Фрагмент', text: story.fragment.text });
     list.push({ key: 'caption', kind: 'caption', label: isDonor(story) ? 'Підпис' : 'Заклик', text: story.caption || '', max: 2200 });
     return list;
   };
   const editOf = (ctx, story, part) => S.state(ctx).edits.get(story.variant_id + '|' + part.key);
-  const presetOf = (ctx, story) => (ctx.data.presets || []).find(p => p.id === (story.preset || ctx.draft.target_duration_preset));
+  const presetOf = (ctx, story) => story.budget || (ctx.data.presets || []).find(p => p.id === (story.preset || ctx.draft.target_duration_preset));
   // Words and seconds as they will be after the open texts are saved. The estimate is the one of the core.
   const sizeOf = (ctx, story) => {
     const f = story.fragment;
@@ -93,6 +93,14 @@
     redraw(ctx, edit);
     focusPart(ctx, edit.part);
   };
+
+  // What a line rests on is saved at once: it is a decision, not a text being typed.
+  const saveSource = (ctx, story, part) => async change => {
+    const now = S.find(ctx, story.variant_id) || story;
+    await FW.send('studio/script/scene', { variant_id: now.variant_id, revision: now.revision, scene_idx: part.idx, narration: '', shot_id: '', ...change }, 'Збережено', 'PUT');
+    await S.refresh(ctx);
+  };
+  const remarkKey = part => part.kind === 'scene' ? 's' + (part.idx + 1) : part.kind;
 
   // A suggestion goes into the open text. Nothing is saved until the author does it.
   const rewrite = async (ctx, story, part) => {
@@ -190,7 +198,8 @@
       picture && (can ? el('button', { type: 'button', class: 'st-beat-shot', title: 'Замінити кадр', onclick: e => FW.busy(e.currentTarget, shots) }, picture,
         el('span', { class: 'st-play', 'aria-hidden': 'true' }, icon('image', 20))) : picture),
       box('st-beat-body', box('st-beat-head', el('strong', {}, part.label), !edit && el('small', {}, metaOf(story, part)), tools), text,
-        part.kind === 'caption' && story.hashtags?.length > 0 && el('small', {}, story.hashtags.join(' '))), slot].filter(Boolean));
+        part.kind === 'caption' && story.hashtags?.length > 0 && el('small', {}, story.hashtags.join(' ')),
+        FW.textRemarks(story.text, remarkKey(part)), part.kind === 'scene' && !edit && FW.textSource(story.text, part.idx, story.revision && saveSource(ctx, story, part))), slot].filter(Boolean));
   }
 
   // ---------- the running job ----------
@@ -232,9 +241,9 @@
   };
   const heading = (ctx, story) => {
     const p = presetOf(ctx, story), source = FW.human(story.source_title);
-    const facts = [source && (isDonor(story) ? 'Відео · ' : 'Тема · ') + source, !isDonor(story) && p && (p.id === 'rewards_70s' ? '70 с' : '40 с'), story.model];
+    const facts = [source && (isDonor(story) ? 'Відео · ' : 'Тема · ') + source, !isDonor(story) && p && (story.text?.by_content ? 'За змістом, ≈ ' + p.target_sec + ' с' : p.id === 'rewards_70s' ? '70 с' : '40 с'), story.text?.genre_title, story.model];
     return box('st-story', box('st-grow', el('strong', {}, story.angle || story.hook || source || 'Сценарій'), el('small', {}, facts.filter(Boolean).join(' · ')),
-      ctx.data.usage && story.variant_id === ctx.data.story?.variant_id && usageLine(ctx.data.usage)), story.storyboard_hold && FW.pill('Чернетка', 'blue'));
+      ctx.data.usage && story.variant_id === ctx.data.story?.variant_id && usageLine(ctx.data.usage)), story.storyboard_hold && FW.pill(story.text?.approved ? 'Чекає кадрів' : 'Чернетка', 'blue'));
   };
 
   // A quiet line that arrives later: the closest used story, the facts behind the topic.
@@ -275,7 +284,7 @@
     const list = partsOf(story);
     for (const part of list) v.rows.set(part.key, el('li', { class: 'st-beat st-' + part.kind }));
     v.meters = box('st-meters sc-meters');
-    v.story.replaceChildren(...[box('ns-group', heading(ctx, story), nearest(ctx, story), factsOf(ctx, story)), v.meters, el('ol', { class: 'st-board' }, [...v.rows.values()])].filter(Boolean));
+    v.story.replaceChildren(...[box('ns-group', heading(ctx, story), nearest(ctx, story), !story.text && factsOf(ctx, story)), story.text && FW.textSummary(story.text), v.meters, el('ol', { class: 'st-board' }, [...v.rows.values()])].filter(Boolean));
     for (const part of list) drawPart(ctx, story, part);
     sync(ctx);
     const field = caret && v.rows.get(caret[0])?.querySelector('textarea');
@@ -289,7 +298,7 @@
   const approve = async (ctx, story) => {
     const st = S.state(ctx);
     Object.assign(st, { pick: story.variant_id, renderFailure: null });
-    await FW.send('studio/script/approve', { variant_id: story.variant_id, revision: story.revision }, 'Озвучку й монтаж запущено');
+    await FW.send('studio/script/approve', { variant_id: story.variant_id, revision: story.revision }, story.text?.text_only ? 'Шукаємо кадри для готового тексту' : 'Озвучку й монтаж запущено');
     await S.refresh(ctx);
   };
   const verdict = (ctx, story, v) => {
@@ -300,8 +309,9 @@
     }
     const trouble = failed?.id === story.variant_id && K.note('Монтаж не завершено. ' + failed.text, 'bad');
     if (story.storyboard_hold && story.revision) {
-      const why = S.dirty(ctx, story.variant_id).length ? 'Спершу збережіть або скасуйте правки' : run?.running ? 'Ферма зайнята: ' + FW.job(run) : '';
-      return [trouble || why && K.note(why), FW.btn('Схвалити → в Озвучку', () => approve(ctx, story), null, 'tonal', { disabled: Boolean(why) })];
+      const why = S.dirty(ctx, story.variant_id).length ? 'Спершу збережіть або скасуйте правки' : run?.running ? 'Ферма зайнята: ' + FW.job(run) : story.text?.blocked ? 'Спершу виправте непідтверджене' : '';
+      const back = story.text?.can_restore && FW.btn('Повернути попередню', async () => { await FW.textRestore(story.variant_id, story.revision); await S.refresh(ctx); }, 'refresh', 'ghost small', { disabled: Boolean(run?.running) });
+      return [trouble || why && K.note(why), back, FW.btn(story.text?.text_only ? 'Схвалити → Кадри' : 'Схвалити → в Озвучку', () => approve(ctx, story), null, 'tonal', { disabled: Boolean(why) })];
     }
     const video = ['RENDERED', 'REVIEW_BUFFER', 'READY'].includes(story.status);
     return [trouble, FW.pill(FW.label(story.status), FW.tone(story.status)), video && FW.btn('Відкрити відео', () => FW.studio(story.variant_id), 'play', 'small')];

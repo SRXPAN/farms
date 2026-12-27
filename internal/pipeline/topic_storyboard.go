@@ -10,6 +10,7 @@ import (
 	"strings"
 
 	"farms/internal/db"
+	"farms/internal/editorial"
 	"farms/internal/llm"
 	"farms/internal/monetize"
 	"farms/internal/sanity"
@@ -18,9 +19,16 @@ import (
 const storyMaxShots = 60 // least-used clean shots offered to the LLM
 
 type storyScene struct {
-	Narration string `json:"narration"`
-	Shot      int    `json:"shot"`
-	Mood      string `json:"mood"`
+	// ID, Role, Facts, Stance, Link and Sec belong to a script written before its footage.
+	ID        string   `json:"id,omitempty"`
+	Role      string   `json:"role,omitempty"`
+	Narration string   `json:"narration"`
+	Facts     []string `json:"facts,omitempty"`
+	Stance    string   `json:"stance,omitempty"`
+	Link      string   `json:"link,omitempty"` // how the thought moves on from the scene before
+	Sec       float64  `json:"sec,omitempty"`
+	Shot      int      `json:"shot,omitempty"`
+	Mood      string   `json:"mood"`
 	// Visual describes the wanted picture in English, for the match of shots by what they show.
 	Visual string `json:"visual,omitempty"`
 	// Keywords are the words of the narration worth a colour accent in the captions.
@@ -39,6 +47,11 @@ type topicStoryboard struct {
 	Scenes      []storyScene `json:"scenes"`
 	ShotIDs     []string     `json:"shot_ids,omitempty"`
 	TopicID     string       `json:"topic_id,omitempty"`
+	// Set by the new route: what the hook promises, what the end answers and the length it was written for.
+	Genre   string            `json:"genre,omitempty"`
+	Promise string            `json:"promise,omitempty"`
+	Answer  string            `json:"answer,omitempty"`
+	Length  *editorial.Length `json:"length,omitempty"`
 }
 
 // GenerateResult lists the topic videos queued for rendering.
@@ -92,73 +105,19 @@ func (e *Engine) orderStories(ctx context.Context, topicID string, count int, or
 		if err := e.checkSpace(ctx); err != nil {
 			return res, err
 		}
-		pool, err := e.Store.ListCleanTopicShots(ctx, t.ID)
-		if err != nil {
-			return res, err
-		}
 		studio, err := e.Store.GetStudioBrand(ctx, t.BrandID)
 		if err != nil {
 			return res, err
 		}
-		pins, err := e.Store.ShotPinMap(ctx, t.ID)
+		plan, err := e.planOrder(ctx, brand, t, order)
 		if err != nil {
 			return res, err
 		}
-		plan, pErr := e.planVideo(ctx, brand, t.ID, monetize.Slug(t.Query))
-		if pErr != nil {
-			return res, pErr
+		pool, pinned, lost, err := e.storyPool(ctx, t.ID, plan.campaign)
+		if err != nil {
+			return res, err
 		}
-		if order.Preset != "" {
-			plan.Preset = order.Preset
-		}
-		var route db.GeoRoute
-		var ded *dedicatedPlan
-		if !hold {
-			accounts, aErr := e.Store.ListAccounts(ctx, brand.ID)
-			if aErr != nil {
-				return res, aErr
-			}
-			ded, err = activeDedicatedPlan(ctx, e.Store, brand, accounts, e.now())
-			if err != nil {
-				return res, err
-			}
-			if ded != nil {
-				pool = rankShotsByTags(pool, ded.Campaign.ShotTags)
-				plan.Preset = ded.Preset
-				offer := strings.TrimSpace(ded.Campaign.OfferURL)
-				if offer != "" {
-					if _, oErr := monetize.OfferURL(offer, ded.Platform, monetize.Slug(ded.Campaign.ClientName), "check"); oErr != nil {
-						offer = ""
-						plan.warning = fmt.Sprintf("кампанія %s: %v", ded.Campaign.ID, oErr)
-					}
-				}
-				plan.cta = db.VideoCTA{
-					Platform: ded.Platform,
-					Campaign: monetize.Slug(ded.Campaign.ClientName),
-					Offer:    offer,
-					Applied:  true,
-					Rotate:   false,
-				}
-				plan.text = strings.TrimSpace(ded.Campaign.CTAText)
-				plan.mode = "bio_link"
-				route = db.GeoRoute{
-					Platform: ded.Platform,
-					Preset:   ded.Preset,
-					Accounts: []string{ded.Channel},
-				}
-			} else {
-				route, err = e.Store.GeoRouteIn(ctx, brand.ID, t.ID, "", order.Preset, e.now())
-				if err != nil {
-					return res, err
-				}
-				if route.Preset != "" {
-					plan.Preset = route.Preset
-					plan.cta.Platform = route.Platform
-				}
-			}
-		}
-		pool, pinned := prepareStoryPool(pool, pins)
-		if !pinned && len(pins) > 0 {
+		if lost {
 			res.Warnings = append(res.Warnings, "Закріплений шот недоступний або вичерпав ліміт")
 		}
 		preset := monetize.PresetFor(plan.Preset)
@@ -173,15 +132,7 @@ func (e *Engine) orderStories(ctx context.Context, topicID string, count int, or
 			return res, aErr
 		}
 		meaning.load(ctx, angles)
-		var briefCamp *db.Campaign
-		if ded != nil {
-			briefCamp = &ded.Campaign
-		}
-		briefVars := clientBriefVars(briefCamp)
-		fc := freshContext(pool)
-		if fact, fErr := e.Store.GetArticleFactByTopic(ctx, t.ID); facts.snapshot == nil && fErr == nil && fact != nil {
-			fc = strings.TrimSpace(fc + "\n\n" + FormatFactsForPrompt(fact, t.Query))
-		}
+		briefVars := clientBriefVars(plan.campaign)
 		_, who, hosted := e.hostOf(ctx, t.BrandID)
 		vars := map[string]string{
 			"brand_name": brand.Name, "niche": brand.Niche, "persona_prompt": hostPersona(brand.PersonaPrompt, who, hosted),
@@ -192,7 +143,7 @@ func (e *Engine) orderStories(ctx context.Context, topicID string, count int, or
 			"max_words": fmt.Sprint(preset.MaxWords), "target_sec": fmt.Sprint(preset.TargetSec), "min_scenes": fmt.Sprint(preset.MinScenes),
 			"max_scenes": fmt.Sprint(min(preset.MaxScenes, len(pool))), "cta_rule": plan.rule(),
 		}
-		maps.Copy(vars, facts.vars(fc))
+		maps.Copy(vars, facts.vars(e.topicContext(ctx, t, facts, pool)))
 		doctor := newScriptDoctor(e.Root, t.Language)
 		var model, job string
 		task.set(ScriptWriting)
@@ -233,12 +184,8 @@ func (e *Engine) orderStories(ctx context.Context, topicID string, count int, or
 			sb.ShotIDs[k] = pool[sc.Shot-1].ID
 		}
 		raw, _ := json.Marshal(sb)
-		campaignID := ""
-		if ded != nil {
-			campaignID = ded.Campaign.ID
-		}
-		v, cErr := e.Store.CreateStoryboard(ctx, t, db.Storyboard{Research: facts.snapshot, CampaignID: campaignID, VoiceID: brand.VoiceID, Script: string(raw),
-			Preset: preset.ID, Route: route, Hold: hold, CTA: plan.cta, ShotIDs: sb.ShotIDs, AngleTitle: sb.AngleTitle, HookSummary: sb.HookSummary}, e.now())
+		v, cErr := e.Store.CreateStoryboard(ctx, t, db.Storyboard{Research: facts.snapshot, CampaignID: plan.campaignID(), VoiceID: brand.VoiceID, Script: string(raw),
+			Preset: preset.ID, Route: plan.route, Hold: hold, CTA: plan.cta, ShotIDs: sb.ShotIDs, AngleTitle: sb.AngleTitle, HookSummary: sb.HookSummary}, e.now())
 		if cErr != nil {
 			return res, cErr
 		}
@@ -276,13 +223,22 @@ func (e *Engine) validateStoryInMode(s topicStoryboard, shots int, lang string, 
 		}
 	}
 	seen := map[int]bool{}
-	words := 0
-	for i := range s.Scenes {
-		sc := &s.Scenes[i]
+	for i, sc := range s.Scenes {
 		if sc.Shot < 1 || sc.Shot > shots || seen[sc.Shot] {
 			return s, fmt.Errorf("сцена %d: шот %d недоступний або повторюється (дозволено 1..%d без повторів)", i+1, sc.Shot, shots)
 		}
 		seen[sc.Shot] = true
+	}
+	return e.validateText(s, lang, p)
+}
+
+// validateText checks everything a script can be judged by without footage.
+func (e *Engine) validateText(s topicStoryboard, lang string, p monetize.Preset) (topicStoryboard, error) {
+	if len(s.Scenes) < p.AcceptMinScenes || len(s.Scenes) > p.AcceptMaxScenes {
+		return s, fmt.Errorf("потрібно %d..%d сцен, отримано %d", p.MinScenes, p.MaxScenes, len(s.Scenes))
+	}
+	words := 0
+	for i, sc := range s.Scenes {
 		if strings.TrimSpace(sc.Narration) == "" {
 			return s, fmt.Errorf("сцена %d без narration", i+1)
 		}

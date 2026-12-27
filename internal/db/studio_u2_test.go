@@ -81,7 +81,7 @@ func TestStudioU2Operations(t *testing.T) {
 		t.Fatal(err)
 	}
 	save := func() error {
-		return store.SaveStoryboard(ctx, before.Variant, topic.ID, []string{s2.ID}, `{"shot_ids":["`+s2.ID+`"],"scenes":[{"narration":"Updated"}]}`, "Hook", true, now)
+		return store.SaveStoryboard(ctx, before.Variant, topic.ID, []string{s2.ID}, `{"shot_ids":["`+s2.ID+`"],"scenes":[{"narration":"Updated"}]}`, "Hook", true, nil, now)
 	}
 	if err = save(); err != nil {
 		t.Fatal(err)

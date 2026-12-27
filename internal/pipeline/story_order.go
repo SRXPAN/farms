@@ -14,6 +14,7 @@ const MaxOrderVideos = 10
 type StoryOrder struct {
 	Angle  string // the idea of these very videos; it outranks the standing focus of the topic
 	Preset string // length for this launch, empty keeps the rule of the topic and the brand
+	Genre  string // empty keeps the old route: the text is written for shots that were already found
 	Count  int
 	Hold   bool // scripts wait for their author instead of the render
 }
@@ -63,11 +64,18 @@ func (e *Engine) makeOrder(ctx context.Context, bootID, topicID string, order St
 	var all GenerateResult
 	var err error
 	count := max(1, min(order.Count, MaxOrderVideos))
+	write := func() (GenerateResult, error) { return e.orderWithFootage(ctx, topicID, order) }
+	if order.Genre != "" {
+		order.Count = count
+		if write, err = e.textFirst(ctx, topicID, order); err != nil {
+			return all, RunSummary{}, err
+		}
+	}
 	for i := range count {
 		if e.script != nil {
 			e.script.count(i, count)
 		}
-		gen, genErr := e.orderWithFootage(ctx, topicID, order)
+		gen, genErr := write()
 		all.Created = append(all.Created, gen.Created...)
 		all.Warnings = append(all.Warnings, gen.Warnings...)
 		if genErr != nil {
@@ -79,10 +87,15 @@ func (e *Engine) makeOrder(ctx context.Context, bootID, topicID string, order St
 		}
 	}
 	var sum RunSummary
+	if order.Genre != "" && !order.Hold {
+		var runErr error
+		sum, runErr = e.finishOrder(ctx, bootID, all.Created)
+		err = errors.Join(err, runErr)
+	}
 	if e.script != nil {
 		e.script.end()
 	}
-	if !order.Hold {
+	if order.Genre == "" && !order.Hold {
 		// A later script can fail after the earlier ones were saved: those are still rendered.
 		var runErr error
 		sum, runErr = e.runScoped(ctx, bootID, all.Created, false)

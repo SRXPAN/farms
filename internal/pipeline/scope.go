@@ -46,6 +46,11 @@ func (e *Engine) orderWithFootage(ctx context.Context, topicID string, order Sto
 }
 
 func (e *Engine) generateAndRender(ctx context.Context, bootID, topicID string, count int) (GenerateResult, RunSummary, error) {
+	if t, err := e.Store.GetTopic(ctx, topicID); err != nil {
+		return GenerateResult{}, RunSummary{}, err
+	} else if t.Genre != "" {
+		return e.makeOrder(ctx, bootID, topicID, StoryOrder{Genre: t.Genre, Count: count})
+	}
 	gen, err := e.generateTopicVideos(ctx, topicID, count)
 	// A later storyboard can fail after earlier variants were committed.
 	sum, runErr := e.runScoped(ctx, bootID, gen.Created, false)

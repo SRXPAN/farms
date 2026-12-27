@@ -20,6 +20,7 @@ type scriptTopic struct {
 	Accepted int             `json:"accepted"` // shots a script may use
 	Sec      int             `json:"sec"`      // 0 keeps the length of the brand
 	Angles   []db.TopicAngle `json:"angles"`   // the newest first
+	Genre    string          `json:"genre"`
 }
 
 // scriptOffer is what the brand sells in its videos and where it is set.
@@ -63,7 +64,7 @@ func (s *Server) scriptMaterials(ctx context.Context, brand db.Brand, out *studi
 		if err != nil {
 			return err
 		}
-		row := scriptTopic{ID: t.ID, Query: t.Query, Accepted: t.ShotsClean, Angles: []db.TopicAngle{}}
+		row := scriptTopic{ID: t.ID, Query: t.Query, Accepted: t.ShotsClean, Genre: t.Genre, Angles: []db.TopicAngle{}}
 		if t.Preset != "" {
 			row.Sec = presetSec(t.Preset)
 		}

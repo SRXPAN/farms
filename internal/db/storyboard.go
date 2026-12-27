@@ -6,8 +6,9 @@ import (
 	"time"
 )
 
-// Recheck the revision, publication boundary and shot verdicts in one writer transaction.
-func (s *Store) SaveStoryboard(ctx context.Context, before Variant, topic string, ids []string, script, summary string, hold bool, now time.Time) error {
+// Recheck the revision, publication boundary and shot verdicts in one writer transaction. text is nil for
+// the videos of the old route.
+func (s *Store) SaveStoryboard(ctx context.Context, before Variant, topic string, ids []string, script, summary string, hold bool, text *ScriptText, now time.Time) error {
 	return s.WithWriteTx(ctx, func(c *sql.Conn) error {
 		if err := reserveShots(ctx, c, topic, before.ID, ids); err != nil {
 			return err
@@ -21,6 +22,9 @@ func (s *Store) SaveStoryboard(ctx context.Context, before Variant, topic string
  AND NOT EXISTS(SELECT 1 FROM publications WHERE variant_id=variants.id AND status!='SUPERSEDED')
  RETURNING id`, script, hold, FormatTime(now), before.ID, before.Status, before.UpdatedAt, before.ScriptJSON).Scan(&updated)
 		if err != nil {
+			return err
+		}
+		if err = saveScriptText(ctx, c, updated, text); err != nil {
 			return err
 		}
 		_, err = c.ExecContext(ctx, "UPDATE topic_angles SET hook_summary=? WHERE topic_id=? AND variant_id=?", summary, topic, updated)

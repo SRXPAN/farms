@@ -56,10 +56,17 @@ type routeKey struct{}
 
 // WithRoute pins the endpoint of the calls made with ctx, as a brand chose in the Node Studio:
 // "local" tries LM Studio first with the cloud as fallback, "cloud" never uses the local model.
-// Any other value keeps the configured routing. Vision always stays in the cloud.
+// OnlyLocal never leaves this computer, see HasLocal. Any other value keeps the configured routing.
+// Vision always stays in the cloud.
 func WithRoute(ctx context.Context, engine string) context.Context {
 	return context.WithValue(ctx, routeKey{}, engine)
 }
+
+// OnlyLocal is the route of work that must cost nothing.
+const OnlyLocal = "only_local"
+
+// HasLocal reports whether a model of this computer is configured.
+func (c *Client) HasLocal() bool { return c.local != nil || c.primary.IsLocal() }
 
 // route returns the endpoint to try first and the fallback (nil in single mode).
 // Hybrid: routine -> local first, cloud fallback; strict -> cloud first, local fallback.
@@ -71,6 +78,8 @@ func (c *Client) route(ctx context.Context, task TaskClass) (config.LLMEndpoint,
 	switch pin, _ := ctx.Value(routeKey{}).(string); pin {
 	case "local":
 		return local, &primary
+	case OnlyLocal:
+		return local, nil
 	case "cloud":
 		return primary, nil
 	}

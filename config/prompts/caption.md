@@ -12,6 +12,9 @@ Correction feedback from previous validation attempt (empty if first attempt):
 Rules:
 - Every word of `hook_text` and `caption_text` MUST be in "{{language}}".
 - Never mention that you are an AI or apologize.
+- The hook is about what is really said in this clip: take its subject or question from the transcript.
+- Numbers, names and dates only from the transcript. What a person says in the clip is their words, not a confirmed fact: never write "confirmed", "official" or "breaking" on their behalf.
+- `caption_text` names the subject and what happens to it. Empty praise and "wait for it" are not a caption.
 - Avoid platform-suppressed trigger words; keep tone natural and engaging.
 - Call to action for `caption_text`: {{cta_rule}}
 

@@ -5,7 +5,7 @@
     REVIEW_BUFFER: 'На перевірці', READY: 'Готово', SCHEDULED: 'Заплановано',
     EXPORTED: 'Є пакет', PUBLISHED: 'Опубліковано', ACTION_REQUIRED: 'Потрібна дія',
     NEEDS_LOGIN: 'Потрібен вхід', COOLDOWN: 'Пауза', SHADOWBAN_SUSPECTED: 'Під наглядом',
-    short_40s: '40 с', rewards_70s: '70 с',
+    short_40s: '40 с', rewards_70s: '70 с', by_content: 'За змістом',
     ratio_80_20: 'Кожне 5-те', always: 'Завжди', off: 'Ніколи',
     ACTIVE: 'Активний', HEALTHY: 'Норма', PAUSED: 'Пауза', BANNED: 'Заблоковано',
     WARMING_UP: 'Прогрів', VALID: 'Активна', OK: 'Усе гаразд', WARN: 'Увага',

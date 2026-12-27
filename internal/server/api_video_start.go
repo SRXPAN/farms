@@ -9,7 +9,7 @@ import (
 	"time"
 
 	"farms/internal/db"
-	"farms/internal/monetize"
+	"farms/internal/editorial"
 	"farms/internal/pipeline"
 )
 
@@ -41,6 +41,7 @@ type videoOrder struct {
 	Mode       string `json:"mode"` // steps: the text waits for its author, auto: up to the finished video
 	Count      int    `json:"count"`
 	Preset     string `json:"duration_preset"`
+	Genre      string `json:"genre"` // empty keeps the old route: footage first
 }
 
 // handleVideoStart is the form «Нове відео»: it finds or adds the topic and starts the work in one call.
@@ -57,7 +58,7 @@ func (s *Server) handleVideoStart(w http.ResponseWriter, r *http.Request) {
 		err = errors.New("режим має бути steps або auto")
 	case f.Count < 1 || f.Count > pipeline.MaxOrderVideos:
 		err = fmt.Errorf("кількість роликів має бути від 1 до %d", pipeline.MaxOrderVideos)
-	case f.Preset != "" && monetize.PresetFor(f.Preset).ID != f.Preset:
+	case !orderPreset(f.Preset):
 		err = errors.New("невідомий формат відео")
 	case f.TopicID == "" && strings.TrimSpace(f.TopicQuery) == "":
 		err = errors.New("вкажіть тему")
@@ -76,17 +77,42 @@ func (s *Server) handleVideoStart(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusBadRequest, err)
 		return
 	}
+	order := pipeline.StoryOrder{Angle: angle, Preset: f.Preset, Genre: f.Genre, Count: f.Count, Hold: f.Mode == "steps"}
+	if err := s.checkOrder(r.Context(), f, order); err != nil {
+		writeErr(w, http.StatusBadRequest, err)
+		return
+	}
 	t, created, status, err := s.orderedTopic(r.Context(), opts, f)
 	if err != nil {
 		writeErr(w, status, err)
 		return
 	}
-	snap, err := s.startOrder(opts, t, pipeline.StoryOrder{Angle: angle, Preset: f.Preset, Count: f.Count, Hold: f.Mode == "steps"})
+	if created && f.Genre != "" { // the genre of one order stays with it, the topic itself starts with the free choice
+		if err := s.opts.Store.SetTopicGenre(r.Context(), t.ID, editorial.Auto); err != nil {
+			writeErr(w, http.StatusInternalServerError, err)
+			return
+		}
+		t.Genre = editorial.Auto
+	}
+	snap, err := s.startOrder(opts, t, order)
 	if err != nil {
 		respondJob(w, snap, err)
 		return
 	}
 	writeJSON(w, http.StatusAccepted, map[string]any{"topic": t, "created": created, "run": snap})
+}
+
+// checkOrder refuses an impossible genre before the topic is added.
+func (s *Server) checkOrder(ctx context.Context, f videoOrder, order pipeline.StoryOrder) error {
+	id := f.TopicID
+	if id == "" {
+		t, err := s.opts.Store.FindTopic(ctx, f.BrandID, f.TopicQuery)
+		if err != nil {
+			return err
+		}
+		id = t.ID
+	}
+	return pipeline.CheckOrder(ctx, s.opts.Store, id, order)
 }
 
 // orderedTopic checks the language of the brand before it adds anything.

@@ -79,18 +79,22 @@ func RunAutoTopics(ctx context.Context, o PassOptions) error {
 				problems = append(problems, researchErr)
 				continue
 			}
-			created := 0
-			err = autoGenerate(ctx, t, func() (int, int, error) {
-				if _, err := e.scoutTopic(ctx, t.ID); err != nil {
-					return 0, 0, err
-				}
-				return e.Store.ShotStock(ctx, t.ID)
-			}, func() error {
-				gen, _, err := e.generateAndRender(ctx, boot, t.ID, 1)
-				created = len(gen.Created)
-				return err
-			})
-			if created > 0 {
+			ran := false
+			if topic.Genre != "" {
+				ran, err = e.autoStory(ctx, boot, topic, t)
+			} else {
+				err = autoGenerate(ctx, t, func() (int, int, error) {
+					if _, err := e.scoutTopic(ctx, t.ID); err != nil {
+						return 0, 0, err
+					}
+					return e.Store.ShotStock(ctx, t.ID)
+				}, func() error {
+					gen, _, err := e.generateAndRender(ctx, boot, t.ID, 1)
+					ran = len(gen.Created) > 0
+					return err
+				})
+			}
+			if ran {
 				_ = e.Store.MarkTopicRan(ctx, t.ID, time.Now())
 			}
 			if err != nil {

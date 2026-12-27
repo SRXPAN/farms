@@ -9,6 +9,7 @@ import (
 	"path/filepath"
 
 	"farms/internal/db"
+	"farms/internal/editorial"
 	"farms/internal/llm"
 	"farms/internal/monetize"
 	"farms/internal/sanity"
@@ -41,6 +42,9 @@ func (e *Engine) writeCaption(ctx context.Context, v db.Variant, clip db.SourceC
 		if err := plan.check(res.HookText, res.CaptionText); err != nil {
 			return res, err
 		}
+		if p := e.donorProblems(clip, v.Language, res.HookText, res.CaptionText); len(p) > 0 {
+			return res, fmt.Errorf("%s. %s", p[0].Why, p[0].Fix)
+		}
 		res.CaptionText = plan.caption(res.CaptionText)
 		h, hErr := e.Sanity.SanitizeAndCheck(res.HookText, sanity.CheckOptions{Language: v.Language})
 		if hErr != nil {
@@ -54,6 +58,12 @@ func (e *Engine) writeCaption(ctx context.Context, v db.Variant, clip db.SourceC
 		return res, nil
 	})
 	return out, err
+}
+
+func (e *Engine) donorProblems(clip db.SourceClip, language, hook, caption string) []editorial.Problem {
+	var tx transcriptFile
+	_, _ = e.Cache.LoadTranscript(clip.SourceID, &tx, nil)
+	return editorial.CheckDonor(hook, caption, e.sliceTranscriptText(clip), sanity.NormalizeLang(tx.Language) == sanity.NormalizeLang(language))
 }
 
 // Donor is an imported video whose fragments are ready for a script.

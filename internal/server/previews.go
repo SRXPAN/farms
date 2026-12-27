@@ -110,6 +110,7 @@ type choiceMedia struct {
 type storyPreview struct {
 	pipeline.StoryEditor
 	Media map[string]choiceMedia `json:"media"`
+	Text  *pipeline.StoryText    `json:"text,omitempty"`
 }
 
 // Only expose availability for choices already approved by OpenStory. A gallery

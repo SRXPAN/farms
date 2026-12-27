@@ -156,27 +156,29 @@ func (s *Server) studioScout(ctx context.Context, sc studioScope, topicID string
 // ---------- script ----------
 
 type storyView struct {
-	Revision     string         `json:"revision,omitempty"`
-	Held         bool           `json:"storyboard_hold,omitempty"`
-	VariantID    string         `json:"variant_id"`
-	Status       string         `json:"status"`
-	Angle        string         `json:"angle"`
-	Hook         string         `json:"hook"`
-	HookDuration int64          `json:"hook_duration_ms,omitempty"`
-	Caption      string         `json:"caption"`
-	Hashtags     []string       `json:"hashtags"`
-	Scenes       []storyScene   `json:"scenes"`
-	Words        int            `json:"words"`
-	Model        string         `json:"model"`
-	Preset       string         `json:"preset"`
-	CTAApplied   bool           `json:"cta_applied"`
-	Offer        string         `json:"offer_url,omitempty"`
-	SourceType   string         `json:"source_type"` // topic | donor
-	SourceTitle  string         `json:"source_title"`
-	TopicID      string         `json:"topic_id,omitempty"`
-	SourceID     string         `json:"source_id,omitempty"`
-	Seconds      int            `json:"est_sec"`
-	Fragment     *storyFragment `json:"fragment,omitempty"` // the speech a donor script is written for
+	Revision     string              `json:"revision,omitempty"`
+	Held         bool                `json:"storyboard_hold,omitempty"`
+	VariantID    string              `json:"variant_id"`
+	Status       string              `json:"status"`
+	Angle        string              `json:"angle"`
+	Hook         string              `json:"hook"`
+	HookDuration int64               `json:"hook_duration_ms,omitempty"`
+	Caption      string              `json:"caption"`
+	Hashtags     []string            `json:"hashtags"`
+	Scenes       []storyScene        `json:"scenes"`
+	Words        int                 `json:"words"`
+	Model        string              `json:"model"`
+	Preset       string              `json:"preset"`
+	CTAApplied   bool                `json:"cta_applied"`
+	Offer        string              `json:"offer_url,omitempty"`
+	SourceType   string              `json:"source_type"` // topic | donor
+	SourceTitle  string              `json:"source_title"`
+	TopicID      string              `json:"topic_id,omitempty"`
+	SourceID     string              `json:"source_id,omitempty"`
+	Seconds      int                 `json:"est_sec"`
+	Fragment     *storyFragment      `json:"fragment,omitempty"` // the speech a donor script is written for
+	Text         *pipeline.StoryText `json:"text,omitempty"`     // the editorial side of a script written before its footage
+	Budget       *presetView         `json:"budget,omitempty"`   // its own length, when it is not the one of the preset
 }
 
 type storyScene struct {
@@ -223,11 +225,9 @@ func (s *Server) studioScript(ctx context.Context, sc studioScope, out *studioNo
 		"primary_model": primary.Model, "provider": primary.Provider, "routing": cfg.LLMRoutingMode}
 	presets := []presetView{}
 	for _, id := range []string{monetize.Short40, monetize.Rewards70} {
-		p := monetize.PresetFor(id)
-		presets = append(presets, presetView{p.ID, p.TargetSec, [2]int{p.MinWords, p.MaxWords}, [2]int{p.MinScenes, p.MaxScenes},
-			[2]float64{p.MinVideoSec, p.MaxVideoSec}, [2]int{p.AcceptMinWords, p.AcceptMaxWords}, [2]int{p.AcceptMinScenes, p.AcceptMaxScenes}, p.MinShots})
+		presets = append(presets, presetViewOf(monetize.PresetFor(id)))
 	}
-	out.Input = map[string]any{"presets": presets, "cta": map[string]any{"text": sc.Brand.CTAText != "", "offer": sc.Brand.OfferURL != "", "slot": policy.Slot}}
+	out.Input = map[string]any{"presets": presets, "genres": genreViews(), "cta": map[string]any{"text": sc.Brand.CTAText != "", "offer": sc.Brand.OfferURL != "", "slot": policy.Slot}}
 	route, err := s.opts.Store.GeoRouteFor(ctx, sc.Brand.ID, "", "", time.Now())
 	if errors.Is(err, db.ErrGeoPaused) {
 		out.Input["geo_paused"] = true
@@ -283,5 +283,10 @@ func (s *Server) parseStory(ctx context.Context, v db.VariantView) storyView {
 		out.Scenes = append(out.Scenes, row)
 	}
 	s.storyOrigin(ctx, v, &out)
+	if text, err := pipeline.ReadStoryText(ctx, s.opts.Store, v); err == nil && text != nil {
+		budget := presetViewOf(text.Budget)
+		out.Text, out.Budget = text, &budget
+		out.Seconds = (out.Words*budget.Target*2 + (budget.Words[0]+budget.Words[1])/2) / (budget.Words[0] + budget.Words[1])
+	}
 	return out
 }

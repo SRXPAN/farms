@@ -6,8 +6,8 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
-	"unicode"
 
+	"farms/internal/editorial"
 	"farms/internal/sanity"
 )
 
@@ -22,29 +22,26 @@ type scriptDoctor struct {
 }
 
 func newScriptDoctor(root, lang string) *scriptDoctor {
-	raw, _ := os.ReadFile(filepath.Join(root, "config", "sanity", "cliches_"+sanity.NormalizeLang(lang)+".txt"))
-	d := &scriptDoctor{}
-	for _, line := range strings.Split(string(raw), "\n") {
-		if line = strings.TrimSpace(line); line != "" && !strings.HasPrefix(line, "#") {
-			d.phrases = append(d.phrases, spaced(line))
-		}
-	}
-	return d
+	return &scriptDoctor{phrases: wornPhrases(root, lang)}
 }
 
-// spaced lowers a text to words between single spaces, so a phrase matches whole words only.
-func spaced(text string) string {
-	words := strings.FieldsFunc(strings.ToLower(strings.ReplaceAll(text, "’", "'")), func(r rune) bool {
-		return !unicode.IsLetter(r) && !unicode.IsDigit(r) && r != '\''
-	})
-	return " " + strings.Join(words, " ") + " "
+// wornPhrases reads the clichés of a language, ready for editorial.Spaced.
+func wornPhrases(root, lang string) []string {
+	raw, _ := os.ReadFile(filepath.Join(root, "config", "sanity", "cliches_"+sanity.NormalizeLang(lang)+".txt"))
+	var out []string
+	for _, line := range strings.Split(string(raw), "\n") {
+		if line = strings.TrimSpace(line); line != "" && !strings.HasPrefix(line, "#") {
+			out = append(out, editorial.Spaced(line))
+		}
+	}
+	return out
 }
 
 func (d *scriptDoctor) check(s topicStoryboard) error {
 	if d.used {
 		return nil
 	}
-	text := spaced(strings.Join(append(s.narration(), s.HookText), " . "))
+	text := editorial.Spaced(strings.Join(append(s.narration(), s.HookText), " . "))
 	var found []string
 	for _, p := range d.phrases {
 		if strings.Contains(text, p) && !slices.Contains(found, strings.TrimSpace(p)) {

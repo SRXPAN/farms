@@ -12,6 +12,7 @@ import (
 	"unicode/utf8"
 
 	"farms/internal/db"
+	"farms/internal/editorial"
 	"farms/internal/llm"
 	"farms/internal/monetize"
 	"farms/internal/research"
@@ -89,6 +90,16 @@ func SaveHook(ctx context.Context, s *db.Store, root, id, revision, hook string,
 	}
 	if err := policy.check(out.HookText, out.CaptionText); err != nil {
 		return err
+	}
+	clip, err := s.GetClip(ctx, v.ClipID)
+	if err != nil {
+		return err
+	}
+	reader := Engine{Cache: llm.NewCache(filepath.Join(root, "data", "cache"))}
+	for _, p := range reader.donorProblems(clip, v.Language, out.HookText, out.CaptionText) {
+		if p.Level == editorial.Block { // the rest is for the author to decide
+			return fmt.Errorf("%s. %s", p.Why, p.Fix)
+		}
 	}
 	gate, err := sanity.LoadDir(filepath.Join(root, "config"))
 	if err != nil {
@@ -218,6 +229,17 @@ func (e *Engine) rewritePart(ctx context.Context, v db.VariantView, r RewriteOrd
 	default:
 		return "", errors.New("невідома частина сценарію")
 	}
+	problem := "none"
+	text, err := e.Store.ScriptText(ctx, v.ID)
+	if err != nil {
+		return "", err
+	}
+	for _, p := range ReadReview(text).Problems {
+		if p.Scene == editorial.OfHook && r.Part == "hook" || r.Part == "scene" && p.Scene != "" && p.Scene == sb.Scenes[r.Scene].ID {
+			problem = p.Why + ". " + p.Fix
+			break
+		}
+	}
 	if t := strings.TrimSpace(r.Current); t != "" {
 		current = t
 	}
@@ -241,7 +263,7 @@ func (e *Engine) rewritePart(ctx context.Context, v db.VariantView, r RewriteOrd
 	out, _, err := llm.CompleteJSON(llm.WithRoute(ctx, studio.ScriptEngine), e.LLM, llm.GenerateRequest{
 		Brands: []string{v.BrandID}, VariantID: v.ID, Prompt: prompt, Vars: map[string]string{
 			"language": v.Language, "brand_name": brand.Name, "niche": brand.Niche, "persona_prompt": orDash(brand.PersonaPrompt),
-			"script": script, "part": part, "current": fmt.Sprintf("%q", current),
+			"script": script, "part": part, "current": fmt.Sprintf("%q", current), "problem": problem,
 			"min_words": fmt.Sprint(words[0]), "max_words": fmt.Sprint(words[1]),
 		}}, func(res rewriteOutput) (rewriteOutput, error) {
 		n := len(spokenWords(res.Text))
@@ -250,6 +272,9 @@ func (e *Engine) rewritePart(ctx context.Context, v db.VariantView, r RewriteOrd
 		}
 		if strings.EqualFold(strings.TrimSpace(res.Text), strings.TrimSpace(current)) {
 			return res, errors.New("текст не змінився")
+		}
+		if missing := research.Unproven(res.Text, []string{script, current}); len(missing) > 0 && (facts == nil || facts.Kind != "fiction") {
+			return res, fmt.Errorf("цих чисел немає в сценарії: %s", strings.Join(missing, ", "))
 		}
 		if label && !research.SaysFiction(res.Text) {
 			return res, errNoMark
