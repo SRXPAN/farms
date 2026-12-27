@@ -295,6 +295,7 @@
         : box('sc-line', el('span', {}, 'Готових відео немає'), el('button', { type: 'button', class: 'btn link',
           onclick: () => FW.openNodeStudio({ type: 'sources', brand: ctx.node.brand_id }) }, 'Джерела →'))),
       orderBox(ctx, now)),
+    now?.type === 'topic' && FW.researchForStudio(ctx, now.id),
     box('ns-group', facts(ctx, now)), drafts(ctx), offer(ctx)];
   };
 

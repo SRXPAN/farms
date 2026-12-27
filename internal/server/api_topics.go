@@ -17,6 +17,9 @@ import (
 )
 
 func (s *Server) topicRoutes() {
+	s.mux.HandleFunc("GET /api/research", s.researchState)
+	s.mux.HandleFunc("POST /api/research", s.researchPreview)
+	s.mux.HandleFunc("POST /api/research/off", s.researchOff)
 	s.mux.HandleFunc("GET /api/topics", s.handleTopics)
 	s.mux.HandleFunc("POST /api/topics", s.handleTopicCreate)
 	s.mux.HandleFunc("PATCH /api/topics/{id}", s.handleTopicUpdate)

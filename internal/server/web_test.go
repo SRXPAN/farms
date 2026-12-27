@@ -124,6 +124,8 @@ func TestStaticAssetsHaveExplicitTypes(t *testing.T) {
 		"/js/ui_combobox.js":           "text/javascript",
 		"/js/brand_context.js":         "text/javascript",
 		"/js/brand_form.js":            "text/javascript",
+		"/js/research.js":              "text/javascript",
+		"/styles/research.css":         "text/css",
 		"/js/video_form.js":            "text/javascript",
 		"/js/source_state.js":          "text/javascript",
 		"/js/script_state.js":          "text/javascript",

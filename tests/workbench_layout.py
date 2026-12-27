@@ -132,7 +132,7 @@ def check_system_tab(page, tab: str) -> None:
         assert view.locator("[data-fix]").count() == view.locator(".sys-issues .line").count()
     if tab == "integrations":
         expect(view.locator(".sys-group")).to_have_count(3)
-        expect(view.locator(".check-card")).to_have_count(10)
+        expect(view.locator(".check-card")).to_have_count(11)
     if tab == "components":
         expect(view.locator(".check-card[data-status='']")).to_have_count(0, timeout=70000)
         expect(view.locator(".voice-matrix tbody tr")).to_have_count(7)

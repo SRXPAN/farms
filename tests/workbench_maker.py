@@ -174,9 +174,64 @@ def check_video_form(page, errors: list) -> None:
         "3 секретні механіки поліції",
     )
     assert orders[1]["topic_id"] and "topic_query" not in orders[1]
+    check_research_refusal(page, form, topic, start)
     page.keyboard.press("Escape")
     expect(form).to_have_count(0)
     print("Video form: topic, direction, mode and number in one order OK", flush=True)
+
+
+def check_research_refusal(page, form, topic, start) -> None:
+    """Without proven facts the order never leaves the form. The page about the bus is fictional."""
+    orders, asked = [], []
+    claim = {
+        "id": "F1",
+        "text": "Автобус №7 нібито змінить маршрут.",
+        "status": "uncertain",
+        "reason": "Чутка або непідтверджене повідомлення",
+        "proofs": [{"source": "S1", "fragment": "utf8:0-9", "quote": "Автобус"}],
+    }
+    source = {
+        "id": "S1",
+        "source_url": "https://city.example.org/bus",
+        "domain": "city.example.org",
+        "published_date": "2026-12-26",
+    }
+    report = {
+        "kind": "news",
+        "ready": False,
+        "as_of": "2026-12-27T10:00:00.000Z",
+        "valid_until": "2026-12-27T10:05:00.000Z",
+        "warnings": ["Перевірених фактів: 0 із потрібних 2."],
+        "sources": [source],
+        "claims": [claim],
+    }
+
+    def answer(route) -> None:
+        asked.append(route.request.post_data_json)
+        body = {"topic_id": "topic_x", "revision": 1, "report": report}
+        route.fulfill(
+            status=200, content_type="application/json", body=json.dumps(body)
+        )
+
+    page.route("**/api/research", answer)
+    page.route("**/api/videos/start", lambda r: (orders.append(1), r.abort()))
+    topic.fill("Автобус №7")
+    page.keyboard.press("Escape")
+    form.locator(".e1-panel > summary").click()
+    form.get_by_text("Перевіряти джерела перед сценарієм").click()
+    form.locator(".e1-fields textarea").fill("https://city.example.org/bus")
+    start.click()
+    expect(form.locator(".e1-result")).to_contain_text("Потрібні докази")
+    expect(form.locator(".e1-claim")).to_contain_text("Сумнів")
+    expect(form.locator(".e1-claim a")).to_have_text("city.example.org")
+    expect(form.locator(".e1-fields textarea")).to_have_value(
+        "https://city.example.org/bus"
+    )
+    expect(start).to_be_enabled()
+    assert_layout(page, "research panel")
+    assert not orders and asked[0]["settings"]["urls"] == [source["source_url"]], asked
+    page.unroute("**/api/research")
+    page.unroute("**/api/videos/start")
 
 
 def check_keys(page) -> None:

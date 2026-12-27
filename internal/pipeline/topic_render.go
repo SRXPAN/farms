@@ -56,6 +56,10 @@ func (e *Engine) renderTopicVariant(ctx context.Context, bootID string, v db.Var
 		fail(models.CoreErrTransient, err.Error())
 		return
 	}
+	if err := e.checkEvidence(ctx, v.ID, sb); err != nil {
+		fail(evidenceFailure(err), err.Error())
+		return
+	}
 	voice, code, reason := e.voiceStory(ctx, v, sb, workdir, preset, sum)
 	if code != "" {
 		fail(code, reason)

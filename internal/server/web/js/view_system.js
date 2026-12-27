@@ -5,7 +5,7 @@
   const NAMES = { ffmpeg: 'FFmpeg', ffprobe: 'FFprobe', exiftool: 'ExifTool', 'yt-dlp': 'yt-dlp', git: 'Git', node: 'Node.js', uv: 'uv', fonts: 'Шрифти', camoufox: 'Camoufox', config: 'Конфігурація', '.env': 'Файл .env',
     gpu: 'Відеокарта', ctranslate2: 'Розпізнавання мови', llm: 'Основна модель', 'llm:local': 'Локальна модель', adb: 'ADB', disk: 'Диск', telegram: 'Telegram', autopilot: 'Автопілот',
     'telegram:digest': 'Щоденний звіт', tracker: 'Трекер', 'meta:instagram': 'Instagram API', 'meta:threads': 'Threads API', 'stocks:pexels': 'Pexels', 'stocks:pixabay': 'Pixabay',
-    'backup:sync': 'Зовнішній бекап', 'backup:restic': 'Restic', healthchecks: 'Healthchecks', scrcpy: 'scrcpy', 'whisper:vulkan': 'Whisper Vulkan', autostart: 'Автозапуск', fastembed_models: 'FastEmbed',
+    'backup:sync': 'Зовнішній бекап', 'backup:restic': 'Restic', healthchecks: 'Healthchecks', research: 'Дослідження тем', scrcpy: 'scrcpy', 'whisper:vulkan': 'Whisper Vulkan', autostart: 'Автозапуск', fastembed_models: 'FastEmbed',
     'tts:kokoro': 'Kokoro · US', ppocr: 'PP-OCR', 'yt-dlp:js': 'yt-dlp · JavaScript', 'bgutil:pot': 'PO-token (bgutil)', singbox: 'sing-box', models_manifest: 'Перелік моделей' };
   const ORDER = [['', 'Огляд'], ['integrations', 'Інтеграції та ключі'], ['components', 'Компоненти і TTS'], ['storage', 'Сховище і служби'],
     ['logs', 'Журнал'], ['build', 'Збірка та оновлення']];
@@ -22,7 +22,7 @@
     return name.startsWith('config[') ? 'Конфігурація' : name;
   };
   // The tab where a check is shown and fixed.
-  const home = name => /^(llm|stocks:|bgutil:|telegram$|tracker$|meta:|healthchecks$)/.test(name) ? 'integrations'
+  const home = name => /^(llm|stocks:|bgutil:|telegram$|tracker$|meta:|healthchecks$|research$)/.test(name) ? 'integrations'
     : /^(disk$|backup:|autostart$)/.test(name) ? 'storage' : 'components';
   // «Google Gemini · gemini-3.5-flash»
   const model = (provider, name) => [{ gemini: 'Google Gemini', lmstudio: 'LM Studio', openai: 'OpenAI', ollama: 'Ollama' }[provider] || provider, name].filter(Boolean).join(' · ');
@@ -70,7 +70,7 @@
   }
 
   // The honest state of a check in plain words. These keys are only read from .env, nobody has called the service yet.
-  const UNPROVEN = /^(stocks:|tracker$|meta:|healthchecks$|backup:)/;
+  const UNPROVEN = /^(stocks:|tracker$|meta:|healthchecks$|research$|backup:)/;
   function state(name) {
     const c = check(name);
     if (!c) return { status: '', text: D.doctor ? 'Немає даних' : 'Перевіряємо' };

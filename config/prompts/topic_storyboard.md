@@ -5,7 +5,7 @@ Delivery: {{style}}
 Write ONE original vertical video (YouTube Shorts / TikTok / Reels) about the topic "{{topic}}".
 Narration language: "{{language}}" — every narration word, `hook_text` and `caption_text` MUST be in "{{language}}".
 
-Fresh context (titles of the newest footage found for this topic; use as hints, do not invent facts beyond common knowledge):
+Fresh context ({{context_note}}):
 {{fresh_context}}
 
 Angles ALREADY USED for this topic. {{angle_rule}}
@@ -26,7 +26,7 @@ Rules:
 - Count the words before answering. A script outside the range is rejected.
 - Never use the same shot number twice in this video.
 - First scene is the hook: a bold claim, question or surprising fact in the first 2 seconds.
-- Every scene adds one concrete detail: a name, place, number, action or visible object. A number or claim must come from the fresh context or common knowledge; if you are not sure, describe what the shot shows instead.
+- Every scene adds one concrete detail: a name, place, number, action or visible object. A number or claim must come from {{fact_source}}; if you are not sure, describe what the shot shows instead.
 - No filler: avoid words like "ultimate", "unmatched", "next level", "game changer", "you won't believe".
 - `keywords`: 1-2 words copied exactly from this scene's narration that carry its meaning.
 - `visual`: what the viewer should see in this scene, in plain English whatever the narration language is: one concrete picture, 5-12 words, no names of brands or games.

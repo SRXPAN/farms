@@ -34,7 +34,7 @@
     const options = brand => (D.topics?.topics || []).filter(t => t.brand_id === brand?.id).map(t => ({ id: t.id, label: t.query, topic: t,
       note: t.shots_clean == null ? null : t.shots_clean ? FW.count(t.shots_clean, 'готовий кадр', 'готові кадри', 'готових кадрів') : 'кадрів ще немає' }));
     const d = FW.drawer('Нове відео');
-    let offered = '';
+    let offered = '', research;
 
     const brand = FW.brandField({ fixed: true, onChange: async next => {
       fill(next);
@@ -54,6 +54,7 @@
     problem.setAttribute('role', 'alert');
 
     function sync() {
+      research?.reset();
       const own = topic.picked?.topic.target_duration_preset, preset = own || brand.brand?.target_duration_preset;
       const text = (own ? 'Як у темі' : 'Як у бренду') + (preset ? ' · ' + FW.label(preset) : '');
       if (format.options[0].textContent !== text) format.options[0].textContent = text;
@@ -67,6 +68,10 @@
       sync();
     }
 
+    const angle = FW.area('story_angle', '', 2, { maxlength: 600,
+      placeholder: 'Необов\'язково: конкретний факт, кут або ідея, напр. «3 секретні механіки поліції». Якщо порожньо — ШІ обере сюжет сам' });
+    research = FW.researchPanel(() => ({ brand_id: brand.id, story_angle: angle.value,
+      ...(topic.picked ? { topic_id: topic.picked.id } : { topic_query: topic.input.value.trim() }) }));
     let sent = false;
     FW.form(d, 'Запустити', async v => {
       const known = topic.picked, order = { brand_id: brand.id, story_angle: v.story_angle, mode: v.mode, count: count.value, duration_preset: v.duration_preset };
@@ -74,6 +79,10 @@
       problem.replaceChildren();
       sent = true;
       try {
+        if (!await research.verify(false)) {
+          research.node.scrollIntoView({ block: 'nearest' });
+          return false;
+        }
         const reply = await FW.orderVideo(order);
         if (v.mode === 'steps') return { refresh: false, afterClose: () => FW.go('videos/' + reply.topic.id) };
         return {};
@@ -85,8 +94,7 @@
       } finally { sent = false; }
     },
     busy, brand.node, topicField,
-    FW.field('Про що саме це відео', FW.area('story_angle', '', 2, { maxlength: 600,
-      placeholder: 'Необов\'язково: конкретний факт, кут або ідея, напр. «3 секретні механіки поліції». Якщо порожньо — ШІ обере сюжет сам' })),
+    FW.field('Про що саме це відео', angle), research.node,
     modeCards(), box('video-row', countField, FW.field('Формат', format)), problem);
 
     const start = d.foot.querySelector('.primary');

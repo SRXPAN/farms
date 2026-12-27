@@ -23,9 +23,10 @@
           state: () => D.info && !hasLocal() ? { status: 'SKIP', text: 'Вимкнено' } : sys.state('llm:local'),
           panel: { form: false, help: 'Ключ для локальної моделі не потрібен. Її вмикають адресою сервера й гібридним режимом у файлі .env.' } })
       ]],
-      ['stocks', 'Стоки та парсинг', 'Звідки програма бере кадри.', [
+      ['stocks', 'Стоки та парсинг', 'Звідки програма бере кадри й факти.', [
         sys.card('stocks:pexels', { glyph: 'film', note: 'Безкоштовні відео для ваших тем', panel: keyed }),
         sys.card('stocks:pixabay', { glyph: 'film', note: 'Ще одне джерело безкоштовних відео', panel: keyed }),
+        sys.card('research', { glyph: 'search', note: 'Сайти, яким програма довіряє факти', panel: keyed }),
         sys.card('bgutil:pot', { glyph: 'chain', note: 'Допомагає завантажувати з YouTube без збоїв', panel: keyed })
       ]],
       ['publish', 'Публікація та трекінг', 'Сповіщення, кліки й офіційні сервіси платформ.', [

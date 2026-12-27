@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
 	"path/filepath"
 	"strings"
 
@@ -66,6 +67,10 @@ func (e *Engine) orderStories(ctx context.Context, topicID string, count int, or
 		return res, fmt.Errorf("мова теми не збігається з мовою бренду")
 	}
 	if err := e.checkLanguage(t.Language, brand.VoiceID, true); err != nil {
+		return res, err
+	}
+	facts, err := e.evidence(ctx, t, order.Angle)
+	if err != nil {
 		return res, err
 	}
 	feedback, err := e.Store.Feedback(ctx, t.BrandID)
@@ -174,19 +179,20 @@ func (e *Engine) orderStories(ctx context.Context, topicID string, count int, or
 		}
 		briefVars := clientBriefVars(briefCamp)
 		fc := freshContext(pool)
-		if fact, fErr := e.Store.GetArticleFactByTopic(ctx, t.ID); fErr == nil && fact != nil {
+		if fact, fErr := e.Store.GetArticleFactByTopic(ctx, t.ID); facts.snapshot == nil && fErr == nil && fact != nil {
 			fc = strings.TrimSpace(fc + "\n\n" + FormatFactsForPrompt(fact, t.Query))
 		}
 		_, who, hosted := e.hostOf(ctx, t.BrandID)
 		vars := map[string]string{
 			"brand_name": brand.Name, "niche": brand.Niche, "persona_prompt": hostPersona(brand.PersonaPrompt, who, hosted),
 			"style": styleInstructions(studio, pinned) + formatInstruction(studio.TonePreset, len(angles)), "angle_rule": memoryInstruction(studio.AngleStrictness),
-			"topic": t.Query, "language": t.Language, "fresh_context": fc,
+			"topic": t.Query, "language": t.Language,
 			"used_angles": storyMemory(angles, feedback), "angle_brief": order.briefVar(t.AngleBrief), "client_brief": briefVars["client_brief"],
 			"shots": shotMenu(pool), "min_words": fmt.Sprint(preset.MinWords),
 			"max_words": fmt.Sprint(preset.MaxWords), "target_sec": fmt.Sprint(preset.TargetSec), "min_scenes": fmt.Sprint(preset.MinScenes),
 			"max_scenes": fmt.Sprint(min(preset.MaxScenes, len(pool))), "cta_rule": plan.rule(),
 		}
+		maps.Copy(vars, facts.vars(fc))
 		doctor := newScriptDoctor(e.Root, t.Language)
 		var model, job string
 		task.set(ScriptWriting)
@@ -196,6 +202,9 @@ func (e *Engine) orderStories(ctx context.Context, topicID string, count int, or
 					return s, err
 				}
 				s.CaptionText = plan.caption(s.CaptionText)
+				if err := facts.mark(&s, t.Language); err != nil {
+					return s, err
+				}
 				s, err := e.validateStoryInMode(s, len(pool), t.Language, preset, angles, studio.AngleStrictness)
 				if err != nil {
 					return s, err
@@ -228,7 +237,7 @@ func (e *Engine) orderStories(ctx context.Context, topicID string, count int, or
 		if ded != nil {
 			campaignID = ded.Campaign.ID
 		}
-		v, cErr := e.Store.CreateStoryboard(ctx, t, db.Storyboard{CampaignID: campaignID, VoiceID: brand.VoiceID, Script: string(raw),
+		v, cErr := e.Store.CreateStoryboard(ctx, t, db.Storyboard{Research: facts.snapshot, CampaignID: campaignID, VoiceID: brand.VoiceID, Script: string(raw),
 			Preset: preset.ID, Route: route, Hold: hold, CTA: plan.cta, ShotIDs: sb.ShotIDs, AngleTitle: sb.AngleTitle, HookSummary: sb.HookSummary}, e.now())
 		if cErr != nil {
 			return res, cErr

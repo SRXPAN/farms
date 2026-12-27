@@ -318,6 +318,7 @@ func (c Config) SecretValues(extraRefs ...string) []string {
 func isSensitiveEnvKey(k string) bool {
 	return strings.HasPrefix(k, "PROXY_") ||
 		strings.HasPrefix(k, "HEALTHCHECKS_") ||
+		k == "RESEARCH_CONTACT" || // a personal address, sent only to the search API
 		strings.HasSuffix(k, "_SECRET") ||
 		strings.HasSuffix(k, "_TOKEN") ||
 		strings.HasSuffix(k, "_PASSWORD") ||

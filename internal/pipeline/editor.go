@@ -44,6 +44,7 @@ type StoryEditor struct {
 	story   topicStoryboard
 	preset  monetize.Preset
 	policy  videoPlan
+	fiction bool
 }
 
 // StoryRevision is empty once a render or a publication owns the variant.
@@ -81,6 +82,11 @@ func OpenStory(ctx context.Context, s *db.Store, id string) (StoryEditor, error)
 	if err != nil {
 		return e, err
 	}
+	facts, _, err := videoEvidence(ctx, s, id)
+	if err != nil {
+		return e, err
+	}
+	e.fiction = facts != nil && facts.Kind == "fiction"
 	e.policy.mode, e.policy.text = resolveBrandCTA(brand, accounts)
 	e.policy.cta.Applied = v.CTAApplied
 	e.before, e.preset = v.Variant, monetize.PresetFor(v.DurationPreset)
@@ -145,6 +151,11 @@ func (e StoryEditor) Prepare(root string, edit StoryEdit) (RenderPlan, error) {
 	if err = e.policy.check(append(b.narration(), b.HookText, b.CaptionText)...); err != nil {
 		return plan, err
 	}
+	if e.fiction {
+		if err = marked(b); err != nil {
+			return plan, err
+		}
+	}
 	if b.HookText != e.story.HookText {
 		b.HookSummary = strings.Join(strings.Fields(b.HookText), " ")
 	}
@@ -170,6 +181,14 @@ func (p RenderPlan) Render(ctx context.Context, o PassOptions) (RunSummary, erro
 // No generation, scheduling or export. Reuse the normal TTS, multi_scene and validator stages.
 func (e Engine) renderEdit(ctx context.Context, boot string, p RenderPlan) (RunSummary, error) {
 	var sum RunSummary
+	var sb topicStoryboard
+	if err := json.Unmarshal([]byte(p.raw), &sb); err != nil {
+		return sum, err
+	}
+	// The draft stays a draft while its facts are not confirmed.
+	if err := e.checkEvidence(ctx, p.before.ID, sb); err != nil {
+		return sum, err
+	}
 	if err := e.Store.SaveStoryboard(ctx, p.before, p.topic, p.ids, p.raw, p.summary, false, e.now()); err != nil {
 		return sum, errors.New("дані змінилися, оновіть кадрівку")
 	}

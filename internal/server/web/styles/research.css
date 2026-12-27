@@ -1,0 +1,23 @@
+.e1-panel {
+  min-width: 0;
+  border-block: 1px solid var(--line);
+  padding-block: 12px;
+  font-size: 14px;
+  line-height: 1.45;
+  overflow-wrap: anywhere;
+}
+.e1-source { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 8px; margin-top: 4px; }
+.e1-source p { flex-basis: 100%; }
+.e1-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+.e1-result .btn.link { justify-self: start; }
+.e1-panel[open] > summary { margin-bottom: 12px; }
+.e1-panel .check { display: flex; align-items: flex-start; gap: 10px; }
+.e1-panel .check input { flex-shrink: 0; }
+.e1-fields:not([hidden]), .e1-result { display: grid; gap: 12px; padding-block: 12px; }
+.e1-fields .btn { justify-self: start; }
+.e1-claim { border-top: 1px solid var(--line); padding-top: 10px; }
+.e1-claim p, .e1-result p { margin: 4px 0; }
+.e1-claim a { color: var(--accent); }
+.e1-claim small { line-height: 1.5; }
+.e1-panel .warn { color: var(--warn-text); }
+.e1-panel .ok { color: var(--ok-text); }

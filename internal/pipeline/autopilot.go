@@ -75,6 +75,10 @@ func RunAutoTopics(ctx context.Context, o PassOptions) error {
 				}
 				continue
 			}
+			if _, researchErr := e.evidence(ctx, topic, ""); researchErr != nil {
+				problems = append(problems, researchErr)
+				continue
+			}
 			created := 0
 			err = autoGenerate(ctx, t, func() (int, int, error) {
 				if _, err := e.scoutTopic(ctx, t.ID); err != nil {

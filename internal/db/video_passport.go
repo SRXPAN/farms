@@ -12,6 +12,7 @@ import (
 // and clone origin, the script model, the voice, the audio grants and the QC verdict. It answers
 // «where does each frame come from» from the Outbox package alone.
 type VideoPassport struct {
+	Research          json.RawMessage      `json:"research,omitempty"`
 	VariantID         string               `json:"variant_id"`
 	BrandID           string               `json:"brand_id"`
 	TopicID           string               `json:"topic_id,omitempty"`
@@ -118,8 +119,25 @@ func (s *Store) BuildVideoPassport(ctx context.Context, variantID string) (Video
 	p.TopicID = sb.TopicID
 	if p.TopicID != "" {
 		_ = s.reader.QueryRowContext(ctx, `SELECT query FROM topics WHERE id=?`, p.TopicID).Scan(&p.TopicQuery)
-		p.FactSources = s.passportFactSources(ctx, p.TopicID)
-		p.FactDetails = s.passportFactDetails(ctx, p.TopicID)
+		p.Research, err = s.VideoResearch(ctx, variantID)
+		if err != nil {
+			return p, err
+		}
+		if len(p.Research) > 0 {
+			var snapshot struct {
+				Sources []PassportFact `json:"sources"`
+			}
+			if err = json.Unmarshal(p.Research, &snapshot); err != nil {
+				return p, err
+			}
+			p.FactDetails = snapshot.Sources
+			for _, f := range snapshot.Sources {
+				p.FactSources = append(p.FactSources, f.SourceURL)
+			}
+		} else {
+			p.FactSources = s.passportFactSources(ctx, p.TopicID)
+			p.FactDetails = s.passportFactDetails(ctx, p.TopicID)
+		}
 	}
 	for _, c := range m.Cuts {
 		shot := PassportShot{

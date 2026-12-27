@@ -27,6 +27,15 @@ func (s *Store) CompleteVariantQC(ctx context.Context, id, verdict string, appro
 	err := s.WithWriteTx(ctx, func(conn *sql.Conn) error {
 		var brandID string
 		var ctaRotate, ctaCounted int
+		if target == string(models.VariantReady) {
+			var review bool
+			if err := conn.QueryRowContext(ctx, "SELECT EXISTS(SELECT 1 FROM variant_research WHERE variant_id=?)", id).Scan(&review); err != nil {
+				return err
+			}
+			if review {
+				target = string(models.VariantReviewBuffer)
+			}
+		}
 		qErr := conn.QueryRowContext(ctx, `
 UPDATE variants
 SET status = ?, qc_status = ?, qc_report = ?, duration_sec = COALESCE(NULLIF(?, 0), duration_sec),

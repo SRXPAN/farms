@@ -14,6 +14,7 @@ import (
 	"farms/internal/db"
 	"farms/internal/llm"
 	"farms/internal/monetize"
+	"farms/internal/research"
 	"farms/internal/sanity"
 )
 
@@ -197,6 +198,15 @@ func (e *Engine) rewritePart(ctx context.Context, v db.VariantView, r RewriteOrd
 		}
 		script += "\nSpeech of the video: " + e.sliceTranscriptText(clip)
 	}
+	facts, _, err := videoEvidence(ctx, e.Store, v.ID)
+	if err != nil {
+		return "", err
+	}
+	label := false // the first scene of an invented story carries its mark
+	if facts != nil {
+		script += "\n" + facts.Prompt()
+		label = facts.Kind == "fiction" && r.Part == "scene" && r.Scene == 0
+	}
 	switch {
 	case r.Part == "hook":
 	case r.Part == "scene" && r.Scene >= 0 && r.Scene < len(sb.Scenes):
@@ -240,6 +250,9 @@ func (e *Engine) rewritePart(ctx context.Context, v db.VariantView, r RewriteOrd
 		}
 		if strings.EqualFold(strings.TrimSpace(res.Text), strings.TrimSpace(current)) {
 			return res, errors.New("текст не змінився")
+		}
+		if label && !research.SaysFiction(res.Text) {
+			return res, errNoMark
 		}
 		if err := policy.check(res.Text); err != nil {
 			return res, err

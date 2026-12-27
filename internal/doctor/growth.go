@@ -70,7 +70,7 @@ func growthChecks(c config.Config) []Check {
 			hcCheck.Status, hcCheck.Detail = StatusOK, "Healthchecks налаштовано (URL приховано)"
 		}
 	}
-	out = append(out, hcCheck)
+	out = append(out, hcCheck, checkResearch(c))
 	resticCheck := Check{Name: "backup:restic", Status: StatusSKIP, Detail: "RESTIC_REPOSITORY не задано (опціонально)"}
 	repo, _ := c.LookupSecret("RESTIC_REPOSITORY")
 	pwFile, _ := c.LookupSecret("RESTIC_PASSWORD_FILE")
