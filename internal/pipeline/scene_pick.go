@@ -7,10 +7,12 @@ import (
 	"errors"
 	"fmt"
 	"math"
+	"path/filepath"
 	"slices"
 	"strings"
 	"time"
 
+	"farms/internal/config"
 	"farms/internal/db"
 	"farms/internal/direction"
 	"farms/internal/rights"
@@ -55,7 +57,8 @@ func openCasting(ctx context.Context, s *db.Store, root, id string) (*casting, d
 	if json.Unmarshal([]byte(v.ScriptJSON), &sb) != nil || sb.Genre == "" || len(sb.Scenes) == 0 {
 		return nil, v, errors.New("добір за сценами доступний для сценаріїв із жанром")
 	}
-	c, err := newCasting(ctx, &Engine{Root: root, Store: s}, v.ID, v.BrandID, &sb)
+	cfg, _ := config.Load(filepath.Join(root, ".env")) // which engine speaks decides whether a dialogue is possible
+	c, err := newCasting(ctx, &Engine{Root: root, Store: s, Config: cfg}, v.ID, v.BrandID, &sb)
 	return c, v, err
 }
 

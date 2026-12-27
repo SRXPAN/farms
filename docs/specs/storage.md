@@ -24,6 +24,8 @@
 
 **Вигляд сцен (`0037`, `studio_host.go`, `stage_videos.go`):** одна нова колонка `studio_brand_settings.show_style` (`auto`, `shots`, `host`, `mixed`). Вибір замовлення лежить у ключі тексту `variant_editorial`, план сцени — у `script_json` полем `show`, результат — у `render_manifest.stage`. Окремих таблиць немає. Збереження вигляду звіряє ревізію історії, скидає QC, маніфест і старий файл, а текст, схвалення й голос лишає.
 
+**Голос бренду (`0038`, `studio_speech.go`):** п’ять колонок `studio_brand_settings`: `pronunciation` (JSON-словник), `guest_voice_id`, `voice_mode` (`auto`, `lines`, `whole`), `voice_roles`, `voice_check`. Часткове збереження не чіпає інших полів. Репліки, титри й подача лежать у `render_manifest` полями `speech`, `captions`, `beats` і `donor_frame`, а записи — у `temp/…/voice/`. Паспорт отримує підсумок без шляхів.
+
 **Видалення (`delete_items.go`, `api_delete.go`):** `DELETE /api/variants|topics|sources/{id}` бере блокування виробництва й публікації, видаляє рядки однією транзакцією, а файли — після неї. Відео з можливим постом на платформі (`PUBLISHED`, `DRAFT_UPLOADED`, `ACTION_REQUIRED`, commit point, посилання чи метрики) не видаляється, і тема або джерело з ним теж. Пам'ять кутів залишається. `removed_videos` (`0031`) не дає конвеєру знову створити видалене донорське відео.
 
 ### 3.2. Машини станів

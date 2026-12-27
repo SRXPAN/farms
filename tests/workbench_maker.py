@@ -315,8 +315,9 @@ def check_maker(page, root: Path, video: str) -> None:
     with database(root) as db:
         script, hold = db.execute("SELECT script_json,storyboard_hold FROM variants WHERE id=?", (video,)).fetchone()
     assert "My own first line" in script and hold == 1
-    voices.nth(1).check()
-    voice = voices.nth(1).get_attribute("value")
+    # Only a voice of this computer: the network ones would leave it, even for a test phrase.
+    voice = "en_US-lessac-medium"
+    maker.locator(f'.cr-voice input[value="{voice}"]').check()
     # Another page and back: the choice is still here.
     open_page(page, "videos")
     open_page(page, "videos/" + video)

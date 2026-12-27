@@ -2,8 +2,10 @@
 
 from __future__ import annotations
 
+from itertools import pairwise
 from typing import Any
 
+RAMP = 0.8  # seconds the music takes to its next level
 LOUDNORM = "loudnorm=I=-14:TP=-1.0:LRA=11"
 
 
@@ -44,15 +46,29 @@ def sfx_cuts(cuts: list[float], pct: Any = None) -> list[float]:
     return [cuts[min(len(cuts) - 1, int(i * step))] for i in range(count)]
 
 
+def envelope(volume: float, levels: list[tuple[float, float]], total: float) -> str:
+    """One volume, or a line through the levels of the story with soft ramps between them."""
+    if not levels:
+        return f"volume={volume:.2f}"
+    expr = f"{volume * levels[0][1]:.4f}"
+    for (_, before), (at, level) in pairwise(levels):
+        expr += f"+{volume * (level - before):.4f}*clip((t-{max(0.0, at - RAMP / 2):.3f})/{RAMP},0,1)"
+    fade = min(1.2, total / 4)
+    end = f",afade=t=out:st={total - fade:.3f}:d={fade:.3f}" if total else ""
+    return f"volume='{expr}':eval=frame{end}"
+
+
 def mix_audio(cmd: list[str], graph: list[str], n: int, music: str | None,
               sfx: str | None, cuts: list[float], volume: float = 0.22, ducking: bool = True,
-              duck_db: Any = None, sfx_pct: Any = None, lufs: Any = None, music_skip: float = 0.0) -> None:
+              duck_db: Any = None, sfx_pct: Any = None, lufs: Any = None, music_skip: float = 0.0,
+              levels: list[tuple[float, float]] | None = None, total: float = 0.0) -> None:
+    """levels follow the plot. A planned story also ends its music softly instead of cutting it."""
     layers = [f"[{n}:a]"]
     if music:
         cmd += ["-stream_loop", "-1", "-i", music]
         # The filter cuts the start once; a seek on a looped input would repeat it.
         skip = f"atrim=start={music_skip:.2f},asetpts=PTS-STARTPTS," if music_skip > 0 else ""
-        graph.append(f"[{n + 1}:a]{skip}volume={max(0.0, min(0.6, volume)):.2f}[bg]")
+        graph.append(f"[{n + 1}:a]{skip}{envelope(max(0.0, min(0.6, volume)), levels or [], total)}[bg]")
         if ducking:  # the voice keys a compressor on the music
             graph.append(f"[{n}:a]asplit=2[voice][key]")
             graph.append(f"[bg][key]sidechaincompress=threshold=0.04:ratio={duck_ratio(duck_db)}:attack=20:release=300[duck]")

@@ -38,10 +38,10 @@ func TestGrantsLimitPlatformsAndKeepForeignEntries(t *testing.T) {
 	if got := Grants(root, "music")["a.mp3"]; got.License != "youtube_audio_library" || len(got.Platforms) != 1 {
 		t.Fatal(got)
 	}
-	if uses, _ := Choose(root, "v", false, "youtube", "tiktok"); len(uses) != 0 {
+	if uses, _ := Choose(root, "v", []string{"music"}, "youtube", "tiktok"); len(uses) != 0 {
 		t.Fatal("a YouTube-only track chosen for TikTok")
 	}
-	uses, _ := Choose(root, "v", false, "youtube") // it also warns about the missing old.mp3
+	uses, _ := Choose(root, "v", []string{"music"}, "youtube") // it also warns about the missing old.mp3
 	if len(uses) != 1 {
 		t.Fatal(uses)
 	}

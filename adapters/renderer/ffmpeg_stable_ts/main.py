@@ -12,6 +12,7 @@ from typing import Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
+import donor_frame
 import multi_scene
 import preview
 from ass_builder import build_ass
@@ -144,8 +145,10 @@ def resolve_encoders(payload: dict[str, Any]) -> list[str]:
     return list(dict.fromkeys(candidates))
 
 
-def build_filter_complex(layout_mode: str, rel_ass: str) -> str:
+def build_filter_complex(layout_mode: str, rel_ass: str, frame: dict[str, Any] | None = None) -> str:
     sub_clause = f"ass=filename='{rel_ass}':fontsdir='data/assets/fonts',eq=brightness=0.01:saturation=1.02[vout]"
+    if frame:
+        return f"{donor_frame.graph(frame)},{sub_clause}"
     if layout_mode == "center_crop":
         return f"[0:v]scale=1080:1920:force_original_aspect_ratio=increase,crop=1080:1920,{sub_clause}"
     return (
@@ -163,10 +166,12 @@ def render_with_fallback(
     payload: dict[str, Any],
     encoders: list[str],
     trim_args: list[str],
+    frame: dict[str, Any] | None = None,
 ) -> tuple[Path | None, str, str]:
     layout_mode = str(payload.get("layout_mode") or "blur_fill")
-    vfilter = build_filter_complex(layout_mode, rel_ass)
+    vfilter = build_filter_complex(layout_mode, rel_ass, frame)
     video_part = workdir / "video.part.mp4"
+    panel = ["-i", str(donor_frame.background(workdir, frame))] if frame and frame["layout"] == "panel" else []
 
     last_err = ""
     for enc in encoders:
@@ -175,6 +180,7 @@ def render_with_fallback(
             "ffmpeg", "-y", "-hide_banner", "-loglevel", "error",
             *trim_args,
             "-i", input_video,
+            *panel,
             "-filter_complex", vfilter,
             "-map", "[vout]",
             "-map", "0:a:0",
@@ -208,6 +214,8 @@ def process_request(req: AdapterRequest) -> AdapterResult:
         helpers = SimpleNamespace(AdapterResult=AdapterResult, emit_step=emit_step,
                                   atomic_finalize=atomic_finalize, probe_input=probe_input)
         return multi_scene.render(req, workdir, root, resolve_encoders(req.payload), helpers)
+    if req.payload.get("mode") == "captions":
+        return preview.measure_captions(req, SimpleNamespace(AdapterResult=AdapterResult))
     if req.payload.get("mode") == "scene_frame":  # one frame for the studio
         return preview.render_frame(req, workdir, Path(str(req.payload.get("project_root") or Path(__file__).resolve().parents[3])),
                                     SimpleNamespace(AdapterResult=AdapterResult, atomic_finalize=atomic_finalize))
@@ -228,13 +236,24 @@ def process_request(req: AdapterRequest) -> AdapterResult:
 
     trim_args, sub_offset_ms, clip_dur = compute_render_window(req.payload, probed_dur)
 
+    style = req.payload.get("sub_style") if isinstance(req.payload.get("sub_style"), dict) else None
+    placed: dict[str, Any] = {"layout": str(req.payload.get("layout_mode") or "blur_fill")}
+    frame: dict[str, Any] | None = None
+    if not req.payload.get("layout_mode"):  # an explicit layout is a decision, not a question
+        try:
+            from_sec = float(trim_args[trim_args.index("-ss") + 1]) if "-ss" in trim_args else 0.0
+            placed = frame = donor_frame.plan(Path(input_video), from_sec, clip_dur, style, project_root)
+        except Exception as exc:  # noqa: BLE001 — the long-standing frame stays the spare route
+            placed["problem"] = str(exc)[:200]
+    seen: dict[str, Any] = {}
     ass_content = build_ass(
         transcript,
         sub_offset_ms,
         clip_dur,
         hook_text=str(req.payload.get("hook_text") or ""),
         font_family=str(req.payload.get("font_family") or "Montserrat"),
-        style=req.payload.get("sub_style") if isinstance(req.payload.get("sub_style"), dict) else None,
+        style=style,
+        seen=seen,
     )
     subs_path = workdir / "subs.ass"
     subs_path.write_text(ass_content, encoding="utf-8")
@@ -258,7 +277,7 @@ def process_request(req: AdapterRequest) -> AdapterResult:
     try:
         encoders = resolve_encoders(req.payload)
         part_mp4, used_enc, render_err = render_with_fallback(
-            input_video, workdir, project_root, rel_ass, req.payload, encoders, trim_args
+            input_video, workdir, project_root, rel_ass, req.payload, encoders, trim_args, frame
         )
     finally:
         if staged_ass and staged_ass.exists():
@@ -296,6 +315,8 @@ def process_request(req: AdapterRequest) -> AdapterResult:
             "subs_path": str(subs_path),
             **({"srt_path": exported_subs["srt"], "vtt_path": exported_subs["vtt"]} if exported_subs else {}),
             "encoder_used": used_enc,
+            "captions": seen,
+            "frame": placed,
             "duration_sec": round(out_dur, 3) if not out_err and out_dur > 0 else round(clip_dur, 3),
         },
     )

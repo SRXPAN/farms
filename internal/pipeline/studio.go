@@ -18,6 +18,8 @@ import (
 	"farms/internal/models"
 	"farms/internal/qc"
 	"farms/internal/runner"
+	"farms/internal/speech"
+	"farms/internal/staging"
 	"farms/internal/toolchain"
 )
 
@@ -138,16 +140,24 @@ type Sample struct {
 	TrimmedMs                    int64
 	Cuts                         [][2]int64
 	Fallbacks                    []string
+	Tokens                       []speech.Token // what is read against what is written
+	Missing                      []string       // written words the voice did not confirm
 }
 
-// SpeakSample runs the TTS adapter on SampleText with unsaved studio settings. The result lives in
-// temp/studio, which Disk Guard expires like any other temp folder; no variant is touched.
-func SpeakSample(ctx context.Context, root string, cfg config.Config, store *db.Store, logger *slog.Logger, brand db.Brand, st db.StudioBrand, vadTrim bool) (Sample, error) {
-	return SpeakSampleWithText(ctx, root, cfg, store, logger, brand, st, vadTrim, "")
+// SampleOrder is a phrase with the unsaved settings of the studio.
+type SampleOrder struct {
+	Brand   db.Brand
+	Studio  db.StudioBrand
+	Speech  db.SpeechStyle
+	VADTrim bool
+	Text    string // empty speaks SampleText
+	Guest   bool   // the second voice of a dialogue
+	RatePct int    // tempo of the role of a scene
 }
 
-// SpeakSampleWithText runs the TTS adapter on customText (or SampleText when empty) with unsaved studio settings.
-func SpeakSampleWithText(ctx context.Context, root string, cfg config.Config, store *db.Store, logger *slog.Logger, brand db.Brand, st db.StudioBrand, vadTrim bool, customText string) (Sample, error) {
+// SpeakSample runs the TTS adapter on one phrase. The result lives in temp/studio, which Disk Guard expires
+// like any other temp folder; no variant is touched.
+func SpeakSample(ctx context.Context, root string, cfg config.Config, store *db.Store, logger *slog.Logger, o SampleOrder) (Sample, error) {
 	var out Sample
 	if logger == nil {
 		logger = slog.New(slog.NewTextHandler(io.Discard, nil))
@@ -164,21 +174,17 @@ func SpeakSampleWithText(ctx context.Context, root string, cfg config.Config, st
 	if err != nil {
 		return out, err
 	}
-	payload := e.ttsPayload(st, vadTrim)
-	text := strings.TrimSpace(customText)
+	text := strings.TrimSpace(o.Text)
 	if text == "" {
-		text = SampleText(brand.Language)
+		text = SampleText(o.Brand.Language)
 	}
-	voice := brand.VoiceID
-	if st.VoiceID != "" {
-		voice = st.VoiceID
-	}
-	payload["text"], payload["language"], payload["voice"] = text, brand.Language, voice
-	payload["rate"] = fmt.Sprintf("%+d%%", st.VoiceRatePct)
-	brandID := brand.ID
+	plan := e.planVoice(o.Brand, phrase(text, o.Guest), o.Studio, o.Speech, o.VADTrim)
+	plan.Mode, plan.Lines[0].role = voiceLines, o.RatePct
+	out.Tokens = plan.Lines[0].Tokens
+	brandID := o.Brand.ID
 	res, err := e.Runner.Execute(ctx, runner.Call{Manifest: manifest, AdapterDir: dir, Request: models.AdapterRequest{
 		JobID: out.ID, Stage: models.StageMutator, SchemaVersion: "1.1", Workdir: filepath.Join(e.Root, "temp", "studio", out.ID),
-		BrandID: &brandID, Payload: payload}})
+		BrandID: &brandID, Payload: plan.payload(o.Studio.VoiceRatePct)}})
 	if err != nil {
 		reason := strings.TrimSpace(res.ErrorReason)
 		if reason == "" {
@@ -188,14 +194,30 @@ func SpeakSampleWithText(ctx context.Context, root string, cfg config.Config, st
 	}
 	data := res.Result.Data
 	out.AudioPath, out.Engine, out.Voice = strVal(data, "audio_path"), strVal(data, "engine"), strVal(data, "voice")
-	out.TrimmedMs = int64(floatVal(data, "vad_trimmed_ms"))
-	out.Cuts = vadCuts(data)
-	if list, ok := data["fallbacks"].([]any); ok {
-		for _, f := range list {
-			out.Fallbacks = append(out.Fallbacks, fmt.Sprint(f))
-		}
+	if o.Guest {
+		out.Voice = strVal(data, "guest_voice")
 	}
+	out.TrimmedMs = int64(floatVal(data, "vad_trimmed_ms"))
+	out.Cuts, out.Fallbacks, out.Missing = vadCuts(data), texts(data["fallbacks"]), texts(data["missing"])
 	return out, nil
+}
+
+// phrase is a story of one line.
+func phrase(text string, guest bool) topicStoryboard {
+	sc := storyScene{Narration: text}
+	if guest {
+		sc.Show = &staging.Show{Type: staging.Dialogue, Turns: []staging.Turn{{Who: "b", Text: text}}}
+	}
+	return topicStoryboard{Scenes: []storyScene{sc}}
+}
+
+func texts(v any) []string {
+	var out []string
+	list, _ := v.([]any)
+	for _, x := range list {
+		out = append(out, fmt.Sprint(x))
+	}
+	return out
 }
 
 // vadCuts reads [position_ms, removed_ms] pairs reported by the TTS adapter.

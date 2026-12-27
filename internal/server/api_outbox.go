@@ -284,9 +284,13 @@ func (s *Server) serveEditorSubs(w http.ResponseWriter, r *http.Request, v db.Va
 		if rErr != nil {
 			continue
 		}
-		body := outbox.SRT(string(raw))
+		var seconds float64
+		if v.DurationSec != nil {
+			seconds = *v.DurationSec
+		}
+		body := outbox.SRT(string(raw), seconds)
 		if kind == "vtt" {
-			body = outbox.VTT(string(raw))
+			body = outbox.VTT(string(raw), seconds)
 		}
 		if body == "" {
 			continue

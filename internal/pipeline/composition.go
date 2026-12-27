@@ -61,7 +61,7 @@ func floatOf(v any) float64 {
 
 // checkComposition looks at the frames of the donor inside the finished frame. Without the local detector
 // the answer is unknown, never «clear».
-func (e *Engine) checkComposition(ctx context.Context, clip, brand, workdir string, w renderWindow, style any) (*composition, error) {
+func (e *Engine) checkComposition(ctx context.Context, clip, brand, workdir string, w renderWindow, style any, frame *donorFrame) (*composition, error) {
 	dir := filepath.Join(e.Root, "adapters", "ingestion", "footage_scout")
 	manifest, err := runner.LoadManifest(filepath.Join(dir, "adapter.json"))
 	if err != nil {
@@ -70,11 +70,15 @@ func (e *Engine) checkComposition(ctx context.Context, clip, brand, workdir stri
 	if !filepath.IsAbs(clip) {
 		clip = filepath.Join(e.Root, clip)
 	}
+	var placed []int
+	if frame != nil {
+		placed = frame.Placed
+	}
 	from := float64(w.StartMs-w.InputOffsetMs) / 1000
 	out, err := e.Runner.Execute(ctx, runner.Call{Manifest: manifest, AdapterDir: dir, Request: models.AdapterRequest{
 		JobID: filepath.Base(workdir), Stage: models.StageIngestion, SchemaVersion: "1.1", BrandID: &brand, Workdir: filepath.Join(workdir, "composition"),
 		Payload: map[string]any{"action": "inspect_composition", "project_root": e.Root, "clip": clip, "start_sec": from, "end_sec": from + w.DurationSec(),
-			"captions_band": captionBand(style)}}})
+			"captions_band": captionBand(style), "placed": placed}}})
 	if err != nil {
 		return nil, err
 	}

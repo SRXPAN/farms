@@ -1,13 +1,9 @@
-"""Pace and sound of the montage that need no files: punch-in cuts and a synthesized transition."""
+"""Pace of the montage: punch-in cuts, the places of transitions and the level of the music along the story."""
 
 from __future__ import annotations
 
 import math
-import wave
-from pathlib import Path
 from typing import Any
-
-import numpy as np
 
 PUNCH = 0.16  # extra zoom of a punch-in, about one step closer to the subject
 SNAP_MS = 450
@@ -28,7 +24,8 @@ def punch_ins(scenes: list[dict[str, Any]], words: list[dict[str, Any]], pace_se
     pulse = [b * 1000 for b in beats or []]
     for sc in scenes:
         length = int(sc["duration_ms"])
-        parts = math.ceil(length / pace) if pace >= 1000 else 1
+        step = pace * max(0.6, min(1.6, float(beat_of(sc).get("hold") or 1)))
+        parts = math.ceil(length / step) if pace >= 1000 else 1
         marks = []
         for k in range(1, parts):
             want = begin + length * k / parts
@@ -51,22 +48,33 @@ def punch_zoom(marks: list[int]) -> str:
     return f"+{PUNCH}*({'+'.join(terms)})" if terms else ""
 
 
-def whoosh(target: Path) -> str:
-    """A soft half-second air sweep, generated here so no licence is involved."""
-    rate, n = 48000, 24000
-    t = np.arange(n) / n
-    noise = np.random.default_rng(7).standard_normal(n)
-    out, low, band = np.zeros(n), 0.0, 0.0
-    cutoff = 2 * np.sin(np.pi * (300 + 3800 * np.sin(np.pi * t) ** 2) / rate)
-    for i in range(n):  # state-variable filter with a moving centre
-        low += cutoff[i] * band
-        band += cutoff[i] * (noise[i] - low - 0.7 * band)
-        out[i] = band
-    out *= np.sin(np.pi * t) ** 2
-    out *= 0.7 / np.abs(out).max()
-    with wave.open(str(target), "wb") as w:
-        w.setnchannels(1)
-        w.setsampwidth(2)
-        w.setframerate(rate)
-        w.writeframes((out * 32767).astype("<i2").tobytes())
-    return str(target)
+def beat_of(scene: dict[str, Any]) -> dict[str, Any]:
+    """How the core wants the scene cut. Empty for a story without a plan of delivery."""
+    beat = scene.get("beat")
+    return beat if isinstance(beat, dict) else {}
+
+
+def accents(scenes: list[dict[str, Any]]) -> list[float] | None:
+    """Seconds where the story turns: the only cuts with a transition. None when nothing is planned."""
+    if not any(map(beat_of, scenes)):
+        return None
+    out, at = [], 0
+    for s in scenes:
+        if at and beat_of(s).get("accent"):
+            out.append(at / 1000)
+        at += int(s["duration_ms"])
+    return out
+
+
+def bed(scenes: list[dict[str, Any]]) -> list[tuple[float, float]]:
+    """Music level of the plot as (second, share of the brand level) at every change."""
+    if not any(map(beat_of, scenes)):
+        return []
+    out: list[tuple[float, float]] = []
+    at = 0
+    for s in scenes:
+        level = max(0.3, min(1.4, float(beat_of(s).get("music") or 1)))
+        if not out or out[-1][1] != level:
+            out.append((at / 1000, level))
+        at += int(s["duration_ms"])
+    return out

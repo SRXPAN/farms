@@ -29,7 +29,7 @@ func TestDisabledAssetsStayOutOfRenders(t *testing.T) {
 	write("memes/cat.mp4", "clip")
 	write("rights.json", fmt.Sprintf(`[{"file":"music/song.wav","sha256":"%x","commercial_sync_and_distribution":true}]`,
 		sha256.Sum256([]byte("fixture"))))
-	uses, err := Choose(root, "v", false)
+	uses, err := Choose(root, "v", []string{"music"})
 	if err != nil || len(uses) != 1 {
 		t.Fatal(uses, err)
 	}
@@ -38,7 +38,7 @@ func TestDisabledAssetsStayOutOfRenders(t *testing.T) {
 		t.Fatal("meme expected before switching off")
 	}
 	write(".disabled.json", `{"music/song.wav": true, "memes/cat.mp4": true}`)
-	if uses, err := Choose(root, "v", false); err != nil || len(uses) != 0 {
+	if uses, err := Choose(root, "v", []string{"music"}); err != nil || len(uses) != 0 {
 		t.Fatal("disabled music chosen", uses, err)
 	}
 	if err := Check(root, string(manifest), "youtube"); err == nil {

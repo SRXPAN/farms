@@ -29,7 +29,11 @@ type VideoPassport struct {
 	Shots             []PassportShot       `json:"shots"`
 	Mascot            string               `json:"mascot,omitempty"`
 	MascotProblem     string               `json:"mascot_problem,omitempty"`
-	Stage             json.RawMessage      `json:"stage,omitempty"` // what every scene became: footage, host, scheme or talk
+	Stage             json.RawMessage      `json:"stage,omitempty"`    // what every scene became: footage, host, scheme or talk
+	Speech            json.RawMessage      `json:"speech,omitempty"`   // lines on the timeline and the check against the text
+	Beats             json.RawMessage      `json:"beats,omitempty"`    // delivery planned for every scene
+	Captions          json.RawMessage      `json:"captions,omitempty"` // measured subtitles
+	DriftMs           int64                `json:"drift_ms,omitempty"` // largest distance between a cut and its voice
 	Audio             []map[string]any     `json:"audio_assets"`
 	QCStatus          string               `json:"qc_status"`
 	QCChecks          []map[string]any     `json:"qc_checks"`
@@ -105,6 +109,10 @@ func (s *Store) BuildVideoPassport(ctx context.Context, variantID string) (Video
 		Mascot  string           `json:"mascot"`
 		Problem string           `json:"mascot_problem"`
 		Stage   json.RawMessage  `json:"stage"`
+		Speech  json.RawMessage  `json:"speech"`
+		Beats   json.RawMessage  `json:"beats"`
+		Caps    json.RawMessage  `json:"captions"`
+		Drift   int64            `json:"drift_ms"`
 		Cuts    []struct {
 			Shot         string `json:"shot_id"`
 			Scene        int    `json:"scene"`
@@ -120,6 +128,7 @@ func (s *Store) BuildVideoPassport(ctx context.Context, variantID string) (Video
 	}
 	p.ScriptModel, p.Voice, p.TTSEngine, p.Encoder = m.Model, m.Voice, m.Engine, m.Encoder
 	p.Mascot, p.MascotProblem, p.Stage = m.Mascot, m.Problem, m.Stage
+	p.Speech, p.Beats, p.Captions, p.DriftMs = m.Speech, m.Beats, m.Caps, m.Drift
 	if m.Audio != nil {
 		p.Audio = m.Audio
 	}

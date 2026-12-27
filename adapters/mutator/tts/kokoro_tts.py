@@ -8,6 +8,9 @@ from pathlib import Path
 from typing import Any
 from zipfile import ZipFile
 
+import numpy as np
+
+import sound
 from local_tts import PAUSE_MS, SENTENCE_SPLIT, distribute_words
 from speech_locale import lang_key
 from text_clean import spoken_tokens
@@ -56,7 +59,6 @@ def pick_voice(override: str = "", language: str = "en", voices_path: Path | Non
 
 def _float_to_int16_pcm(samples) -> bytes:
     """Convert float32 samples in [-1.0, 1.0] to little-endian 16-bit PCM bytes."""
-    import numpy as np
 
     arr = np.asarray(samples, dtype=np.float32)
     if arr.ndim != 1 or not arr.size or not np.isfinite(arr).all():
@@ -66,6 +68,14 @@ def _float_to_int16_pcm(samples) -> bytes:
     if not pcm.any():
         raise ValueError("Kokoro: silent sentence")
     return pcm.tobytes()
+
+
+def load_engine(onnx_path: Path, voices_path: Path):
+    import onnxruntime as ort
+    from kokoro_onnx import Kokoro
+
+    session = ort.InferenceSession(str(onnx_path), providers=["CPUExecutionProvider"])
+    return Kokoro.from_session(session, str(voices_path))
 
 
 def synthesize_kokoro(
@@ -79,19 +89,16 @@ def synthesize_kokoro(
     scenes: list[str] | None = None,
     on_sentence=None,
     engine_factory=None,
+    engine=None,
 ) -> tuple[list[dict[str, Any]], int]:
     """Synthesize speech on CPU using phonemes for the selected voice's locale."""
     if not KOKORO_VOICE_RE.fullmatch(voice):
         raise ValueError("непідтримуваний голос Kokoro")
     language = VOICE_LANGUAGES[voice[0]]
-    if engine_factory is None:
-        import onnxruntime as ort
-        from kokoro_onnx import Kokoro
-
-        session = ort.InferenceSession(str(onnx_path), providers=["CPUExecutionProvider"])
-        engine = Kokoro.from_session(session, str(voices_path))
-    else:
+    if engine_factory is not None:
         engine = engine_factory(str(onnx_path), str(voices_path))
+    elif engine is None:  # line by line narration passes a loaded one
+        engine = load_engine(onnx_path, voices_path)
 
     sentences = [s.strip() for scene in scenes or [text] for s in SENTENCE_SPLIT.split(scene) if spoken_tokens(s)]
     speed = min(1.5, max(0.65, 1.0 + rate_pct / 100.0))
@@ -106,7 +113,8 @@ def synthesize_kokoro(
         sample_rate = int(sr)
         audio = _float_to_int16_pcm(samples)
         start_ms = len(pcm) / 2 / sample_rate * 1000
-        phrase = distribute_words(sent, start_ms, len(audio) / 2 / sample_rate * 1000)
+        phrase = sound.words_on(sent, start_ms, np.asarray(samples, dtype=np.float32), sample_rate) or distribute_words(
+            sent, start_ms, len(audio) / 2 / sample_rate * 1000)
         phrase[0]["start_ms"] = round(start_ms)
         words.extend(phrase)
         pcm += audio + b"\x00\x00" * int(sample_rate * PAUSE_MS / 1000)

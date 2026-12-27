@@ -104,7 +104,7 @@ func (s *Server) saveStudio(ctx context.Context, sc studioScope, raw json.RawMes
 		if string(value) == "null" {
 			return errors.New("порожнє значення налаштування")
 		}
-		if !slices.Contains(studioKeys[t], k) && !slices.Contains(policyKeys[t], k) && !slices.Contains(mediaKeys[t], k) && !slices.Contains(otherKeys[t], k) {
+		if !(t == "voice" && slices.Contains(db.SpeechKeys, k)) && !slices.Contains(studioKeys[t], k) && !slices.Contains(policyKeys[t], k) && !slices.Contains(mediaKeys[t], k) && !slices.Contains(otherKeys[t], k) {
 			return fmt.Errorf("поле %q не належить ноді %s", k, t)
 		}
 	}
@@ -126,9 +126,20 @@ func (s *Server) saveStudio(ctx context.Context, sc studioScope, raw json.RawMes
 			return errors.New("голос недоступний для цієї мови або рушія")
 		}
 	}
+	if t == "voice" && fields["guest_voice_id"] != nil {
+		var id string
+		if json.Unmarshal(fields["guest_voice_id"], &id) != nil || !pipeline.VoiceChoice(s.opts.Root, sc.Brand.Language, "", id) {
+			return errors.New("другий голос недоступний для цієї мови")
+		}
+	}
 	var patch db.StudioPatch
 	if sub, ok := pick(fields, studioKeys[t]); ok {
 		patch.Production = sub
+	}
+	if t == "voice" {
+		if sub, ok := pick(fields, db.SpeechKeys); ok {
+			patch.Speech = sub
+		}
 	}
 	if sub, ok := pick(fields, policyKeys[t]); ok {
 		patch.Policy = sub

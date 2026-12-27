@@ -16,7 +16,7 @@
 
   function openRights(kind, item, done) {
     const d = FW.drawer('Права на файл');
-    const rights = item.rights || {};
+    const rights = item.rights || item.draft || {};
     let license = rights.license || 'youtube_audio_library';
     const cards = K.choices('Підстава', LICENSES.map(([value, title, note]) => ({ value, title, note })), license, v => { license = v; }, { columns: 2 });
     FW.form(d, 'Зберегти', async values => {
@@ -70,6 +70,15 @@
         el('small', { class: 'muted' }, time(track.seconds)), add),
       track.author && el('small', { class: 'muted ellipsis' }, track.author), audio);
     };
+    // The one sound the program makes by itself: it is added as a file and still waits for the owner's word.
+    const builtin = kind === 'sfx' && box('ar-track', box('row', el('strong', { class: 'ellipsis' }, 'Звук переходу'),
+      el('small', { class: 'muted' }, 'створює програма'),
+      FW.btn('Додати', async () => {
+        const made = await FW.send('builtin-sound', {});
+        d.close();
+        await done();
+        openRights('sfx', { name: made.name, draft: { license: 'own', title: 'Звук переходу', author: 'Програма' } }, done);
+      }, 'plus', 'small', { 'aria-label': 'Додати звук переходу' })));
     const form = el('form', { class: 'row ar-search' }, query, go);
     form.addEventListener('submit', event => {
       event.preventDefault();
@@ -85,7 +94,7 @@
       });
     });
     d.cleanup(quiet);
-    d.body.append(form, list);
+    d.body.append(...[builtin, form, list].filter(Boolean));
     query.focus();
   };
   FW.freeAudioButton = (kind, done) => isAudio(kind)

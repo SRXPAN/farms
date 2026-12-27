@@ -155,11 +155,11 @@
     const engine = K.group('Програма озвучення', K.choices('Програма озвучення', cards, d.tts_engine, onEngine, { columns: 2 }));
     const rate = K.slider({ label: 'Темп', value: d.voice_rate_pct, min: -20, max: 20, format: K.pct, onInput: v => ctx.set('voice_rate_pct', v), marks: ['Повільно', 'Звичайно', 'Швидко'] });
     const pauses = [K.toggle('Скорочувати паузи', d.vad_trim, trim), pause, keepPause];
-    return [engine, K.group(voiceTitle, voiceCards(ctx, voices)), K.group('Мовлення', rate, lufs, pauses)];
+    return [engine, K.group(voiceTitle, voiceCards(ctx, voices)), K.group('Мовлення', rate, lufs, pauses), ...FW.voiceSpeech(ctx)];
   }
 
   // Speaks the sample with the settings on screen and the engine/voice of one card.
-  async function listen(ctx, engine, voiceId = ctx.draft.voice_id, textOverride = null, sceneIndex = null) {
+  async function listen(ctx, engine, voiceId = ctx.draft.voice_id, textOverride = null, sceneIndex = null, more = {}) {
     const d = ctx.draft, brand = ctx.node.brand_id;
     const sampleText = String(textOverride ?? (ctx.customSample ?? ctx.data.sample ?? '')).trim().slice(0, 280);
     const request = ctx.smWait = { node: ctx.node, version: ctx.version };
@@ -169,7 +169,8 @@
       const reply = await FW.send('studio/tts-preview', {
         brand_id: brand, tts_engine: engine, voice_id: voiceId || '', voice_rate_pct: d.voice_rate_pct,
         vad_pause_ms: d.vad_pause_ms, vad_keep_pause_ms: d.vad_keep_pause_ms || 120,
-        voice_lufs: d.voice_lufs || -14, vad_trim: d.vad_trim, sample_text: sampleText
+        voice_lufs: d.voice_lufs || -14, vad_trim: d.vad_trim, sample_text: sampleText,
+        speech: { pronunciation: d.pronunciation || [], guest_voice_id: d.guest_voice_id || '' }, ...more
       });
       if (current()) Object.assign(ctx, { preview: reply, smBrand: brand, smPlay: true, smScene: sceneIndex });
     } catch (error) {
@@ -183,49 +184,7 @@
     }
   }
 
-  function sceneList(ctx, activeScene) {
-    const lines = ctx.data.script?.lines || [];
-    if (!lines.length) return null;
-    const rateMul = Math.max(0.5, 1 + (Number(ctx.draft.voice_rate_pct) || 0) / 100);
-    const cards = lines.map((sceneText, idx) => {
-      const words = String(sceneText || '').split(/\s+/).filter(Boolean).length;
-      const estSec = Math.max(1, Math.round(words / (2.5 * rateMul)));
-      const isCurrent = activeScene === idx;
-      const slot = box('st-beat-slot');
-      const edit = () => editLine(ctx, sceneText, slot);
-      const playBtn = FW.btn('Прослухати', () => listen(ctx, ctx.draft.tts_engine, ctx.draft.voice_id, sceneText, idx),
-        'play', 'small ghost', { title: 'Прослухати сцену' });
-      return box('sm-scene-card' + (isCurrent ? ' active' : ''),
-        box('st-beat-head', el('strong', {}, 'Сцена ' + (idx + 1)),
-          el('small', {}, FW.count(words, 'слово', 'слова', 'слів') + ' · ~' + estSec + ' с')),
-        el('button', { type: 'button', class: 'st-beat-text', title: 'Змінити текст', onclick: e => FW.busy(e.currentTarget, edit) }, sceneText),
-        box('u2-beat-actions', playBtn, FW.btn('Текст', edit, 'edit', 'small ghost')), slot);
-    });
-    return K.group('Сцени · ' + lines.length, box('sm-scenes', cards));
-  }
-
-  // The text of one scene, saved the same way as in the script studio. The revision guards a stale page.
-  async function editLine(ctx, line, slot) {
-    if (slot.firstChild) return slot.replaceChildren();
-    const variant = ctx.data.script.variant_id;
-    const { edit } = await FW.get(FW.scriptEditor.storyPath(variant));
-    const idx = (edit?.scenes || []).findIndex(s => (s.narration || '').trim() === line);
-    if (idx < 0) throw Error('Текст уже змінено. Відкрийте вікно ще раз');
-    const area = el('textarea', { class: 'u2-note-input', maxlength: 600, 'aria-label': 'Текст сцени ' + (idx + 1) });
-    area.value = line;
-    const save = FW.btn('Зберегти текст', async () => {
-      const narration = area.value.trim();
-      if (!narration || narration === line) return slot.replaceChildren();
-      await FW.send('studio/script/scene', { variant_id: variant, revision: edit.revision, scene_idx: idx, narration, shot_id: '' },
-        'Текст сцени збережено', 'PUT');
-      const keep = ctx.changes();
-      await ctx.reload();
-      for (const [key, value] of Object.entries(keep)) ctx.set(key, value);
-      if (Object.keys(keep).length) ctx.redraw('settings');
-    }, 'check', 'small');
-    slot.replaceChildren(box('u2-inline-edit', area, box('u2-actions', save, FW.btn('Скасувати', () => slot.replaceChildren(), null, 'small ghost'))));
-    area.focus();
-  }
+  FW.voiceListen = listen;
 
   function output(ctx) {
     ctx.smStop?.();
@@ -236,7 +195,7 @@
     const cur = ctx.preview || ctx.data.last;
     const wait = ctx.smWait && box('ns-test running', el('i', { class: 'dot blue pulse' }), el('span', {}, 'Синтез семпла'));
     if (wait) return [K.testResult(ctx), wait];
-    if (!cur) return [K.testResult(ctx), K.empty('Ще немає озвучки', K.note('Виберіть голос і натисніть «Прослухати фразу»')), sceneList(ctx, null)];
+    if (!cur) return [K.testResult(ctx), K.empty('Ще немає озвучки', K.note('Виберіть голос і натисніть «Прослухати фразу»')), FW.voiceLines(ctx)];
     return [K.testResult(ctx), view(ctx, cur, cur === ctx.preview)];
   }
 
@@ -254,7 +213,7 @@
       K.stat('Пауз', measured ? (cur.vad_cuts?.length ?? 0) : null),
       K.stat('LUFS', lufsText)
     );
-    const scenes = sceneList(ctx, sample ? ctx.smScene : null);
+    const scenes = FW.voiceLines(ctx);
     const diff = measured && trimmed > 0 && ms > 0 && el('small', { class: 'u2-vad-diff', title: 'До → після обрізання пауз' }, M.sec(ms + trimmed) + ' → ' + M.sec(ms));
     if (!cur.audio || ms <= 0) return box('sm-voice-out', diff, stats, K.empty('Аудіофайл недоступний'), scenes);
     const cuts = (cur.vad_cuts || []).filter(([at, cut]) => at >= 0 && at <= ms && cut > 0).sort((a, b) => a[0] - b[0]);
@@ -267,8 +226,12 @@
         box('st-grow', el('strong', {}, sample ? 'Проба голосу' : mix ? 'Звук відео' : 'Остання озвучка'),
           el('small', { class: 'ellipsis', title: cur.voice || null }, [engine, cur.voice].filter(Boolean).join(' · '))),
         box('sm-player-time', player.clock, diff)),
-      player.node, stats, spare, scenes);
+      player.node, stats, spare, ...heard(cur), scenes);
   }
+
+  // What the voice has changed in the written phrase and what it did not confirm.
+  const heard = cur => [cur.said?.length > 0 && box('sd-tags vl-said', cur.said.map(w => M.chip(w.screen + ' → ' + w.say, 'На екрані → диктор'))),
+    cur.missing?.length > 0 && K.note('Голос не підтвердив: ' + cur.missing.join(', '), 'warn')];
 
   // Mirrored bars from the centre line; the played part turns blue through a clip rectangle that
   // follows the audio clock. Shaded zones mark where the VAD removed a pause.
@@ -346,7 +309,7 @@
     if (ctx.smWait || ctx.preview) {
       ctx.smWait = ctx.preview = null;
       ctx.redraw('output');
-    }
+    } else FW.voiceLines.refresh(ctx);
     if (key === 'tts_engine' || key === 'voice_id') ctx.redraw('settings');
   } });
 })();

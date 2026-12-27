@@ -69,7 +69,7 @@ func (e *Engine) assignShots(ctx context.Context, id string) error {
 			}
 		}
 	}
-	if why := sb.stageGap(set.order.Host); why != "" {
+	if why := sb.stageGap(set.order.Host, func() bool { return e.canTalk(ctx, v.BrandID) }); why != "" {
 		note, hold = strings.TrimPrefix(note+"; "+why, "; "), true
 	}
 	raw, err := json.Marshal(sb)

@@ -31,8 +31,8 @@
 | Інгест, тріаж, транскрипт | `adapters/ingestion/{yt_dlp,faster_whisper}`, `internal/triage/`, `internal/pipeline/stages_ingest.go` | §2.2 | pytest адаптера |
 | LLM, промпти, Sanity | `internal/llm/`, `config/prompts/`, `internal/sanity/`, `config/{sanity,blacklist}/` | §2.4 | `internal/llm`, `internal/sanity` |
 | Теми, Scout, Vision, сценарій | `internal/pipeline/topic_*.go`, `adapters/ingestion/footage_scout/`, `internal/feeds/` | §2.6, §5.7, §5.10 | `internal/pipeline`, pytest |
-| Озвучка | `adapters/mutator/tts/`, `internal/pipeline/languages.go`, `tools/models/{piper,kokoro}` | §5.7, §5.10 | pytest `tts` |
-| Монтаж | `adapters/renderer/ffmpeg_stable_ts/`, `internal/pipeline/topic_render.go`, `internal/audioassets/` | §2.4, §5.10 | pytest рендера, `TestM2OfflineRender` |
+| Озвучка, вимова, подача | `internal/speech/`, `internal/drama/`, `internal/pipeline/{voice_*,topic_voice,languages}.go`, `adapters/mutator/tts/`, `tools/models/{piper,kokoro}` | §5.7, §5.10 | `internal/speech`, `internal/drama`, pytest `tts`, `tests/workbench_voice.py` |
+| Монтаж, титри, донорський кадр | `adapters/renderer/ffmpeg_stable_ts/`, `internal/pipeline/{topic_render,caption_check,donor_frame}.go`, `internal/audioassets/` | §2.4, §5.10 | pytest рендера, `TestM2OfflineRender` |
 | QC | `internal/qc/`, `internal/validator/`, `internal/pipeline/stage_qc.go` | §2.4, §5.6 | `internal/qc`, `internal/validator` |
 | Публікація | `internal/publisher/`, `internal/outbox/`, `internal/meta/`, `adapters/publisher/camoufox_browser/` | §2.5, §5.6 | `internal/publisher`, pytest |
 | Маскоти, вигляд сцен, графіка | `internal/mascots/`, `internal/staging/`, `internal/pipeline/{scene_show,stage_*}.go`, `config/mascots/`, `adapters/renderer/ffmpeg_stable_ts/{mascot,lipsync,polish,stage,host,cards,shapes}.py` | §5.10 | `internal/mascots`, `internal/staging`, `test_stage.py`, `TestM2OfflineRenderStage` |

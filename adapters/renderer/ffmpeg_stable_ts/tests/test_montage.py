@@ -72,7 +72,7 @@ def test_staged_subtitles_are_removed_after_the_render(monkeypatch, tmp_path, fa
     monkeypatch.setattr(ms, "relative_subs", lambda *a: ("temp/_subs_x.ass", staged))
 
     def montage(*args):
-        assert staged.exists() and args[-1] == "temp/_subs_x.ass"
+        assert staged.exists() and args[-2] == "temp/_subs_x.ass" and args[-1][0]["count"] == 0
         if fails:
             raise RuntimeError("ffmpeg")
         return "done"

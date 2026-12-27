@@ -1,0 +1,23 @@
+/* Voice studio: lines and the dictionary (vl-, vd-). Montage studio: measured subtitles (mc-). */
+.vl-host { min-width: 0; transition: opacity var(--ease); }
+.vl-busy { opacity: .6; }
+.vl-cost { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; padding: 12px 16px; border-radius: var(--card); background: var(--soft); }
+.vl-cost > .dot { flex: none; }
+.vl-state { margin-left: auto; color: var(--muted); white-space: nowrap; }
+.vl-state.fresh { color: var(--warn-text); }
+.vl-meta { font-variant-numeric: tabular-nums; }
+.vl-said .sd-tag { height: auto; min-height: 24px; padding: 2px 8px; white-space: normal; overflow-wrap: anywhere; }
+
+.vd, .vd-list { display: grid; gap: 8px; min-width: 0; }
+.vd-row { display: grid; grid-template-columns: minmax(0, 1fr) 16px minmax(0, 1fr) auto auto; align-items: center; gap: 4px; }
+.vd-row > .icon { color: var(--muted); }
+.vd-row input { min-width: 0; }
+.vd-reply:empty { display: none; }
+
+.mc-scenes { display: flex; flex-wrap: wrap; gap: 8px; font-variant-numeric: tabular-nums; }
+.mc-report { display: grid; gap: 12px; min-width: 0; }
+.mc-notes { display: grid; min-width: 0; }
+.mc-note { display: grid; grid-template-columns: 48px minmax(0, 1fr) auto; align-items: center; gap: 12px; min-height: 40px; padding: 4px 8px; border-radius: var(--radius); text-align: left; cursor: pointer; font-variant-numeric: tabular-nums; transition: background-color var(--ease); }
+.mc-note:hover { background: var(--soft); }
+.mc-note:focus-visible { outline: 2px solid var(--focus); outline-offset: -2px; }
+@container ns-col (max-width: 420px) { .mc-note { grid-template-columns: 48px minmax(0, 1fr); } .mc-note small { grid-column: 2; } }

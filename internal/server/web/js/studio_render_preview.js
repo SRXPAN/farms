@@ -73,21 +73,20 @@
       box('sm-social', ['heart', 'comment', 'share'].map(name => icon(name, 22))), box('sm-caption', el('i'), el('i')));
     const video = el('video', { playsinline: true, poster: last.cover || ctx.data.first_frame || null, 'aria-label': 'Останній монтаж' });
     const label = el('small', { role: 'status' });
-    const canRerender = ['REVIEW_BUFFER', 'READY'].includes(last.status);
+    const canRerender = Boolean(last.remount);
     const rerenderBtn = FW.btn('Змонтувати знову', async () => {
       if (ctx.dirty) {
         if (!await FW.confirm('Зберегти й змонтувати знову?', 'Змінені параметри монтажу буде збережено перед новим рендером.', 'Зберегти й запустити')) return;
         await ctx.save();
         if (ctx.dirty) return;
-      } else if (!await FW.confirm('Змонтувати відео знову?', 'Поточний варіант перейде на переробку, і конвеєр збере нове відео.', 'Змонтувати')) {
+      } else if (!await FW.confirm('Змонтувати відео знову?', 'Текст і кадри ті самі. Титри, звук і монтаж буде зроблено наново, перевірка якості почнеться спочатку. Незмінена озвучка не повторюється.', 'Змонтувати')) {
         return;
       }
-      await FW.send('variants/' + encodeURIComponent(last.variant_id) + '/reject', {}, null, 'POST');
-      await FW.send('run', { dry_run: false }, 'Рендер запущено', 'POST');
-      await ctx.reload();
+      const revision = ctx.data.last?.variant_id === last.variant_id ? ctx.data.last.remount : last.remount;
+      await K.remount(ctx, last.variant_id, revision);
     }, 'refresh', 'tonal', {
       disabled: !canRerender,
-      title: canRerender ? 'Відхилити поточний варіант і запустити новий рендер' : 'Доступно лише до планування публікації'
+      title: canRerender ? 'Зробити монтаж наново з тим самим текстом' : 'Доступно лише до планування публікації'
     });
 
     const button = FW.ib('Відтворити', 'play', toggle);
@@ -198,7 +197,9 @@
     video.addEventListener('play', transport, { signal });
     video.addEventListener('pause', transport, { signal });
     video.addEventListener('click', () => FW.busy(button, toggle), { signal });
-    ctx.smMonitor = { pause() { playback++; video.pause(); }, sync, seek, paint };
+    // Starts where the author has pointed, also when the video is not loaded yet.
+    const playFrom = async f => { seek(f); if (video.paused) await toggle(); };
+    ctx.smMonitor = { pause() { playback++; video.pause(); }, sync, seek, paint, playFrom };
     if (!ctx.smStopVideo) ctx.cleanup(() => ctx.smStopVideo());
     ctx.smStopVideo = () => {
       if (signal.aborted) return;
@@ -235,7 +236,7 @@
       return;
     }
     ctx._activeShotKey = key;
-    markClipSelection(ctx, cut ? (cut.scene ?? 0) : null);
+    markClipSelection(ctx, cut ? (cut.scene || 1) : null);
 
     const close = () => {
       ctx._activeShotKey = '';
@@ -253,7 +254,7 @@
     }
 
     const ticket = ctx._shotPickTicket = (ctx._shotPickTicket || 0) + 1;
-    const sceneIdx = cut.scene ?? 0;
+    const sceneIdx = Math.max(0, (cut.scene || 1) - 1); // cuts are numbered from 1, scenes of the text from 0
     const head = box('u3-shot-head',
       el('strong', { class: 'ellipsis' }, 'Заміна кадру · Сцена ' + (sceneIdx + 1)),
       FW.ib('Закрити', 'close', close, 'small'));

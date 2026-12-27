@@ -192,20 +192,27 @@ func (e *Engine) ensureTranscript(ctx context.Context, manifest models.AdapterMa
 		audioInput = *src.MediaPath
 	}
 
+	err := e.whisper(ctx, manifest, models.AdapterRequest{
+		JobID:         src.ID,
+		Stage:         models.StageIngestion,
+		SchemaVersion: "1.1",
+		Workdir:       filepath.Join(e.Root, "temp", src.ID),
+		Payload:       map[string]any{"model": "small"},
+		Items: []models.AdapterRequestItem{
+			{ItemID: src.ID, Payload: map[string]any{"source_id": src.ID, "audio_path": audioInput, "output_path": txPath}},
+		},
+	}, txPath, &tx)
+	if err != nil {
+		return tx, "", err
+	}
+	return tx, txPath, nil
+}
+
+// whisper recognizes the one file of a request with the configured backend and reads the answer.
+func (e *Engine) whisper(ctx context.Context, manifest models.AdapterManifest, req models.AdapterRequest, path string, into any) error {
 	whisperCfg, _ := e.Config.Whisper()
 	out, execErr := e.Runner.ExecuteWhisper(ctx, runner.Call{
-		Manifest:   manifest,
-		AdapterDir: filepath.Join(e.Root, "adapters", "ingestion", "faster_whisper"),
-		Request: models.AdapterRequest{
-			JobID:         src.ID,
-			Stage:         models.StageIngestion,
-			SchemaVersion: "1.1",
-			Workdir:       filepath.Join(e.Root, "temp", src.ID),
-			Payload:       map[string]any{"model": "small"},
-			Items: []models.AdapterRequestItem{
-				{ItemID: src.ID, Payload: map[string]any{"source_id": src.ID, "audio_path": audioInput, "output_path": txPath}},
-			},
-		},
+		Manifest: manifest, AdapterDir: filepath.Join(e.Root, "adapters", "ingestion", "faster_whisper"), Request: req,
 	}, runner.WhisperOptions{
 		Backend:     whisperCfg.Backend,
 		AllowCUDA:   e.Hardware.EffectiveDevice == "cuda",
@@ -215,17 +222,14 @@ func (e *Engine) ensureTranscript(ctx context.Context, manifest models.AdapterMa
 		ProjectRoot: e.Root,
 	})
 	if execErr != nil {
-		return tx, "", errWithReason("faster-whisper", execErr, out.ErrorReason)
+		return errWithReason("faster-whisper", execErr, out.ErrorReason)
 	}
-	if err := itemFailure(out, src.ID); err != nil {
-		return tx, "", err
+	if err := itemFailure(out, req.Items[0].ItemID); err != nil {
+		return err
 	}
-	raw, err := os.ReadFile(txPath)
+	raw, err := os.ReadFile(path)
 	if err != nil {
-		return tx, "", err
+		return err
 	}
-	if err := json.Unmarshal(raw, &tx); err != nil {
-		return tx, "", err
-	}
-	return tx, txPath, nil
+	return json.Unmarshal(raw, into)
 }

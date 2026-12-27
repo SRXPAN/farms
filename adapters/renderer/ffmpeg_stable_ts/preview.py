@@ -34,6 +34,18 @@ def _photo(scene: dict[str, Any], framing: dict[str, Any], motion: str) -> np.nd
     return np.frombuffer(proc.stdout, np.uint8).reshape(backdrop.H, backdrop.W, 3).copy()
 
 
+def measure_captions(req: Any, h: SimpleNamespace) -> Any:
+    """The subtitles of a finished voice measured with a look that is not saved yet. Nothing is drawn."""
+    p, seen = req.payload, {}
+    try:
+        words = json.loads(Path(str(p["words_path"])).read_text(encoding="utf-8"))
+        build_ass({"segments": [{"start_ms": 0, "end_ms": 1 << 40, "text": "", "words": words}] if words else []}, 0, float(p["seconds"]),
+                  style=p.get("sub_style") if isinstance(p.get("sub_style"), dict) else None, lang=str(p.get("language") or ""), seen=seen)
+    except (OSError, ValueError, KeyError, TypeError) as exc:
+        return h.AdapterResult(ok=False, error_code="INVALID_MEDIA", error_reason=str(exc)[:300])
+    return h.AdapterResult(ok=True, data={"captions": seen})
+
+
 def render_frame(req: Any, workdir: Path, root: Path, h: SimpleNamespace) -> Any:
     p, scene = req.payload, dict(req.payload.get("scene") or {})
     spec = p.get("mascot") if isinstance(p.get("mascot"), dict) else None

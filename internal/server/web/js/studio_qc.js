@@ -4,7 +4,8 @@
 (() => {
   const { el, box, icon } = FW;
   const K = FW.studioKit;
-  const HINTS = { opening_blur: 'Різкий старт', voice_gap: 'Озвучка без провалів', composition: 'Без чужих написів' };
+  const HINTS = { opening_blur: 'Різкий старт', voice_gap: 'Озвучка без провалів', composition: 'Без чужих написів', donor_frame: 'Кадр донора', host: 'Ведучий у кадрі',
+    voice_text: 'Голос збігається з текстом', captions: 'Титри встигають прочитати', sync: 'Сцени збігаються з голосом', new_route: 'Перегляд людиною' };
   const NAMES = FW.QC_NAMES = { file: 'Файл', resolution: 'Кадр', duration: 'Тривалість', audio: 'Звук', opening: 'Старт', freeze: 'Зависання',
     picture: 'Чорний екран', sync: 'Синхронізація', tail: 'Фінал', subtitles: 'Субтитри' };
   const PASSED = ['Придатне', 'ok'], FAILED = ['Брак', 'bad'];

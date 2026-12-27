@@ -6,6 +6,7 @@ import (
 
 	"farms/internal/audioassets"
 	"farms/internal/direction"
+	"farms/internal/drama"
 	"farms/internal/staging"
 )
 
@@ -49,8 +50,15 @@ type renderManifest struct {
 	HostProblem string     `json:"mascot_problem,omitempty"`
 	PunchIns    int        `json:"punch_ins,omitempty"`
 	RenderedMS  int64      `json:"rendered_ms,omitempty"`
+	// Speech is how the narration was made and checked, Beats the delivery of every scene, Captions the measured
+	// subtitles and Drift the largest distance between a cut and the voice of its scene.
+	Speech   *voiceReport   `json:"speech,omitempty"`
+	Beats    []drama.Beat   `json:"beats,omitempty"`
+	Captions *captionReport `json:"captions,omitempty"`
+	Drift    int64          `json:"drift_ms,omitempty"`
 	// Composition is known only for donor clips, and only when the local detector works.
 	Composition *composition `json:"composition,omitempty"`
+	Frame       *donorFrame  `json:"donor_frame,omitempty"`
 }
 
 func (m renderManifest) encode() string {
@@ -63,12 +71,13 @@ func frameAt(ms int64) int64 { return (ms*30 + 500) / 1000 }
 
 func montage(segments []segment, voice storyVoice, model, language string) (renderManifest, []map[string]any) {
 	m := renderManifest{Mode: "multi_scene", FPS: 30, Model: model, Voice: voice.model, Engine: voice.engine, Rate: voice.rate, Seconds: voice.seconds,
-		ExpectedMs: int64(math.Round(voice.seconds * 1000)), VADCuts: voice.cuts}
+		ExpectedMs: int64(math.Round(voice.seconds * 1000)), VADCuts: voice.cuts, Speech: voice.report, Beats: voice.beats}
 	if len(voice.cuts) > 0 || voice.pauseMs > 0 {
 		m.VADPauseMs = voice.pauseMs
 	}
 	var pos int64
 	scenes := make([]map[string]any, len(segments))
+	last := 0
 	for i, s := range segments {
 		end := pos + s.DurationMs
 		cut := renderCut{Shot: s.ShotID, Scene: s.Scene, Start: pos, End: end, First: frameAt(pos), Limit: frameAt(end), SourceMs: s.SourceMs, SourceEnd: min(s.SourceMs, s.DurationMs), Loop: s.ShotID != "" && s.DurationMs > s.SourceMs}
@@ -82,6 +91,11 @@ func montage(segments []segment, voice storyVoice, model, language string) (rend
 			if camera := staging.ActOf(s.Show.Emotion).Camera; camera != "" && s.Show.Type != staging.Shot {
 				scenes[i]["camera"] = camera
 			}
+		}
+		if n := s.Scene; n > 0 && n <= len(voice.beats) {
+			b := voice.beats[n-1]
+			scenes[i]["beat"] = map[string]any{"hold": b.Hold, "accent": b.Accent && n != last, "music": b.Music}
+			last = n
 		}
 		if note := direction.LabelText(s.Label, language, s.Year); note != "" {
 			scenes[i]["note"] = note
@@ -112,8 +126,8 @@ func (m *renderManifest) moveCuts(lengths []int64) {
 	}
 }
 
-func donorManifest(id string, w renderWindow, model, encoder string, seen *composition) string {
+func donorManifest(id string, w renderWindow, model, encoder string, seen *composition, frame *donorFrame, captions *captionReport) string {
 	ms := w.EndMs - w.StartMs
 	cut := renderCut{Shot: id, SourceStart: w.StartMs, SourceEnd: w.EndMs, End: ms, Limit: frameAt(ms)}
-	return renderManifest{Mode: "clip", Encoder: encoder, FPS: 30, Voice: "source", Model: model, ExpectedMs: ms, Cuts: []renderCut{cut}, Composition: seen}.encode()
+	return renderManifest{Mode: "clip", Encoder: encoder, FPS: 30, Voice: "source", Model: model, ExpectedMs: ms, Cuts: []renderCut{cut}, Composition: seen, Frame: frame, Captions: captions}.encode()
 }

@@ -59,7 +59,7 @@ def by_spelling(words: list[dict[str, Any]], level: np.ndarray) -> list[str]:
     track = ["X"] * len(level)
     for w in words:
         first, last = int(w["start_ms"]) * FPS // 1000, -(-int(w["end_ms"]) * FPS // 1000)
-        shapes = word_shapes(str(w["word"])) or "C"
+        shapes = word_shapes(str(w.get("say") or w["word"])) or "C"
         span = max(1, last - first)
         # A shape shorter than three frames reads as flicker, so fast words keep an even selection.
         fits = max(1, span // 3)

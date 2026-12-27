@@ -88,7 +88,7 @@ func TestVoiceCheckpointNeedsIntactFiles(t *testing.T) {
 		}
 	}
 	data := map[string]any{"audio_path": audio, "words_path": words}
-	if err := saveVoice(dir, "key", 7, data); err != nil {
+	if err := saveVoice(dir, "key", 7, 0, data); err != nil {
 		t.Fatal(err)
 	}
 	if got, rate, ok := loadVoice(dir, "key"); !ok || rate != 7 || strVal(got, "audio_path") != audio {
@@ -104,7 +104,7 @@ func TestVoiceCheckpointNeedsIntactFiles(t *testing.T) {
 		t.Fatal("damaged audio reused")
 	}
 	data["audio_path"] = filepath.Join(filepath.Dir(dir), "elsewhere.wav")
-	if err := saveVoice(dir, "key", 0, data); err == nil {
+	if err := saveVoice(dir, "key", 0, 0, data); err == nil {
 		t.Fatal("path outside the working folder accepted")
 	}
 }

@@ -24,7 +24,7 @@ func (e *Engine) hostOf(ctx context.Context, brandID string) (db.HostStyle, masc
 
 // hostExtras adds the host, the pace and the caption accents to a render request.
 func hostExtras(extras map[string]any, style db.HostStyle, who mascots.Choice, ok bool, sb topicStoryboard, spans []span) {
-	extras["pace_sec"], extras["auto_sfx"] = style.PaceSec, style.AutoSFX
+	extras["pace_sec"] = style.PaceSec
 	sub, _ := extras["sub_style"].(map[string]any)
 	if sub != nil {
 		sub["key_color"] = style.SubKeyColor

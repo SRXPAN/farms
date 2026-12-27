@@ -153,7 +153,7 @@
       if (toggle) toggle.after(links);
       else phone.append(links);
     }
-    return [K.testResult(ctx), K.group('Останній монтаж', ctx.smTL), scenes, phone];
+    return [K.testResult(ctx), K.group('Останній монтаж', ctx.smTL), ...FW.montageCheck(ctx, last, lengthMs(last)), scenes, phone];
   }
 
   // Only the timeline follows the draft: the phone keeps playing. The volume slider moves the
@@ -188,9 +188,9 @@
 
     const editable = Boolean(last.topic_id && last.story_revision);
     const video = lane('video', cuts.filter(c => c.start_ms >= 0 && c.start_ms < total && c.end_ms > c.start_ms).map(c => {
-      const tip = `Сцена ${(c.scene ?? 0) + 1} · ${K.time(c.start_ms)}–${K.time(c.end_ms)}${c.loop ? ' · повтор' : ''}${editable ? ' · натисніть для заміни кадру' : ''}`;
+      const tip = `Сцена ${c.scene || 1} · ${K.time(c.start_ms)}–${K.time(c.end_ms)}${c.loop ? ' · повтор' : ''}${editable ? ' · натисніть для заміни кадру' : ''}`;
       const clip = place(el('span', {
-        class: 'sm-clip u3-clip-btn', role: 'button', tabindex: 0, 'data-scene': String(c.scene ?? 0), title: tip,
+        class: 'sm-clip u3-clip-btn', role: 'button', tabindex: 0, 'data-scene': String(c.scene || 1), title: tip,
         onclick: e => {
           e.stopPropagation();
           seekClientX(video, e.clientX);

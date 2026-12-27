@@ -193,13 +193,13 @@ def test_tempo_search_reaches_the_requested_length(monkeypatch):
     import local_tts
 
     # A voice that answers only half of every tempo change, like the English Piper model.
-    monkeypatch.setattr(local_tts, "_speak", lambda v, s, scale, cb: (bytes(round(60000 * (1 + scale) / 2)), [], 1000))
+    monkeypatch.setattr(local_tts, "_speak", lambda v, s, scale, cb, speaker=None: (bytes(round(60000 * (1 + scale) / 2)), [], 1000))
     normal = local_tts._speak(None, [], 1, None)
     for pct in (-15, -4, 9, 15):
         got = len(local_tts._fit_tempo(None, [], pct, normal, None)[0])
         assert got == pytest.approx(6000000 / (100 + pct), rel=0.01)
     # A voice that ignores the tempo keeps its normal take instead of looping.
-    monkeypatch.setattr(local_tts, "_speak", lambda v, s, scale, cb: (bytes(60000), [], 1000))
+    monkeypatch.setattr(local_tts, "_speak", lambda v, s, scale, cb, speaker=None: (bytes(60000), [], 1000))
     assert local_tts._fit_tempo(None, [], 15, normal, None) is normal
 
 

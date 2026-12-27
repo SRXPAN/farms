@@ -47,6 +47,9 @@ type studioManifest struct {
 	TrimmedMs  int64               `json:"vad_trimmed_ms,omitempty"`
 	HookShown  bool                `json:"hook,omitempty"`
 	RenderedMs int64               `json:"rendered_ms,omitempty"`
+	Captions   json.RawMessage     `json:"captions,omitempty"`
+	Beats      json.RawMessage     `json:"beats,omitempty"`
+	DriftMs    int64               `json:"drift_ms,omitempty"`
 }
 
 func manifestOf(v db.VariantView) studioManifest {
@@ -111,7 +114,7 @@ func (s *Server) studioRender(ctx context.Context, sc studioScope, out *studioNo
 			}
 			out.Input["story_thumbs"] = thumbs
 		}
-		data["last"] = map[string]any{"variant_id": v.ID, "topic_id": topicID, "story_revision": pipeline.StoryRevision(v),
+		data["last"] = map[string]any{"variant_id": v.ID, "topic_id": topicID, "story_revision": pipeline.StoryRevision(v), "remount": pipeline.RemountRevision(v),
 			"status": v.Status, "duration_sec": v.DurationSec, "manifest": m, "hook": hook.Hook,
 			"video": "/media/variant/" + v.ID + "/video", "cover": s.coverURL(v), "has_subs": s.preview(v).Subs}
 	}

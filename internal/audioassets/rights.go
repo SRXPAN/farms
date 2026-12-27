@@ -84,9 +84,10 @@ func (e entry) verify(root, kind string) (Use, bool) {
 	return Use{kind, sum, filepath.Join(root, "data", "assets", filepath.FromSlash(e.File))}, true
 }
 
-// Choose rotates by variant ID, keeping retries deterministic with the same catalog. platforms are the
-// places the video goes to: a track limited to one of them is skipped when there are others.
-func Choose(root, variant string, transitions bool, platforms ...string) ([]Use, error) {
+// Choose takes one confirmed file of every wanted kind: "music", "sfx". It rotates by variant ID, keeping
+// retries deterministic with the same catalog. platforms are the places the video goes to: a track limited to
+// one of them is skipped when there are others.
+func Choose(root, variant string, kinds []string, platforms ...string) ([]Use, error) {
 	entries, err := catalog(root)
 	if err != nil || len(entries) == 0 {
 		return nil, err
@@ -94,10 +95,7 @@ func Choose(root, variant string, transitions bool, platforms ...string) ([]Use,
 	var uses []Use
 	var issues []error
 	off := Disabled(root)
-	for _, kind := range []string{"music", "sfx"} {
-		if kind == "sfx" && !transitions {
-			continue
-		}
+	for _, kind := range kinds {
 		hash := sha256.Sum256([]byte(variant + ":" + kind))
 		start := (int(hash[0])*256 + int(hash[1])) % len(entries)
 		for i := range entries {

@@ -218,7 +218,12 @@ func TestShowOfTheAuthor(t *testing.T) {
 		t.Fatalf("%+v %v", now.Scenes[5].Show, now.ShotIDs)
 	}
 
-	// Two voices are the next stage: a dialogue waits, a monologue goes on.
+	// A dialogue waits when the engine of the brand has no second voice, and goes on with another engine.
+	studio := db.DefaultStudioBrand()
+	studio.TTSEngine = "piper" // no model is installed in this farm
+	if err := f.Store.SetStudioBrand(ctx, v.BrandID, studio, regressNow); err != nil {
+		t.Fatal(err)
+	}
 	view, err := OpenStage(ctx, f.Store, f.Root, id)
 	if err != nil {
 		t.Fatal(err)
@@ -234,11 +239,25 @@ func TestShowOfTheAuthor(t *testing.T) {
 	if v, _ = f.board(t, id); !v.StoryboardHold || !strings.Contains(v.ErrorReason, "другого голосу") {
 		t.Fatalf("%+v", v.ErrorReason)
 	}
-	if err := set(5, staging.Show{Type: staging.Host, Emotion: staging.Serious}); err != nil {
+	if err := f.Store.SetStudioBrand(ctx, v.BrandID, db.DefaultStudioBrand(), regressNow); err != nil {
 		t.Fatal(err)
 	}
 	if err := f.approve(t, id); err != nil {
 		t.Fatal(err)
+	}
+	v, _ = f.board(t, id)
+	var m renderManifest
+	if err := json.Unmarshal([]byte(v.RenderManifest), &m); err != nil || m.Speech == nil {
+		t.Fatal(err, v.RenderManifest)
+	}
+	var who string
+	for _, l := range m.Speech.Lines {
+		if l.Scene == 5 {
+			who += l.Who
+		}
+	}
+	if who != "ab" || m.Speech.Mode != voiceLines {
+		t.Fatalf("%s %+v", who, m.Speech)
 	}
 }
 

@@ -14,6 +14,7 @@ import (
 // transaction so saving a mix while another editor changes the voice cannot lose either edit.
 type StudioPatch struct {
 	Production json.RawMessage
+	Speech     json.RawMessage
 	Policy     json.RawMessage
 	Media      map[string]bool
 	Feeds      map[string]FeedPatch
@@ -39,6 +40,11 @@ func (s *Store) ApplyStudioPatch(ctx context.Context, id string, patch StudioPat
 				return err
 			}
 			if err := writeStudio(ctx, c, id, st, now); err != nil {
+				return err
+			}
+		}
+		if len(patch.Speech) != 0 {
+			if err := patchSpeech(ctx, c, id, patch.Speech, now); err != nil {
 				return err
 			}
 		}

@@ -50,7 +50,8 @@ func ActOf(emotion string) Act {
 	return acts[Neutral]
 }
 
-var grave = regexp.MustCompile(`(?i)загин|загибл|смерт|помер|убит|вбив|війн|терор|жертв|поранен|катастроф|рак(?:у|ом)?(?:[^\p{L}]|$)|самогуб|насильс|голод(?:у|ом)|\b(?:killed|died|death|dead|war|terror\w*|victims?|suicide|cancer|murder\w*|genocide|injured|abuse)\b`)
+// The English «war» needs a word before it: in German it only means «was».
+var grave = regexp.MustCompile(`(?i)загин|загибл|смерт|помер|убит|вбив|війн|терор|жертв|поранен|катастроф|рак(?:у|ом)?(?:[^\p{L}]|$)|самогуб|насильс|голод(?:у|ом)|\b(?:killed|died|death|dead|terror\w*|victims?|suicide|cancer|murder\w*|genocide|injured|abuse|(?:a|the|at|of|world|civil) war|krieg(?:e|es|s)?|getötet\w*|gestorben|ermordet\w*|todesopfer|selbstmord)\b`)
 
 // Sober reports a story that must not be joked about.
 func Sober(genre, text string) bool {

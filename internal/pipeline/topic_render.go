@@ -109,11 +109,16 @@ func (e *Engine) renderTopicVariant(ctx context.Context, bootID string, v db.Var
 		media = db.BrandMediaSettings{VADTrim: true, Music: true, Memes: true, Overlays: true}
 	}
 	studio := e.studioOf(ctx, v.BrandID)
+	host, who, hosted := e.hostOf(ctx, v.BrandID)
+	var sounds []string // both kinds need a confirmed file and the switch of the brand
 	if media.Music && studio.MusicVolumePct > 0 {
-		edit.Audio, err = audioassets.Choose(e.Root, v.ID, len(scenes) > 1, e.platformsOf(ctx, v.BrandID)...)
-		if err != nil {
-			e.warn(sum, "пропущено непідтверджене аудіо", "err", err)
-		}
+		sounds = append(sounds, "music")
+	}
+	if host.AutoSFX && len(scenes) > 1 {
+		sounds = append(sounds, "sfx")
+	}
+	if edit.Audio, err = audioassets.Choose(e.Root, v.ID, sounds, e.platformsOf(ctx, v.BrandID)...); err != nil {
+		e.warn(sum, "пропущено непідтверджене аудіо", "err", err)
 	}
 	montage := e.montageOf(ctx, v.BrandID)
 	encoder := studioEncoder(e.renderEncoder(v), montage)
@@ -121,7 +126,7 @@ func (e *Engine) renderTopicVariant(ctx context.Context, bootID string, v db.Var
 	for k, val := range map[string]any{
 		"mode": "multi_scene", "scenes": scenes, "audio_path": voice.audioPath, "words_path": voice.wordsPath,
 		"hook_text": sb.HookText, "project_root": e.Root, "ffmpeg_encoder": encoder,
-		"detected_encoder": e.Hardware.VideoEncoder, "voice_lufs": repairs.lufs(studio.VoiceLUFS),
+		"detected_encoder": e.Hardware.VideoEncoder, "language": v.Language, "voice_lufs": repairs.lufs(studio.VoiceLUFS),
 	} {
 		extras[k] = val
 	}
@@ -145,9 +150,9 @@ func (e *Engine) renderTopicVariant(ctx context.Context, bootID string, v db.Var
 			extras["overlays_sha256"] = overlay.SHA256
 		}
 	}
-	host, who, hosted := e.hostOf(ctx, v.BrandID)
 	hostExtras(extras, host, who, hosted, sb, voice.spans)
 	e.stageExtras(extras, who, hosted, sb)
+	voice.report.turns(extras)
 	renderDir := filepath.Join(e.Root, "adapters", "renderer", "ffmpeg_stable_ts")
 	renderManifest, err := runner.LoadManifest(filepath.Join(renderDir, "adapter.json"))
 	if err != nil {
@@ -178,6 +183,10 @@ func (e *Engine) renderTopicVariant(ctx context.Context, bootID string, v db.Var
 		if json.Unmarshal(raw, &lengths) == nil {
 			edit.moveCuts(lengths)
 		}
+	}
+	edit.Drift = edit.drift(voice.spans)
+	if raw, err := json.Marshal(out.Result.Data["captions"]); err == nil {
+		_ = json.Unmarshal(raw, &edit.Captions)
 	}
 	if placed, ok := out.Result.Data["overlays_ms"]; ok {
 		raw, _ := json.Marshal(placed)

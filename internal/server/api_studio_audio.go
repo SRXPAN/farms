@@ -3,6 +3,7 @@ package server
 import (
 	"context"
 	"encoding/binary"
+	"encoding/json"
 	"errors"
 	"io"
 	"math"
@@ -15,6 +16,7 @@ import (
 	"farms/internal/db"
 	"farms/internal/models"
 	"farms/internal/pipeline"
+	"farms/internal/speech"
 	"farms/internal/toolchain"
 )
 
@@ -48,10 +50,15 @@ func (s *Server) studioVoice(ctx context.Context, sc studioScope, out *studioNod
 	}
 	cfg, _ := s.loadConfig()
 	engStates := pipeline.VoiceEngines(s.opts.Root, sc.Brand.Language)
-	out.Settings = map[string]any{"tts_engine": st.TTSEngine, "voice_id": st.VoiceID, "voice_rate_pct": st.VoiceRatePct,
+	style, err := s.opts.Store.GetSpeechStyle(ctx, sc.Brand.ID)
+	if err != nil {
+		return err
+	}
+	out.Settings = map[string]any{"pronunciation": style.Pronunciation, "guest_voice_id": style.GuestVoiceID, "voice_mode": style.Mode,
+		"voice_roles": style.Roles, "voice_check": style.Check, "tts_engine": st.TTSEngine, "voice_id": st.VoiceID, "voice_rate_pct": st.VoiceRatePct,
 		"vad_pause_ms": st.VADPauseMs, "vad_keep_pause_ms": st.VADKeepPauseMs, "voice_lufs": st.VoiceLUFS, "vad_trim": media.VADTrim}
 	out.Caps = map[string]any{"provider": cfg.TTSProvider, "language": sc.Brand.Language, "voice": sc.Brand.VoiceID,
-		"engines": engStates, "voices": pipeline.VoiceOptions(sc.Brand.Language, engStates)}
+		"engines": engStates, "voices": pipeline.VoiceOptions(sc.Brand.Language, engStates), "reads": speech.Reads(sc.Brand.Language)}
 	script, voice, err := s.latestVoice(ctx, sc.Brand.ID)
 	if err != nil {
 		return err
@@ -117,6 +124,10 @@ type ttsPreviewRequest struct {
 	VoiceLUFS      float64 `json:"voice_lufs"`
 	VADTrim        bool    `json:"vad_trim"`
 	SampleText     string  `json:"sample_text"`
+	// One line of a story: who says it, at which tempo of its role, with the unsaved dictionary.
+	Guest   bool            `json:"guest"`
+	RatePct int             `json:"rate_pct"`
+	Speech  json.RawMessage `json:"speech"`
 }
 
 type ttsPreview struct {
@@ -130,6 +141,8 @@ type ttsPreview struct {
 	Peaks      []float64  `json:"peaks"`
 	Fallbacks  []string   `json:"fallbacks,omitempty"`
 	LUFS       *float64   `json:"lufs,omitempty"`
+	Said       []saidWord `json:"said,omitempty"`    // words the voice reads otherwise than they are written
+	Missing    []string   `json:"missing,omitempty"` // words the voice did not confirm
 }
 
 // handleTTSPreview speaks a short sample with unsaved settings. It never touches a variant.
@@ -180,7 +193,15 @@ func (s *Server) speakSample(ctx context.Context, req ttsPreviewRequest) (ttsPre
 	if !pipeline.VoiceChoice(s.opts.Root, sc.Brand.Language, opts.TTSEngine, opts.VoiceID) {
 		return out, errors.New("голос недоступний для цієї мови або рушія")
 	}
-	sample, err := pipeline.SpeakSampleWithText(ctx, s.opts.Root, cfg, s.opts.Store, s.opts.Logger, sc.Brand, opts, req.VADTrim, req.SampleText)
+	style, err := s.opts.Store.GetSpeechStyle(ctx, sc.Brand.ID)
+	if err != nil {
+		return out, err
+	}
+	if style, err = style.With(req.Speech); err != nil {
+		return out, err
+	}
+	sample, err := pipeline.SpeakSample(ctx, s.opts.Root, cfg, s.opts.Store, s.opts.Logger, pipeline.SampleOrder{Brand: sc.Brand, Studio: opts,
+		Speech: style, VADTrim: req.VADTrim, Text: req.SampleText, Guest: req.Guest, RatePct: max(-15, min(15, req.RatePct))})
 	if err != nil {
 		return out, err
 	}
@@ -193,7 +214,8 @@ func (s *Server) speakSample(ctx context.Context, req ttsPreviewRequest) (ttsPre
 	}
 	lufsVal := opts.VoiceLUFS
 	return ttsPreview{ID: sample.ID, Audio: "/media/studio/sample/" + sample.ID, Engine: sample.Engine, Voice: sample.Voice, DurationMs: ms,
-		TrimmedMs: sample.TrimmedMs, VADCuts: sample.Cuts, Peaks: peaks, Fallbacks: sample.Fallbacks, LUFS: &lufsVal}, nil
+		TrimmedMs: sample.TrimmedMs, VADCuts: sample.Cuts, Peaks: peaks, Fallbacks: sample.Fallbacks, LUFS: &lufsVal,
+		Said: saidWords(sample.Tokens), Missing: sample.Missing}, nil
 }
 
 // wavPeaks reads a PCM WAV and returns the loudest absolute sample of each bucket, 0..1.

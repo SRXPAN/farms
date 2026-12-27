@@ -2,6 +2,8 @@ from __future__ import annotations
 
 from typing import Any
 
+from captions import Word, compose, report, width
+
 HOOK_DURATION_MS = 3500
 
 # Montage studio fonts -> (ASS family as libass reads it from data/assets/fonts, bold flag).
@@ -72,42 +74,41 @@ def _escape_ass_text(text: str) -> str:
     return text.replace("\\", "/").replace("{", "(").replace("}", ")").replace("\n", " ").strip()
 
 
-def _extract_words(transcript: dict[str, Any], offset_ms: int, limit_ms: int) -> list[tuple[int, int, str]]:
-    words: list[tuple[int, int, str]] = []
+def _extract_words(transcript: dict[str, Any], offset_ms: int, limit_ms: int) -> list[Word]:
+    """Words of the clip on its own timeline. Neighbours never overlap."""
+    words: list[Word] = []
+
+    def add(start: int, end: int, text: str, stop: bool = False) -> None:
+        if text:
+            start = max(0, start, words[-1].start + 1 if words else 0)
+            if words:
+                words[-1].end = min(words[-1].end, start)
+            words.append(Word(start, min(limit_ms, end), text, stop))
+
     for seg in transcript.get("segments") or []:
         if not isinstance(seg, dict):
             continue
         seg_words = seg.get("words") or []
         if seg_words:
             for w in seg_words:
-                txt = _escape_ass_text(str(w.get("word") or ""))
-                if not txt:
-                    continue
-                ws = int(w.get("start_ms", 0)) - offset_ms
-                we = int(w.get("end_ms", 0)) - offset_ms
-                if we <= 0 or ws >= limit_ms:
-                    continue
-                ws = max(0, ws)
-                we = min(limit_ms, max(ws + 80, we))
-                words.append((ws, we, txt))
+                ws, we = int(w.get("start_ms", 0)) - offset_ms, int(w.get("end_ms", 0)) - offset_ms
+                if we > 0 and ws < limit_ms:
+                    add(ws, max(ws + 80, we), _escape_ass_text(str(w.get("shown") or w.get("word") or "")), bool(w.get("break_before")))
             continue
 
-        seg_text = _escape_ass_text(str(seg.get("text") or ""))
-        tokens = [t for t in seg_text.split() if t]
+        tokens = _escape_ass_text(str(seg.get("text") or "")).split()
         if not tokens:
             continue
-        ss = int(seg.get("start_ms", 0)) - offset_ms
-        se = int(seg.get("end_ms", 0)) - offset_ms
+        ss, se = int(seg.get("start_ms", 0)) - offset_ms, int(seg.get("end_ms", 0)) - offset_ms
         if se <= 0 or ss >= limit_ms:
             continue
         ss = max(0, ss)
         se = min(limit_ms, max(ss + 150, se))
         step = max(80, (se - ss) // len(tokens))
         for i, tok in enumerate(tokens):
-            ws = ss + i * step
-            we = min(se, ws + step) if i < len(tokens) - 1 else se
-            if we > ws:
-                words.append((ws, we, tok))
+            we = min(se, ss + (i + 1) * step) if i < len(tokens) - 1 else se
+            if we > ss + i * step:
+                add(ss + i * step, we, tok)
     return words
 
 
@@ -120,23 +121,6 @@ def _bare(token: str) -> str:
     return "".join(ch for ch in token.lower() if ch.isalnum())
 
 
-def _caption_chunks(words: list[tuple[int, int, str]], breaks: set[int]):
-    """Keep sentence and scene boundaries, avoiding a final one-word flash."""
-    start = 0
-    for stop, (_, end_ms, text) in enumerate(words, 1):
-        terminal = text.rstrip('"”’»)').endswith((".", "!", "?", "…"))
-        if stop < len(words) and not terminal:
-            next_ms = words[stop][0]
-            if next_ms not in breaks and next_ms - end_ms < 500:
-                continue
-        while start < stop:
-            # A five-word tail reads better as 3+2 than 4+1.
-            size = 3 if stop - start == 5 else 4
-            cut = min(stop, start + size)
-            yield words[start:cut]
-            start = cut
-
-
 def build_ass(
     transcript: dict[str, Any],
     clip_offset_ms: int,
@@ -146,7 +130,11 @@ def build_ass(
     style: dict[str, Any] | None = None,
     keywords: list[str] | None = None,
     notes: list[tuple[int, int, str]] | None = None,
+    lang: str = "",
+    seen: dict[str, Any] | None = None,
+    boxes: list[dict[str, Any]] | None = None,
 ) -> str:
+    """seen receives the measured report about the captions, boxes the place of every one."""
     limit_ms = max(1000, round(clip_duration_sec * 1000))
     default_style, hook_style = subtitle_styles(font_family, style)
     head_lines = [
@@ -189,26 +177,27 @@ def build_ass(
     # A short pop at the start of every caption pulls the eye without moving the reading position.
     pop = "{\\fscx88\\fscy88\\t(0,110,\\fscx100\\fscy100)}" if accent else ""
 
-    words = _extract_words(transcript, clip_offset_ms, limit_ms)
-    breaks = {
-        int(w["start_ms"]) - clip_offset_ms
-        for seg in transcript.get("segments") or [] if isinstance(seg, dict)
-        for w in seg.get("words") or [] if w.get("break_before")
-    }
-    for chunk in _caption_chunks(words, breaks):
-        start_ms = chunk[0][0]
-        end_ms = max(start_ms + 150, chunk[-1][1])
+    family, size = default_style.split(",")[1:3]
+    lang = lang or str(transcript.get("language") or "")
+    blocks = compose(_extract_words(transcript, clip_offset_ms, limit_ms), limit_ms, lang, family, int(size))
+    if seen is not None:
+        seen.update(report(blocks, lang, family, int(size), limit_ms))
+        if boxes is not None:
+            boxes += [{"start": b.start, "end": b.end, "text": b.text, "rows": len(b.rows), "size": int(size), "margin": int(default_style.split(",")[21]),
+                       "width": max(width(" ".join(b.words[k].text for k in row), family, int(size)) for row in b.rows)} for b in blocks]
+    for block in blocks:
         parts = []
-        for i, (ws, we, tok) in enumerate(chunk):
+        turns = {row[0] for row in block.rows[1:]}
+        for i, w in enumerate(block.words):
             # ASS karaoke durations accumulate. Include short inter-word
             # gaps and quantize absolute boundaries exactly as _fmt_ass_time.
-            until = chunk[i + 1][0] if i + 1 < len(chunk) else we
-            cs = max(1, until // 10 - ws // 10)
-            if accent and _is_key(tok, keys):
-                parts.append(f"{{\\1c{accent}&\\kf{cs}}}{tok}{{\\1c{base}&}}")
+            until = block.words[i + 1].start if i + 1 < len(block.words) else w.end
+            cs = max(1, until // 10 - w.start // 10)
+            lead = "" if i == 0 else r"\N" if i in turns else " "
+            if accent and _is_key(w.text, keys):
+                parts.append(f"{lead}{{\\1c{accent}&\\kf{cs}}}{w.text}{{\\1c{base}&}}")
             else:
-                parts.append(f"{{\\kf{cs}}}{tok}")
-        line_text = pop + " ".join(parts)
-        events.append(f"Dialogue: 0,{_fmt_ass_time(start_ms)},{_fmt_ass_time(end_ms)},Default,,0,0,0,,{line_text}")
+                parts.append(f"{lead}{{\\kf{cs}}}{w.text}")
+        events.append(f"Dialogue: 0,{_fmt_ass_time(block.start)},{_fmt_ass_time(block.end)},Default,,0,0,0,,{pop}{''.join(parts)}")
 
     return header + "\n" + "\n".join(events) + "\n"

@@ -75,25 +75,49 @@ func helperTopicScout(req models.AdapterRequest) {
 		"sheets": []any{map[string]any{"paths": []string{sheet, sheet, sheet}, "first_n": start, "count": 16}}})
 }
 
-// helperTTS mocks adapters/mutator/tts: 300 ms per word at the normal rate.
+// helperTTS mocks adapters/mutator/tts: 300 ms per written word at the normal rate. Line by line it keeps the
+// recordings by their keys, like the real one.
 func helperTTS(req models.AdapterRequest) {
-	rate := 0
-	if _, err := fmt.Sscanf(req.Payload["rate"].(string), "%d%%", &rate); err != nil {
-		panic(err)
+	raw, _ := json.Marshal(req.Payload["lines"])
+	var plan []struct {
+		Scene  int         `json:"scene"`
+		Who    string      `json:"who"`
+		Tokens [][2]string `json:"tokens"`
+		Rate   int         `json:"rate_pct"`
+		Key    string      `json:"key"`
 	}
-	ms := 30000 / (100 + rate)
-	text, _ := req.Payload["text"].(string)
-	scenes := req.Payload["scenes"].([]any)
-	counts := make([]int, len(scenes))
-	for i, sc := range scenes {
-		counts[i] = len(strings.Fields(sc.(string)))
+	if err := json.Unmarshal(raw, &plan); err != nil || len(plan) == 0 {
+		panic("the plan of the voice is missing")
 	}
-	if req.Payload["provider"] != "auto" {
+	if req.Payload["provider"] != "auto" && req.Payload["provider"] != "local" {
 		panic("unexpected TTS provider")
 	}
-	var words []map[string]any
-	for i, w := range strings.Fields(text) {
-		words = append(words, map[string]any{"start_ms": i * ms, "end_ms": i*ms + ms - 50, "word": w})
+	whole, byLine := 0, req.Payload["voice_mode"] == "lines"
+	if _, err := fmt.Sscanf(req.Payload["rate"].(string), "%d%%", &whole); err != nil {
+		panic(err)
+	}
+	folder := filepath.Join(req.Workdir, "voice")
+	_ = os.MkdirAll(folder, 0o755)
+	counts, fresh, at := make([]int, plan[len(plan)-1].Scene), 0, 0
+	var words, lines []map[string]any
+	for _, l := range plan {
+		ms, reused := 30000/(100+whole), false
+		if byLine {
+			ms = 30000 / (100 + l.Rate)
+			file := filepath.Join(folder, l.Key+".wav")
+			_, err := os.Stat(file)
+			if reused = err == nil; !reused {
+				fresh++
+				_ = os.WriteFile(file, []byte("wav"), 0o644)
+			}
+		}
+		counts[l.Scene-1] += len(l.Tokens)
+		begin := at
+		for _, tok := range l.Tokens {
+			words = append(words, map[string]any{"start_ms": at, "end_ms": at + ms - 50, "word": tok[0], "shown": tok[0], "say": tok[1]})
+			at += ms
+		}
+		lines = append(lines, map[string]any{"scene": l.Scene, "who": l.Who, "start_ms": begin, "end_ms": at - 50, "rate_pct": l.Rate, "reused": reused})
 	}
 	audio, wordsPath := filepath.Join(req.Workdir, "narration.mp3"), filepath.Join(req.Workdir, "words.json")
 	_ = os.WriteFile(audio, []byte("mp3"), 0o644)
@@ -101,9 +125,10 @@ func helperTTS(req models.AdapterRequest) {
 		_, _ = f.WriteString(".")
 		_ = f.Close()
 	}
-	raw, _ := json.Marshal(words)
+	raw, _ = json.Marshal(words)
 	_ = os.WriteFile(wordsPath, raw, 0o644)
-	writeResult(map[string]any{"engine": "piper", "voice": "en_demo", "audio_path": audio, "words_path": wordsPath, "duration_ms": len(words)*ms + 200, "scene_word_counts": counts})
+	writeResult(map[string]any{"engine": "piper", "voice": "en_demo", "audio_path": audio, "words_path": wordsPath, "duration_ms": at + 200,
+		"scene_word_counts": counts, "mode": req.Payload["voice_mode"], "lines": lines, "missing": []string{}, "synthesized": fresh})
 }
 
 const storyScene16 = "the new city is alive and you can feel it in every street of the map"

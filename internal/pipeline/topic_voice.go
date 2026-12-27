@@ -4,7 +4,6 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
-	"maps"
 	"math"
 	"os"
 	"path/filepath"
@@ -12,6 +11,7 @@ import (
 	"unicode"
 
 	"farms/internal/db"
+	"farms/internal/drama"
 	"farms/internal/models"
 	"farms/internal/monetize"
 	"farms/internal/runner"
@@ -39,6 +39,8 @@ type storyVoice struct {
 	seconds              float64
 	spans                []span
 	cuts                 [][2]int64 // VAD splices on the narration timeline
+	report               *voiceReport
+	beats                []drama.Beat
 }
 
 // voiceStory synthesizes the narration and keeps its real length inside the preset: a script that
@@ -54,38 +56,37 @@ func (e *Engine) voiceStory(ctx context.Context, v db.Variant, sb topicStoryboar
 	if err != nil {
 		return out, models.CoreErrTransient, err.Error()
 	}
-	narration, brand := sb.narration(), v.BrandID
+	narration, brandID := sb.narration(), v.BrandID
 	vadTrim := true
 	if e.Store != nil {
-		if media, mErr := e.Store.GetBrandMediaSettings(ctx, brand); mErr == nil {
+		if media, mErr := e.Store.GetBrandMediaSettings(ctx, brandID); mErr == nil {
 			vadTrim = media.VADTrim
 		}
 	}
-	studio := e.studioOf(ctx, brand)
+	studio := e.studioOf(ctx, brandID)
 	out.pauseMs = studio.VADPauseMs
-	voice := v.VoiceID
-	if studio.VoiceID != "" {
-		voice = studio.VoiceID
-	}
-	base := e.ttsPayload(studio, vadTrim)
-	base["text"], base["language"], base["voice"] = strings.Join(narration, " "), v.Language, voice
-	base["scenes"], base["rate"] = narration, fmt.Sprintf("%+d%%", studio.VoiceRatePct)
-	key := voiceKey(base, p, manifest.SchemaVersion)
+	plan := e.planVoice(db.Brand{ID: brandID, Language: v.Language, VoiceID: v.VoiceID}, sb, studio, e.speechOf(ctx, brandID), vadTrim)
+	out.beats = plan.Beats
+	key := voiceKey(plan.payload(studio.VoiceRatePct), p, manifest.SchemaVersion)
 	data, rate, cached := loadVoice(workdir, key)
-	if repairsOf(v).revoice() {
+	if repairsOf(v).revoice() { // the recordings themselves are silent
 		cached = false
+		_ = os.RemoveAll(filepath.Join(workdir, "voice"))
 	}
 	if cached {
 		out.engine, out.model, out.rate = strVal(data, "engine"), strVal(data, "voice"), rate
 		out.seconds = floatVal(data, "duration_ms") / 1000
 	}
 	// The brand's tempo is the starting point. A correction for the preset is added on top of it.
-	for rate, try := studio.VoiceRatePct, 0; !cached; try++ {
-		payload := maps.Clone(base)
-		payload["rate"] = fmt.Sprintf("%+d%%", rate)
+	first := lastRate(workdir, studio.VoiceRatePct)
+	tries := 1
+	if first != studio.VoiceRatePct {
+		tries = 2
+	}
+	for rate, try := first, 0; !cached; try++ {
 		tts, err := e.Runner.Execute(ctx, runner.Call{Manifest: manifest, AdapterDir: dir, Request: models.AdapterRequest{
-			JobID: db.TopicSourceID(sb.TopicID), Stage: models.StageMutator, SchemaVersion: "1.1", Workdir: workdir, BrandID: &brand,
-			Payload: payload,
+			JobID: db.TopicSourceID(sb.TopicID), Stage: models.StageMutator, SchemaVersion: "1.1", Workdir: workdir, BrandID: &brandID,
+			Payload: plan.payload(rate),
 		}})
 		if err != nil {
 			return out, coreOr(tts.CoreErr), "TTS: " + tts.ErrorReason
@@ -97,7 +98,7 @@ func (e *Engine) voiceStory(ctx context.Context, v db.Variant, sb topicStoryboar
 			break
 		}
 		fix := fitRate(out.seconds, p)
-		if try > 0 || fix == 0 {
+		if try >= tries || fix == 0 || max(rate+fix-studio.VoiceRatePct, studio.VoiceRatePct-rate-fix) > maxRatePct {
 			return out, models.CoreErrContentRejected, fmt.Sprintf("озвучка %.1f с поза межами %.1f–%.1f с (%s)", out.seconds, p.MinVoiceSec, p.MaxVoiceSec, p.ID)
 		}
 		rate += fix
@@ -116,9 +117,19 @@ func (e *Engine) voiceStory(ctx context.Context, v db.Variant, sb topicStoryboar
 	if err != nil {
 		return out, models.CoreErrTransient, err.Error()
 	}
-	out.spans = sceneSpans(counts, words, int64(math.Round(out.seconds*1000)))
+	totalMs := int64(math.Round(out.seconds * 1000))
+	out.spans = sceneSpans(counts, words, totalMs)
+	report, err := plan.inspectVoice(data, words, totalMs)
+	if err != nil {
+		return out, models.CoreErrTransient, err.Error()
+	}
+	if cached {
+		report.Spoken = 0
+	}
+	e.checkVoice(ctx, plan, &report, v.Language, workdir, out.audioPath, sum)
+	out.report = &report
 	if !cached {
-		if err := saveVoice(workdir, key, out.rate, data); err != nil {
+		if err := saveVoice(workdir, key, out.rate, studio.VoiceRatePct, data); err != nil {
 			e.warn(sum, "озвучку не збережено як чекпоінт", "variant_id", v.ID, "err", err)
 		}
 	}

@@ -18,6 +18,12 @@ def test_vertical_source_puts_them_under_ours():
     assert not composition.judge([[low], [], []], 1080, 1920, "blur_fill", (680, 760))["clash"]  # one passing sign
 
 
+def test_place_from_the_renderer_is_used():
+    got = composition.visible(CAPTION, 1920, 1080, [0, 542, 1080, 608])
+    assert got == [250, round((542 + 0.82 * 608) / 1.92), 750, round((542 + 0.9 * 608) / 1.92)]
+    assert composition.visible([0, 100, 200, 150], 640, 360, [-1166, 0, 3413, 1920]) is None
+
+
 def test_cropped_text_is_not_visible():
     assert composition.visible([0, 100, 200, 150], 1920, 1080, "center_crop") is None
     assert composition.judge([[], [], []], 1080, 1920, "blur_fill", (680, 760))["label"] == "clear"

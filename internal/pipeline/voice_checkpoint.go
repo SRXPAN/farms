@@ -20,6 +20,7 @@ const voiceCheckpointFile = "voice_checkpoint.json"
 type voiceCheckpoint struct {
 	Key   string         `json:"key"`
 	Rate  int            `json:"rate"`
+	Brand int            `json:"brand_rate"` // the tempo of the brand Rate was corrected from
 	Audio string         `json:"audio_sha256"`
 	Words string         `json:"words_sha256"`
 	Data  map[string]any `json:"data"`
@@ -47,8 +48,19 @@ func loadVoice(workdir, key string) (map[string]any, int, bool) {
 	return c.Data, c.Rate, true
 }
 
-func saveVoice(workdir, key string, rate int, data map[string]any) error {
-	c := voiceCheckpoint{Key: key, Rate: rate, Data: data}
+// lastRate is where the search for the tempo starts. The tempo of the last run fits the length best and keeps
+// the recordings of the lines nobody has changed.
+func lastRate(workdir string, brand int) int {
+	raw, err := os.ReadFile(filepath.Join(workdir, voiceCheckpointFile))
+	var c voiceCheckpoint
+	if err != nil || json.Unmarshal(raw, &c) != nil || c.Brand != brand || c.Rate < brand-maxRatePct || c.Rate > brand+maxRatePct {
+		return brand
+	}
+	return c.Rate
+}
+
+func saveVoice(workdir, key string, rate, brand int, data map[string]any) error {
+	c := voiceCheckpoint{Key: key, Rate: rate, Brand: brand, Data: data}
 	var err error
 	if c.Audio, err = voiceFileSum(workdir, strVal(data, "audio_path")); err != nil {
 		return err

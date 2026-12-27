@@ -31,8 +31,10 @@ func assTime(s string) (int, bool) {
 	return (h*3600+m*60)*1000 + int(sec*1000+0.5), true
 }
 
-// speechCues reads Dialogue lines of style Default in time order, without overlaps.
-func speechCues(ass string) []cue {
+// speechCues reads Dialogue lines of style Default in time order, without overlaps and inside the video.
+// A length of 0 is unknown and bounds nothing.
+func speechCues(ass string, seconds float64) []cue {
+	limit := int(seconds * 1000)
 	var out []cue
 	for _, line := range strings.Split(ass, "\n") {
 		line = strings.TrimSpace(line)
@@ -46,10 +48,17 @@ func speechCues(ass string) []cue {
 		start, ok1 := assTime(f[1])
 		end, ok2 := assTime(f[2])
 		text := strings.Join(strings.Fields(strings.ReplaceAll(assTag.ReplaceAllString(f[9], ""), `\N`, " ")), " ")
+		if limit > 0 {
+			end = min(end, limit)
+		}
 		if !ok1 || !ok2 || end <= start || text == "" {
 			continue
 		}
 		if n := len(out); n > 0 && start < out[n-1].end {
+			if start <= out[n-1].start { // two lines at once stay one cue
+				out[n-1].text, out[n-1].end = out[n-1].text+" "+text, max(end, out[n-1].end)
+				continue
+			}
 			out[n-1].end = start // a cue never overlaps the next one
 		}
 		out = append(out, cue{start, end, text})
@@ -62,17 +71,17 @@ func stamp(ms int, sep string) string {
 }
 
 // SRT renders speech cues of an ASS script; "" when there is no speech.
-func SRT(ass string) string {
+func SRT(ass string, seconds float64) string {
 	var b strings.Builder
-	for i, c := range speechCues(ass) {
+	for i, c := range speechCues(ass, seconds) {
 		fmt.Fprintf(&b, "%d\n%s --> %s\n%s\n\n", i+1, stamp(c.start, ","), stamp(c.end, ","), c.text)
 	}
 	return b.String()
 }
 
 // VTT renders the same cues as WebVTT; "" when there is no speech.
-func VTT(ass string) string {
-	cues := speechCues(ass)
+func VTT(ass string, seconds float64) string {
+	cues := speechCues(ass, seconds)
 	if len(cues) == 0 {
 		return ""
 	}

@@ -101,13 +101,6 @@ def test_punch_ins_split_only_long_shots():
     assert polish.punch_zoom([]) == "" and "lt(on,60)" in polish.punch_zoom([30, 60])
 
 
-def test_whoosh_is_short_and_loud_enough(tmp_path):
-    with wave.open(polish.whoosh(tmp_path / "w.wav")) as w:
-        pcm = np.frombuffer(w.readframes(w.getnframes()), "<i2")
-        assert w.getnframes() == 24000
-    assert 20000 < np.abs(pcm).max() < 32767 and abs(int(pcm[0])) < 50
-
-
 def test_key_words_get_their_colour_only_on_request():
     tx = {"segments": [{"words": [{"word": w, "start_ms": i * 400, "end_ms": i * 400 + 300} for i, w in enumerate(["The", "Neon", "42"])]}]}
     plain = build_ass(tx, 0, 2)

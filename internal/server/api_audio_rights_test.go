@@ -42,7 +42,7 @@ func TestAudioRightsAndFreeImport(t *testing.T) {
 	if rec := do(t, h, "POST", "/api/free-audio", add, nil); rec.Code != 409 {
 		t.Fatal("the same track was added twice", rec.Code)
 	}
-	if uses, err := audioassets.Choose(root, "v", false, "tiktok"); err != nil || len(uses) != 1 {
+	if uses, err := audioassets.Choose(root, "v", []string{"music"}, "tiktok"); err != nil || len(uses) != 1 {
 		t.Fatal("the imported track must be usable at once", uses, err)
 	}
 

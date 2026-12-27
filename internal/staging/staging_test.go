@@ -178,6 +178,9 @@ func TestDialogueTiesEveryWordToASpeaker(t *testing.T) {
 }
 
 func TestSeriousStoriesAreNotJokedAbout(t *testing.T) {
+	if Sober("fun", "Die alte Strecke war lang, und das Wort war es auch") || !Sober("facts", "Im Krieg wurde die Brücke zerstört") || !Sober("facts", "How the war changed the city") {
+		t.Fatal("a language was read as another one")
+	}
 	if !Sober("news", "") || !Sober("facts", "Унаслідок аварії загинули люди") || Sober("facts", "Рекордний ракетний двигун") {
 		t.Fatal("wrong tone")
 	}

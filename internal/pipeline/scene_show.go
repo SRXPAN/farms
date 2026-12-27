@@ -110,10 +110,10 @@ func (s *topicStoryboard) cover(set stageSet) {
 // stageGap explains why the drawn scenes cannot be made. An empty answer means they can.
 func (e *Engine) stageGap(ctx context.Context, brandID string, sb topicStoryboard) string {
 	_, who, hosted := e.hostOf(ctx, brandID)
-	return sb.stageGap(hosted && drawable(who))
+	return sb.stageGap(hosted && drawable(who), func() bool { return e.canTalk(ctx, brandID) })
 }
 
-func (s topicStoryboard) stageGap(host bool) string {
+func (s topicStoryboard) stageGap(host bool, talks func() bool) string {
 	var out []string
 	for _, k := range []struct {
 		open func(*staging.Show) bool
@@ -121,8 +121,8 @@ func (s topicStoryboard) stageGap(host bool) string {
 	}{
 		{func(s *staging.Show) bool { return s.NeedsHost() && !host },
 			"сцени %s потребують ведучого, а його вимкнено або файл зник: увімкніть маскота в студії «Монтаж» чи змініть вигляд сцени"},
-		{func(s *staging.Show) bool { return s != nil && s.Type == staging.Dialogue },
-			"діалог у сценах %s потребує другого голосу: зробіть монолог у студії «Монтаж»"},
+		{func(s *staging.Show) bool { return s != nil && s.Type == staging.Dialogue && !talks() },
+			"діалог у сценах %s потребує другого голосу, а для мови бренду його немає: змініть рушій у студії «Голос» або зробіть монолог у студії «Монтаж»"},
 	} {
 		var list []string
 		for i, sc := range s.Scenes {

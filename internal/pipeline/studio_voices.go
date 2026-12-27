@@ -24,7 +24,9 @@ var voiceCatalog = map[string][]VoiceOption{
 	"uk": {
 		{ID: "uk-UA-OstapNeural", Name: "OstapNeural", Engine: "edge", Lang: "uk-UA", Timbre: "чоловічий · природний", Note: "Edge"},
 		{ID: "uk-UA-PolinaNeural", Name: "PolinaNeural", Engine: "edge", Lang: "uk-UA", Timbre: "жіночий · чистий", Note: "Edge"},
-		{ID: "uk_UA-ukrainian_tts-medium", Name: "Ukrainian TTS", Engine: "piper", Lang: "uk-UA", Timbre: "нейтральний · офлайн", Note: "Piper CPU"},
+		{ID: "uk_UA-ukrainian_tts-medium", Name: "Лада", Engine: "piper", Lang: "uk-UA", Timbre: "жіночий · офлайн", Note: "Piper CPU"},
+		{ID: "uk_UA-ukrainian_tts-medium#mykyta", Name: "Микита", Engine: "piper", Lang: "uk-UA", Timbre: "чоловічий · офлайн", Note: "Piper CPU"},
+		{ID: "uk_UA-ukrainian_tts-medium#tetiana", Name: "Тетяна", Engine: "piper", Lang: "uk-UA", Timbre: "жіночий · офлайн", Note: "Piper CPU"},
 	},
 	"pl": {
 		{ID: "pl-PL-MarekNeural", Name: "MarekNeural", Engine: "edge", Lang: "pl-PL", Timbre: "чоловічий · динамічний", Note: "Edge"},

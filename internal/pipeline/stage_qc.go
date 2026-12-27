@@ -89,8 +89,19 @@ func (e *Engine) checkQuality(ctx context.Context, v db.Variant, bootID string, 
 	if hint, ok := manifest.Composition.hint(); ok {
 		rep.Hints, clean = append(rep.Hints, hint), !manifest.Composition.Clash
 	}
-	if hint, ok := manifest.hostHint(); ok {
-		rep.Hints = append(rep.Hints, hint)
+	if hint, ok := manifest.Frame.hint(); ok {
+		rep.Hints, clean = append(rep.Hints, hint), false
+	}
+	if hint, ok := manifest.Speech.hint(); ok { // a doubtful word needs an ear, not an automatic approval
+		rep.Hints, clean = append(rep.Hints, hint), false
+	}
+	for _, look := range []func() (qc.Check, bool){manifest.hostHint, manifest.Captions.hint, manifest.driftHint} {
+		if hint, ok := look(); ok {
+			rep.Hints = append(rep.Hints, hint)
+		}
+	}
+	if newRoute(v) {
+		rep.Hints, clean = append(rep.Hints, qc.Check{Name: "new_route", Detail: "сценарій за жанром завжди чекає перегляду людиною"}), false
 	}
 	policy, err := e.Store.PolicyFor(ctx, v.BrandID, topicID)
 	if err != nil {
@@ -119,6 +130,15 @@ func (e *Engine) checkQuality(ctx context.Context, v db.Variant, bootID string, 
 	// The stored length is the one measured in the file, not the clip bounds.
 	_, err = e.Store.CompleteVariantQC(ctx, v.ID, rep.Status(), clean && policy.Approve == monetize.ApproveQC, string(raw), rep.DurationSec, e.now())
 	return err
+}
+
+// newRoute reports a video written by its genre. Until its content is judged automatically, it never approves
+// itself, whatever the policy of the brand says.
+func newRoute(v db.Variant) bool {
+	var story struct {
+		Genre string `json:"genre"`
+	}
+	return json.Unmarshal([]byte(v.ScriptJSON), &story) == nil && story.Genre != ""
 }
 
 // qcLimits uses the preset a topic script was written for. Donor clips keep the validator range.

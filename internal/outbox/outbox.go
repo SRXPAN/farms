@@ -92,11 +92,11 @@ func ExportPackage(rootDir string, pub db.PublicationDetail, dryRun bool) (strin
 	}
 	// Speech captions next to the video for platforms and editors that take SRT/VTT.
 	if raw, err := os.ReadFile(filepath.Join(filepath.Dir(pub.VideoPath), "subs.ass")); err == nil {
-		if srt := SRT(string(raw)); srt != "" {
+		if srt := SRT(string(raw), pub.DurationSec); srt != "" {
 			if err := writeBytesAtomic(filepath.Join(pkgDir, "subs.srt"), []byte(srt)); err != nil {
 				return "", err
 			}
-			if err := writeBytesAtomic(filepath.Join(pkgDir, "subs.vtt"), []byte(VTT(string(raw)))); err != nil {
+			if err := writeBytesAtomic(filepath.Join(pkgDir, "subs.vtt"), []byte(VTT(string(raw), pub.DurationSec))); err != nil {
 				return "", err
 			}
 		}

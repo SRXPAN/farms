@@ -11,6 +11,7 @@ import json
 import os
 import subprocess
 import tempfile
+from contextlib import suppress
 from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
@@ -18,10 +19,11 @@ from uuid import uuid4
 
 import beats
 from ass_builder import HOOK_DURATION_MS, build_ass
+from covers import covers
 from mascot import render_track
 from mixer import _music_volume, mix_audio, sfx_cuts
 from overlays import apply_cover_sticker, prepare_overlay
-from polish import punch_ins, punch_zoom, whoosh
+from polish import accents, bed, punch_ins, punch_zoom
 from smart_crop import PATH_POINTS, PATH_POINTS_SHORT, detect_framing
 from stage import Staged, bare, planned, prepare
 
@@ -116,12 +118,16 @@ def build_command(scenes: list[dict[str, Any]], audio: str, music: str | None, r
     graph.append("".join(f"[v{i}]" for i in range(n)) + f"concat=n={n}:v=1:a=0[vcat]")
     cuts = [sum(int(s["duration_ms"]) for s in scenes[:j]) / 1000 for j in range(1, n)]
     # Only blend around selected boundaries. No overlap, black fade or change in timeline length.
-    enable = "+".join(f"between(t,{t:.3f},{t + .08:.3f})" for t in cuts[::3])
+    turns = accents(scenes)
+    enable = "+".join(f"between(t,{t:.3f},{t + .08:.3f})" for t in (cuts[::3] if turns is None else turns))
     blend = f"tmix=frames=3:weights='1 2 3':enable='{enable}'," if enable else ""
-    mix_audio(cmd, graph, n, music, sfx, cuts, music_volume, ducking, duck_db, sfx_pct, lufs, music_skip)
+    hits = cuts if turns is None else turns
+    if turns is not None and sfx_pct:  # the share of the brand is about all cuts, the story has already chosen
+        sfx_pct = 100
+    mix_audio(cmd, graph, n, music, sfx, hits, music_volume, ducking, duck_db, sfx_pct, lufs, music_skip, bed(scenes), sum(durs))
     video_in = "[vcat]"
     total_sec = sum(durs)
-    next_idx = n + 1 + int(bool(music)) + int(bool(sfx and sfx_cuts(cuts, sfx_pct)))
+    next_idx = n + 1 + int(bool(music)) + int(bool(sfx and sfx_cuts(hits, sfx_pct)))
     start_at = min(2.0, total_sec * 0.25)
     # Keep the sticker out of the lower karaoke band. On longer videos
     # let the opening hook disappear before showing it above the subject.
@@ -265,15 +271,17 @@ def render(req: Any, workdir: Path, project_root: Path, encoders: list[str], h: 
     words = json.loads(Path(words_path).read_text(encoding="utf-8"))
     total = sum(int(s["duration_ms"]) for s in scenes) / 1000.0
     style = p.get("sub_style") if isinstance(p.get("sub_style"), dict) else None
+    seen: dict[str, Any] = {}
+    boxes: list[dict[str, Any]] = []
     ass = build_ass(words_transcript(words), 0, total, hook_text=str(p.get("hook_text") or ""),
-                    font_family=str(p.get("font_family") or "Montserrat"), style=style,
+                    font_family=str(p.get("font_family") or "Montserrat"), style=style, lang=str(p.get("language") or ""), seen=seen, boxes=boxes,
                     keywords=[str(k) for k in p.get("keywords") or []], notes=scene_notes(scenes))
     subs_part = workdir / "subs.part.ass"
     subs_part.write_text(ass, encoding="utf-8")
     subs = h.atomic_finalize(subs_part, workdir / "subs.ass")
     rel_ass, staged_ass = relative_subs(subs, ass, project_root, req.job_id)
     try:
-        return _montage(req, workdir, project_root, encoders, h, scenes, audio, total, words, subs, rel_ass)
+        return _montage(req, workdir, project_root, encoders, h, scenes, audio, total, words, subs, rel_ass, (seen, boxes))
     finally:
         if staged_ass:
             staged_ass.unlink(missing_ok=True)
@@ -281,8 +289,8 @@ def render(req: Any, workdir: Path, project_root: Path, encoders: list[str], h: 
 
 def _montage(req: Any, workdir: Path, project_root: Path, encoders: list[str], h: SimpleNamespace,
              scenes: list[dict[str, Any]], audio: str, total: float, words: list[dict[str, Any]],
-             subs: Path, rel_ass: str) -> Any:
-    p = req.payload
+             subs: Path, rel_ass: str, text: tuple[dict[str, Any], list[dict[str, Any]]]) -> Any:
+    p, (seen, boxes) = req.payload, text
     h.emit_step(req, "RUNNING", 30, f"монтаж {len(scenes)} сцен під голос + караоке-субтитри")
     part = workdir / "video.part.mp4"
     used, last_err = "", ""
@@ -304,8 +312,6 @@ def _montage(req: Any, workdir: Path, project_root: Path, encoders: list[str], h
             return h.AdapterResult(ok=False, error_code="INVALID_MEDIA", error_reason="змінився дозволений медіафайл")
         overlay_png = prepare_overlay(Path(overlay_raw) if overlay_raw else None, project_root)
         placed: dict[str, list[int]] = {}
-        if not sfx and p.get("auto_sfx"):
-            sfx = whoosh(Path(stage) / "whoosh.wav")
         pulse: dict[str, Any] = {}
         if music:
             pulse = beats.follow(music, total, beats.cut_times(scenes))
@@ -348,6 +354,8 @@ def _montage(req: Any, workdir: Path, project_root: Path, encoders: list[str], h
     if not used:
         return h.AdapterResult(ok=False, error_code="INVALID_MEDIA", error_reason=f"помилка FFmpeg: {last_err}")
 
+    with suppress(OSError, ValueError, RuntimeError):  # a look for a person, never a reason to lose the video
+        seen["covers"] = covers(boxes, scenes, framings, staged.report, project_root)
     video = h.atomic_finalize(part, workdir / "video.mp4")
     cover_part = workdir / "cover.part.jpg"
     subprocess.run(["ffmpeg", "-y", "-hide_banner", "-loglevel", "error", "-ss", f"{min(1.0, total * 0.2):.2f}",
@@ -359,7 +367,7 @@ def _montage(req: Any, workdir: Path, project_root: Path, encoders: list[str], h
     dur, err = h.probe_input(str(video))
     h.emit_step(req, "DONE", 100, f"multi_scene готово ({used}, {len(scenes)} сцен)", artifact_path=str(video))
     return h.AdapterResult(ok=True, data={"video_path": str(video), "cover_path": cover, "subs_path": str(subs),
-                                          "encoder_used": used, "overlays_ms": placed,
+                                          "encoder_used": used, "overlays_ms": placed, "captions": seen,
                                           "punch_ins": sum(map(len, punches)),
                                           "music_bpm": pulse.get("bpm", 0), "cuts_on_beat": beats.on_beat(beats.cut_times(scenes), pulse.get("beats", [])),
                                           "scene_ms": [int(s["duration_ms"]) for s in scenes],

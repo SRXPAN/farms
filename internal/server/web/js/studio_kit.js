@@ -151,6 +151,23 @@
   };
   K.pct = v => (v > 0 ? '+' : '') + v + '%';
 
+  // The montage of a finished video starts again. When it ends, the open window shows the new result and keeps
+  // what the author has changed meanwhile.
+  K.remount = async (ctx, variant, revision) => {
+    const job = await FW.send('studio/remount', { variant_id: variant, revision }, 'Монтаж запущено');
+    const off = FW.on('run', async run => {
+      if (run.running || run.started_at !== job.started_at) return;
+      off();
+      if (!ctx.panel.dialog.open || ctx.dirtyExtra) return; // an unsaved style of the subtitles stays on the screen
+      const keep = ctx.changes();
+      await ctx.reload();
+      for (const [key, value] of Object.entries(keep)) ctx.set(key, value);
+      if (Object.keys(keep).length) ctx.redraw('settings');
+    });
+    ctx.cleanup(off);
+    await ctx.reload();
+  };
+
   // An audio element that the studio stops on close.
   K.audio = (ctx, src) => {
     const audio = el('audio', { src, preload: 'none' });
