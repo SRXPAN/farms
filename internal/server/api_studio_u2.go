@@ -243,6 +243,10 @@ func (s *Server) handleShotUpload(w http.ResponseWriter, r *http.Request) {
 		}
 		return
 	}
+	if err := s.ownFootage(r.Context(), r, sh.ID); err != nil {
+		writeErr(w, http.StatusInternalServerError, errors.New("кадр додано, але права не збережено: підтвердьте їх у вікні кадру"))
+		return
+	}
 	s.feed.add("info", "Завантажено власний кадр у тему "+topicID)
 	writeJSON(w, http.StatusCreated, sh)
 }

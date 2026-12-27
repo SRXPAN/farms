@@ -5,6 +5,7 @@ import (
 	"math"
 
 	"farms/internal/audioassets"
+	"farms/internal/direction"
 )
 
 // Cuts use half-open output intervals. Frame boundaries are rounded cumulatively,
@@ -44,6 +45,8 @@ type renderManifest struct {
 	MascotSide string              `json:"mascot_side,omitempty"`
 	PunchIns   int                 `json:"punch_ins,omitempty"`
 	RenderedMS int64               `json:"rendered_ms,omitempty"`
+	// Composition is known only for donor clips, and only when the local detector works.
+	Composition *composition `json:"composition,omitempty"`
 }
 
 func (m renderManifest) encode() string {
@@ -54,7 +57,7 @@ func (m renderManifest) encode() string {
 
 func frameAt(ms int64) int64 { return (ms*30 + 500) / 1000 }
 
-func montage(segments []segment, voice storyVoice, model string) (renderManifest, []map[string]any) {
+func montage(segments []segment, voice storyVoice, model, language string) (renderManifest, []map[string]any) {
 	m := renderManifest{Mode: "multi_scene", FPS: 30, Model: model, Voice: voice.model, Engine: voice.engine, Rate: voice.rate, Seconds: voice.seconds,
 		ExpectedMs: int64(math.Round(voice.seconds * 1000)), VADCuts: voice.cuts}
 	if len(voice.cuts) > 0 || voice.pauseMs > 0 {
@@ -67,6 +70,9 @@ func montage(segments []segment, voice storyVoice, model string) (renderManifest
 		cut := renderCut{Shot: s.ShotID, Scene: s.Scene, Start: pos, End: end, First: frameAt(pos), Limit: frameAt(end), SourceMs: s.SourceMs, SourceEnd: min(s.SourceMs, s.DurationMs), Loop: s.DurationMs > s.SourceMs}
 		m.Cuts = append(m.Cuts, cut)
 		scenes[i] = map[string]any{"shot_path": s.ShotPath, "duration_ms": s.DurationMs, "source_ms": s.SourceMs, "frames": cut.Limit - cut.First}
+		if note := direction.LabelText(s.Label, language, s.Year); note != "" {
+			scenes[i]["note"] = note
+		}
 		pos = end
 	}
 	return m, scenes
@@ -93,8 +99,8 @@ func (m *renderManifest) moveCuts(lengths []int64) {
 	}
 }
 
-func donorManifest(id string, w renderWindow, model, encoder string) string {
+func donorManifest(id string, w renderWindow, model, encoder string, seen *composition) string {
 	ms := w.EndMs - w.StartMs
 	cut := renderCut{Shot: id, SourceStart: w.StartMs, SourceEnd: w.EndMs, End: ms, Limit: frameAt(ms)}
-	return renderManifest{Mode: "clip", Encoder: encoder, FPS: 30, Voice: "source", Model: model, ExpectedMs: ms, Cuts: []renderCut{cut}}.encode()
+	return renderManifest{Mode: "clip", Encoder: encoder, FPS: 30, Voice: "source", Model: model, ExpectedMs: ms, Cuts: []renderCut{cut}, Composition: seen}.encode()
 }

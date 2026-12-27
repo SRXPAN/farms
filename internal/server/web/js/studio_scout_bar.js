@@ -11,8 +11,7 @@
   const summary = (topic, shots, need) => {
     const sum = F.summary(shots, need), rows = [
       ['Відеоджерела', FW.num(sum.sources)],
-      ['Тривалість прийнятих', FW.duration(sum.acceptedMs / 1000)],
-      ['Запас', sum.accepted + ' / ' + sum.need + ' · ' + (sum.missing ? 'Бракує ' + sum.missing : 'Достатньо'), sum.missing ? 'warn' : 'ok'],
+      ['Кадрів прийнято', sum.accepted + ' / ' + sum.need + ' · ' + (sum.missing ? 'Бракує ' + sum.missing : 'Достатньо'), sum.missing ? 'warn' : 'ok'],
       ['Кадрів із текстом', FW.num(sum.withText)]
     ];
     const card = el('dl', { class: 'u2-summary', 'aria-label': 'Підсумок теми ' + topic.query },
@@ -25,7 +24,7 @@
   };
 
   // ---------- own clips ----------
-  const uploadFiles = async (reload, topic, fileList, zone, label) => {
+  const uploadFiles = async (reload, topic, fileList, zone, label, own) => {
     const files = Array.from(fileList || []);
     const mp4s = files.filter(f => /\.mp4$/i.test(f.name) || f.type === 'video/mp4');
     if (!mp4s.length) {
@@ -39,6 +38,7 @@
       for (const file of mp4s) {
         label.textContent = mp4s.length > 1 ? `Завантаження ${uploaded + 1}/${mp4s.length}…` : 'Завантаження…';
         const fd = new FormData();
+        fd.append('own', own.checked ? '1' : '');
         fd.append('file', file);
         const res = await fetch('/api/' + topicPath(topic) + '/shots/upload', { method: 'POST', headers: { 'X-Factory-UI': '1' }, body: fd });
         const body = await res.json().catch(() => null);
@@ -57,21 +57,21 @@
 
   const dropZone = (reload, topic) => {
     const inputEl = el('input', { type: 'file', accept: '.mp4,video/mp4', multiple: true, hidden: true });
-    const label = el('span', {}, 'Додати MP4');
+    const label = el('span', {}, 'Додати MP4'), own = FW.input('own', 'yes', { type: 'checkbox' });
     const zone = el('div', { class: 'u2-drop', role: 'button', tabindex: 0, title: 'Виберіть або перетягніть сюди файли .mp4', 'aria-label': 'Завантажити MP4 кадр' },
       FW.icon('film', 16), label, inputEl);
     const pickFile = () => { if (!zone.hasAttribute('aria-busy')) inputEl.click(); };
     zone.addEventListener('click', e => { if (e.target !== inputEl) pickFile(); });
     zone.addEventListener('keydown', e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); pickFile(); } });
-    inputEl.addEventListener('change', () => { uploadFiles(reload, topic, [...inputEl.files], zone, label); inputEl.value = ''; });
+    inputEl.addEventListener('change', () => { uploadFiles(reload, topic, [...inputEl.files], zone, label, own); inputEl.value = ''; });
     zone.addEventListener('dragover', e => { e.preventDefault(); zone.classList.add('over'); });
     zone.addEventListener('dragleave', e => { if (!zone.contains(e.relatedTarget)) zone.classList.remove('over'); });
     zone.addEventListener('drop', e => {
       e.preventDefault();
       zone.classList.remove('over');
-      if (!zone.hasAttribute('aria-busy')) uploadFiles(reload, topic, e.dataTransfer?.files, zone, label);
+      if (!zone.hasAttribute('aria-busy')) uploadFiles(reload, topic, e.dataTransfer?.files, zone, label, own);
     });
-    return zone;
+    return box('u2-gallery-acts', zone, el('label', { class: 'check', title: 'Без цього кадри чекатимуть підтвердження прав' }, own, 'Це мої кадри'));
   };
 
   // ---------- filters and actions above the wall ----------

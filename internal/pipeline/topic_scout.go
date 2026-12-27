@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"maps"
 	"path/filepath"
 	"strings"
 
@@ -32,6 +33,7 @@ type scoutShot struct {
 	SourceTitle string           `json:"source_title"`
 	Author      string           `json:"author"`
 	License     string           `json:"license_terms"`
+	TakenAt     string           `json:"taken_at"`
 	DHash       string           `json:"dhash"`
 	PHash       string           `json:"phash"`
 }
@@ -56,21 +58,25 @@ func ScoutTopic(ctx context.Context, o PassOptions, topicID string) (ScoutResult
 }
 
 func (e *Engine) scoutTopic(ctx context.Context, topicID string) (ScoutResult, error) {
-	var res ScoutResult
 	t, err := e.Store.GetTopic(ctx, topicID)
 	if err != nil {
-		return res, err
+		return ScoutResult{}, err
 	}
+	return e.scout(ctx, t, scoutPlan{})
+}
+
+func (e *Engine) scout(ctx context.Context, t db.Topic, plan scoutPlan) (ScoutResult, error) {
+	var res ScoutResult
 	existing, err := e.Store.ListTopicShots(ctx, t.ID)
 	if err != nil {
 		return res, err
 	}
 	// Recover partial responses even if the next network search fails.
 	if t.ShotsUntagged > 0 {
-		if err := e.tagPending(ctx, t, &res); err != nil {
+		if err := e.tagPending(ctx, t, plan.pictures, &res); err != nil {
 			return res, err
 		}
-		if res.Clean+res.Rejected > 0 {
+		if res.Clean > 0 || res.Rejected > 0 && len(plan.targets) == 0 {
 			return res, e.Store.SetTopicStatus(ctx, t.ID, db.TopicReady, "", e.now())
 		}
 	}
@@ -78,7 +84,7 @@ func (e *Engine) scoutTopic(ctx context.Context, topicID string) (ScoutResult, e
 	if err != nil {
 		return res, err
 	}
-	mods, perQuery := scoutQuery(t.SearchModifiers, t.ScoutRound)
+	mods, perQuery := scoutQuery(t)
 	if err := e.Store.SetTopicStatus(ctx, t.ID, db.TopicScouting, "", e.now()); err != nil {
 		return res, err
 	}
@@ -109,6 +115,7 @@ func (e *Engine) scoutTopic(ctx context.Context, topicID string) (ScoutResult, e
 		"min_scene_sec": studio.MinSceneSec, "filter_black": studio.FilterBlack, "vision_frames": studio.VisionFrames,
 		"max_hash_distance": studio.HashDistance, "existing_hashes": hashesPayload,
 	}
+	maps.Copy(payload, plan.sources(t, studio))
 	if potURL, potErr := e.Config.PotProviderURL(); potErr == nil && potURL != "" {
 		payload["pot_provider_url"] = potURL
 	}
@@ -132,7 +139,7 @@ func (e *Engine) scoutTopic(ctx context.Context, topicID string) (ScoutResult, e
 				raw, _ := json.Marshal(out.Result.Data)
 				_ = json.Unmarshal(raw, &tried)
 			}
-			return e.finishEmptySearch(ctx, t.ID, reason, videoURLs(tried.Videos), len(existing) > 0)
+			return e.finishEmptySearch(ctx, t.ID, reason, videoURLs(tried.Videos), len(existing)+len(plan.targets) > 0)
 		}
 		_ = e.Store.SetTopicStatus(ctx, t.ID, db.TopicFailed, reason, e.now())
 		return res, fmt.Errorf("footage scout: %s", reason)
@@ -164,8 +171,8 @@ func (e *Engine) scoutTopic(ctx context.Context, topicID string) (ScoutResult, e
 		if byNumber[s.N] == nil {
 			return res, fmt.Errorf("немає контрольних кадрів для шоту %d", s.N)
 		}
-		rows[i] = db.TopicShot{TextHint: s.TextHint, Vision: byNumber[s.N], Number: s.N, SourceURL: s.SourceURL, SourceTitle: s.SourceTitle, Author: s.Author, License: s.License, FilePath: s.FilePath,
-			ThumbPath: s.ThumbPath, DurationMs: s.DurationMs, DHash: s.DHash, PHash: s.PHash}
+		rows[i] = db.TopicShot{TextHint: s.TextHint, Vision: byNumber[s.N], Number: s.N, SourceURL: s.SourceURL, SourceTitle: s.SourceTitle, Author: s.Author, License: s.License, TakenAt: s.TakenAt, FilePath: s.FilePath,
+			ThumbPath: s.ThumbPath, DurationMs: s.DurationMs, DHash: s.DHash, PHash: s.PHash, SHA256: db.FileSHA256(s.FilePath)}
 	}
 	inserted, err := e.Store.InsertTopicShotsWithin(ctx, t.ID, rows, e.now(), studio.HashDistance)
 	if err != nil {
@@ -190,7 +197,7 @@ func (e *Engine) scoutTopic(ctx context.Context, topicID string) (ScoutResult, e
 	res.Videos, res.ShotsAdded = len(data.Videos), len(inserted)
 	res.Untagged = 0
 	if len(inserted) > 0 {
-		if err := e.tagPending(ctx, t, &res); err != nil {
+		if err := e.tagPending(ctx, t, plan.pictures, &res); err != nil {
 			return res, err
 		}
 	}

@@ -63,7 +63,7 @@ func (s *Server) handleTopics(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"topics": s.topicViews(r.Context(), list), "drafts": drafts, "previews": previews,
-		"thumbnails": thumbs, "active_video": active, "active_by_brand": byBrand, "default_modifiers": pipeline.DefaultTopicModifiers})
+		"thumbnails": thumbs, "active_video": active, "active_by_brand": byBrand})
 }
 
 func (s *Server) handleTopicCreate(w http.ResponseWriter, r *http.Request) {

@@ -41,13 +41,22 @@ func TestAutoScout(t *testing.T) {
 }
 
 func TestScoutQueryRotates(t *testing.T) {
-	first, depth := scoutQuery(nil, 0)
-	if !slices.Equal(first, DefaultTopicModifiers) || depth != 2 {
+	first, depth := scoutQuery(db.Topic{Query: "GTA 6"})
+	if first[1] != "gameplay no commentary" || depth != 2 {
 		t.Fatal(first, depth)
+	}
+	// The words every topic used to get by itself are not the choice of a person.
+	for _, topic := range []db.Topic{{Query: "Титанік"}, {Query: "Титанік", SearchModifiers: first}, {Query: "GTA 6 у новинах", Genre: "news"}, {Query: "Титанік", ScoutRound: 3}} {
+		if mods, _ := scoutQuery(topic); strings.Contains(strings.Join(mods, " "), "gameplay") || strings.Contains(strings.Join(mods, " "), "trailer") {
+			t.Fatal(topic, mods)
+		}
+	}
+	if mods, _ := scoutQuery(db.Topic{Query: "Титанік", SearchModifiers: []string{"gameplay"}}); !slices.Equal(mods, []string{"gameplay"}) {
+		t.Fatal("the words of a person are lost", mods)
 	}
 	seen := map[string]bool{}
 	for round := 1; round <= 4; round++ {
-		mods, perQuery := scoutQuery([]string{"Showcase", "my words"}, round)
+		mods, perQuery := scoutQuery(db.Topic{Query: "GTA 6", SearchModifiers: []string{"Showcase", "my words"}, ScoutRound: round})
 		if len(mods) != queriesPerRound || perQuery <= depth || perQuery > maxResultsPerTry {
 			t.Fatal(round, mods, perQuery)
 		}

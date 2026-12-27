@@ -7,6 +7,7 @@ import subprocess
 from pathlib import Path
 from typing import Any
 
+import composition
 import hashing
 import shots
 import text_hints
@@ -67,6 +68,11 @@ def inspect_local(req: AdapterRequest) -> AdapterResult:
             row = upload(root, p)
             text_hints.analyze(root, [row])
             return AdapterResult(ok=True, data=row)
+        if p["action"] == "inspect_composition":
+            try:
+                return AdapterResult(ok=True, data={"composition": composition.inspect(root, p, Path(req.workdir))})
+            except Exception:  # noqa: BLE001 - OpenCV raises its own kinds, and this is only a hint
+                return AdapterResult(ok=True, data={"skipped": True})
         files = p["files"]
         if not isinstance(files, dict) or not 1 <= len(files) <= 160:
             raise ValueError("invalid batch")

@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"slices"
 	"time"
 
 	"farms/internal/db"
@@ -116,13 +117,18 @@ type storyPreview struct {
 // Only expose availability for choices already approved by OpenStory. A gallery
 // may survive an expired thumbnail or a file removed after the script was saved.
 func (s *Server) storyPreview(ctx context.Context, editor pipeline.StoryEditor) (storyPreview, error) {
-	out := storyPreview{StoryEditor: editor, Media: make(map[string]choiceMedia)}
 	ids := make([]string, 0, len(editor.Choices))
 	for _, choice := range editor.Choices {
-		if models.IsValidSafeID(choice.ID) {
-			ids = append(ids, choice.ID)
-		}
+		ids = append(ids, choice.ID)
 	}
+	media, err := s.shotMedia(ctx, ids)
+	return storyPreview{StoryEditor: editor, Media: media}, err
+}
+
+// shotMedia tells which files of the shots can still be shown.
+func (s *Server) shotMedia(ctx context.Context, shots []string) (map[string]choiceMedia, error) {
+	out := make(map[string]choiceMedia, len(shots))
+	ids := slices.DeleteFunc(slices.Clone(shots), func(id string) bool { return !models.IsValidSafeID(id) })
 	if len(ids) == 0 {
 		return out, nil
 	}
@@ -142,7 +148,7 @@ WHERE id IN (SELECT value FROM json_each(?))`, string(raw))
 		if err := rows.Scan(&id, &video, &thumb); err != nil {
 			return out, err
 		}
-		out.Media[id] = choiceMedia{Video: s.available(video), Thumb: s.available(thumb)}
+		out[id] = choiceMedia{Video: s.available(video), Thumb: s.available(thumb)}
 	}
 	return out, rows.Err()
 }

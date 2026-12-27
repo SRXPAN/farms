@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"math"
 	"os"
+	"slices"
 	"strings"
 	"time"
 
@@ -198,7 +199,7 @@ func speechCues(path string) (int, float64) {
 		}
 		// Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
 		fields := strings.SplitN(event, ",", 10)
-		if len(fields) == 10 && strings.TrimSpace(fields[3]) != "Hook" && strings.TrimSpace(fields[9]) != "" {
+		if len(fields) == 10 && !slices.Contains([]string{"Hook", "Note"}, strings.TrimSpace(fields[3])) && strings.TrimSpace(fields[9]) != "" {
 			var h, m int
 			var sec float64
 			if _, err := fmt.Sscanf(strings.TrimSpace(fields[2]), "%d:%d:%f", &h, &m, &sec); err != nil {

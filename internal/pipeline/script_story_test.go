@@ -122,13 +122,12 @@ func TestScheduledStory(t *testing.T) {
 	if err != nil || topic.Genre != "news" {
 		t.Fatal(topic, err)
 	}
-	t.Setenv("PIPE_SCOUT_EMPTY", "1")
-	auto := db.AutoTopic{ID: topic.ID, Min: 6, Preset: monetize.Short40}
-	if ran, err := f.autoStory(ctx, "boot", topic, auto); ran || err == nil {
+	t.Setenv("PIPE_SCOUT_DOWN", "1")
+	if ran, err := f.autoStory(ctx, "boot", topic); ran || err == nil {
 		t.Fatal("a video without footage", ran, err)
 	}
-	t.Setenv("PIPE_SCOUT_EMPTY", "")
-	ran, err := f.autoStory(ctx, "boot", topic, auto)
+	t.Setenv("PIPE_SCOUT_DOWN", "")
+	ran, err := f.autoStory(ctx, "boot", topic)
 	if err != nil || !ran || m.calls["script"] != 1 {
 		t.Fatal(ran, m.calls, err)
 	}

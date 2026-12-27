@@ -86,10 +86,10 @@ func (s *Store) InsertUploadedTopicShot(ctx context.Context, sh TopicShot, now t
 			return err
 		}
 		_, err := conn.ExecContext(ctx, `INSERT INTO topic_shots(id, topic_id, source_url, source_title, file_path, thumb_path,
- duration_ms, visual_tags, is_clean, manual, usage_count, dhash, phash, pin_hook, created_at, text_hint_json)
- VALUES(?,?,?,?,?,?,?,?,1,1,0,?,?,0,?,?)`,
+ duration_ms, visual_tags, is_clean, manual, usage_count, dhash, phash, pin_hook, created_at, text_hint_json, sha256)
+ VALUES(?,?,?,?,?,?,?,?,1,1,0,?,?,0,?,?,?)`,
 			sh.ID, sh.TopicID, sh.SourceURL, sh.SourceTitle, sh.FilePath, sh.ThumbPath,
-			sh.DurationMs, string(tagsRaw), sh.DHash, sh.PHash, ts, sh.TextHint.encoded())
+			sh.DurationMs, string(tagsRaw), sh.DHash, sh.PHash, ts, sh.TextHint.encoded(), sh.SHA256)
 		return err
 	})
 	return sh, err

@@ -108,10 +108,11 @@ func (s *Store) ClientShotTags(ctx context.Context, variantID string) (string, e
 	return tags, err
 }
 
-// ScriptWaits reports a text of this order that its author has not read yet.
+// ScriptWaits reports a text of this order that waits for its author: nobody has read it, or its shots need
+// a decision.
 func (s *Store) ScriptWaits(ctx context.Context, orderKey string) (bool, error) {
 	var waits bool
 	err := s.reader.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM variant_editorial e JOIN variants v ON v.id=e.variant_id
- WHERE e.approved=0 AND e.order_key=? AND v.status='MUTATED' AND v.storyboard_hold=1)`, orderKey).Scan(&waits)
+ WHERE (e.approved=0 OR json_extract(v.script_json,'$.scenes[0].pick') IS NOT NULL) AND e.order_key=? AND v.status='MUTATED' AND v.storyboard_hold=1)`, orderKey).Scan(&waits)
 	return waits, err
 }

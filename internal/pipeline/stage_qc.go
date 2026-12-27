@@ -85,6 +85,10 @@ func (e *Engine) checkQuality(ctx context.Context, v db.Variant, bootID string, 
 		}
 		qc.AddHints(ctx, e.runCmd, &rep, video, voice, e.studioOf(ctx, v.BrandID).VADPauseMs)
 	}
+	clean := true
+	if hint, ok := manifest.Composition.hint(); ok {
+		rep.Hints, clean = append(rep.Hints, hint), !manifest.Composition.Clash
+	}
 	policy, err := e.Store.PolicyFor(ctx, v.BrandID, topicID)
 	if err != nil {
 		return err
@@ -110,7 +114,7 @@ func (e *Engine) checkQuality(ctx context.Context, v db.Variant, bootID string, 
 		}
 	}
 	// The stored length is the one measured in the file, not the clip bounds.
-	_, err = e.Store.CompleteVariantQC(ctx, v.ID, rep.Status(), policy.Approve == monetize.ApproveQC, string(raw), rep.DurationSec, e.now())
+	_, err = e.Store.CompleteVariantQC(ctx, v.ID, rep.Status(), clean && policy.Approve == monetize.ApproveQC, string(raw), rep.DurationSec, e.now())
 	return err
 }
 

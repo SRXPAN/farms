@@ -87,3 +87,13 @@ def test_staged_subtitles_are_removed_after_the_render(monkeypatch, tmp_path, fa
     else:
         assert ms.render(req, tmp_path, tmp_path, ["libx264"], helpers) == "done"
     assert not staged.exists()
+
+
+def test_labels_follow_the_scenes():
+    scenes = [{"duration_ms": 2000, "note": "Ілюстрація"}, {"duration_ms": 1000, "note": "Ілюстрація"},
+              {"duration_ms": 1000}, {"duration_ms": 1500, "note": "Архів, 1912"}]
+    notes = ms.scene_notes(scenes)
+    assert notes == [(0, 3000, "Ілюстрація"), (4000, 5500, "Архів, 1912")]
+    ass = ms.build_ass({"segments": []}, 0, 5.5, notes=notes)
+    assert "Style: Note," in ass and "Dialogue: 2,0:00:04.00,0:00:05.50,Note,,0,0,0,,Архів, 1912" in ass
+    assert "Note" not in ms.build_ass({"segments": []}, 0, 5.5)

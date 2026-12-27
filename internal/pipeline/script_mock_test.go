@@ -3,6 +3,7 @@ package pipeline
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"strings"
 	"testing"
 
@@ -12,7 +13,8 @@ import (
 type part map[string]any
 
 func scene(role, stance, text string, facts ...string) part {
-	return part{"role": role, "stance": stance, "narration": text, "facts": facts, "link": "next thought", "visual": "city bridge at sunrise", "mood": "calm", "keywords": []string{}}
+	return part{"role": role, "stance": stance, "narration": text, "facts": facts, "link": "next thought", "visual": "city bridge at sunrise",
+		"need": part{"kind": "illustration", "objects": []string{"city bridge"}, "similar": true}, "mood": "calm", "keywords": []string{}}
 }
 
 func bridgeScenes() []part {
@@ -47,12 +49,25 @@ func remarks(list ...part) string {
 	return string(raw)
 }
 
-const cleanShots = `{"shots":[{"n":1,"tags":["bridge","sunrise"],"is_clean":true},{"n":2,"tags":["park"],"is_clean":true},{"n":3,"tags":["city"],"is_clean":true},{"n":4,"tags":["city"],"is_clean":true},{"n":5,"tags":["city"],"is_clean":true},{"n":6,"tags":["city"],"is_clean":true},{"n":7,"tags":["city"],"is_clean":true},{"n":8,"tags":["city"],"is_clean":true}]}`
+// cleanShots answers every number of a contact sheet with the same tags.
+func cleanShots(prompt string, tags ...string) string {
+	var first, last int
+	m := rangeRe.FindStringSubmatch(prompt)
+	_, _ = fmt.Sscan(m[1], &first)
+	_, _ = fmt.Sscan(m[2], &last)
+	var shots []part
+	for n := first; n <= last; n++ {
+		shots = append(shots, part{"n": n, "tags": tags, "is_clean": true, "found": []string{}, "crop_ok": true, "related": true})
+	}
+	raw, _ := json.Marshal(part{"shots": shots})
+	return string(raw)
+}
 
 // writerMock answers every prompt of the new route and counts the calls of each kind.
 type writerMock struct {
 	calls                      map[string]int
 	idea, script, critic, mend func(call int) string
+	vision                     func(prompt string) string
 	seen                       map[string]string
 }
 
@@ -69,7 +84,8 @@ func (m *writerMock) reply(prompt string, _ int) string {
 		}
 	}
 	m.calls["vision"]++
-	return cleanShots
+	m.seen["vision"] = prompt
+	return m.vision(prompt)
 }
 
 func newWriterMock() *writerMock {
@@ -77,7 +93,8 @@ func newWriterMock() *writerMock {
 		idea:   func(int) string { return ideas("Morning on the bridge", "Posters by the river", "Queue at noon") },
 		script: func(int) string { return scriptReply(bridgeScenes()) },
 		critic: func(int) string { return remarks() },
-		mend:   func(int) string { return `{"parts":[]}` }}
+		mend:   func(int) string { return `{"parts":[]}` },
+		vision: func(p string) string { return cleanShots(p, "city", "bridge") }}
 }
 
 // textFarm has checked evidence and no footage at all.

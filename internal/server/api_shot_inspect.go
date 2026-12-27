@@ -147,6 +147,6 @@ func (s *Server) registerUpload(ctx context.Context, t db.Topic, video, thumb, t
 	return s.opts.Store.InsertUploadedTopicShot(ctx, db.TopicShot{
 		TopicID: t.ID, SourceURL: "local://upload", SourceTitle: title,
 		FilePath: video, ThumbPath: thumb, DurationMs: checked.Duration, DHash: d, PHash: p, TextHint: checked.TextHint,
-		VisualTags: []string{"uploaded"},
+		VisualTags: []string{"uploaded"}, SHA256: db.FileSHA256(video),
 	}, time.Now())
 }

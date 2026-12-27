@@ -20,6 +20,8 @@ type TextScene struct {
 	Visual string   `json:"visual"`
 	Link   string   `json:"link"`
 	Sec    float64  `json:"sec"`
+	// Pick is the shot of the scene and the reason for it, nil until footage was looked for.
+	Pick *scenePick `json:"pick,omitempty"`
 }
 
 // TextFact is one checked statement a scene may rest on.
@@ -71,7 +73,7 @@ func ReadStoryText(ctx context.Context, s *db.Store, v db.VariantView) (*StoryTe
 		out.Blocked = out.Blocked || p.Level == editorial.Block
 	}
 	for _, sc := range sb.Scenes {
-		out.Scenes = append(out.Scenes, TextScene{ID: sc.ID, Role: g.RoleTitle(sc.Role), Stance: sc.Stance, Facts: append([]string{}, sc.Facts...), Visual: sc.Visual, Link: sc.Link, Sec: sc.Sec})
+		out.Scenes = append(out.Scenes, TextScene{ID: sc.ID, Role: g.RoleTitle(sc.Role), Stance: sc.Stance, Facts: append([]string{}, sc.Facts...), Visual: sc.Visual, Link: sc.Link, Sec: sc.Sec, Pick: sc.Pick})
 	}
 	if report != nil {
 		for _, f := range report.Usable() {

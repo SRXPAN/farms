@@ -2,10 +2,8 @@ package pipeline
 
 import (
 	"context"
-	"fmt"
 	"path/filepath"
 	"strconv"
-	"strings"
 	"testing"
 
 	"farms/internal/db"
@@ -66,15 +64,11 @@ func TestFootageRefill(t *testing.T) {
 func TestMakeTopicVideo(t *testing.T) {
 	scenes := 12
 	f := newMoneyFarm(t, func(prompt string, call int) string {
-		if prompt != "" { // a message with pictures is a list of parts and arrives empty
+		if !rangeRe.MatchString(prompt) {
 			return storyReply("Angle "+strconv.Itoa(call), plainCaption, scenes)
 		}
 		scenes = 7 // little footage: a shorter video is ordered
-		var shots []string
-		for n := range 16 {
-			shots = append(shots, fmt.Sprintf(`{"n":%d,"tags":["city","night"],"is_clean":true}`, n+1))
-		}
-		return `{"shots":[` + strings.Join(shots, ",") + `]}`
+		return cleanShots(prompt, "city", "night")
 	})
 	ctx := context.Background()
 	gen, sum, err := f.makeOrder(ctx, "boot", f.topic.ID, StoryOrder{})

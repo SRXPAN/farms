@@ -4,7 +4,7 @@
 (() => {
   const STATUS = { accepted: 'Прийнято', rejected: 'Брак', pending: 'Без оцінки' };
   const TEXT = { clean: 'Без тексту', text: 'З текстом', hud: 'HUD', captions: 'Субтитри', unscanned: 'Не перевірено' };
-  const PLATFORMS = { pexels: 'Pexels', pixabay: 'Pixabay', youtube: 'YouTube', tiktok: 'TikTok', local: 'Свій файл' };
+  const PLATFORMS = { pexels: 'Pexels', pixabay: 'Pixabay', commons: 'Wikimedia Commons', youtube: 'YouTube', tiktok: 'TikTok', local: 'Свій файл' };
   const DISTANCE = 6; // the default of the server
   const RESERVE = 8;
   const fresh = () => ({ status: 'all', text: 'all', source: 'all', query: '', sort: 'new' });
@@ -19,7 +19,7 @@
   const kind = s => (text(s) === 'text' && ['hud', 'captions'].includes(s.text_hint?.label) ? s.text_hint.label : text(s));
   const isDup = (s, thr = DISTANCE) =>
     s.text_hint?.label === 'duplicate' || (Number.isInteger(s.hash_distance) && s.hash_distance >= 0 && s.hash_distance <= thr);
-  const isStock = s => s.source === 'pexels' || s.source === 'pixabay';
+  const isStock = s => ['commons', 'pexels', 'pixabay'].includes(s.source);
 
   const statusFits = (s, key) => key === 'all' || (key === 'pinned' ? Boolean(s.pin_hook) : status(s) === key);
   const textFits = (s, key, thr) => key === 'all' || (key === 'duplicate' ? isDup(s, thr) : text(s) === key || kind(s) === key);
@@ -90,7 +90,7 @@
   const summary = (shots, need) => {
     const accepted = shots.filter(s => status(s) === 'accepted'), min = need > 0 ? need : RESERVE;
     return { sources: new Set(shots.map(sourceKey)).size, accepted: accepted.length, need: min, missing: Math.max(0, min - accepted.length),
-      acceptedMs: accepted.reduce((sum, s) => sum + length(s), 0), withText: shots.filter(s => text(s) === 'text').length };
+      withText: shots.filter(s => text(s) === 'text').length };
   };
 
   FW.scoutFilter = { STATUS, TEXT, PLATFORMS, SORTS, DISTANCE, fresh, status, text, kind, isDup, isStock, counts, sort, matches, apply, sources, sourceKey, range, doubts, summary };

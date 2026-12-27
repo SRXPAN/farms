@@ -13,6 +13,7 @@ from uuid import uuid4
 
 from pydantic import ValidationError
 
+import archives
 import hashing
 import scout
 import shots
@@ -20,7 +21,8 @@ import stocks
 import text_hints
 from protocol import AdapterRequest, AdapterResult, emit, emit_step, force_utf8_stdio
 
-DEFAULT_MODIFIERS = ["official trailer", "gameplay no commentary", "cinematic 4k"]
+DEFAULT_MODIFIERS = ["footage", "b-roll 4k", "documentary"]  # the core knows which topics are about games
+LIBRARIES = {"pexels", "pixabay", "commons"}  # short clips without an intro and an outro
 
 
 def _cfg(p: dict[str, Any], key: str, default: float) -> float:
@@ -56,7 +58,7 @@ def cut_video(
     except Exception as exc:  # noqa: BLE001 — a bad decode must not kill the whole scout
         emit_step(req, "RUNNING", 50, f"PySceneDetect не зміг розібрати відео ({exc}); ріжу рівними шматками")
         scenes = []
-    is_stock = bool(video.get("source") in {"pexels", "pixabay"})
+    is_stock = video.get("source") in LIBRARIES
     plan = shots.plan_shots(
         scenes,
         duration,
@@ -98,6 +100,7 @@ def cut_video(
                 "source_title": video["title"],
                 "author": str(video.get("author") or ""),
                 "license_terms": str(video.get("license_terms") or ""),
+                "taken_at": str(video.get("taken_at") or ""),
                 "dhash": dhash,
                 "phash": phash,
             }
@@ -105,9 +108,20 @@ def cut_video(
     return out
 
 
+def fetch_library(video: dict[str, Any], raw: Path, seconds: float) -> bool:
+    """A photograph becomes a slow short move over the picture, so the montage needs no other kind of shot."""
+    if not video.get("still"):
+        return stocks.download_stock_video(str(video["download_url"]), raw)
+    photo = raw.with_suffix(".img")
+    try:
+        return stocks.download_stock_video(str(video["download_url"]), photo) and shots.still_clip(photo, seconds + 0.4, raw)
+    finally:
+        photo.unlink(missing_ok=True)
+
+
 def process_request(req: AdapterRequest) -> AdapterResult:
     p = req.payload
-    if p.get("action") in ("inspect_text", "inspect_upload"):
+    if p.get("action") in ("inspect_text", "inspect_upload", "inspect_composition"):
         from local_inspection import inspect_local
 
         return inspect_local(req)
@@ -130,19 +144,28 @@ def process_request(req: AdapterRequest) -> AdapterResult:
     max_height = int(_cfg(p, "max_height", 1080))
     pot_url = scout.resolve_pot_url(p)
     emit_step(req, "RUNNING", 3, f"пошук чистого футажу: {query}")
-    stock_candidates, stock_warns = stocks.search_stock_candidates(
-        query,
-        str(p.get("pexels_api_key") or ""),
-        str(p.get("pixabay_api_key") or ""),
-        max_videos,
-        max_height,
-        exclude,
-    )
+    targets = [str(t).strip() for t in p.get("targets") or [] if str(t).strip()]
+    if targets:  # pictures of particular scenes: only libraries with known terms
+        try:
+            stock_candidates, stock_warns = archives.targeted(p, targets, max_height, exclude, max_videos)
+        except archives.Unavailable as exc:
+            if not p.get("web_search"):
+                return AdapterResult(ok=False, error_code="TRANSIENT_ERROR", error_reason=f"бібліотеки не відповіли: {exc}")
+            stock_candidates, stock_warns = [], [str(exc)]
+    else:
+        stock_candidates, stock_warns = stocks.search_stock_candidates(
+            query,
+            str(p.get("pexels_api_key") or ""),
+            str(p.get("pixabay_api_key") or ""),
+            max_videos,
+            max_height,
+            exclude,
+        )
     if stock_warns:
         emit_step(req, "RUNNING", 4, f"стоки: {'; '.join(stock_warns)[:180]}")
     candidates: list[dict[str, Any]] = list(stock_candidates[:max_videos])
     search_err = ""
-    if len(candidates) < max_videos:
+    if len(candidates) < max_videos and (not targets or p.get("web_search")):
         search_kwargs: dict[str, Any] = {"pot_url": pot_url} if pot_url else {}
         yt_candidates, search_err = scout.search_candidates(
             query,
@@ -156,9 +179,8 @@ def process_request(req: AdapterRequest) -> AdapterResult:
         candidates.extend(yt_candidates)
     if not candidates:
         code = scout.classify_error(search_err) if search_err else "INVALID_MEDIA"
-        return AdapterResult(
-            ok=False, error_code=code, error_reason=search_err or "пошук не знайшов відео потрібної тривалості"
-        )
+        reason = search_err or ("; ".join(stock_warns) if targets else "") or "пошук не знайшов відео потрібної тривалості"
+        return AdapterResult(ok=False, error_code=code, error_reason=reason)
     candidates = candidates[:max_videos]
 
     seen_hashes: list[dict[str, Any]] = list(p.get("existing_hashes") or [])
@@ -170,8 +192,8 @@ def process_request(req: AdapterRequest) -> AdapterResult:
         pct = 5 + 80 * i / len(candidates)
         emit_step(req, "RUNNING", pct, f"завантаження відео без звуку {i + 1}/{len(candidates)}")
         raw = raw_dir / f"{scout.safe_slug(video['id'])}.mp4"
-        if video.get("source") in {"pexels", "pixabay"} and video.get("download_url"):
-            if not stocks.download_stock_video(str(video["download_url"]), raw):
+        if video.get("source") in LIBRARIES and video.get("download_url"):
+            if not fetch_library(video, raw, _cfg(p, "shot_max_sec", 5)):
                 emit_step(req, "RUNNING", pct, f"пропущено стокове відео {i + 1}")
                 continue
         else:

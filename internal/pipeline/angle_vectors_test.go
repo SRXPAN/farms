@@ -36,6 +36,23 @@ func TestTextHelperAdapter(t *testing.T) {
 		writeResult(map[string]any{"vectors": []any{}, "model_id": SemanticModelID, "model_version": SemanticModelVersion, "skipped": true, "reason": "no model"})
 	}
 	texts, _ := req.Payload["texts"].([]any)
+	if images, ok := req.Payload["images"].([]any); ok { // a still of a test holds its own scores by word
+		rows := make([][]*float64, len(texts))
+		for i, text := range texts {
+			rows[i] = make([]*float64, len(images))
+			for j, file := range images {
+				raw, _ := os.ReadFile(file.(string))
+				var known map[string]float64
+				_ = json.Unmarshal(raw, &known)
+				for word, score := range known {
+					if strings.Contains(text.(string), word) || rows[i][j] == nil && word == "*" {
+						rows[i][j] = &score
+					}
+				}
+			}
+		}
+		writeResult(map[string]any{"scores": rows, "skipped": false})
+	}
 	var vecs [][]float32
 	for _, item := range texts {
 		text, _ := item.(string)

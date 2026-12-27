@@ -3,7 +3,7 @@ package pipeline
 import "testing"
 
 func TestMoveCutsFollowsTheRenderer(t *testing.T) {
-	m, _ := montage([]segment{{ShotID: "a", DurationMs: 3100, SourceMs: 5000}, {ShotID: "b", DurationMs: 2000, SourceMs: 2100}}, storyVoice{seconds: 5.1}, "m")
+	m, _ := montage([]segment{{ShotID: "a", DurationMs: 3100, SourceMs: 5000}, {ShotID: "b", DurationMs: 2000, SourceMs: 2100}}, storyVoice{seconds: 5.1}, "m", "en")
 	m.moveCuts([]int64{3000, 2099}) // the length must not change
 	m.moveCuts([]int64{5100})
 	if m.Cuts[0].End != 3100 {

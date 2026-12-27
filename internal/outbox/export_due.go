@@ -70,7 +70,12 @@ func ExportDueFor(
 			logWarn(logger, "пакет outbox притримано перевіркою каналу", "pub_id", pub.ID, "reason", verdict.Reason)
 			continue
 		}
-		pkgDir, eErr := ExportPackage(rootDir, pub, dryRun)
+		// The rights may have been withdrawn since the render.
+		eErr := store.CheckFootage(ctx, pub.VariantID, pub.Platform)
+		pkgDir := ""
+		if eErr == nil {
+			pkgDir, eErr = ExportPackage(rootDir, pub, dryRun)
+		}
 		if eErr == nil && !dryRun {
 			// The provenance of every shot travels with the package (OSS #7); a failure is not fatal.
 			if pErr := WritePassport(ctx, store, rootDir, pkgDir, pub.VariantID); pErr != nil {

@@ -25,6 +25,7 @@ func (s *Server) studioRoutes() {
 	s.mux.HandleFunc("POST /api/studio/test-node", s.handleStudioTest)
 	s.mux.HandleFunc("GET /media/studio/{kind}/{id}", s.handleStudioAudio)
 	s.studioU2Routes()
+	s.footageRoutes()
 	s.studioU3Routes()
 	s.deleteRoutes()
 	s.mascotRoutes()

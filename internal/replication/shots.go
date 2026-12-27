@@ -41,6 +41,13 @@ func (s *Service) loadCleanSourceShots(ctx context.Context, variantID string, sb
 			unique = append(unique, sh)
 		}
 	}
+	for _, id := range sb.spares() {
+		sh, ok := byID[id]
+		if info, err := os.Stat(sh.FilePath); ok && !seen[id] && err == nil && !info.IsDir() {
+			seen[id] = true
+			unique = append(unique, sh)
+		}
+	}
 	return srcTopic, unique, nil
 }
 
@@ -87,7 +94,7 @@ func (s *Service) ensureTargetTopicAndShots(ctx context.Context, brand db.Brand,
 	verdicts := make([]db.ShotVerdict, len(inserted))
 	shotMap := make(map[string]string, len(srcShots))
 	for i, cl := range inserted {
-		verdicts[i] = db.ShotVerdict{ShotID: cl.ID, Tags: srcShots[i].VisualTags, IsClean: true}
+		verdicts[i] = db.ShotVerdict{ShotID: cl.ID, Tags: srcShots[i].VisualTags, IsClean: true, Look: srcShots[i].Look}
 		shotMap[srcShots[i].ID] = cl.ID
 	}
 	if err := s.Store.ApplyShotVerdicts(ctx, verdicts); err != nil {

@@ -23,9 +23,11 @@ def req(tmp_path: Path, **payload: object) -> embed_main.AdapterRequest:
 
 def test_scores_are_cosine_per_text_and_image() -> None:
     texts = [[2, 0, 0], [0, 5, 0], [0, 0, 1], [0, 0, 1], [1, 1, 0], [1, 1, 0]]  # two scenes, two cards, two pictures
-    got = shot_match.scores(["a", "b"], ["1", "2", "3", "card"], Path(),
-                            loader=lambda _: (Fake(texts), Fake([[1, 0, 0], [0, 1, 0], [3, 3, 0], [1, 0, 3]])))
-    assert got == [[1.0, 0.0, 0.7071, 0.0], [0.0, 1.0, 0.7071, 0.0]]
+    got = shot_match.scores(["a", "b"], ["1", "2", "torn", "3", "card"], Path(),
+                            loader=lambda _: (Fake(texts), Fake([[1, 0, 0], [0, 1, 0], [3, 3, 0], [1, 0, 3]])),
+                            check=lambda path: path != "torn")
+    # One torn still has no score, the other pictures keep theirs.
+    assert got == [[1.0, 0.0, None, 0.7071, 0.0], [0.0, 1.0, None, 0.7071, 0.0]]
 
 
 def test_missing_weights_are_skipped_not_failed(tmp_path: Path) -> None:

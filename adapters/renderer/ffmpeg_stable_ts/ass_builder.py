@@ -12,6 +12,9 @@ FONTS = {
 }
 # Platform buttons and captions cover the lowest quarter of a 9:16 frame (CLAUDE.md UI Safe Zones).
 SAFE_BOTTOM_PCT = 25
+# Small, above the opening line and below the platform buttons.
+NOTE_STYLE = ("Style: Note,{font},34,&H00FFFFFF,&H00FFFFFF,&H00000000,&H80000000,"
+              "-1,0,0,0,100,100,0,0,1,3,1,7,70,70,215,1")
 
 
 def _ass_colour(value: Any, default: str) -> str:
@@ -142,6 +145,7 @@ def build_ass(
     font_family: str = "Montserrat",
     style: dict[str, Any] | None = None,
     keywords: list[str] | None = None,
+    notes: list[tuple[int, int, str]] | None = None,
 ) -> str:
     limit_ms = max(1000, round(clip_duration_sec * 1000))
     default_style, hook_style = subtitle_styles(font_family, style)
@@ -161,6 +165,7 @@ def build_ass(
         ),
         default_style,
         hook_style,
+        *([NOTE_STYLE.format(font=font_family)] if notes else []),
         "",
         "[Events]",
         "Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text",
@@ -172,6 +177,11 @@ def build_ass(
     if clean_hook:
         hook_end = min(limit_ms, HOOK_DURATION_MS)
         events.append(f"Dialogue: 1,{_fmt_ass_time(0)},{_fmt_ass_time(hook_end)},Hook,,0,0,0,,{clean_hook}")
+
+    for start, end, text in notes or []:  # an honest label of a picture that is not the event itself
+        clean, until = _escape_ass_text(text), min(limit_ms, end)
+        if clean and until > start:
+            events.append(f"Dialogue: 2,{_fmt_ass_time(start)},{_fmt_ass_time(until)},Note,,0,0,0,,{clean}")
 
     base = _ass_colour((style or {}).get("color"), "&H0000FFFF")
     accent = _ass_colour((style or {}).get("key_color"), "")

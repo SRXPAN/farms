@@ -85,8 +85,8 @@ test('unsaved limits only add a note', () => {
   assert.equal(F.status(shots[0]), 'accepted');
 });
 
-test('the summary counts donors, the accepted length and the reserve', () => {
-  same(F.summary(shots, 2), { sources: 4, accepted: 2, need: 2, missing: 0, acceptedMs: 5000, withText: 3 });
+test('the summary counts donors and the reserve', () => {
+  same(F.summary(shots, 2), { sources: 4, accepted: 2, need: 2, missing: 0, withText: 3 });
   assert.equal(F.summary(shots, 5).missing, 3);
-  same(F.summary([], undefined), { sources: 0, accepted: 0, need: 8, missing: 8, acceptedMs: 0, withText: 0 });
+  same(F.summary([], undefined), { sources: 0, accepted: 0, need: 8, missing: 8, withText: 0 });
 });

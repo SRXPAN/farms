@@ -21,6 +21,9 @@ type TopicShot struct {
 	SourceTitle string        `json:"source_title"`
 	Author      string        `json:"author,omitempty"` // empty = unknown
 	License     string        `json:"license_terms,omitempty"`
+	TakenAt     string        `json:"taken_at,omitempty"` // as the archive states it
+	SHA256      string        `json:"sha256,omitempty"`
+	Look        ShotLook      `json:"look"`
 	FilePath    string        `json:"file_path"`
 	ThumbPath   string        `json:"thumb_path"`
 	DurationMs  int64         `json:"duration_ms"`
@@ -39,6 +42,7 @@ type ShotVerdict struct {
 	ShotID  string
 	Tags    []string
 	IsClean bool
+	Look    ShotLook
 }
 
 // InsertTopicShots stores newly cut shots (idempotent on topic_id+file_path), skipping cross-brand perceptual duplicates.
@@ -63,8 +67,8 @@ func (s *Store) InsertTopicShotsWithin(ctx context.Context, topicID string, shot
 		for _, sh := range shots {
 			if sh.SharedFrom != "" {
 				var origin string
-				if err := conn.QueryRowContext(ctx, `SELECT coalesce(text_hint_json,''),author,license_terms FROM topic_shots
- WHERE id=? AND file_path=? AND thumb_path=? AND is_clean=1`, sh.SharedFrom, sh.FilePath, sh.ThumbPath).Scan(&origin, &sh.Author, &sh.License); err != nil {
+				if err := conn.QueryRowContext(ctx, `SELECT coalesce(text_hint_json,''),author,license_terms,taken_at,sha256 FROM topic_shots
+ WHERE id=? AND file_path=? AND thumb_path=? AND is_clean=1`, sh.SharedFrom, sh.FilePath, sh.ThumbPath).Scan(&origin, &sh.Author, &sh.License, &sh.TakenAt, &sh.SHA256); err != nil {
 					return fmt.Errorf("джерело шоту %s недоступне: %w", sh.SharedFrom, err)
 				}
 				sh.TextHint = scanShotHint(origin)
@@ -77,16 +81,16 @@ func (s *Store) InsertTopicShotsWithin(ctx context.Context, topicID string, shot
 			sh.CreatedAt = ts
 			sh.DHash = NormalizeHashHex(sh.DHash)
 			sh.PHash = NormalizeHashHex(sh.PHash)
-			sh.Author, sh.License = cleanCredit(sh.Author), cleanCredit(sh.License)
+			sh.Author, sh.License, sh.TakenAt = cleanCredit(sh.Author), cleanCredit(sh.License), cleanCredit(sh.TakenAt)
 			if _, known := existingIDs[sh.ID]; !known {
 				if _, dup := IsPerceptualDuplicate(sh.DHash, sh.PHash, existingHashes, maxDist); dup {
 					continue
 				}
 			}
 			res, err := conn.ExecContext(ctx, `
-INSERT INTO topic_shots(id, topic_id, source_url, source_title, file_path, thumb_path, duration_ms, created_at, source_key, dhash, phash, text_hint_json, author, license_terms)
-VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-ON CONFLICT(topic_id, file_path) DO NOTHING`, sh.ID, topicID, sh.SourceURL, sh.SourceTitle, sh.FilePath, sh.ThumbPath, sh.DurationMs, ts, footageKey(sh.SourceURL), sh.DHash, sh.PHash, sh.TextHint.encoded(), sh.Author, sh.License)
+INSERT INTO topic_shots(id, topic_id, source_url, source_title, file_path, thumb_path, duration_ms, created_at, source_key, dhash, phash, text_hint_json, author, license_terms, taken_at, sha256)
+VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+ON CONFLICT(topic_id, file_path) DO NOTHING`, sh.ID, topicID, sh.SourceURL, sh.SourceTitle, sh.FilePath, sh.ThumbPath, sh.DurationMs, ts, footageKey(sh.SourceURL), sh.DHash, sh.PHash, sh.TextHint.encoded(), sh.Author, sh.License, sh.TakenAt, sh.SHA256)
 			if err != nil {
 				return err
 			}
@@ -116,21 +120,22 @@ ON CONFLICT(topic_id, file_path) DO NOTHING`, sh.ID, topicID, sh.SourceURL, sh.S
 
 const shotSelect = `
 SELECT id, topic_id, source_url, source_title, file_path, thumb_path, duration_ms, visual_tags, is_clean, manual,
-       COALESCE(last_used_at, ''), usage_count, created_at, dhash, phash, coalesce(text_hint_json,''), author, license_terms
+       COALESCE(last_used_at, ''), usage_count, created_at, dhash, phash, coalesce(text_hint_json,''), author, license_terms, taken_at, sha256, look
 FROM topic_shots`
 
 func scanShot(r rowScanner) (TopicShot, error) {
 	var sh TopicShot
-	var tags, hint string
+	var tags, hint, look string
 	var clean sql.NullInt64
 	var manual int
 	err := r.Scan(&sh.ID, &sh.TopicID, &sh.SourceURL, &sh.SourceTitle, &sh.FilePath, &sh.ThumbPath, &sh.DurationMs,
-		&tags, &clean, &manual, &sh.LastUsedAt, &sh.UsageCount, &sh.CreatedAt, &sh.DHash, &sh.PHash, &hint, &sh.Author, &sh.License)
+		&tags, &clean, &manual, &sh.LastUsedAt, &sh.UsageCount, &sh.CreatedAt, &sh.DHash, &sh.PHash, &hint, &sh.Author, &sh.License, &sh.TakenAt, &sh.SHA256, &look)
 	if err != nil {
 		return sh, err
 	}
 	sh.TextHint = scanShotHint(hint)
 	_ = json.Unmarshal([]byte(tags), &sh.VisualTags)
+	_ = json.Unmarshal([]byte(look), &sh.Look)
 	if clean.Valid {
 		v := clean.Int64 == 1
 		sh.IsClean = &v
@@ -196,8 +201,8 @@ func (s *Store) ApplyShotVerdicts(ctx context.Context, verdicts []ShotVerdict) e
 				clean = 1
 			}
 			if _, err := conn.ExecContext(ctx, `
-UPDATE topic_shots SET visual_tags = ?, is_clean = CASE WHEN manual = 1 THEN is_clean ELSE ? END WHERE id = ?`,
-				string(tags), clean, v.ShotID); err != nil {
+UPDATE topic_shots SET visual_tags = ?, look = ?, is_clean = CASE WHEN manual = 1 THEN is_clean ELSE ? END WHERE id = ?`,
+				string(tags), v.Look.encoded(), clean, v.ShotID); err != nil {
 				return err
 			}
 		}

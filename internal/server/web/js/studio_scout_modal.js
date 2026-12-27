@@ -49,7 +49,7 @@
   }
 
   // pin and mark belong to the studio, so the gallery follows what was decided here.
-  function openShotModal({ shot, topic, draft, sec, tone, mark, pin }) {
+  function openShotModal({ shot, topic, draft, sec, tone, mark, pin, reload }) {
     const d = FW.drawer('Кадр · ' + sec(shot.duration_ms), 'u2-shot-modal');
     const stage = box('u2-shot-stage');
     const video = el('video', {
@@ -84,7 +84,7 @@
     ].filter(Boolean);
     const tags = Array.isArray(shot.visual_tags) && shot.visual_tags.length > 0
       && box('u2-shot-tags-list', shot.visual_tags.map(t => el('span', { class: 'sd-tag' }, t)));
-    d.body.append(stage, box('u2-shot-info', box('u2-shot-info-row', meta), tags || null), FW.ids(shot.id));
+    d.body.append(stage, box('u2-shot-info', box('u2-shot-info-row', meta), tags || null), box('u2-shot-info-row', el('span', {}, 'Права'), FW.footageRights.line(shot.id, reload)), FW.ids(shot.id));
 
     const markShot = async clean => {
       await mark(clean);

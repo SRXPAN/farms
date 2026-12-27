@@ -65,6 +65,16 @@ type PassportShot struct {
 	SHA256       string `json:"sha256,omitempty"` // filled by the exporter from the file itself
 	CloneOf      string `json:"clone_of,omitempty"`
 	Missing      bool   `json:"missing,omitempty"`
+	// What was known about the rights and why the shot stands in its scene. The proof itself stays private.
+	TakenAt     string   `json:"taken_at,omitempty"`
+	RightsKind  string   `json:"rights_kind,omitempty"`
+	Derivatives bool     `json:"derivatives_allowed"`
+	Attribution bool     `json:"attribution_required"`
+	Platforms   []string `json:"platforms,omitempty"`
+	Role        string   `json:"picture_kind,omitempty"` // event, archive, illustration
+	ChosenBy    string   `json:"chosen_by,omitempty"`
+	Label       string   `json:"label,omitempty"`
+	Reason      string   `json:"reason,omitempty"`
 }
 
 // BuildVideoPassport reads the passport of a variant; shot file hashes are added by the caller.
@@ -139,6 +149,10 @@ func (s *Store) BuildVideoPassport(ctx context.Context, variantID string) (Video
 			p.FactDetails = s.passportFactDetails(ctx, p.TopicID)
 		}
 	}
+	picks, err := s.passportPicks(ctx, p.BrandID, script, variantID)
+	if err != nil {
+		return p, err
+	}
 	for _, c := range m.Cuts {
 		shot := PassportShot{
 			ShotID:       c.Shot,
@@ -167,6 +181,7 @@ func (s *Store) BuildVideoPassport(ctx context.Context, variantID string) (Video
 		if shot.CapturedAt == "" && captured != "" {
 			shot.CapturedAt = captured
 		}
+		picks.describe(&shot)
 		p.Shots = append(p.Shots, shot)
 	}
 	var qc struct {

@@ -128,7 +128,7 @@ func TestM2OfflineRender(t *testing.T) {
 		segments = append(segments, segment{ShotPath: path, Scene: i + 1,
 			DurationMs: span.EndMs - span.StartMs, SourceMs: 6000})
 	}
-	_, scenes := montage(segments, storyVoice{seconds: float64(total) / 1000}, "smoke")
+	_, scenes := montage(segments, storyVoice{seconds: float64(total) / 1000}, "smoke", "uk-UA")
 	result := run(work, models.StageRenderer, "renderer/ffmpeg_stable_ts", map[string]any{
 		"mode": "multi_scene", "project_root": project, "ffmpeg_encoder": encoder, "fallback_to_x264": false,
 		"scenes": scenes, "audio_path": voice["audio_path"], "words_path": voice["words_path"],

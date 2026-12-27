@@ -134,7 +134,7 @@
     const bId = 'tb-' + t.id;
     const qArea = el('textarea', {
       id: qId, name: 'search_queries', rows: 2, class: 'topic-area',
-      placeholder: 'GTA 6 gameplay trailer 4K, Vice City cars'
+      placeholder: 'Порожньо: слова підбираються до жанру'
     }, savedQueries);
     const bArea = el('textarea', {
       id: bId, name: 'angle_brief', rows: 2, class: 'topic-area',

@@ -137,6 +137,20 @@ def cut_shot(src: Path, start: float, length: float, out_mp4: Path, thumb: Path)
     return True
 
 
+def still_clip(photo: Path, seconds: float, out_mp4: Path) -> bool:
+    """Turn one photograph into a silent clip with a slow zoom. The picture itself is not changed."""
+    part, frames = out_mp4.with_suffix(".part.mp4"), max(30, round(seconds * 30))
+    zoom = (f"scale=2880:1620:force_original_aspect_ratio=increase,crop=2880:1620,"
+            f"zoompan=z='1+0.08*on/{frames}':x='(iw-iw/zoom)/2':y='(ih-ih/zoom)/2':d={frames}:s=1920x1080:fps=30")
+    proc = ffmpeg(["-i", str(photo), "-vf", zoom, "-frames:v", str(frames), "-an", "-c:v", "libx264", "-preset", "veryfast",
+                   "-crf", "20", "-pix_fmt", "yuv420p", str(part)])
+    if proc.returncode != 0 or not part.is_file() or not part.stat().st_size:
+        part.unlink(missing_ok=True)
+        return False
+    atomic_finalize(part, out_mp4)
+    return True
+
+
 def samples(thumb: Path) -> tuple[Path, Path, Path]:
     return thumb.with_suffix(".first.jpg"), thumb, thumb.with_suffix(".last.jpg")
 

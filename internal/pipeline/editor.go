@@ -52,6 +52,7 @@ type StoryEditor struct {
 	text    *db.ScriptText // nil for the old route
 	facts   *research.Report
 	given   []string
+	cast    *casting // nil when the scenes were not matched one by one
 }
 
 // StoryRevision is empty once a render or a publication owns the variant.
@@ -116,6 +117,11 @@ func OpenStory(ctx context.Context, s *db.Store, id string) (StoryEditor, error)
 		}
 		e.Edit.Scenes = append(e.Edit.Scenes, edit)
 	}
+	if b.directed() {
+		if e.cast, err = newCasting(ctx, &Engine{Store: s}, v.ID, v.BrandID, b); err != nil {
+			return e, err
+		}
+	}
 	e.Choices = []Choice{}
 	for _, sh := range shots {
 		e.Choices = append(e.Choices, Choice{sh.ID, sh.VisualTags, sh.DurationMs})
@@ -168,6 +174,13 @@ func (e StoryEditor) Prepare(root string, edit StoryEdit) (RenderPlan, error) {
 		b.Scenes[i].Narration = strings.TrimSpace(sc.Narration)
 		if b.Genre != "" {
 			b.Scenes[i].source(sc, e.facts)
+		}
+	}
+	if e.cast != nil && !bare {
+		c := *e.cast
+		c.sb = &b
+		if err := c.syncPicks(e.story); err != nil {
+			return plan, err
 		}
 	}
 	gate, err := sanity.LoadDir(filepath.Join(root, "config"))
@@ -235,6 +248,14 @@ func (e Engine) renderEdit(ctx context.Context, boot string, p RenderPlan) (RunS
 	if sb.textOnly() {
 		return e.approveText(ctx, boot, p)
 	}
+	if sb.directed() { // the author has seen the shots together with the text
+		sb.confirmPicks()
+		raw, err := json.Marshal(sb)
+		if err != nil {
+			return sum, err
+		}
+		p.raw = string(raw)
+	}
 	if err := e.Store.SaveStoryboard(ctx, p.before, p.topic, p.ids, p.raw, p.summary, false, confirmed(p.text), e.now()); err != nil {
 		return sum, errors.New("дані змінилися, оновіть кадрівку")
 	}
@@ -252,6 +273,9 @@ func (e Engine) renderOne(ctx context.Context, boot, id string) (RunSummary, err
 		return sum, err
 	}
 	v, err := e.Store.GetVariantView(ctx, id)
+	if err == nil && v.Status == "MUTATED" && v.StoryboardHold && v.ErrorReason != "" {
+		return sum, footageGap{v.ErrorReason}
+	}
 	if err != nil || (v.Status != "REVIEW_BUFFER" && v.Status != "READY") {
 		return sum, errors.New("рендер не завершено, перевірте варіант у Pipeline")
 	}

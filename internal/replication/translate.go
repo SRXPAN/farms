@@ -96,7 +96,7 @@ func (s *Service) translateStoryboard(
 	}
 	promptInput := storyboard{
 		AngleTitle: srcSB.AngleTitle, HookSummary: srcSB.HookSummary, HookText: srcSB.HookText,
-		CaptionText: srcSB.CaptionText, Hashtags: srcSB.Hashtags, Scenes: srcSB.Scenes,
+		CaptionText: srcSB.CaptionText, Hashtags: srcSB.Hashtags, Scenes: bare(srcSB.Scenes),
 	}
 	srcJSON, _ := json.Marshal(promptInput)
 	persona := strings.TrimSpace(brand.PersonaPrompt)

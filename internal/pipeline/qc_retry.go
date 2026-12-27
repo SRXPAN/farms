@@ -93,13 +93,18 @@ func (e *Engine) planRepair(ctx context.Context, v db.Variant, rep qc.Report, m 
 		if json.Unmarshal([]byte(script), &sb) != nil || len(sb.ShotIDs) == 0 || len(sb.ShotIDs) != len(sb.Scenes) {
 			return "", r, false, nil
 		}
-		pool, err := e.Store.EditorialShots(ctx, sb.TopicID, v.ID)
-		if err != nil {
-			return "", r, false, err
+		if sb.directed() {
+			r.Rejected = replacePicked(&sb, m.Cuts, at, history.rejected())
+		} else {
+			pool, err := e.Store.EditorialShots(ctx, sb.TopicID, v.ID)
+			if err != nil {
+				return "", r, false, err
+			}
+			r.Rejected = replaceShots(&sb, pool, m.Cuts, at, history.rejected())
 		}
-		if r.Rejected = replaceShots(&sb, pool, m.Cuts, at, history.rejected()); len(r.Rejected) > 0 {
+		if len(r.Rejected) > 0 {
 			changed = true
-		} else if first {
+		} else if first && !sb.directed() {
 			changed = swapOpening(&sb) || changed
 		}
 		raw, err := json.Marshal(sb)

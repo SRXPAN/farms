@@ -21,13 +21,12 @@
   });
 
   FW.topicForm = (onDone = FW.placed('topic')) => FW.withBrand(async () => {
-    if (!D.topics?.default_modifiers) await FW.load('topics');
     FW.form(FW.drawer('Нова тема'), 'Створити', async v => {
       const created = await FW.send('topics', { brand_id: v.brand_id, query: v.query, modifiers: v.modifiers.split('\n').map(s => s.trim()).filter(Boolean) }, 'Тему створено');
       return { afterClose: () => onDone(created) };
     },
-    FW.field('Тема', FW.input('query', '', { required: true, maxlength: 120, placeholder: 'GTA 6' })), FW.field('Бренд', FW.brandSelect()),
-    FW.advanced(FW.field('Пошукові фрази', FW.area('modifiers', (D.topics?.default_modifiers || []).join('\n'), 4), 'По одній у рядку')));
+    FW.field('Тема', FW.input('query', '', { required: true, maxlength: 120, placeholder: 'Чому потонув «Титанік»' })), FW.field('Бренд', FW.brandSelect()),
+    FW.advanced(FW.field('Пошукові фрази', FW.area('modifiers', '', 4), 'По одній у рядку. Без них слова пошуку підбираються до жанру')));
   });
 
   const PROVIDERS = [['hackernews', 'Hacker News'], ['reddit_json', 'Reddit'], ['google_trends_rss', 'Google Trends'], ['steam_news', 'Новини Steam'], ['gamerpower', 'GamerPower'],

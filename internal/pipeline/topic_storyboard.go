@@ -10,6 +10,7 @@ import (
 	"strings"
 
 	"farms/internal/db"
+	"farms/internal/direction"
 	"farms/internal/editorial"
 	"farms/internal/llm"
 	"farms/internal/monetize"
@@ -33,6 +34,9 @@ type storyScene struct {
 	Visual string `json:"visual,omitempty"`
 	// Keywords are the words of the narration worth a colour accent in the captions.
 	Keywords []string `json:"keywords,omitempty"`
+	// Need is what the picture has to show, Pick is the shot that shows it. Both belong to the new route.
+	Need *direction.Need `json:"need,omitempty"`
+	Pick *scenePick      `json:"pick,omitempty"`
 }
 
 // topicStoryboard is the LLM output; the core adds ShotIDs (per scene) before storing it as the

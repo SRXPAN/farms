@@ -165,9 +165,13 @@ func (e *Engine) processMutatedVariants(ctx context.Context, bootID string, sum 
 		if renderedDur <= 0 {
 			renderedDur = win.DurationSec()
 		}
+		seen, cErr := e.checkComposition(ctx, *clip.ClipPath, v.BrandID, filepath.Join(e.Root, "temp", clip.SourceID, v.ID), win, payload["sub_style"])
+		if cErr != nil && e.Logger != nil {
+			e.Logger.Info("композицію не перевірено", "variant_id", v.ID, "reason", cErr)
+		}
 		if sErr := e.Store.SaveRenderManifest(
 			ctx, v.ID, strVal(out.Result.Data, "video_path"), strVal(out.Result.Data, "cover_path"),
-			renderedDur, donorManifest(clip.ID, win, capOut.ScriptModel, strVal(out.Result.Data, "encoder_used")), e.now(),
+			renderedDur, donorManifest(clip.ID, win, capOut.ScriptModel, strVal(out.Result.Data, "encoder_used"), seen), e.now(),
 		); sErr != nil {
 			return sErr
 		}

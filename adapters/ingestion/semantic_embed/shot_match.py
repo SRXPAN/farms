@@ -31,9 +31,33 @@ def load(models: Path) -> tuple[Any, Any]:
             ImageEmbedding(f"{MODEL_ID}-vision", specific_model_path=str(models / "vision"), providers=cpu))
 
 
-def scores(texts: list[str], images: list[str], models: Path, loader: Any = load) -> list[list[float]]:
-    """One row per text, one cosine similarity per image. Title cards get zero."""
-    text_model, image_model = loader(models)
+def readable(path: str) -> bool:
+    from PIL import Image
+
+    try:
+        with Image.open(path) as img:
+            img.convert("RGB")
+        return True
+    except Exception:  # noqa: BLE001 — a broken still is only a still without a score
+        return False
+
+
+def scores(
+    texts: list[str], images: list[str], models: Path, loader: Any = load, check: Any = readable
+) -> list[list[float | None]]:
+    """One row per text, one cosine similarity per image. Title cards get zero, unreadable stills get None."""
+    good = [i for i, path in enumerate(images) if check(path)]
+    if not good:
+        raise ValueError("жодної придатної мініатюри")
+    known = rate(texts, [images[i] for i in good], *loader(models))
+    out: list[list[float | None]] = [[None] * len(images) for _ in texts]
+    for row, values in zip(out, known, strict=True):
+        for i, value in zip(good, values, strict=True):
+            row[i] = value
+    return out
+
+
+def rate(texts: list[str], images: list[str], text_model: Any, image_model: Any) -> list[list[float]]:
     table = unit(text_model.embed([*texts, *CARDS, *SCENES])) @ unit(image_model.embed(images)).T
     if table.shape != (len(texts) + 4, len(images)) or not np.isfinite(table).all():
         raise ValueError("неочікувана відповідь моделі")

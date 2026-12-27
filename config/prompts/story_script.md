@@ -27,6 +27,11 @@ Rules:
 - `stance` of a scene: "fact", "question", "opinion", "metaphor", "hypothesis" or "fiction". An opinion, a comparison, a guess and an invention also sound like one in the narration.
 - `facts`: IDs of the evidence this scene states, [] when it states none. A number, name, date or cause comes only from {{fact_source}}. Never connect two facts with "because" unless the evidence names that cause.
 - `visual`: what the viewer should see, in plain English: one concrete picture, 5-12 words, no names of brands or games.
+- `need`: the task for the search of that picture, in plain English even when the video is in another language:
+  - `kind`: "event" (only a record of this very event or place is honest), "archive" (an older record of the same thing), "illustration" (something similar explains the line), "reconstruction", "scheme" (a map, a diagram or numbers) or "host" (the narrator explains it).
+  - `objects`: 1-3 things that must be visible, the most important first. `action`, `place`, `time`: short, "" when they do not matter. Name a real place only when the line is about that very place.
+  - `avoid`: things that would mislead the viewer, for example another vehicle or a sunny beach in a line about a flood. [] when nothing would.
+  - `similar`: true when a labelled picture of something similar is honest here, false when only the thing itself is. A bridge of another city never stands for the bridge of the news.
 - `mood`: one English word. `keywords`: 1-2 words copied exactly from the narration of the scene.
 - `hook_text`: 3-9 words for the screen, about the same subject as the first scene.
 - `caption_text`: 1-3 sentences that name the subject. Only what the video says.
@@ -38,4 +43,4 @@ Correction feedback from previous validation attempt (empty if first attempt):
 {{correction_feedback}}
 
 Return ONLY valid JSON (no markdown fences, no commentary):
-{"hook_text": "Text on the screen", "caption_text": "Caption", "hashtags": ["#tag1", "#tag2"], "scenes": [{"role": "riddle", "narration": "Spoken line.", "stance": "question", "facts": [], "link": "opens the story", "visual": "empty bridge at sunrise", "mood": "curious", "keywords": ["word"]}]}
+{"hook_text": "Text on the screen", "caption_text": "Caption", "hashtags": ["#tag1", "#tag2"], "scenes": [{"role": "riddle", "narration": "Spoken line.", "stance": "question", "facts": [], "link": "opens the story", "visual": "empty bridge at sunrise", "need": {"kind": "illustration", "objects": ["bridge"], "action": "", "place": "", "time": "sunrise", "avoid": ["train"], "similar": true}, "mood": "curious", "keywords": ["word"]}]}

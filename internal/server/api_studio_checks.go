@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 
 	"farms/internal/db"
@@ -17,7 +18,7 @@ func shotVerdict(sh studioShot, st db.StudioBrand) string {
 		return "rejected"
 	case sh.DurationMs < int64(st.ShotMinMs) || sh.DurationMs > int64(st.ShotMaxMs):
 		return "rejected"
-	case !st.StockSearch && (sh.Source == "pexels" || sh.Source == "pixabay"):
+	case !st.StockSearch && slices.Contains([]string{"commons", "pexels", "pixabay"}, sh.Source):
 		return "excluded"
 	case sh.Distance >= 0 && sh.Distance <= st.HashDistance:
 		return "duplicate_hash"

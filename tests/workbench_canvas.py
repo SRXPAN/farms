@@ -72,6 +72,10 @@ def check_graph(page) -> None:
 
 
 def check_navigation(page) -> None:
+    # Asked for again while it still loads, the board is built once and is not empty.
+    page.reload(wait_until="domcontentloaded")
+    page.evaluate("FW.go('canvas'); FW.go('canvas')")
+    node(page, "voice").wait_for(timeout=10000)
     area = page.locator(".canvas").bounding_box()
     cx, cy = area["x"] + area["width"] / 2, area["y"] + area["height"] - 60
     start = scale(page)

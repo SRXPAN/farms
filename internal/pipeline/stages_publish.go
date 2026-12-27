@@ -3,8 +3,10 @@ package pipeline
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"log/slog"
 	"slices"
+	"strings"
 
 	"farms/internal/config"
 	"farms/internal/db"
@@ -147,6 +149,10 @@ func (e *Engine) scheduleVariant(ctx context.Context, v db.Variant, cache map[st
 			VariantID: v.ID, AccountID: acc.ID, Platform: acc.Platform,
 			CaptionText: capOut.CaptionText, ScheduledAt: db.FormatTime(sched),
 		}
+		if pub.CaptionText, err = e.withCredits(ctx, v, pub.CaptionText); err != nil {
+			e.warn(sum, "не вдалося прочитати права на кадри", "variant_id", v.ID, "err", err)
+			continue
+		}
 		if err = tracking.Attach(&pub, v.BrandID, offer, resolved); err != nil {
 			e.warn(sum, "не вдалося прив'язати офер", "variant_id", v.ID, "err", err)
 			continue
@@ -182,4 +188,29 @@ func (e *Engine) rankInSource(ctx context.Context, v db.Variant, cache map[strin
 		return r, nil
 	}
 	return 0, nil
+}
+
+// maxCaption is the shortest limit of the platforms the farm publishes to.
+const maxCaption = 2200
+
+// withCredits adds the credits the licences of the footage ask for. They are never cut off: a long text
+// gives way to them.
+func (e *Engine) withCredits(ctx context.Context, v db.Variant, caption string) (string, error) {
+	credits, err := e.Store.FootageCredits(ctx, v.ID)
+	if err != nil || len(credits) == 0 {
+		return caption, err
+	}
+	word := "Footage"
+	if strings.HasPrefix(strings.ToLower(v.Language), "uk") {
+		word = "Кадри"
+	}
+	tail := "\n\n" + word + ": " + strings.Join(credits, "; ")
+	room := maxCaption - len([]rune(tail))
+	if room < 0 {
+		return "", errors.New("перелік авторів кадрів довший за підпис")
+	}
+	if text := []rune(caption); len(text) > room {
+		caption = strings.TrimSpace(string(text[:room]))
+	}
+	return caption + tail, nil
 }

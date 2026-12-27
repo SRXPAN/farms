@@ -348,7 +348,7 @@
         if (!ready) {
           loading ||= FW.load(KEYS + ' info autopilot');
           await loading;
-          build(host);
+          if (!ready) build(host); // a second visit during the first load must not build an empty board
           ready = true;
         } else {
           await FW.load(KEYS);

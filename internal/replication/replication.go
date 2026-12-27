@@ -42,6 +42,10 @@ type storyScene struct {
 	Narration string `json:"narration"`
 	Shot      int    `json:"shot"`
 	Mood      string `json:"mood"`
+	// The picture of a matched scene goes to the clone unchanged.
+	Visual string          `json:"visual,omitempty"`
+	Need   json.RawMessage `json:"need,omitempty"`
+	Pick   scenePick       `json:"pick,omitempty"`
 }
 
 type storyboard struct {
@@ -140,6 +144,9 @@ func (s *Service) clonePublication(ctx context.Context, sourcePubID, targetBrand
 	if err != nil {
 		return fail(err)
 	}
+	if err := s.allowed(ctx, targetBrand.ID, srcSB.directed(), srcShots); err != nil {
+		return fail(err)
+	}
 	tgtTopic, shotMap, err := s.ensureTargetTopicAndShots(ctx, targetBrand, srcTopic, srcShots, now)
 	if err != nil {
 		return fail(err)
@@ -155,9 +162,7 @@ func (s *Service) clonePublication(ctx context.Context, sourcePubID, targetBrand
 	if err != nil {
 		return fail(err)
 	}
-	for i, id := range srcSB.ShotIDs {
-		srcSB.ShotIDs[i] = shotMap[id]
-	}
+	srcSB.moveShots(shotMap)
 	if route.Preset != "" {
 		srcSB, err = s.fitScenes(ctx, tgtTopic.ID, srcSB, preset)
 		if err != nil {
@@ -188,6 +193,7 @@ func (s *Service) clonePublication(ctx context.Context, sourcePubID, targetBrand
 	translated.TopicID = tgtTopic.ID
 	translated.ScriptModel = model
 	translated.ShotIDs = srcSB.ShotIDs
+	translated.keepPictures(srcSB)
 	rawScript, _ := json.Marshal(translated)
 	now = s.now() // refresh the UTC budget day after the translation
 	rep := &db.VariantReplication{SourcePublicationID: sourcePubID, SourceVariantID: srcVar.ID,

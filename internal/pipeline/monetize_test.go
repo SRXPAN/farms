@@ -70,11 +70,19 @@ func newMoneyFarm(t *testing.T, reply func(prompt string, call int) string) *mon
 
 	f := &moneyFarm{topic: topic, measured: "38.0"}
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		var req struct{ Messages []struct{ Content string } }
+		var req struct {
+			Messages []struct{ Content json.RawMessage }
+		}
 		_ = json.NewDecoder(r.Body).Decode(&req)
-		f.prompts = append(f.prompts, req.Messages[0].Content)
+		var prompt string
+		if json.Unmarshal(req.Messages[0].Content, &prompt) != nil { // text and pictures
+			var parts []struct{ Text string }
+			_ = json.Unmarshal(req.Messages[0].Content, &parts)
+			prompt = parts[0].Text
+		}
+		f.prompts = append(f.prompts, prompt)
 		_ = json.NewEncoder(w).Encode(map[string]any{"choices": []any{map[string]any{"message": map[string]string{
-			"content": reply(req.Messages[0].Content, len(f.prompts))}}}})
+			"content": reply(prompt, len(f.prompts))}}}})
 	}))
 	t.Cleanup(srv.Close)
 	cfg := config.Config{TTSProvider: "auto", LLMProvider: "openai", LLMBaseURL: srv.URL + "/v1", LLMAPIKey: "k", LLMModel: "m",

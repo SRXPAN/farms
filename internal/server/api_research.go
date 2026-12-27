@@ -96,7 +96,7 @@ func (s *Server) researchPreview(w http.ResponseWriter, r *http.Request) {
 	} else {
 		if _, err = opts.Store.GetBrandByID(ctx, in.Brand); err == nil {
 			var created bool
-			topic, created, err = opts.Store.EnsureTopic(ctx, in.Brand, in.Query, pipeline.DefaultTopicModifiers, time.Now())
+			topic, created, err = opts.Store.EnsureTopic(ctx, in.Brand, in.Query, nil, time.Now())
 			if err == nil && created {
 				err = opts.Store.SetTopicGenre(ctx, topic.ID, editorial.Auto)
 			}

@@ -47,7 +47,7 @@ func (e *Engine) textFirst(ctx context.Context, topicID string, order StoryOrder
 // finishOrder makes videos of the approved texts. A text with open remarks waits for its author, and one
 // failed video does not take the others with it.
 func (e *Engine) finishOrder(ctx context.Context, boot string, ids []string) (RunSummary, error) {
-	var ready []string
+	var ready, waiting []string
 	var problems []error
 	for _, id := range ids {
 		text, err := e.Store.ScriptText(ctx, id)
@@ -61,6 +61,10 @@ func (e *Engine) finishOrder(ctx context.Context, boot string, ids []string) (Ru
 			if ctx.Err() != nil {
 				return RunSummary{}, ctx.Err()
 			}
+			if gap := (footageGap{}); errors.As(err, &gap) {
+				waiting = append(waiting, gap.reason)
+				continue
+			}
 			problems = append(problems, fmt.Errorf("%s: %w", id, err))
 			continue
 		}
@@ -70,13 +74,14 @@ func (e *Engine) finishOrder(ctx context.Context, boot string, ids []string) (Ru
 		e.script.set("")
 	}
 	sum, err := e.runScoped(ctx, boot, ready, false)
+	sum.Warnings = append(sum.Warnings, waiting...)
 	return sum, errors.Join(append(problems, err)...)
 }
 
 // autoStory is the scheduled video of a topic that has a genre: the text first, footage after it. A text
 // that waits for its author or for footage is never doubled by a new one. It reports whether the topic
 // has had its turn.
-func (e *Engine) autoStory(ctx context.Context, boot string, topic db.Topic, t db.AutoTopic) (bool, error) {
+func (e *Engine) autoStory(ctx context.Context, boot string, topic db.Topic) (bool, error) {
 	order := StoryOrder{Genre: topic.Genre, Count: 1}
 	if waits, err := e.Store.ScriptWaits(ctx, order.key(topic.ID)); err != nil || waits {
 		return false, err
@@ -93,16 +98,7 @@ func (e *Engine) autoStory(ctx context.Context, boot string, topic db.Topic, t d
 	if err != nil || text == nil || !text.Approved {
 		return err == nil, err
 	}
-	done := false
-	err = autoGenerate(ctx, t, func() (int, int, error) {
-		if _, err := e.scoutTopic(ctx, t.ID); err != nil {
-			return 0, 0, err
-		}
-		return e.Store.ShotStock(ctx, t.ID)
-	}, func() error {
-		_, err := e.finishOrder(ctx, boot, gen.Created)
-		done = err == nil
-		return err
-	})
-	return done, err
+	// The scenes themselves say what is missing, so nothing is downloaded for the topic in general.
+	_, err = e.finishOrder(ctx, boot, gen.Created)
+	return err == nil, err
 }

@@ -187,9 +187,12 @@
       redraw(ctx, open(ctx, story, part));
       focusPart(ctx, part.key);
     };
-    const shots = () => pickShot(ctx, story, part, slot);
+    // A text with a genre has a reason for every shot, so its scenes open in their own window.
+    const own = part.kind === 'scene' && story.text?.scenes?.[part.idx];
+    const inspect = () => FW.sceneInspector({ variant: story.variant_id, scene: part.idx + 1, changed: () => S.refresh(ctx) });
+    const shots = () => own ? inspect() : pickShot(ctx, story, part, slot);
     const tools = can && !edit && box('sc-tools', FW.ib('Змінити текст', 'edit', start, 'small'),
-      part.rewrite && FW.ib('Перегенерувати', 'refresh', () => rewrite(ctx, story, part), 'small'), part.shot && FW.ib('Замінити кадр', 'image', shots, 'small'));
+      part.rewrite && FW.ib('Перегенерувати', 'refresh', () => rewrite(ctx, story, part), 'small'), (part.shot || own) && FW.ib(part.shot ? 'Замінити кадр' : 'Кадр сцени', 'image', shots, 'small'));
     const picture = part.shot && K.thumb(part.shot.thumb, part.label);
     const text = edit ? editForm(ctx, story, part, edit)
       : can ? el('button', { type: 'button', class: 'st-beat-text', title: 'Змінити текст', onclick: start }, part.text || '—')
@@ -199,7 +202,8 @@
         el('span', { class: 'st-play', 'aria-hidden': 'true' }, icon('image', 20))) : picture),
       box('st-beat-body', box('st-beat-head', el('strong', {}, part.label), !edit && el('small', {}, metaOf(story, part)), tools), text,
         part.kind === 'caption' && story.hashtags?.length > 0 && el('small', {}, story.hashtags.join(' ')),
-        FW.textRemarks(story.text, remarkKey(part)), part.kind === 'scene' && !edit && FW.textSource(story.text, part.idx, story.revision && saveSource(ctx, story, part))), slot].filter(Boolean));
+        FW.textRemarks(story.text, remarkKey(part)), part.kind === 'scene' && !edit && FW.textSource(story.text, part.idx, story.revision && saveSource(ctx, story, part)),
+        own && !edit && FW.sceneLine(own, inspect)), slot].filter(Boolean));
   }
 
   // ---------- the running job ----------

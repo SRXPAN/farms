@@ -16,13 +16,30 @@ type visionShot struct {
 	N       int      `json:"n"`
 	Tags    []string `json:"tags"`
 	IsClean *bool    `json:"is_clean"`
+	Found   []string `json:"found"`
+	CropOK  *bool    `json:"crop_ok"`
+	Related *bool    `json:"related"`
 }
 
 type visionResult struct {
 	Shots []visionShot `json:"shots"`
 }
 
-func (e *Engine) tagPending(ctx context.Context, t db.Topic, res *ScoutResult) error {
+// verdict keeps the three answers apart: foreign things on the picture, the vertical crop and the subject.
+func (v visionShot) verdict(id string) db.ShotVerdict {
+	look := db.ShotLook{Crop: v.CropOK, Related: v.Related}
+	for _, thing := range v.Found {
+		if slices.Contains([]string{"webcam", "hud", "captions", "logo"}, thing) && !slices.Contains(look.Found, thing) {
+			look.Found = append(look.Found, thing)
+		}
+	}
+	clean := *v.IsClean && len(look.Found) == 0 && (v.Related == nil || *v.Related)
+	return db.ShotVerdict{ShotID: id, IsClean: clean, Tags: cleanTags(v.Tags), Look: look}
+}
+
+// tagPending asks about the shots nobody has looked at. pictures are the scenes a search was made for: a
+// shot may belong to one of them and say nothing about the topic itself.
+func (e *Engine) tagPending(ctx context.Context, t db.Topic, pictures []string, res *ScoutResult) error {
 	sheets, err := e.Store.PendingVision(ctx, t.ID)
 	if err != nil || len(sheets) == 0 {
 		return err
@@ -39,7 +56,7 @@ func (e *Engine) tagPending(ctx context.Context, t db.Topic, res *ScoutResult) e
 		if err := ctx.Err(); err != nil {
 			return err
 		}
-		if err := e.tagSheet(ctx, t, sh, prompt, res, studio.VisionFrames); err != nil {
+		if err := e.tagSheet(ctx, t, sh, prompt, pictures, res, studio.VisionFrames); err != nil {
 			res.Warnings = append(res.Warnings, fmt.Sprintf("Vision · %d..%d · %v", sh.FirstN, sh.FirstN+sh.Count-1, err))
 		}
 		if len(sh.IDs) > 0 {
@@ -50,7 +67,7 @@ func (e *Engine) tagPending(ctx context.Context, t db.Topic, res *ScoutResult) e
 	return nil
 }
 
-func (e *Engine) tagSheet(ctx context.Context, t db.Topic, sh db.VisionSheet, prompt llm.LoadedPrompt, res *ScoutResult, frames int) error {
+func (e *Engine) tagSheet(ctx context.Context, t db.Topic, sh db.VisionSheet, prompt llm.LoadedPrompt, pictures []string, res *ScoutResult, frames int) error {
 	// Keep the full set in vision_queue for retries with different settings.
 	if len(sh.Paths) != 3 {
 		return fmt.Errorf("потрібні початок, середина та кінець шотів")
@@ -75,7 +92,7 @@ func (e *Engine) tagSheet(ctx context.Context, t db.Topic, sh db.VisionSheet, pr
 		requested := fmt.Sprint(slices.Sorted(maps.Keys(sh.IDs)))
 		reply, _, err := llm.CompleteJSON(ctx, e.LLM, llm.GenerateRequest{Brands: []string{t.BrandID},
 			Prompt: prompt, Images: images, MaxSelfCorrections: 1,
-			Vars: map[string]string{"topic": t.Query, "views": views, "first_n": fmt.Sprint(sh.FirstN), "last_n": fmt.Sprint(sh.FirstN + sh.Count - 1), "requested": requested},
+			Vars: map[string]string{"topic": t.Query, "views": views, "first_n": fmt.Sprint(sh.FirstN), "last_n": fmt.Sprint(sh.FirstN + sh.Count - 1), "requested": requested, "wanted": wantedList(pictures)},
 		}, func(r visionResult) (visionResult, error) {
 			seen := map[int]bool{}
 			if len(r.Shots) == 0 {
@@ -94,14 +111,14 @@ func (e *Engine) tagSheet(ctx context.Context, t db.Topic, sh db.VisionSheet, pr
 		}
 		var verdicts []db.ShotVerdict
 		for _, v := range reply.Shots {
-			verdicts = append(verdicts, db.ShotVerdict{ShotID: sh.IDs[v.N], IsClean: *v.IsClean, Tags: cleanTags(v.Tags)})
+			verdicts = append(verdicts, v.verdict(sh.IDs[v.N]))
 		}
 		if err := e.Store.ApplyShotVerdicts(ctx, verdicts); err != nil {
 			return err
 		}
-		for _, v := range reply.Shots {
+		for i, v := range reply.Shots {
 			delete(sh.IDs, v.N)
-			if *v.IsClean {
+			if verdicts[i].IsClean {
 				res.Clean++
 			} else {
 				res.Rejected++
@@ -109,6 +126,19 @@ func (e *Engine) tagSheet(ctx context.Context, t db.Topic, sh db.VisionSheet, pr
 		}
 	}
 	return nil
+}
+
+func wantedList(pictures []string) string {
+	var out []string
+	for _, p := range pictures {
+		if p = strings.Join(strings.Fields(p), " "); p != "" && len(out) < 12 {
+			out = append(out, fmt.Sprintf("%q", p))
+		}
+	}
+	if len(out) == 0 {
+		return "none"
+	}
+	return strings.Join(out, ", ")
 }
 
 func cleanTags(tags []string) []string {

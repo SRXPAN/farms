@@ -133,7 +133,7 @@ func (s *Server) orderedTopic(ctx context.Context, opts pipeline.PassOptions, f 
 	if err = pipeline.ValidateTopicLanguage(ctx, opts, db.Topic{BrandID: brand.ID, Language: brand.Language}); err != nil {
 		return t, false, http.StatusBadRequest, err
 	}
-	t, created, err = s.opts.Store.EnsureTopic(ctx, brand.ID, f.TopicQuery, pipeline.DefaultTopicModifiers, time.Now())
+	t, created, err = s.opts.Store.EnsureTopic(ctx, brand.ID, f.TopicQuery, nil, time.Now())
 	if err == nil && created {
 		s.feed.add("info", "Створено тему «"+t.Query+"» ("+t.Language+")")
 	}

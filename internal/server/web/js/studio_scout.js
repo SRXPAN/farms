@@ -86,6 +86,7 @@
     return [
       topics.length ? K.group('Теми · ' + topics.length, box('st-topics', topics.map(t => topicButton(ctx, t))))
         : K.empty('Немає тем', K.note('Нову тему додають у «Створити»')),
+      topic && FW.footageReport(topic, () => reload(ctx)),
       state.sum?.nodes
     ];
   };
@@ -112,11 +113,9 @@
         if (lo !== ctx.draft.shot_min_ms) ctx.set('shot_min_ms', lo);
         if (hi !== ctx.draft.shot_max_ms) ctx.set('shot_max_ms', hi);
       } });
-    const canFilter = (ctx.data.shots || []).some(F.isStock);
     const vFrames = String(d.vision_frames ?? 3);
-    const stocks = K.group('Безкоштовні відео', K.toggle('Шукати на Pexels і Pixabay', d.stock_search, v => ctx.set('stock_search', v),
-      { disabled: !ctx.caps.stocks && !canFilter }),
-    !ctx.caps.stocks && canFilter && K.note('Лише збережені кадри'), K.stocksLine(ctx, stockKeys(ctx)));
+    const stocks = K.group('Безкоштовні відео', K.toggle('Шукати у відкритих бібліотеках', d.stock_search, v => ctx.set('stock_search', v)),
+      K.note('Wikimedia Commons працює без ключа. Pexels і Pixabay потребують ключів'), K.stocksLine(ctx, stockKeys(ctx)));
     const similar = K.slider({ label: 'Схожі кадри', value: d.hash_distance, min: hMin, max: hMax, step: 1, marks: ['точний збіг', 'більше дублів'], onInput: v => ctx.set('hash_distance', v) });
     const vision = K.group('Розпізнавання',
       K.slider({ label: 'Мін. сцена', value: d.min_scene_sec ?? 1.5, min: scMin, max: scMax, step: 0.1,
@@ -199,7 +198,7 @@
   };
 
   const open = (ctx, topic, shot) => FW.scoutModal.openShotModal({ shot, topic, draft: ctx.draft, sec, tone: TONES[F.status(shot)],
-    mark: clean => mark(ctx, shot, clean), pin: close => togglePin(ctx, shot, close) });
+    mark: clean => mark(ctx, shot, clean), pin: close => togglePin(ctx, shot, close), reload: () => ctx.redraw('input') });
 
   const output = ctx => {
     const state = stateOf(ctx), { view } = state;

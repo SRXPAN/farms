@@ -89,7 +89,7 @@ func shotSource(raw string) string {
 		return "local"
 	}
 	host := strings.TrimPrefix(strings.ToLower(u.Hostname()), "www.")
-	for _, known := range [][2]string{{"pexels", "pexels"}, {"pixabay", "pixabay"}, {"youtu", "youtube"}, {"tiktok", "tiktok"}} {
+	for _, known := range [][2]string{{"pexels", "pexels"}, {"pixabay", "pixabay"}, {"wikimedia.org", "commons"}, {"youtu", "youtube"}, {"tiktok", "tiktok"}} {
 		if strings.Contains(host, known[0]) {
 			return known[1]
 		}

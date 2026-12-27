@@ -81,7 +81,7 @@ func RunAutoTopics(ctx context.Context, o PassOptions) error {
 			}
 			ran := false
 			if topic.Genre != "" {
-				ran, err = e.autoStory(ctx, boot, topic, t)
+				ran, err = e.autoStory(ctx, boot, topic)
 			} else {
 				err = autoGenerate(ctx, t, func() (int, int, error) {
 					if _, err := e.scoutTopic(ctx, t.ID); err != nil {

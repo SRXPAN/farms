@@ -2,9 +2,6 @@ package pipeline
 
 import (
 	"context"
-	"errors"
-	"os"
-	"path/filepath"
 	"strings"
 	"time"
 
@@ -35,23 +32,11 @@ func (e *Engine) matchShots(ctx context.Context, brandID, lang string, sb *topic
 		}
 	}
 	for j, sh := range pool {
-		if sh.ThumbPath == "" {
-			return 0
-		}
-		p := sh.ThumbPath
-		if !filepath.IsAbs(p) {
-			p = filepath.Join(e.Root, p)
-		}
-		images, owner = append(images, p), append(owner, j)
-		// One frame hides a title card or a cut later in the shot.
-		stem := strings.TrimSuffix(p, filepath.Ext(p))
-		for _, more := range []string{stem + ".first.jpg", stem + ".last.jpg"} {
-			if st, err := os.Stat(more); err == nil && st.Mode().IsRegular() {
-				images, owner = append(images, more), append(owner, j)
-			}
+		for _, file := range stills(e.Root, sh) {
+			images, owner = append(images, file), append(owner, j)
 		}
 	}
-	if len(texts) == 0 || len(pool) < 2 {
+	if len(texts) == 0 || len(images) == 0 || len(pool) < 2 {
 		return 0
 	}
 	table, err := e.pictureScores(ctx, brandID, texts, images)
@@ -82,18 +67,6 @@ func (e *Engine) matchShots(ctx context.Context, brandID, lang string, sb *topic
 		}
 	}
 	return changed
-}
-
-// weakestFrame scores a shot by its worst sample: the viewer sees all of it.
-func weakestFrame(scores []float64, owner []int, shots int) []float64 {
-	row := make([]float64, shots)
-	for j := range row {
-		row[j] = 1
-	}
-	for n, score := range scores {
-		row[owner[n]] = min(row[owner[n]], score)
-	}
-	return row
 }
 
 // improvePicks takes the best single replacement or swap until none is worth it. Shots never repeat.
@@ -132,38 +105,4 @@ func improvePicks(picks []int, rows [][]float64) []int {
 		}
 	}
 	return picks
-}
-
-func (e *Engine) pictureScores(ctx context.Context, brandID string, texts, images []string) ([][]float64, error) {
-	ctx, cancel := context.WithTimeout(ctx, shotMatchBudget)
-	defer cancel()
-	data, err := e.runTextAdapter(ctx, "semantic_embed", brandID+"\nshots\n"+strings.Join(texts, "\n")+strings.Join(images, "\n"), &brandID,
-		map[string]any{"texts": texts, "images": images, "models_dir": filepath.Join(e.Root, "tools", "models", "clip")})
-	if err != nil {
-		return nil, err
-	}
-	if skipped, _ := data["skipped"].(bool); skipped {
-		return nil, errors.New("модель недоступна: " + strVal(data, "reason"))
-	}
-	bad := errors.New("неочікувана відповідь моделі зображень")
-	rows, _ := data["scores"].([]any)
-	if len(rows) != len(texts) {
-		return nil, bad
-	}
-	out := make([][]float64, len(rows))
-	for i, r := range rows {
-		nums, _ := r.([]any)
-		if len(nums) != len(images) {
-			return nil, bad
-		}
-		out[i] = make([]float64, len(nums))
-		for j, n := range nums {
-			f, ok := n.(float64)
-			if !ok {
-				return nil, bad
-			}
-			out[i][j] = f
-		}
-	}
-	return out, nil
 }

@@ -9,7 +9,6 @@ import (
 	"strings"
 	"time"
 
-	"farms/internal/audioassets"
 	"farms/internal/config"
 	"farms/internal/db"
 	"farms/internal/devices"
@@ -226,7 +225,7 @@ func (s Service) Run(ctx context.Context, o Options) (Report, error) {
 				}
 				continue
 			}
-			if err = audioassets.Check(s.Root, p.RenderManifest, p.Platform); err != nil {
+			if err = s.rights(ctx, p); err != nil {
 				r.Blocked++
 				problems = append(problems, fmt.Errorf("%s · %w", p.ID, err))
 				continue
@@ -286,7 +285,7 @@ func (s Service) Run(ctx context.Context, o Options) (Report, error) {
 				continue
 			}
 		}
-		if err = audioassets.Check(s.Root, p.RenderManifest, p.Platform); err != nil {
+		if err = s.rights(ctx, p); err != nil {
 			r.Blocked++
 			problems = append(problems, fmt.Errorf("%s · %w", p.ID, err))
 			continue

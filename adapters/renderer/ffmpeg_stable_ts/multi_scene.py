@@ -244,6 +244,20 @@ def words_transcript(words: list[dict[str, Any]]) -> dict[str, Any]:
                           "text": " ".join(str(w["word"]) for w in words), "words": words}]}
 
 
+def scene_notes(scenes: list[dict[str, Any]]) -> list[tuple[int, int, str]]:
+    """Labels like «Illustration» on the timeline. Neighbouring shots with one label share it."""
+    out: list[tuple[int, int, str]] = []
+    at = 0
+    for s in scenes:
+        end, text = at + int(s["duration_ms"]), str(s.get("note") or "").strip()[:40]
+        if text and out and out[-1][1] == at and out[-1][2] == text:
+            out[-1] = (out[-1][0], end, text)
+        elif text:
+            out.append((at, end, text))
+        at = end
+    return out
+
+
 def checked_copy(p: dict[str, Any], kind: str, root: Path, folder: Path) -> str | None:
     """Stage verified bytes so a file swap after selection cannot change a render."""
     if not p.get(f"{kind}_path"):
@@ -290,7 +304,7 @@ def render(req: Any, workdir: Path, project_root: Path, encoders: list[str], h: 
     style = p.get("sub_style") if isinstance(p.get("sub_style"), dict) else None
     ass = build_ass(words_transcript(words), 0, total, hook_text=str(p.get("hook_text") or ""),
                     font_family=str(p.get("font_family") or "Montserrat"), style=style,
-                    keywords=[str(k) for k in p.get("keywords") or []])
+                    keywords=[str(k) for k in p.get("keywords") or []], notes=scene_notes(scenes))
     subs_part = workdir / "subs.part.ass"
     subs_part.write_text(ass, encoding="utf-8")
     subs = h.atomic_finalize(subs_part, workdir / "subs.ass")

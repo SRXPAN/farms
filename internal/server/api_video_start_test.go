@@ -45,7 +45,7 @@ func TestVideoStartAddsOneTopic(t *testing.T) {
 		return out
 	}
 	fresh := start(order(map[string]any{"topic_query": "Нова Тема", "story_angle": "3 секретні механіки", "count": 3}))
-	if !fresh.Created || fresh.Topic.Query != "Нова Тема" || len(fresh.Topic.SearchModifiers) == 0 || fresh.Run.Kind != "Draft «Нова Тема»" {
+	if !fresh.Created || fresh.Topic.Query != "Нова Тема" || len(fresh.Topic.SearchModifiers) != 0 || fresh.Run.Kind != "Draft «Нова Тема»" {
 		t.Fatalf("%+v", fresh)
 	}
 	again := start(order(map[string]any{"topic_query": "нова  тема", "mode": "auto"}))

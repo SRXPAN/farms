@@ -10,7 +10,6 @@ import (
 	"testing"
 	"time"
 
-	"farms/internal/db"
 	"farms/internal/editorial"
 	"farms/internal/llm"
 	"farms/internal/monetize"
@@ -80,7 +79,7 @@ func TestRestartUsesTheWrittenText(t *testing.T) {
 	m := newWriterMock()
 	f := textFarm(t, m)
 	order := StoryOrder{Genre: "news", Preset: monetize.Short40}
-	t.Setenv("PIPE_SCOUT_EMPTY", "1")
+	t.Setenv("PIPE_SCOUT_DOWN", "1")
 	gen, _, err := f.makeOrder(ctx, "boot", f.topic.ID, order)
 	if err == nil || len(gen.Created) != 1 {
 		t.Fatal(gen, err)
@@ -89,7 +88,7 @@ func TestRestartUsesTheWrittenText(t *testing.T) {
 	if !text.Approved || !text.TextOnly || !v.StoryboardHold || !strings.Contains(v.ErrorReason, "текст готовий і збережений") {
 		t.Fatalf("%+v %q", text, v.ErrorReason)
 	}
-	t.Setenv("PIPE_SCOUT_EMPTY", "")
+	t.Setenv("PIPE_SCOUT_DOWN", "")
 	before := m.calls["ideas"] + m.calls["script"]
 	again, sum, err := f.makeOrder(ctx, "boot", f.topic.ID, order)
 	if err != nil || !slices.Equal(again.Created, gen.Created) || sum.VariantsRendered != 1 || sum.PublicationsExported != 0 || m.calls["ideas"]+m.calls["script"] != before {
@@ -191,7 +190,7 @@ func TestUnfixedTextWaitsForItsAuthor(t *testing.T) {
 		t.Fatal(err)
 	}
 	before := len(f.prompts)
-	if ran, err := f.autoStory(ctx, "boot", topic, db.AutoTopic{ID: topic.ID, Min: 6}); ran || err != nil || len(f.prompts) != before {
+	if ran, err := f.autoStory(ctx, "boot", topic); ran || err != nil || len(f.prompts) != before {
 		t.Fatal(ran, err)
 	}
 	// The author decides: a serious remark does not stop a person.

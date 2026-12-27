@@ -45,6 +45,9 @@ func (s *Service) fitScenes(ctx context.Context, topic string, src storyboard, p
 			scene.Shot = i + 1
 			for j := start + 1; j < end; j++ {
 				scene.Narration += " " + src.Scenes[j].Narration
+				if scene.Pick != nil { // the shots of a joined beat go on as its continuation
+					scene.Pick = scene.Pick.with(src.ShotIDs[start], append(append(scene.Pick.spare(), src.ShotIDs[j]), src.Scenes[j].Pick.spare()...))
+				}
 			}
 			out.Scenes[i], out.ShotIDs[i] = scene, src.ShotIDs[start]
 		}
@@ -68,6 +71,15 @@ func (s *Service) fitScenes(ctx context.Context, topic string, src storyboard, p
 		words := strings.Fields(scene.Narration)
 		parts := end - start
 		for j := 0; j < parts; j++ {
+			if j > 0 && scene.Pick != nil {
+				next, id, err := out.Scenes[start+j-1].split()
+				if err != nil {
+					return storyboard{}, err
+				}
+				next.Shot, next.Narration = start+j+1, strings.Join(words[j*len(words)/parts:(j+1)*len(words)/parts], " ")
+				out.Scenes[start+j], out.ShotIDs[start+j] = next, id
+				continue
+			}
 			cut := scene
 			cut.Shot = start + j + 1
 			cut.Narration = strings.Join(words[j*len(words)/parts:(j+1)*len(words)/parts], " ")

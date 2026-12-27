@@ -3,6 +3,7 @@ package pipeline
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"path/filepath"
 	"strings"
 
@@ -32,6 +33,8 @@ type segment struct {
 	DurationMs int64
 	SourceMs   int64
 	Scene      int
+	Label      string // what the viewer is told about the picture
+	Year       string
 }
 
 // renderTopicVariant voices a MUTATED topic storyboard with the configured TTS provider, cuts scenes on spoken word
@@ -66,13 +69,32 @@ func (e *Engine) renderTopicVariant(ctx context.Context, bootID string, v db.Var
 		return
 	}
 	repairs := repairsOf(v)
-	segments, used, sErr := e.topicSegments(ctx, v.ID, sb, voice.spans, workdir, repairs.rejected())
+	var segments []segment
+	var used []string
+	var sErr error
+	if sb.directed() {
+		segments, used, sErr = e.fitToVoice(ctx, v, &sb, voice.spans, repairs.rejected())
+	} else {
+		segments, used, sErr = e.topicSegments(ctx, v.ID, sb, voice.spans, workdir, repairs.rejected())
+	}
+	if gap := (footageGap{}); errors.As(sErr, &gap) {
+		raw, _ := json.Marshal(sb)
+		if err := e.Store.ParkVideo(ctx, v.ID, string(raw), gap.reason, e.now()); err != nil {
+			fail(models.CoreErrTransient, err.Error())
+		}
+		e.warn(sum, "ролик чекає на кадри", "variant_id", v.ID, "reason", gap.reason)
+		return
+	}
+	if ctx.Err() != nil || errors.Is(sErr, errScoutDown) {
+		fail(models.CoreErrTransient, sErr.Error())
+		return
+	}
 	if sErr != nil {
 		fail(models.CoreErrInvalidMedia, sErr.Error())
 		return
 	}
 
-	edit, scenes := montage(segments, voice, sb.ScriptModel)
+	edit, scenes := montage(segments, voice, sb.ScriptModel, v.Language)
 	media, mErr := e.Store.GetBrandMediaSettings(ctx, v.BrandID)
 	if mErr != nil {
 		media = db.BrandMediaSettings{VADTrim: true, Music: true, Memes: true, Overlays: true}

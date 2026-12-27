@@ -36,6 +36,22 @@ func writeResult(data map[string]any) {
 func helperTopicScout(req models.AdapterRequest) {
 	dir, _ := req.Payload["shots_dir"].(string)
 	start := int(req.Payload["start_n"].(float64))
+	root, _ := req.Payload["project_root"].(string)
+	if f, err := os.OpenFile(filepath.Join(root, "scout.log"), os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o644); err == nil {
+		raw, _ := json.Marshal(req.Payload)
+		_, _ = f.Write(append(raw, '\n'))
+		_ = f.Close()
+	}
+	if os.Getenv("PIPE_SCOUT_DOWN") != "" {
+		b, _ := json.Marshal(models.AdapterResult{Type: "result", ErrorCode: "TRANSIENT_ERROR", ErrorReason: "бібліотеки не відповіли"})
+		_, _ = os.Stdout.Write(append(b, '\n'))
+		os.Exit(1)
+	}
+	name, page, title, author, terms := "trailer", "https://youtu.be/gta6", "GTA 6 Trailer 2", "Rockstar Games", "CC BY"
+	if targets, _ := req.Payload["targets"].([]any); len(targets) > 0 { // an archive with checked terms
+		name = fmt.Sprintf("wiki_%d", start)
+		page, title, author, terms = "https://commons.wikimedia.org/wiki/File:"+name+".webm", "Old bridge", "Olena K.", "CC BY 4.0 · https://creativecommons.org/licenses/by/4.0"
+	}
 	if os.Getenv("PIPE_SCOUT_EMPTY") != "" {
 		b, _ := json.Marshal(models.AdapterResult{Type: "result", ErrorCode: "INVALID_MEDIA", ErrorReason: "не вдалося нарізати жодного плану",
 			Data: map[string]any{"videos": []any{map[string]any{"url": "https://youtu.be/teaser"}}}})
@@ -45,18 +61,17 @@ func helperTopicScout(req models.AdapterRequest) {
 	_ = os.MkdirAll(filepath.Join(dir, "thumbs"), 0o755)
 	var shots []map[string]any
 	for i := 0; i < 16; i++ {
-		mp4 := filepath.Join(dir, fmt.Sprintf("trailer_%03d.mp4", i))
-		thumb := filepath.Join(dir, "thumbs", fmt.Sprintf("trailer_%03d.jpg", i))
-		_ = os.WriteFile(mp4, []byte("silent-shot"), 0o644)
+		mp4 := filepath.Join(dir, fmt.Sprintf("%s_%03d.mp4", name, i))
+		thumb := filepath.Join(dir, "thumbs", fmt.Sprintf("%s_%03d.jpg", name, i))
+		_ = os.WriteFile(mp4, []byte("silent-shot "+mp4), 0o644)
 		_ = os.WriteFile(thumb, []byte("jpg"), 0o644)
 		shots = append(shots, map[string]any{"n": start + i, "file_path": mp4, "thumb_path": thumb, "duration_ms": 3000,
-			"source_url": "https://youtu.be/gta6", "source_title": "GTA 6 Trailer 2",
-			"author": "Rockstar Games", "license_terms": "CC BY"})
+			"source_url": page, "source_title": title, "author": author, "license_terms": terms, "taken_at": "2019-05-01"})
 	}
 	sheet := filepath.Join(filepath.Dir(dir), "sheets", "sheet_0001.jpg")
 	_ = os.MkdirAll(filepath.Dir(sheet), 0o755)
 	_ = os.WriteFile(sheet, []byte("\xff\xd8sheet"), 0o644)
-	writeResult(map[string]any{"videos": []any{map[string]any{"id": "gta6", "url": "https://youtu.be/gta6"}}, "shots": shots,
+	writeResult(map[string]any{"videos": []any{map[string]any{"id": name, "url": page}}, "shots": shots,
 		"sheets": []any{map[string]any{"paths": []string{sheet, sheet, sheet}, "first_n": start, "count": 16}}})
 }
 
