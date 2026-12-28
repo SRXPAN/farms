@@ -215,3 +215,12 @@ func (s *Store) RecoverExpiredStageLeases(ctx context.Context, now time.Time) (i
 	})
 	return removed, err
 }
+
+// DropStageLeases forgets the owners left behind by a killed window. The caller holds the locks of the system for all
+// stages, so none of those owners can be alive: without this the next start waits until their time runs out.
+func (s *Store) DropStageLeases(ctx context.Context) error {
+	return s.WithWriteTx(ctx, func(c *sql.Conn) error {
+		_, err := c.ExecContext(ctx, "DELETE FROM stage_leases")
+		return err
+	})
+}

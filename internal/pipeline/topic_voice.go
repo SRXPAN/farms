@@ -48,6 +48,7 @@ type storyVoice struct {
 // An empty error code means success.
 func (e *Engine) voiceStory(ctx context.Context, v db.Variant, sb topicStoryboard, workdir string, p monetize.Preset, sum *RunSummary) (storyVoice, models.CoreErrorCode, string) {
 	var out storyVoice
+	e = e.voiceAtHome(v)
 	if err := e.checkLanguage(v.Language, v.VoiceID, true); err != nil {
 		return out, models.CoreErrContentRejected, err.Error()
 	}
@@ -99,7 +100,7 @@ func (e *Engine) voiceStory(ctx context.Context, v db.Variant, sb topicStoryboar
 		}
 		fix := fitRate(out.seconds, p)
 		if try >= tries || fix == 0 || max(rate+fix-studio.VoiceRatePct, studio.VoiceRatePct-rate-fix) > maxRatePct {
-			return out, models.CoreErrContentRejected, fmt.Sprintf("озвучка %.1f с поза межами %.1f–%.1f с (%s)", out.seconds, p.MinVoiceSec, p.MaxVoiceSec, p.ID)
+			return out, models.CoreErrContentRejected, fmt.Sprintf("озвучка триває %.1f с, а для цього формату потрібно від %.1f до %.1f с. Додайте або скоротіть текст", out.seconds, p.MinVoiceSec, p.MaxVoiceSec)
 		}
 		rate += fix
 	}

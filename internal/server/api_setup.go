@@ -25,11 +25,28 @@ type setupState struct {
 	broken  error // the signed list itself cannot be trusted
 
 	mu      sync.Mutex
-	pc      *toolchain.PC
 	trials  []toolchain.EncoderTrial
 	testing bool
 	checked time.Time // the last comparison of every byte
 	busy    string    // the component being compared
+}
+
+// pcFacts are read once: the processor and the graphics card do not change while the program runs, the disk does.
+type pcFacts struct {
+	mu sync.Mutex
+	pc *toolchain.PC
+}
+
+func (f *pcFacts) read(free uint64) toolchain.PC {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.pc == nil {
+		pc := toolchain.ReadPC(free)
+		f.pc = &pc
+	}
+	now := *f.pc
+	now.Free = free
+	return now
 }
 
 func (s *Server) openSetup() {
@@ -93,20 +110,15 @@ type setupView struct {
 func (s *Server) handleSetup(w http.ResponseWriter, _ *http.Request) {
 	view := setupView{Parts: []setupPart{}, PC: []toolchain.PCRow{}, Encoders: []toolchain.EncoderTrial{}}
 	st := s.setup
+	free, _ := diskguard.FreeBytes(s.opts.Root)
+	view.PC = s.pc.read(free).Judge()
 	if st == nil {
 		view.Complete = true
 		writeJSON(w, http.StatusOK, view)
 		return
 	}
 	view.Managed = true
-	free, _ := diskguard.FreeBytes(s.opts.Root)
 	st.mu.Lock()
-	if st.pc == nil {
-		pc := toolchain.ReadPC(free)
-		st.pc = &pc
-	}
-	st.pc.Free = free
-	view.PC = st.pc.Judge()
 	view.Encoders = append(view.Encoders, st.trials...)
 	view.Testing, view.Verifying, view.Verified = st.testing, st.busy, st.checked
 	st.mu.Unlock()
@@ -295,12 +307,8 @@ func (s *Server) tryEncoders() {
 		return
 	}
 	st.testing = true
-	if st.pc == nil {
-		pc := toolchain.ReadPC(0)
-		st.pc = &pc
-	}
-	gpus := st.pc.GPUs
 	st.mu.Unlock()
+	gpus := s.pc.read(0).GPUs
 	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Minute)
 	defer cancel()
 	trials := toolchain.TryEncoders(ctx, gpus, filepath.Join(s.opts.Root, "temp", "setup"), toolchain.ProbeDeps{})

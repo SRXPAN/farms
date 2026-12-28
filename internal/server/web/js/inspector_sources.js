@@ -71,7 +71,9 @@
     }, null, 'small', { title: next > Date.now() ? 'Заплановано ' + FW.when(next) : '' });
   };
   FW.retryButton = (entity, item, onDone) => stuck(item) ? btn('Повторити', async () => {
-    await FW.send('retry', { entity, id: item.id, force: false }, 'Повернуто в чергу');
+    const { run } = await FW.send('retry', { entity, id: item.id, force: false });
+    if (run) FW.track(run, true);
+    else FW.toast('Повернуто в чергу');
     await onDone?.();
     await FW.refresh();
   }, null, 'small') : FW.retryNow(entity, item, onDone);

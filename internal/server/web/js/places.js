@@ -6,7 +6,7 @@
 
   // Exactly the kinds without a card «+» on the schema. Feeds, donors and imports live in the studio «Джерела».
   FW.createItems = () => [
-    ['videos', 'Відео', () => FW.videoForm()], ['channels', 'Канал', () => FW.accountForm()],
+    ['videos', 'Відео', () => FW.videoForm()], ['script', 'Відео з мого тексту', () => FW.go('videos/start')], ['channels', 'Канал', () => FW.accountForm()],
     ['globe', 'Офер', () => FW.offerQuickForm()], ['chain', 'Проксі', () => FW.proxyQuickForm()]
   ];
   // The palette finds every kind by name and opens the same forms.

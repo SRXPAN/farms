@@ -175,7 +175,12 @@ func parseIntField(name, raw string, errs *[]error) int {
 }
 
 // Validate checks all configuration fields and returns all validation errors found.
-func (c Config) Validate() []error {
+func (c Config) Validate() []error { return c.validate(true) }
+
+// ValidateLocal leaves out the text model: a video of an author's ready text never calls it.
+func (c Config) ValidateLocal() []error { return c.validate(false) }
+
+func (c Config) validate(model bool) []error {
 	var errs []error
 	errs = append(errs, c.parseErrs...)
 	if c.vaultErr != nil {
@@ -188,7 +193,9 @@ func (c Config) Validate() []error {
 		errs = append(errs, fmt.Errorf("HARDWARE_DEVICE має бути одним із [auto, cuda, mps, cpu], отримано %q", c.HardwareDevice))
 	}
 
-	errs = append(errs, c.validateLLM()...)
+	if model {
+		errs = append(errs, c.validateLLM()...)
+	}
 	if _, err := c.Android(); err != nil {
 		errs = append(errs, err)
 	}

@@ -26,7 +26,7 @@
       list.push({ node, tone, short, subject, title: subject ? short + ' · ' + subject : short, detail, action, run, shown });
     const m = D.maintenance || {};
     if (m.blocked) add('', 'bad', 'Мало місця на диску', '', `Вільно ${FW.num(m.free_gb)} ГБ`, 'Очистити', () => FW.clean());
-    if (D.info?.config_errors?.length || D.doctor?.has_failures) add('', 'bad', 'Помилка в налаштуваннях', '', '', 'Перевірити', () => FW.openSystemTab());
+    if (FW.settingsBroken()) add('', 'bad', 'Помилка в налаштуваннях', '', FW.brokenChecks().join(', '), 'Перевірити', () => FW.openSystemTab());
     if (D.autopilot && !D.autopilot.online) add('', 'warn', 'Програму відкрито двічі', '', '', 'Служби', () => FW.openSystemTab('storage'));
     if (FW.backupDue()) add('', 'warn', 'Давно не було копії даних', '', m.last_backup ? FW.date(m.last_backup) : '', 'Створити', () => FW.backup());
 
@@ -42,18 +42,27 @@
     for (const s of (D.sources || []).filter(s => s.state === 'failed')) {
       add('import', 'bad', 'Збій імпорту', FW.sourceTitle(s), [FW.sourceReason(s), FW.sourceRetry(s)].filter(Boolean).join(' · '), 'Відкрити', null, 'import');
     }
-    for (const c of FW.donorClips().filter(broken)) add('import', 'bad', 'Збій нарізки', '', reason(c));
+    for (const c of FW.donorClips().filter(broken)) {
+      add('import', 'bad', 'Збій нарізки', '', reason(c));
+      list.at(-1).more = () => [FW.retryButton('clip', c)];
+    }
 
     for (const v of (D.variants || []).filter(v => FW.inBrand(v.brand_id))) {
       const open = () => FW.studio(v.id);
       if (v.status === 'REVIEW_BUFFER' && v.qc_status === 'FAILED') add('qc', 'bad', 'Брак', FW.videoName(v), FW.qcReasons(v).join(' · '), 'Відкрити', open, 'qc');
-      else if (broken(v)) add(stageOfVariant(v), 'bad', 'Збій', FW.videoName(v), reason(v), 'Відкрити', open);
+      else if (broken(v)) {
+        add(stageOfVariant(v), 'bad', 'Збій', FW.videoName(v), reason(v), 'Відкрити', open);
+        list.at(-1).more = () => [FW.connections.fixButton(v.error_reason || '', ''), FW.retryButton('variant', v)];
+      }
     }
 
     for (const p of FW.ofBrand(D.publications)) {
       const node = FW.accountNode(p.account_id);
       if (FW.unresolved(p)) add(node, 'bad', 'Перевірте пост', p.handle, FW.label(p.error_code, ''), 'Вирішити', () => FW.resolveDrawer(p), 'channel outbox');
-      else if (p.status === 'FAILED' && recent(p.scheduled_at)) add(node, 'bad', 'Пост не вийшов', p.handle, reason(p), 'Відкрити', () => FW.studio(p.variant_id, p.id));
+      else if (p.status === 'FAILED' && recent(p.scheduled_at)) {
+        add(node, 'bad', 'Пост не вийшов', p.handle, reason(p), 'Відкрити', () => FW.studio(p.variant_id, p.id));
+        list.at(-1).more = () => [FW.retryButton('publication', p)];
+      }
     }
     for (const a of (D.accounts || []).filter(a => FW.inBrand(a.brand_id))) {
       const node = FW.accountNode(a.id), open = () => FW.openNode('acc:' + a.id);
@@ -84,9 +93,11 @@
     chip.dataset.key = key;
     chip.replaceChildren(FW.el('i', { class: 'dot ' + tone }), FW.count(items.length, 'питання', 'питання', 'питань'));
   };
+  // done: closes the list before another place opens.
+  FW.issueRows = (items, done = () => {}) => FW.lines(...items.map(item => FW.line(FW.el('i', { class: 'dot ' + item.tone }), item.title, item.detail, ...(item.more?.() || []),
+    FW.btn(item.action, () => { done(); return item.run ? item.run() : FW.openNode(item.node); }, null, 'small'))));
   FW.issueList = () => {
     const d = FW.drawer('Потребує уваги');
-    d.body.append(FW.lines(...FW.issues().map(item => FW.line(FW.el('i', { class: 'dot ' + item.tone }), item.title, item.detail,
-      FW.btn(item.action, () => { d.close(); return item.run ? item.run() : FW.openNode(item.node); }, null, 'small')))));
+    d.body.append(FW.issueRows(FW.issues(), d.close));
   };
 })();

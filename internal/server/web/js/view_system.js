@@ -8,7 +8,7 @@
     'backup:plan': 'Розклад копій', 'backup:copy': 'Папка для копій', 'backup:sync': 'Власна команда', 'backup:restic': 'Restic', healthchecks: 'Healthchecks', keys: 'Захист ключів', research: 'Дослідження тем', scrcpy: 'scrcpy', 'whisper:vulkan': 'Whisper Vulkan', autostart: 'Автозапуск', fastembed_models: 'FastEmbed',
     'tts:kokoro': 'Kokoro · US', ppocr: 'PP-OCR', 'yt-dlp:js': 'yt-dlp · JavaScript', 'bgutil:pot': 'Помічник YouTube', singbox: 'sing-box', models_manifest: 'Перелік моделей' };
   const ORDER = [['', 'Огляд'], ['integrations', 'Підключення'], ['components', 'Компоненти і TTS'], ['storage', 'Сховище і служби'],
-    ['logs', 'Журнал'], ['build', 'Збірка та оновлення']];
+    ['support', 'Підтримка'], ['logs', 'Журнал'], ['build', 'Збірка та оновлення']];
   const order = () => D.setup?.managed ? [ORDER[0], ['setup', 'Встановлення'], ...ORDER.slice(1)] : ORDER; // a checkout has nothing to install
   const tabs = {};
 

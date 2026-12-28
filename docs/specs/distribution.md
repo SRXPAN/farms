@@ -22,7 +22,7 @@ adapters/renderer/ffmpeg_stable_ts/.venv/Scripts/python.exe -X utf8 tests/local_
 adapters/renderer/ffmpeg_stable_ts/.venv/Scripts/python.exe -X utf8 tests/local_path.py --installed <тека даних> --exe <factory.exe> --check
 ```
 
-**Чого ці прогони не доводять.** Текст дає локальний замінник моделі: продукт не має шляху для готового тексту автора без LLM.
+Текст у цих прогонах дає локальний замінник моделі. Шлях із готовим текстом автора зовсім без моделі перевіряє `tests/workbench_first_run.py`.
 
 #### Встановлення компонентів
 

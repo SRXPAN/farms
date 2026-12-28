@@ -7,6 +7,7 @@ import (
 	"sync"
 	"time"
 
+	"farms/internal/config"
 	"farms/internal/pipeline"
 )
 
@@ -25,6 +26,7 @@ type runState struct {
 	summary    *pipeline.RunSummary
 	message    string
 	lastErr    string
+	stopped    bool // a person has pressed «Зупинити»
 }
 
 type runSnapshot struct {
@@ -36,12 +38,15 @@ type runSnapshot struct {
 	Summary    *pipeline.RunSummary `json:"summary"`
 	Message    string               `json:"message"`
 	Error      string               `json:"error"`
+	CanStop    bool                 `json:"can_stop"`
+	Stopped    bool                 `json:"stopped"`
 }
 
 func (rs *runState) snapshot() runSnapshot {
 	rs.mu.Lock()
 	defer rs.mu.Unlock()
-	return runSnapshot{rs.running, rs.kind, rs.dryRun, rs.startedAt, rs.finishedAt, rs.summary, rs.message, rs.lastErr}
+	return runSnapshot{rs.running, rs.kind, rs.dryRun, rs.startedAt, rs.finishedAt, rs.summary, rs.message, rs.lastErr,
+		rs.running && !rs.stopped && stoppable(rs.kind), rs.stopped}
 }
 
 func (rs *runState) isRunning() bool {
@@ -83,7 +88,7 @@ func (s *Server) startJob(kind string, dryRun bool, fn jobFunc) (runSnapshot, er
 		return runSnapshot{}, fmt.Errorf("уже виконується задача «%s» — дочекайтеся завершення", busy)
 	}
 	rs.running, rs.kind, rs.dryRun = true, kind, dryRun
-	rs.summary, rs.message, rs.lastErr = nil, "", ""
+	rs.summary, rs.message, rs.lastErr, rs.stopped = nil, "", "", false
 	rs.startedAt, rs.finishedAt = time.Now().UTC().Format(time.RFC3339Nano), ""
 	rs.wg.Add(1)
 	ctx, cancel := context.WithCancel(context.Background())
@@ -95,6 +100,9 @@ func (s *Server) startJob(kind string, dryRun bool, fn jobFunc) (runSnapshot, er
 		defer rs.wg.Done()
 		defer cancel()
 		sum, msg, err := fn(ctx)
+		if err != nil && rs.isStopped() {
+			sum, msg, err = nil, "Зупинено, зроблене збережено", s.settleStopped()
+		}
 		rs.mu.Lock()
 		rs.cancel = nil
 		rs.running, rs.summary, rs.message = false, sum, msg
@@ -136,6 +144,25 @@ func (s *Server) passOptions(requireValid bool, dryRun bool) (pipeline.PassOptio
 		}
 		return pipeline.PassOptions{}, fmt.Errorf("налаштування потребують уваги: %w", inWords(errs[0]))
 	}
+	return s.optionsWith(cfg, dryRun), nil
+}
+
+func (s *Server) optionsWith(cfg config.Config, dryRun bool) pipeline.PassOptions {
 	return pipeline.PassOptions{Bot: s.bot, Root: s.opts.Root, Config: cfg, Store: s.opts.Store, LockPath: s.opts.LockPath,
-		DryRun: dryRun, Logger: s.opts.Logger}, nil
+		DryRun: dryRun, Logger: s.opts.Logger}
+}
+
+// optionsFor does not ask for a text model when the words of the video belong to its author.
+func (s *Server) optionsFor(script string) (pipeline.PassOptions, error) {
+	if !pipeline.IsOwnText(script) {
+		return s.passOptions(true, false)
+	}
+	cfg, err := s.loadConfig()
+	if err != nil {
+		return pipeline.PassOptions{}, err
+	}
+	if errs := cfg.ValidateLocal(); len(errs) > 0 {
+		return pipeline.PassOptions{}, fmt.Errorf("налаштування потребують уваги: %w", inWords(errs[0]))
+	}
+	return s.optionsWith(cfg, false), nil
 }

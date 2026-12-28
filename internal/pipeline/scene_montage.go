@@ -8,6 +8,7 @@ import (
 	"strings"
 
 	"farms/internal/db"
+	"farms/internal/editorial"
 )
 
 // footageGap is a video that cannot be finished without its author. It is not a failure of a tool.
@@ -83,7 +84,12 @@ func (e *Engine) fitToVoice(ctx context.Context, v db.Variant, sb *topicStoryboa
 	if err := c.load(ctx); err != nil {
 		return nil, nil, err
 	}
-	if !c.enough() {
+	if own := sb.Genre == editorial.Own; own && !c.enough() {
+		_, who, hosted := e.hostOf(ctx, v.BrandID)
+		if why := c.tellOwn(hosted && drawable(who)); why != "" {
+			return nil, nil, footageGap{why}
+		}
+	} else if !own && !c.enough() {
 		mains := make([]string, len(sb.Scenes))
 		for i, sc := range sb.Scenes {
 			mains[i] = sc.Pick.Shot
@@ -117,29 +123,34 @@ func (e *Engine) fitToVoice(ctx context.Context, v db.Variant, sb *topicStoryboa
 
 // enough reports whether every shot is still permitted and every scene has seconds for the voice.
 func (c *casting) enough() bool {
-	for i, sc := range c.sb.Scenes {
-		if !sc.Show.NeedsShot() {
-			continue
-		}
-		if sc.Pick == nil || c.index(sc.Pick.Shot) < 0 {
-			return false
-		}
-		sc.Pick.Spare = slices.DeleteFunc(slices.Clone(sc.Pick.Spare), func(id string) bool {
-			j := c.index(id)
-			return j < 0 || c.judge(i, j, true).State != "ok"
-		})
-		if c.judge(i, c.index(sc.Pick.Shot), true).State != "ok" {
-			return false
-		}
-		var have int64
-		for _, id := range append([]string{sc.Pick.Shot}, sc.Pick.Spare...) {
-			have += c.pool[c.index(id)].DurationMs
-		}
-		if float64(have+minSegmentMs) < sc.Sec*1000 {
+	for i := range c.sb.Scenes {
+		if !c.lasts(i) {
 			return false
 		}
 	}
 	return true
+}
+
+func (c *casting) lasts(i int) bool {
+	sc := c.sb.Scenes[i]
+	if !sc.Show.NeedsShot() {
+		return true
+	}
+	if sc.Pick == nil || c.index(sc.Pick.Shot) < 0 {
+		return false
+	}
+	sc.Pick.Spare = slices.DeleteFunc(slices.Clone(sc.Pick.Spare), func(id string) bool {
+		j := c.index(id)
+		return j < 0 || c.judge(i, j, true).State != "ok"
+	})
+	if c.judge(i, c.index(sc.Pick.Shot), true).State != "ok" {
+		return false
+	}
+	var have int64
+	for _, id := range append([]string{sc.Pick.Shot}, sc.Pick.Spare...) {
+		have += c.pool[c.index(id)].DurationMs
+	}
+	return float64(have+minSegmentMs) >= sc.Sec*1000
 }
 
 // segments cuts every scene from its own shots. Nothing is looped to hide a shortage: only the last frames

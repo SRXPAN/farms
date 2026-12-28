@@ -62,7 +62,7 @@ def check_places(page, errors: list) -> None:
     dialog, menu = page.locator("dialog.drawer[open]"), page.locator("#add-menu")
     forms = {"Відео": "Нове відео", "Канал": "Новий канал", "Офер": "Офер", "Проксі": "Маршрут проксі"}
     page.locator("#add").click()
-    expect(menu.locator("[role=menuitem]")).to_have_text(list(forms))
+    expect(menu.locator("[role=menuitem]")).to_have_text(["Відео", "Відео з мого тексту", "Канал", "Офер", "Проксі"])
     page.keyboard.press("Escape")
     for name, title in forms.items():
         page.locator("#add").click()

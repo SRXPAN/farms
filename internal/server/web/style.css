@@ -42,6 +42,8 @@
 @import url("/styles/settings.css");
 @import url("/styles/sys_build.css");
 @import url("/styles/sys_setup.css");
+@import url("/styles/first_run.css");
+@import url("/styles/sys_support.css");
 @import url("/styles/studio_allocator.css");
 @import url("/styles/missions.css");
 @import url("/styles/passport.css");

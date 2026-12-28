@@ -170,7 +170,7 @@ func (s *Server) handleRemount(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusConflict, pipeline.ErrScriptChanged)
 		return
 	}
-	opts, err := s.passOptions(true, false)
+	opts, err := s.optionsFor(v.ScriptJSON)
 	if err != nil {
 		writeErr(w, http.StatusBadRequest, err)
 		return

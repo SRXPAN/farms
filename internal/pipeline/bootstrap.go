@@ -114,6 +114,16 @@ func withLockedEngine(ctx context.Context, o PassOptions, fn func(eng *Engine, b
 	return nil
 }
 
+// Settle returns the work of a stopped job to its last finished part. The engine does the same before every job.
+func Settle(ctx context.Context, o PassOptions) error {
+	lease, err := o.Store.AcquireStageLease(ctx, o.LockPath, db.StageProduce, 2*time.Minute)
+	if err != nil {
+		return nil // somebody already works, and has recovered everything at the start
+	}
+	defer lease.Release()
+	return o.Store.RecoverProduction(ctx, fmt.Sprintf("stop-%d-%d", os.Getpid(), time.Now().UnixNano()), time.Now())
+}
+
 // RecoverStartup returns work interrupted by a power loss or reboot to its last checkpoint before
 // the first job starts. A busy factory.lock means that another process is alive and still working.
 func RecoverStartup(ctx context.Context, o PassOptions) (db.StartupReport, error) {
@@ -131,6 +141,9 @@ func RecoverStartup(ctx context.Context, o PassOptions) (db.StartupReport, error
 			return db.StartupReport{}, err
 		}
 		defer lock.Release()
+	}
+	if err := o.Store.DropStageLeases(ctx); err != nil {
+		return db.StartupReport{}, err
 	}
 	root := absRoot(o.Root)
 	return recoverLocked(ctx, o, fmt.Sprintf("start-%d-%d", os.Getpid(), time.Now().UnixNano()),

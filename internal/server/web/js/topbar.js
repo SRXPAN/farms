@@ -5,7 +5,7 @@
 
   function vitals() {
     const checks = D.doctor?.checks || [];
-    const states = ['llm', 'llm:local'].map(n => checks.find(c => c.name === n)?.status).filter(s => s && s !== 'SKIP');
+    const states = ['llm', 'llm:local'].filter(n => !FW.modelCheck(n)).map(n => checks.find(c => c.name === n)?.status).filter(s => s && s !== 'SKIP');
     const llm = states.length ? (states.every(s => s === 'OK') ? ['ok', 'Готово'] : states.includes('OK') || states.includes('WARN') ? ['warn', 'Частково'] : ['bad', 'Не відповідає'])
       : D.info?.llm_provider && (D.info.llm_local || D.info.llm_key_set) ? ['', 'Налаштовано'] : ['', 'Не налаштовано'];
     const gate = D.maintenance?.singbox;
@@ -49,10 +49,16 @@
     tick.classList.toggle('is-ready', ready);
   }
 
+  // Videos of a ready text need no text model: without one its two checks say nothing about a fault.
+  FW.modelCheck = name => Boolean(D.info?.model_off) && (name === 'llm' || name === 'config');
+  const failed = () => (D.doctor?.checks || []).filter(c => c.status === 'FAIL' && !FW.modelCheck(c.name));
+  FW.brokenChecks = () => [...new Set(failed().map(c => FW.sys.label(c.name)))].slice(0, 4);
+  FW.settingsBroken = () => Boolean(D.info?.config_errors?.length || D.doctorFailed || failed().length);
+
   function drawHealth() {
     const m = D.maintenance, doctor = D.doctor;
-    const issue = m?.blocked || doctor?.has_failures || D.info?.config_errors?.length;
-    const warning = FW.backupDue() || D.doctorFailed || doctor?.checks?.some(c => c.status === 'FAIL' || c.status === 'WARN');
+    const issue = m?.blocked || FW.settingsBroken();
+    const warning = FW.backupDue() || D.doctorFailed || doctor?.checks?.some(c => (c.status === 'FAIL' || c.status === 'WARN') && !FW.modelCheck(c.name));
     const dot = by('health');
     dot.className = 'dot ' + (issue ? 'bad' : warning ? 'warn' : doctor ? 'ok' : '');
     dot.title = issue ? 'Потрібна увага' : warning ? 'Є попередження' : doctor ? 'Усе гаразд' : 'Перевіряємо';

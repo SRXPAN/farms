@@ -130,13 +130,23 @@ func (s *Server) handleRetry(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusBadRequest, err)
 		return
 	}
-	status, err := s.opts.Store.ManualRetry(r.Context(), strings.TrimSpace(body.Entity), strings.TrimSpace(body.ID), body.Force, time.Now())
+	body.Entity, body.ID = strings.TrimSpace(body.Entity), strings.TrimSpace(body.ID)
+	status, err := s.opts.Store.ManualRetry(r.Context(), body.Entity, body.ID, body.Force, time.Now())
 	if err != nil {
 		writeErr(w, http.StatusBadRequest, err)
 		return
 	}
 	s.feed.add("info", fmt.Sprintf("Retry %s/%s -> %s", body.Entity, body.ID, status))
-	writeJSON(w, http.StatusOK, map[string]string{"status": status})
+	reply := map[string]any{"status": status}
+	// No pass is needed for a ready text of an author: without a model there is none, so the work starts at once.
+	if v, err := s.opts.Store.GetVariantView(r.Context(), body.ID); err == nil && body.Entity == "variant" && pipeline.IsOwnText(v.ScriptJSON) && !s.run.isRunning() {
+		if opts, err := s.optionsFor(v.ScriptJSON); err == nil {
+			if run, err := s.startOwn(v.ID, opts); err == nil {
+				reply["run"] = run
+			}
+		}
+	}
+	writeJSON(w, http.StatusOK, reply)
 }
 
 // handleRetryNow ends the retry backoff of a waiting job ({"entity","id"}) and runs it at once:
@@ -154,12 +164,18 @@ func (s *Server) handleRetryNow(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusConflict, fmt.Errorf("дочекайтеся завершення поточної задачі"))
 		return
 	}
-	opts, err := s.passOptions(true, false)
+	body.Entity, body.ID = strings.TrimSpace(body.Entity), strings.TrimSpace(body.ID)
+	script := ""
+	if body.Entity == "variant" {
+		if v, err := s.opts.Store.GetVariantView(r.Context(), body.ID); err == nil {
+			script = v.ScriptJSON
+		}
+	}
+	opts, err := s.optionsFor(script)
 	if err != nil {
 		writeErr(w, http.StatusBadRequest, err)
 		return
 	}
-	body.Entity, body.ID = strings.TrimSpace(body.Entity), strings.TrimSpace(body.ID)
 	status, err := s.opts.Store.BackoffStatus(r.Context(), body.Entity, body.ID, time.Now())
 	if err != nil {
 		writeErr(w, http.StatusBadRequest, err)

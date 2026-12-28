@@ -297,6 +297,9 @@ func (e *Engine) validateText(s topicStoryboard, lang string, p monetize.Preset)
 	if e.Sanity == nil {
 		return s, nil
 	}
+	if s.Genre == editorial.Own { // the words of a person are read as they are, only the voice must know the language
+		return s, ownLanguage(e.Sanity, strings.Join(s.narration(), " "), lang)
+	}
 	var all []string
 	for i := range s.Scenes {
 		clean, err := e.Sanity.SanitizeAndCheck(s.Scenes[i].Narration, sanity.CheckOptions{Language: lang})

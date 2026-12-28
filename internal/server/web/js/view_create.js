@@ -42,7 +42,7 @@
   const foot = (note, ...actions) => el('footer', { class: 'cr-foot' }, el('span', { role: 'status' }, note), actions);
 
   // ---------- the program is busy ----------
-  function working(title, stages) {
+  function working(title, stages, note = 'Можна відкрити іншу сторінку: робота не зупиниться.', ...actions) {
     const list = el('ol', { class: 'cr-work' }, stages.map(([, name]) => el('li', {}, el('span', {}), el('strong', {}, name), el('small', {}))));
     work = () => {
       // The editor reads the text inside the job of the script.
@@ -58,7 +58,7 @@
       });
     };
     work();
-    return box('cr-card', el('h3', {}, title), list, el('p', {}, 'Можна відкрити іншу сторінку: робота не зупиниться.'));
+    return box('cr-card', el('h3', {}, title), list, el('p', {}, note), actions.length > 0 && box('row', actions));
   }
 
   // ---------- step 1: the script is being written ----------
@@ -268,10 +268,13 @@
     return frame(st.step, title, st.step === 1 ? textStep(v, st) : await voiceStep(v, st));
   }
 
+  FW.maker = { working, message, foot, player };
+
   FW.createPage = async id => {
     work = null;
     if (held) FW.releaseVideo(held.video, held.url);
     held = null;
+    if (id === 'start') return FW.firstRunPage();
     await FW.load('topics variants brands accounts publications');
     const topic = (D.topics?.topics || []).find(t => t.id === id);
     if (topic) return topicPage(topic);

@@ -281,6 +281,9 @@ func (e Engine) renderOne(ctx context.Context, boot, id string) (RunSummary, err
 	if err == nil && v.Status == "MUTATED" && v.StoryboardHold && v.ErrorReason != "" {
 		return sum, footageGap{v.ErrorReason}
 	}
+	if err == nil && v.Status != "REVIEW_BUFFER" && v.Status != "READY" && v.ErrorReason != "" {
+		return sum, errors.New(v.ErrorReason) // the person reads why, not where to look for it
+	}
 	if err != nil || (v.Status != "REVIEW_BUFFER" && v.Status != "READY") {
 		return sum, errors.New("рендер не завершено, перевірте варіант у Pipeline")
 	}

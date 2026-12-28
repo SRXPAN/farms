@@ -287,9 +287,14 @@ func (s *Server) storyboard(w http.ResponseWriter, r *http.Request) {
 		invalid(w)
 		return
 	}
-	opts, err := s.passOptions(true, false)
+	v, err := s.opts.Store.GetVariantView(r.Context(), id)
 	if err != nil {
 		invalid(w)
+		return
+	}
+	opts, err := s.optionsFor(v.ScriptJSON)
+	if err != nil {
+		writeErr(w, 400, err)
 		return
 	}
 	plan, err := editor.Prepare(opts.Root, body.StoryEdit)
@@ -308,10 +313,7 @@ func (s *Server) storyboard(w http.ResponseWriter, r *http.Request) {
 	snap, err := s.startJob("Кадрівка "+id, false, func(ctx context.Context) (*pipeline.RunSummary, string, error) {
 		sum, e := plan.Render(ctx, opts)
 		if e != nil {
-			if plan.TextFirst() { // its text is safe, the author needs to know what is missing
-				return nil, "", e
-			}
-			return nil, "", fmt.Errorf("перевірте %s у Pipeline та доступність factory.lock", id)
+			return nil, "", e // the text is safe, the person needs the real reason
 		}
 		return &sum, runMessage(sum), nil
 	})

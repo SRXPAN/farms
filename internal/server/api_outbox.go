@@ -251,61 +251,6 @@ func (s *Server) handleMedia(w http.ResponseWriter, r *http.Request) {
 	s.serveProjectFile(w, r, p, ctype)
 }
 
-func (s *Server) serveEditorSubs(w http.ResponseWriter, r *http.Request, v db.VariantView, kind string) {
-	filename, ctype := "subs.srt", "text/plain; charset=utf-8"
-	if kind == "vtt" {
-		filename, ctype = "subs.vtt", "text/vtt; charset=utf-8"
-	}
-	vp := deref(v.VideoPath)
-	dirs := []string{}
-	if vp != "" {
-		dirs = append(dirs, filepath.Dir(vp))
-	}
-	if mp := s.mediaPath(r.Context(), v, vp, "video.mp4"); mp != "" {
-		d := filepath.Dir(mp)
-		if len(dirs) == 0 || dirs[0] != d {
-			dirs = append(dirs, d)
-		}
-	}
-	for _, d := range dirs {
-		if safe, err := s.safeProjectPath(filepath.Join(d, filename)); err == nil {
-			if info, sErr := os.Stat(safe); sErr == nil && !info.IsDir() {
-				w.Header().Set("Content-Disposition", `attachment; filename="`+filename+`"`)
-				s.serveProjectFile(w, r, safe, ctype)
-				return
-			}
-		}
-	}
-	for _, d := range dirs {
-		safe, err := s.safeProjectPath(filepath.Join(d, "subs.ass"))
-		if err != nil {
-			continue
-		}
-		raw, rErr := os.ReadFile(safe)
-		if rErr != nil {
-			continue
-		}
-		var seconds float64
-		if v.DurationSec != nil {
-			seconds = *v.DurationSec
-		}
-		body := outbox.SRT(string(raw), seconds)
-		if kind == "vtt" {
-			body = outbox.VTT(string(raw), seconds)
-		}
-		if body == "" {
-			continue
-		}
-		w.Header().Set("Content-Type", ctype)
-		w.Header().Set("Content-Disposition", `attachment; filename="`+filename+`"`)
-		w.Header().Set("X-Content-Type-Options", "nosniff")
-		w.Header().Set("Cache-Control", "no-store")
-		_, _ = w.Write([]byte(body))
-		return
-	}
-	http.Error(w, "not found", http.StatusNotFound)
-}
-
 // safeProjectPath resolves p (absolute, or relative to the project root) after symlinks and
 // allows it only inside <root>/temp, <root>/outbox or <root>/data.
 func (s *Server) safeProjectPath(p string) (string, error) {

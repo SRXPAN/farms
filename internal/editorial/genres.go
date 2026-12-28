@@ -104,6 +104,9 @@ func Genres() []Genre { return slices.Clone(genres) }
 
 // Find returns a genre by its ID.
 func Find(id string) (Genre, bool) {
+	if id == Own {
+		return ownGenre, true
+	}
 	i := slices.IndexFunc(genres, func(g Genre) bool { return g.ID == id })
 	if i < 0 {
 		return Genre{}, false
@@ -111,10 +114,10 @@ func Find(id string) (Genre, bool) {
 	return genres[i], true
 }
 
-// Valid accepts a genre or the automatic choice.
+// Valid accepts a genre a writer can take or the automatic choice.
 func Valid(id string) bool {
 	_, ok := Find(id)
-	return ok || id == Auto
+	return ok && id != Own || id == Auto
 }
 
 var (

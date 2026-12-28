@@ -55,8 +55,14 @@ def shot(page, out: Path | None, name: str) -> None:
 
 
 def scenario(page, url: str, root: Path, files: dict, out: Path | None) -> None:
+    # A new copy opens the first video: the parts are its second step, nobody has to look for a tab.
     page.goto(url)
-    expect(page).to_have_url(url + "#system/setup")
+    expect(page).to_have_url(url + "#videos/start")
+    expect(page.locator('[data-key="pc"] .line')).to_have_count(5)
+    shot(page, out, "0_computer")
+    page.locator("#view-videos").get_by_role("button", name="Далі").click()
+    forward = page.locator("#view-videos footer .btn.primary")
+    expect(forward).to_be_disabled()
     head = page.locator('[data-key="setup"]')
     expect(head.locator("h2")).to_have_text("Встановіть компоненти")
     parts = page.locator(".setup-part")
@@ -64,7 +70,6 @@ def scenario(page, url: str, root: Path, files: dict, out: Path | None) -> None:
     for row in parts.all():
         expect(row.locator(".setup-terms a")).to_have_count(2)
         expect(row).to_contain_text("завантажити")
-    expect(page.locator('[data-key="pc"] .line')).to_have_count(5)
     shot(page, out, "1_choice")
 
     # Without a voice and without consent nothing starts.
@@ -95,9 +100,13 @@ def scenario(page, url: str, root: Path, files: dict, out: Path | None) -> None:
     expect(head.locator("progress")).to_be_visible()
     shot(page, out, "3_progress")
     expect(head.locator("h2")).to_have_text("Програма готова робити відео", timeout=LONG)
-    expect(page.locator('[data-key="pc"]')).to_contain_text("Рекомендований режим", timeout=LONG)
     expect(page.locator('.setup-part[data-condition="ready"]')).to_have_count(6)
+    expect(forward).to_be_enabled()
     shot(page, out, "4_ready")
+
+    # The tab keeps the same cards for a later look, a repair and more voices.
+    page.goto(url + "#system/setup")
+    expect(page.locator('[data-key="pc"]')).to_contain_text("Рекомендований режим", timeout=LONG)
 
     # One changed byte is found and only that component is replaced.
     voice = next((root / "tools/models/piper").glob("uk_UA*.onnx"))
@@ -117,12 +126,18 @@ def scenario(page, url: str, root: Path, files: dict, out: Path | None) -> None:
     expect(head.locator("h2")).to_have_text("Програма готова робити відео", timeout=LONG)
     assert env.stat().st_mtime_ns == before, "ремонт голосу торкнувся іншого компонента"
 
-    # A finished copy opens where the work is, the tab stays for later.
+    # A closed window comes back to the next step. After «Пропустити» the program opens where the work is.
+    page.goto("about:blank")
+    page.goto(url)
+    expect(page.locator("#view-videos .fr-steps [aria-current=step]")).to_contain_text("Бренд і мова")
+    page.locator("#view-videos").get_by_role("button", name="Пропустити").click()
+    page.locator("dialog[open]").get_by_role("button", name="Пропустити").click()
+    expect(page.locator("#view-canvas")).to_be_visible()
     page.goto("about:blank")
     page.goto(url)
     expect(page.locator("#view-canvas")).to_be_visible()
     page.wait_for_timeout(500)
-    assert "setup" not in page.url
+    assert "start" not in page.url and "setup" not in page.url
     checks = page.evaluate("fetch('/api/doctor').then(r => r.json())")["checks"]
     failed = {c["name"]: c["detail"] for c in checks if c["status"] == "FAIL"}
     # The settings of the model are the next step of the buyer, not a missing part.

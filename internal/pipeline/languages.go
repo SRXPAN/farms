@@ -3,6 +3,7 @@ package pipeline
 import (
 	"context"
 	"farms/internal/components"
+	"farms/internal/config"
 	"farms/internal/db"
 	"fmt"
 	"os"
@@ -65,4 +66,16 @@ func (e *Engine) checkLanguage(language, voice string, spoken bool) error {
 		}
 	}
 	return nil
+}
+
+// OwnVoice names how a ready text will be read in a language: by a model on this PC, by the online voice, or not at all.
+func OwnVoice(root string, cfg config.Config, language string) string {
+	engines := VoiceEngines(root, language)
+	switch {
+	case cfg.TTSProvider != "edge" && (engines["kokoro"].OK || engines["piper"].OK):
+		return "local"
+	case cfg.TTSProvider != "local" && piperNames[speechKey(language)] != "":
+		return "online"
+	}
+	return ""
 }

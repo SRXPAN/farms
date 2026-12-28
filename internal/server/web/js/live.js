@@ -115,7 +115,7 @@
     if (requested || before?.running || before && before.started_at !== run.started_at) {
       const failed = run.error || run.summary?.publications_failed;
       const reason = /^Draft/.test(run.kind) ? FW.scriptStudio.reason : FW.errorText;
-      FW.toast(FW.job(run) + (failed ? ' · ' + reason(run.error) : ' · Готово'), failed ? 'bad' : 'ok');
+      FW.toast(FW.job(run) + (failed ? ' · ' + reason(run.error) : run.stopped ? ' · Зупинено' : ' · Готово'), failed ? 'bad' : 'ok');
       FW.backgroundRefresh();
       FW.refreshStudio?.();
     }

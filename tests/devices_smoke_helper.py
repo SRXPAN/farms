@@ -102,7 +102,7 @@ def check_donor_channel(page) -> None:
     open_mode(page, "canvas")
     page.locator("#add").click()
     names = [t.strip() for t in page.locator("#add-menu [role=menuitem]").all_inner_texts()]
-    assert names == ["Відео", "Канал", "Офер", "Проксі"], names
+    assert names == ["Відео", "Відео з мого тексту", "Канал", "Офер", "Проксі"], names
     page.keyboard.press("Escape")
     page.locator(".node[data-node='import']").hover()
     page.locator(".node[data-node='import'] .node-gear").click()

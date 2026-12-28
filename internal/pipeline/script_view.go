@@ -115,6 +115,3 @@ func CheckOrder(ctx context.Context, s *db.Store, topicID string, o StoryOrder) 
 	}
 	return g.Fits(set.Kind) // «auto» is decided by the research itself
 }
-
-// TextFirst reports a script that is waiting for its footage.
-func (p RenderPlan) TextFirst() bool { return p.text != nil && len(p.ids) == 0 }

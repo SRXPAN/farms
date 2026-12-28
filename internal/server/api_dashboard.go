@@ -25,6 +25,7 @@ type infoResponse struct {
 	LLMBaseURL     string   `json:"llm_base_url"`
 	LLMLocal       bool     `json:"llm_local"`
 	LLMKeySet      bool     `json:"llm_key_set"`
+	ModelOff       bool     `json:"model_off"` // no text model is connected: a choice, not a broken setting
 	RoutingMode    string   `json:"llm_routing_mode"`
 	LocalBaseURL   string   `json:"local_llm_base_url"`
 	LocalModel     string   `json:"local_llm_model"`
@@ -50,7 +51,11 @@ func (s *Server) handleInfo(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusOK, resp)
 		return
 	}
-	for _, e := range cfg.Validate() {
+	validate := cfg.Validate
+	if resp.ModelOff = !connected(cfg, "llm") && cfg.VaultError() == nil; resp.ModelOff {
+		validate = cfg.ValidateLocal
+	}
+	for _, e := range validate() {
 		resp.ConfigErrors = append(resp.ConfigErrors, e.Error())
 	}
 	resp.LLMProvider, resp.LLMModel, resp.LLMBaseURL = cfg.LLMProvider, cfg.LLMModel, cfg.LLMBaseURL

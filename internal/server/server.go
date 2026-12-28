@@ -62,6 +62,9 @@ type Server struct {
 	dupes   dupesJob
 	free    *commons.Client
 	setup   *setupState // nil in a checkout
+	pc      pcFacts
+	support supportState
+	first   sync.Mutex // one change of the first-run wizard at a time
 	freeMu  sync.Mutex
 	frameMu sync.Mutex // one preview frame is drawn at a time
 
@@ -130,6 +133,7 @@ func (s *Server) routes() error {
 	s.mux.HandleFunc("GET /api/variants", s.handleVariants)
 	s.mux.HandleFunc("GET /api/run", s.handleRunState)
 	s.mux.HandleFunc("POST /api/run", s.handleRunStart)
+	s.mux.HandleFunc("POST /api/run/stop", s.handleRunStop)
 	s.mux.HandleFunc("POST /api/retry", s.handleRetry)
 	s.mux.HandleFunc("POST /api/retry-now", s.handleRetryNow)
 	s.mux.HandleFunc("GET /api/events/stream", s.handleEventStream)
@@ -158,6 +162,8 @@ func (s *Server) routes() error {
 	s.uiExtrasRoutes()
 	s.scriptRoutes()
 	s.setupRoutes()
+	s.firstRunRoutes()
+	s.supportRoutes()
 	return nil
 }
 

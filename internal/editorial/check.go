@@ -308,7 +308,7 @@ func (c *checker) calls() {
 		}
 		switch {
 		case len(kinds) == 0:
-		case slices.Contains(kinds, "link") && !c.r.Sells:
+		case slices.Contains(kinds, "link") && !c.r.Sells && c.r.Genre.ID != Own:
 			c.add(Block, "cta", sc.ID, "Це відео без заклику, а сцена веде за посиланням", "Прибери заклик")
 		case i < len(c.s.Scenes)-1:
 			c.add(Serious, "cta", sc.ID, "Заклик звучить раніше за відповідь", "Перенеси заклик у фінал після відповіді")

@@ -110,7 +110,7 @@
     if (/unique|duplicate/i.test(message)) return 'Такий запис уже є';
     if (/timeout|watchdog/i.test(message)) return 'Час очікування вичерпано';
     const clean = FW.human(message);
-    return /[а-яіїєґ]/i.test(clean) ? clean.slice(0, 360) : 'Не вдалося. Деталі в журналі.';
+    return /[а-яіїєґ]/i.test(clean) ? clean.charAt(0).toUpperCase() + clean.slice(1, 360) : 'Не вдалося. Деталі в журналі.';
   };
   FW.num = n => n == null ? '—' : Number(n).toLocaleString('uk-UA', { maximumFractionDigits: 2 });
   FW.money = n => n == null ? '—' : Number(n).toLocaleString('uk-UA', { style: 'currency', currency: 'USD' });

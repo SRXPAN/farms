@@ -24,10 +24,11 @@
     const errors = D.info?.config_errors || [];
     const rank = { FAIL: 0, SKIP: 1, WARN: 2 };
     const list = (D.doctor?.checks || [])
-      .filter(c => (c.status === 'FAIL' || c.status === 'WARN' || c.status === 'SKIP' && c.required) && !(errors.length && c.name === 'config'))
+      .filter(c => (c.status === 'FAIL' || c.status === 'WARN' || c.status === 'SKIP' && c.required) && !(errors.length && c.name === 'config') && !FW.modelCheck(c.name))
       .sort((a, b) => rank[a.status] - rank[b.status])
       .map(c => ({ key: c.name, tab: sys.home(c.name), tone: c.status === 'FAIL' ? 'bad' : 'warn', title: sys.label(c.name), note: sys.plain(c.detail) }));
     if (errors.length) list.unshift({ key: 'config', tab: 'components', tone: 'bad', title: 'Помилка в налаштуваннях', note: errors.map(sys.plain).join(' · ') });
+    if (D.info?.model_off) list.push({ key: 'llm', tab: 'integrations', tone: 'warn', title: 'Модель тексту не підключено', note: 'Відео з вашого тексту працюють і без неї. Вона потрібна, щоб програма сама писала сценарії' });
     if (sys.live?.blocked && !list.some(i => i.key === 'disk')) list.unshift({ key: 'disk', tab: 'storage', tone: 'bad', title: 'Мало місця на диску', note: 'Вільно ' + num(sys.live.free_gb) + ' ГБ' });
     if (FW.backupDue()) list.push({ key: 'backups', tab: 'storage', tone: 'warn', title: 'Давно не було копії даних', note: sys.live?.last_backup ? 'Остання ' + FW.when(sys.live.last_backup) : 'Ще немає жодної' });
     return list;
@@ -40,7 +41,7 @@
       box('sys-health-head', glyph, box('grow', title, note), run), list);
     panel.paint = () => {
       const checks = D.doctor?.checks || [], busy = sys.busy(), found = issues();
-      const wanted = checks.filter(c => c.status !== 'SKIP' || c.required), ready = wanted.filter(c => c.status === 'OK').length;
+      const wanted = checks.filter(c => (c.status !== 'SKIP' || c.required) && !FW.modelCheck(c.name)), ready = wanted.filter(c => c.status === 'OK').length;
       const off = checks.length - wanted.length;
       const [name, tone, head] = busy ? ['refresh', '', 'Перевіряємо систему'] : D.doctorFailed ? ['alert', 'bad', 'Перевірка не вдалася']
         : found.length ? ['alert', found.some(i => i.tone === 'bad') ? 'bad' : 'warn', 'Потребує уваги'] : ['good', 'ok', 'Усе працює'];

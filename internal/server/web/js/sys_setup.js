@@ -21,7 +21,7 @@
     await count();
     FW.emit('health');
     const v = view(), busy = running() || v.testing || v.verifying;
-    if (busy && document.querySelector('#view-system .setup-page')) timer = setTimeout(sync, 700);
+    if (busy && document.querySelector('.setup-page')) timer = setTimeout(sync, 700);
   }
   async function count() {
     const ids = wanted(), key = ids.join() + view().parts.map(p => p.kept).join();
@@ -97,6 +97,7 @@
     const mark = level => el('i', { class: 'dot ' + ({ ok: 'ok', warn: 'warn', bad: 'bad' }[level] || '') });
     panel.paint = () => {
       const v = view();
+      test.hidden = !v.managed; // a checkout keeps the programs of its developer
       test.disabled = Boolean(v.testing) || running();
       const text = v.testing ? 'Кодуємо пробне відео' : 'Перевірити кодування';
       if (test.lastChild.textContent !== text) test.lastChild.textContent = text;
@@ -137,8 +138,12 @@
     return panel;
   }
 
+  // The wizard of the first video shows the same cards on its own page.
+  const installation = () => [head(), parts('Основа', 'Потрібна для кожного відео', p => p.required), parts('Голоси', 'Виберіть мови своїх каналів', p => p.language)];
+  FW.setupKit = { computer, install: installation, follow: () => setTimeout(sync) };
+
   sys.tabs.setup = { render() {
-    const cards = [head(), computer(), parts('Основа', 'Потрібна для кожного відео', p => p.required), parts('Голоси', 'Виберіть мови своїх каналів', p => p.language)];
+    const [top, ...rest] = installation(), cards = [top, computer(), ...rest];
     const body = box('system-page setup-page', cards);
     body.paint = () => cards.forEach(card => card.paint());
     setTimeout(sync);
@@ -147,7 +152,9 @@
 
   // A copy that cannot make a video yet opens here: every other page would only show what is missing.
   document.addEventListener('DOMContentLoaded', async () => {
-    try { await FW.load('setup'); } catch { return; }
-    if (view().managed && !view().complete && ['', '#canvas'].includes(location.hash)) FW.go('system/setup');
+    try { await FW.load('setup first-run brands'); } catch { return; }
+    if (!view().managed || !['', '#canvas'].includes(location.hash)) return;
+    if (FW.firstRunOpens(D['first-run'])) FW.go('videos/start');
+    else if (!view().complete) FW.go('system/setup');
   });
 })();
