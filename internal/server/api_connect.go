@@ -5,11 +5,11 @@ import (
 	"encoding/json"
 	"errors"
 	"net/http"
-	"net/url"
 	"slices"
 	"strings"
 	"time"
 
+	"farms/internal/backup"
 	"farms/internal/config"
 	"farms/internal/connect"
 	"farms/internal/db"
@@ -24,17 +24,17 @@ var errUnknownModule = errors.New("невідоме підключення")
 // enough when there are several.
 var connectable = map[string][][]string{
 	"llm": {{"LLM_API_KEY"}}, "llm:local": {{"LOCAL_LLM_MODEL"}},
-	"stocks:pexels": {{"PEXELS_API_KEY"}}, "stocks:pixabay": {{"PIXABAY_API_KEY"}}, "bgutil:pot": {{"YTDLP_POT_PROVIDER_URL"}},
+	"stocks:pexels": {{"PEXELS_API_KEY"}}, "stocks:pixabay": {{"PIXABAY_API_KEY"}}, alwaysOn: nil, "bgutil:pot": {{"YTDLP_POT_PROVIDER_URL"}},
 	"research": {{"RESEARCH_PRIMARY"}, {"RESEARCH_NEWS"}, {"RESEARCH_DOMAINS"}, {"RESEARCH_CONTACT"}},
 	"telegram": {{"TELEGRAM_BOT_TOKEN", "TELEGRAM_CHAT_ID"}}, "tracker": {{"TRACKER_ORIGIN", "TRACKER_PULL_TOKEN"}, {"TRACKER_API_URL", "TRACKER_API_TOKEN"}},
-	"meta:instagram": {{"META_ACCESS_TOKEN", "IG_USER_ID"}}, "meta:threads": {{"META_ACCESS_TOKEN", "THREADS_USER_ID"}},
-	"healthchecks": {{"HEALTHCHECKS_CYCLE_URL"}, {"HEALTHCHECKS_BACKUP_URL"}},
-	"backup:sync":  {{"BACKUP_SYNC_CMD"}}, "backup:restic": {{"RESTIC_REPOSITORY", "RESTIC_PASSWORD_FILE"}},
+	"meta:instagram": {{"META_ACCESS_TOKEN", "IG_USER_ID"}}, "meta:threads": {{"THREADS_ACCESS_TOKEN", "THREADS_USER_ID"}, {"META_ACCESS_TOKEN", "THREADS_USER_ID"}},
+	"healthchecks":  {{"HEALTHCHECKS_CYCLE_URL"}, {"HEALTHCHECKS_BACKUP_URL"}},
+	backup.ToFolder: {{"BACKUP_COPY_DIR"}}, backup.ToCommand: {{"BACKUP_SYNC_CMD"}}, backup.ToRestic: {{"RESTIC_REPOSITORY", "RESTIC_PASSWORD_FILE"}},
 }
 
 // comfort holds the choices that stay when a service is disconnected and need no question to it.
 var comfort = []string{"LLM_PROVIDER", "LLM_MODEL", "LLM_BASE_URL", "LOCAL_LLM_MODEL", "LOCAL_LLM_BASE_URL",
-	"TELEGRAM_QUIET_MODE", "TELEGRAM_DIGEST_HOUR", "META_MEDIA_BASE_URL"}
+	"TELEGRAM_QUIET_MODE", "TELEGRAM_DIGEST_HOUR", "TELEGRAM_DIGEST_ENABLED", "TELEGRAM_DIGEST_TZ", "TELEGRAM_MUTED_EVENTS", "META_MEDIA_BASE_URL", "META_MEDIA_DIR", "RESTIC_PATH"}
 
 // A stored key never goes to an address it was not entered for: the owner enters it again together with the new one.
 var boundTo = map[string][]string{"LLM_API_KEY": {"LLM_PROVIDER", "LLM_BASE_URL"}, "TRACKER_PULL_TOKEN": {"TRACKER_ORIGIN"}}
@@ -66,9 +66,7 @@ func (s *Server) connection(ctx context.Context, cfg config.Config, module strin
 	if !v.On {
 		return connectionView{WorkedAt: v.WorkedAt}
 	}
-	if strings.HasPrefix(module, "meta:") {
-		v.Shared = connected(cfg, "meta:instagram") && connected(cfg, "meta:threads")
-	}
+	v.Shared = metaKeyStays(cfg, module)
 	return v
 }
 
@@ -77,6 +75,8 @@ func connected(cfg config.Config, module string) bool {
 		return cfg.Value(name) != ""
 	}
 	switch module {
+	case alwaysOn:
+		return true
 	case "llm":
 		if !config.LLMRequiresAPIKey(cfg.LLMProvider) {
 			return cfg.LLMProvider != ""
@@ -112,8 +112,20 @@ func (s *Server) probe(ctx context.Context, cfg config.Config, module string) co
 	if name, ok := strings.CutPrefix(module, proxyModule); ok {
 		return s.probeProxy(ctx, cfg, name)
 	}
+	if strings.HasPrefix(module, "backup:") {
+		return s.probeCopy(ctx, cfg, module)
+	}
 	if ask, ok := s.prober.Services()[module]; ok {
-		return ask(ctx, cfg)
+		got := ask(ctx, cfg)
+		if module == "tracker" && got.Kind == connect.OK {
+			brands, _ := s.opts.Store.ListBrands(ctx)
+			for _, b := range brands {
+				if b.OfferURL != "" {
+					return s.prober.TrackerLink(ctx, cfg, b.ID, b.OfferURL)
+				}
+			}
+		}
+		return got
 	}
 	check, err := doctor.Recheck(ctx, doctor.DefaultDepsForRoot(s.opts.Root), s.opts.Root, cfg, module)
 	if err != nil {
@@ -138,76 +150,19 @@ func (s *Server) probeProxy(ctx context.Context, cfg config.Config, name string)
 	return connect.Result{Kind: connect.OK, Account: exit.IP, Detail: "Вихід через " + exit.IP + " · " + exit.Country}
 }
 
+func protectSecrets(values map[string]string) {
+	for key, value := range values {
+		if config.IsSecret(key) {
+			events.Protect(value)
+		}
+	}
+}
+
 type saveRequest struct {
 	Check  string            `json:"check"`
 	Values map[string]string `json:"values"`
+	Field  string            `json:"field"` // whose values to look for, see chooser
 	Force  bool              `json:"force"` // keep the values although the service could not confirm them
-}
-
-// changesOf leaves only what differs from the present settings. An empty secret means "keep", never "erase".
-func changesOf(cfg config.Config, body saveRequest, keys []string) (map[string]string, error) {
-	out := map[string]string{}
-	for key, value := range body.Values {
-		meta, known := fieldMeta(key)
-		if !known || !slices.Contains(keys, key) {
-			return nil, errors.New("це підключення не має такого поля")
-		}
-		value = strings.TrimSpace(value)
-		if strings.ContainsAny(value, "\r\n\t\x00") || len(value) > 1024 || meta.Secret && key != "BACKUP_SYNC_CMD" && strings.ContainsAny(value, "\"'") {
-			return nil, errors.New("«" + meta.Label + "»: зайві символи у значенні")
-		}
-		if meta.Choices != nil && value != "" && !slices.ContainsFunc(meta.Choices, func(c fieldChoice) bool { return c.Value == value }) {
-			return nil, errors.New("«" + meta.Label + "»: оберіть значення зі списку")
-		}
-		if meta.Secret && value == "" || value == cfg.Value(key) {
-			continue
-		}
-		if config.FixedByProcess(key) {
-			return nil, errors.New("«" + meta.Label + "»: " + config.ErrFixedByProcess.Error())
-		}
-		out[key] = value
-	}
-	if provider, ok := out["LLM_PROVIDER"]; ok && out["LLM_BASE_URL"] == "" && cfg.LLMProvider != provider {
-		out["LLM_BASE_URL"] = "" // the address of the previous service
-	}
-	return out, nil
-}
-
-// needsNewKey reports a change that would send a stored key to another address.
-func needsNewKey(now, next config.Config, changes map[string]string) string {
-	for key, places := range boundTo {
-		if _, entered := changes[key]; entered || now.Value(key) == "" || key == "LLM_API_KEY" && next.PrimaryLLM().IsLocal() {
-			continue
-		}
-		if slices.ContainsFunc(places, func(place string) bool { return hostOf(now.Value(place)) != hostOf(next.Value(place)) }) {
-			return key
-		}
-	}
-	return ""
-}
-
-func hostOf(value string) string {
-	if u, err := url.Parse(value); err == nil && u.Host != "" {
-		return u.Scheme + "://" + u.Host
-	}
-	return value
-}
-
-// newProblem returns the first complaint about the candidate that the present settings do not have.
-func newProblem(now, next config.Config) error {
-	known := map[string]bool{}
-	for _, err := range now.Validate() {
-		known[err.Error()] = true
-	}
-	for _, err := range next.Validate() {
-		if !known[err.Error()] {
-			return inWords(err)
-		}
-	}
-	if _, err := next.Digest(); err != nil {
-		return inWords(err)
-	}
-	return nil
 }
 
 func (s *Server) handleIntegrationsSave(w http.ResponseWriter, r *http.Request) {
@@ -216,11 +171,7 @@ func (s *Server) handleIntegrationsSave(w http.ResponseWriter, r *http.Request) 
 		writeErr(w, http.StatusBadRequest, err)
 		return
 	}
-	for key, value := range body.Values {
-		if config.IsSecret(key) {
-			events.Protect(value) // before anything can fail with it
-		}
-	}
+	protectSecrets(body.Values) // before anything can fail with them
 	keys, ok := moduleKeys(body.Check)
 	if !ok {
 		writeErr(w, http.StatusBadRequest, errUnknownModule)
@@ -228,43 +179,28 @@ func (s *Server) handleIntegrationsSave(w http.ResponseWriter, r *http.Request) 
 	}
 	s.connectMu.Lock()
 	defer s.connectMu.Unlock()
-	now, err := s.loadConfig()
-	if err != nil {
-		writeErr(w, http.StatusConflict, errors.New("файл налаштувань не читається, перевірте його в «Компоненти і TTS»"))
-		return
+	now, next, changes, err := s.candidate(body, keys)
+	if err == nil && len(changes) == 0 {
+		err = errors.New("нових значень немає")
 	}
-	if err := now.VaultError(); err != nil {
-		writeErr(w, http.StatusConflict, err)
-		return
-	}
-	changes, err := changesOf(now, body, keys)
 	if err != nil {
 		writeErr(w, http.StatusBadRequest, err)
-		return
-	}
-	if len(changes) == 0 {
-		writeErr(w, http.StatusBadRequest, errors.New("нових значень немає"))
-		return
-	}
-	next, err := now.With(changes)
-	if err != nil {
-		writeErr(w, http.StatusConflict, err)
-		return
-	}
-	if key := needsNewKey(now, next, changes); key != "" {
-		meta, _ := fieldMeta(key)
-		writeErr(w, http.StatusBadRequest, errors.New("адреса сервісу змінюється, тому введіть «"+meta.Label+"» для неї"))
 		return
 	}
 	if err := newProblem(now, next); err != nil {
 		writeErr(w, http.StatusBadRequest, err)
 		return
 	}
+	if err := s.programProblem(r.Context(), next, changes); err != nil {
+		writeErr(w, http.StatusBadRequest, err)
+		return
+	}
 	// The running clients keep the old key while the new one is being asked about.
 	_, listed := connectable[body.Check]
 	var got connect.Result
-	asked := (listed && connected(next, body.Check) || strings.HasPrefix(body.Check, proxyModule)) &&
-		(strings.HasPrefix(body.Check, "llm") || slices.ContainsFunc(sortedKeys(changes), func(key string) bool { return !slices.Contains(comfort, key) }))
+	asked := (listed && connected(next, body.Check) || strings.HasPrefix(body.Check, proxyModule)) && slices.ContainsFunc(sortedKeys(changes), func(key string) bool {
+		return key != "LLM_PAID_FALLBACK" && (strings.HasPrefix(body.Check, "llm") || !slices.Contains(comfort, key))
+	})
 	if asked {
 		got = s.probe(r.Context(), next, body.Check)
 		if !got.Works() && (!body.Force || got.Kind != connect.Network && got.Kind != connect.Setting) {
@@ -324,6 +260,9 @@ func (s *Server) handleIntegrationsCheck(w http.ResponseWriter, r *http.Request)
 		return
 	}
 	s.remember(r.Context(), body.Check, s.probe(r.Context(), cfg, body.Check))
+	if body.Check == "telegram" {
+		s.bot.Refresh() // the reader may be waiting for another program to let the bot go
+	}
 	s.writeConnection(w, r, body.Check, keys)
 }
 
@@ -338,7 +277,7 @@ func (s *Server) handleIntegrationsDisconnect(w http.ResponseWriter, r *http.Req
 	}
 	keys, ok := moduleKeys(body.Check)
 	_, listed := connectable[body.Check]
-	if !ok || !listed && !strings.HasPrefix(body.Check, proxyModule) {
+	if !ok || body.Check == alwaysOn || !listed && !strings.HasPrefix(body.Check, proxyModule) {
 		writeErr(w, http.StatusBadRequest, errUnknownModule)
 		return
 	}
@@ -358,7 +297,7 @@ func (s *Server) handleIntegrationsDisconnect(w http.ResponseWriter, r *http.Req
 	if body.Check == "llm:local" {
 		changes = map[string]string{"LLM_ROUTING_MODE": config.RoutingSingle}
 	}
-	if s.connection(r.Context(), cfg, body.Check).Shared {
+	if metaKeyStays(cfg, body.Check) {
 		delete(changes, "META_ACCESS_TOKEN") // the other platform still works with it
 	}
 	if err := config.Save(s.opts.EnvPath, changes); err != nil {
@@ -366,6 +305,9 @@ func (s *Server) handleIntegrationsDisconnect(w http.ResponseWriter, r *http.Req
 		return
 	}
 	_ = s.opts.Store.SetRuntimeState(context.WithoutCancel(r.Context()), stateKey(body.Check), "{}", time.Now())
+	if body.Check == "telegram" {
+		s.forgetTelegram(r.Context())
+	}
 	s.applied(sortedKeys(changes))
 	s.feed.add("info", "Від’єднано: "+connectionName(body.Check))
 	s.writeConnection(w, r, body.Check, keys)
@@ -376,12 +318,13 @@ func (s *Server) applied(keys []string) {
 	has := func(prefix string) bool {
 		return slices.ContainsFunc(keys, func(key string) bool { return strings.HasPrefix(key, prefix) })
 	}
-	if has("TELEGRAM_") {
+	if has("TELEGRAM_BOT_TOKEN") || has("TELEGRAM_CHAT_ID") { // the rest is read before every message
 		s.bot.Refresh()
 	}
 	if cfg, err := s.loadConfig(); err == nil && has("LLM_") {
 		_ = llm.ResetCircuit(context.Background(), s.opts.Store, cfg, time.Now())
 	}
+	s.accountChanged(context.Background(), keys)
 	if has("PROXY_") || has("SINGBOX_") {
 		s.reloadGateway()
 	}

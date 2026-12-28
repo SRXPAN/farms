@@ -114,6 +114,13 @@
     studio.title = 'Студія аналітики: воронка, квоти регіонів, авто-клони';
     const tools = [studio, btn('Оновити', () => send('metrics/collect', {}, 'Збір метрик запущено'), 'refresh')];
     await FW.load('analytics brands accounts publications variants script/state');
+    if (new URLSearchParams(location.search).get('weekly') === '1') {
+      history.replaceState(null, '', location.pathname + '#analytics');
+      const {brand} = await FW.get('producer-weekly');
+      if (brand && D.brands.some(b => b.id === brand)) {
+        await FW.producerWeek('brands/' + encodeURIComponent(brand) + '/producer-');
+      }
+    }
     const all = D.analytics || {};
     const data = { ...all, videos: (all.videos || []).filter(v => FW.inBrand(v.brand_id)), accounts: (all.accounts || []).filter(a => FW.inBrand(FW.accountBrand(a.id))),
       angles: Object.fromEntries(Object.entries(all.angles || {}).filter(([brand]) => FW.inBrand(brand))) };

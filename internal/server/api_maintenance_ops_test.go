@@ -109,7 +109,7 @@ func TestMaintenanceOpsEndpoints(t *testing.T) {
 		t.Fatalf("bad activity payload: %s", rec.Body)
 	}
 
-	// 4. Doctor returns configurable .env keys only (never gpu/disk/tts).
+	// 4. Doctor returns configurable .env keys only (never repeated ones).
 	rec = do(t, h, "GET", "/api/doctor", nil, nil)
 	if rec.Code != http.StatusOK {
 		t.Fatalf("doctor: %d", rec.Code)
@@ -118,7 +118,7 @@ func TestMaintenanceOpsEndpoints(t *testing.T) {
 		EnvHints map[string][]string `json:"env_hints"`
 	}
 	_ = json.Unmarshal(rec.Body.Bytes(), &doc)
-	for _, forbidden := range []string{"gpu", "disk", "ctranslate2", "tts:kokoro"} {
+	for _, forbidden := range []string{"ctranslate2", "tts:kokoro"} {
 		if _, ok := doc.EnvHints[forbidden]; ok {
 			t.Fatalf("env_hints must not expose non-integration check %q", forbidden)
 		}

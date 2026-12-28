@@ -253,6 +253,9 @@ func (s *Store) ResolvePublication(ctx context.Context, id, action, link, visibi
 		if errors.Is(err, sql.ErrNoRows) {
 			return errors.New("слот уже не чекає на перевірку, оновіть список")
 		}
+		if err == nil && target == "SCHEDULED" { // the refused container of Meta never becomes ready, the next try makes a new one
+			_, err = c.ExecContext(ctx, "DELETE FROM meta_containers WHERE publication_id=?", id)
+		}
 		return err
 	})
 }

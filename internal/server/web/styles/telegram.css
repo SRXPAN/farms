@@ -1,0 +1,28 @@
+/* The wizard and the window of Telegram. The code is always dark on white: a camera reads it in both themes. */
+.tg-ways { display: grid; gap: 12px; }
+.tg-way { display: flex; align-items: center; justify-content: flex-start; gap: 16px; width: 100%; height: auto; padding: 16px; border: 1px solid var(--line); border-radius: var(--card); background: var(--surface); text-align: left; white-space: normal; }
+.tg-way:hover { background: var(--soft); }
+.tg-way .icon { flex: none; color: var(--muted); }
+.tg-way .grow { display: grid; gap: 2px; }
+.tg-way small { font-weight: 400; }
+.tg-steps { display: grid; gap: 16px; margin: 0; padding: 0; list-style: none; counter-reset: step; }
+.tg-steps li { position: relative; display: grid; justify-items: start; gap: 6px; padding-left: 40px; counter-increment: step; }
+.tg-steps li::before { content: counter(step); position: absolute; left: 0; top: -2px; display: grid; place-items: center; width: 24px; height: 24px; border-radius: 50%; background: var(--soft); font-size: var(--text-sm); font-weight: 600; }
+.tg-link { display: grid; grid-template-columns: 184px minmax(0, 1fr); align-items: start; gap: 20px; }
+.tg-qr { width: 184px; height: 184px; border-radius: var(--radius); background: var(--on-media); }
+.tg-qr path { fill: var(--media); }
+.tg-wait { display: flex; align-items: center; gap: 10px; color: var(--muted); }
+.tg-wait .dot { flex: none; background: var(--accent); }
+.tg-code { overflow-wrap: anywhere; user-select: all; }
+.tg-person { display: flex; align-items: center; gap: 16px; padding: 16px; border: 1px solid var(--line); border-radius: var(--card); }
+.tg-person .grow { display: grid; gap: 2px; min-width: 0; overflow-wrap: anywhere; }
+.tg-person .icon { flex: none; color: var(--muted); }
+.tg-events { display: grid; gap: 4px; }
+.tg-events > .split { min-height: var(--control); }
+.tg-commands { display: grid; gap: 4px; margin: 0; padding: 0; list-style: none; }
+.telegram .line { flex-wrap: wrap; }
+.telegram .line .ui-select { width: 168px; }
+.telegram .drawer-footer[hidden] { display: none; }
+@media (max-width: 560px) {
+  .tg-link { grid-template-columns: minmax(0, 1fr); }
+}

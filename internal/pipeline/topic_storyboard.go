@@ -200,8 +200,8 @@ func (e *Engine) orderStories(ctx context.Context, topicID string, count int, or
 				if err != nil {
 					return s, err
 				}
-				if order.trialArm!="" && db.HookArm(s.HookText)!=order.trialArm{
-					return s,errors.New("форма вступу не відповідає призначеній групі експерименту")
+				if order.trialArm != "" && db.HookArm(s.HookText) != order.trialArm {
+					return s, errors.New("форма вступу не відповідає призначеній групі експерименту")
 				}
 				if err := doctor.check(s); err != nil {
 					return s, err

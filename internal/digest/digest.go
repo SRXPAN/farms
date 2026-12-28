@@ -3,6 +3,8 @@ package digest
 
 import (
 	"context"
+	"encoding/json"
+	"errors"
 	"fmt"
 	"strings"
 	"time"
@@ -59,8 +61,42 @@ func Text(ctx context.Context, store *db.Store, root string, now time.Time) (str
 	return strings.Join(lines, "\n"), nil
 }
 
-// Loop delivers the report. It is used in quiet mode only.
+// Try is the last delivery of the daily report. It is written before the message leaves, so neither a restart nor a lost
+// answer brings the same report twice.
+type Try struct {
+	Day   string `json:"day"`
+	State string `json:"state"` // sending | sent | unsure | failed
+	At    string `json:"at"`
+}
+
+const tryKey = "telegram:digest"
+
+// LastTry returns the last delivery, or an empty value.
+func LastTry(ctx context.Context, store *db.Store) Try {
+	var t Try
+	if raw, ok, err := store.GetRuntimeState(ctx, tryKey); err == nil && ok {
+		_ = json.Unmarshal([]byte(raw), &t)
+	}
+	if t.State == "sending" {
+		t.State = "unsure" // the program stopped before the answer came
+	}
+	return t
+}
+
+func note(ctx context.Context, store *db.Store, day, state string, now time.Time) error {
+	raw, err := json.Marshal(Try{Day: day, State: state, At: db.FormatTime(now)})
+	if err != nil {
+		return err
+	}
+	return store.SetRuntimeState(context.WithoutCancel(ctx), tryKey, string(raw), now)
+}
+
+// ErrUnsure marks a report whose delivery nobody has confirmed. It is not sent again.
+var ErrUnsure = errors.New("Telegram не підтвердив отримання звіту")
+
+// Loop delivers the report while it is turned on.
 type Loop struct {
+	Weekly   func(context.Context, time.Time)
 	Store    *db.Store
 	Root     string
 	Settings config.Digest
@@ -95,7 +131,9 @@ func (l Loop) Run(ctx context.Context) {
 // Tick sends the report of the current day once its hour has come. A day is marked only after
 // Telegram accepted the message.
 func (l Loop) Tick(ctx context.Context) error {
-	now := l.now()
+	if l.Weekly != nil {
+		l.Weekly(ctx, l.now())
+	}
 	if l.Live != nil {
 		settings, wanted := l.Live()
 		if !wanted {
@@ -103,6 +141,7 @@ func (l Loop) Tick(ctx context.Context) error {
 		}
 		l.Settings = settings
 	}
+	now := l.Settings.Now(l.now())
 	if now.Hour() < l.Settings.Hour {
 		return nil
 	}
@@ -110,34 +149,47 @@ func (l Loop) Tick(ctx context.Context) error {
 	if sent, err := l.Store.DigestSent(ctx, day); err != nil || sent {
 		return err
 	}
+	if last := LastTry(ctx, l.Store); last.Day == day && last.State == "unsure" {
+		return nil
+	}
 	text, err := Text(ctx, l.Store, l.Root, now)
 	if err != nil {
 		return err
 	}
+	if err := note(ctx, l.Store, day, "sending", now); err != nil {
+		return err
+	}
 	if err := l.Send(ctx, text); err != nil {
+		if errors.Is(err, ErrUnsure) {
+			_ = note(ctx, l.Store, day, "unsure", now)
+			return err
+		}
+		_ = note(ctx, l.Store, day, "failed", now)
 		if l.Alert != nil && now.Hour() >= l.Settings.Hour+2 {
 			l.Alert(ctx, fmt.Sprintf("Пропущено щоденний звіт за %s (%v)", day, err))
 		}
 		return err
 	}
-	return l.Store.MarkDigest(ctx, day, now)
+	_ = note(ctx, l.Store, day, "sent", now)
+	return l.Store.MarkDigest(context.WithoutCancel(ctx), day, now)
 }
 
 // Next returns the time of the next report. An overdue report is due now.
 func (l Loop) Next(ctx context.Context) (time.Time, error) {
-	now := l.now()
 	if l.Live != nil {
 		l.Settings, _ = l.Live()
 	}
+	now := l.Settings.Now(l.now())
 	due := time.Date(now.Year(), now.Month(), now.Day(), l.Settings.Hour, 0, 0, 0, now.Location())
 	if now.Before(due) {
 		return due, nil
 	}
-	sent, err := l.Store.DigestSent(ctx, now.Format(dayFormat))
+	day := now.Format(dayFormat)
+	sent, err := l.Store.DigestSent(ctx, day)
 	if err != nil {
 		return time.Time{}, err
 	}
-	if sent {
+	if last := LastTry(ctx, l.Store); sent || last.Day == day && last.State == "unsure" {
 		return due.AddDate(0, 0, 1), nil
 	}
 	return now, nil

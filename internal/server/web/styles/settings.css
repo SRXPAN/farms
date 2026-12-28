@@ -38,4 +38,10 @@
 .int-secret-wrap input { flex: 1; min-width: 0; }
 .int-secret-wrap input::-ms-reveal { display: none; } /* Edge adds a second eye */
 .int-eye { flex: none; }
+.int-find { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; min-width: 0; }
+.int-find > .combo { flex: 1 1 200px; }
+.int-find .btn { flex: none; }
 .backup-list + .split > .btn { flex: none; }
+.int-find > input { flex: 1 1 200px; min-width: 0; }
+.int-find.is-path > :is(.combo, input) { flex-basis: 100%; }
+.int-trial .line a { overflow-wrap: anywhere; }

@@ -212,7 +212,7 @@ func (s Service) Run(ctx context.Context, o Options) (Report, error) {
 			}
 			continue
 		}
-		if p.NextRetryAt != nil {
+		if p.NextRetryAt != nil && !(o.Publication != "" && a.Mode == "meta_api" && p.Status == "SCHEDULED") {
 			retry, e := db.ParseTime(*p.NextRetryAt)
 			if e != nil || retry.After(s.now()) {
 				r.Blocked++

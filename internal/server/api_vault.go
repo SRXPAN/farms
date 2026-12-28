@@ -19,9 +19,9 @@ func connectionName(module string) string {
 	if name, ok := strings.CutPrefix(module, proxyModule); ok {
 		return name
 	}
-	if name, ok := map[string]string{"llm": "модель тексту", "llm:local": "запасна модель", "stocks:pexels": "Pexels", "stocks:pixabay": "Pixabay",
+	if name, ok := map[string]string{"llm": "модель тексту", "llm:local": "запасна модель", "llm:limits": "межі витрат", "voice": "озвучка", "stocks:pexels": "Pexels", "stocks:pixabay": "Pixabay", alwaysOn: "Wikimedia Commons",
 		"bgutil:pot": "помічник YouTube", "tracker": "трекер", "meta:instagram": "Instagram", "meta:threads": "Threads", "telegram": "Telegram",
-		"backup:sync": "зовнішня копія", "backup:restic": "restic", "research": "дослідження тем", "healthchecks": "Healthchecks"}[module]; ok {
+		"backup:plan": "розклад копій", "backup:copy": "копія в папці", "backup:sync": "власна команда копій", "backup:restic": "restic", "local": "копія на цьому комп’ютері", "research": "дослідження тем", "healthchecks": "Healthchecks"}[module]; ok {
 		return name
 	}
 	return module

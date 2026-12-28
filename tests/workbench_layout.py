@@ -16,7 +16,7 @@ MODES = {
     "analytics": ["", "money", "health", "reply"],
     "system": ["", "integrations", "components", "storage", "logs", "build"],
 }
-GROUPS = ["models", "stocks", "publish", "copies", "proxies"]  # the parts of «Налаштування → Підключення»
+GROUPS = ["models", "stocks", "publish", "channels", "copies", "proxies"]  # the parts of «Налаштування → Підключення»
 SCREENS = ((1440, 900), (1280, 800), (768, 1024), (390, 844))
 
 
@@ -133,7 +133,7 @@ def check_system_tab(page, tab: str) -> None:
         assert view.locator("[data-fix]").count() == view.locator(".sys-issues .line").count()
     if tab == "integrations":
         assert view.locator(".sys-group").evaluate_all("list => list.map(e => e.dataset.key)") == GROUPS
-        expect(view.locator(".check-card")).to_have_count(13)
+        expect(view.locator(".check-card")).to_have_count(18)
     if tab == "components":
         expect(view.locator(".check-card[data-status='']")).to_have_count(0, timeout=70000)
         expect(view.locator(".voice-matrix tbody tr")).to_have_count(7)

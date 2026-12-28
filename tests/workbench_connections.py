@@ -293,7 +293,7 @@ def part_studio(root: Path, scene: Scene, service: Service, texts: list) -> None
 PARTS = {"keys": part_keys, "vault": part_vault, "studio": part_studio}
 
 
-def run(name: str, out: Path | None) -> None:
+def run(name: str, out: Path | None, parts: dict = PARTS) -> None:
     service, texts, errors = Service(), [], []
     with tempfile.TemporaryDirectory(prefix="farm-connect-", ignore_cleanup_errors=True) as folder, sync_playwright() as p:
         browser = p.chromium.launch(channel="msedge", headless=True)
@@ -310,7 +310,7 @@ def run(name: str, out: Path | None) -> None:
             window.EventSource = class extends Live { constructor(...args) { super(...args); this.addEventListener('message', e => window.remember(String(e.data))); } };
         """)
         try:
-            PARTS[name](Path(folder), Scene(page, "", out), service, texts)
+            parts[name](Path(folder), Scene(page, "", out), service, texts)
         except Exception:
             if out:
                 page.screenshot(path=out / f"failed-{name}.png")
@@ -321,17 +321,17 @@ def run(name: str, out: Path | None) -> None:
     print(f"Connections · {name}: OK, {len(texts)} answers without a key", flush=True)
 
 
-def main() -> None:
-    args = [a for a in sys.argv[1:] if a not in PARTS]
+def main(parts: dict = PARTS, script: str = __file__) -> None:
+    args = [a for a in sys.argv[1:] if a not in parts]
     out = Path(args[0]).resolve() if args else None
     if out:
         out.mkdir(parents=True, exist_ok=True)
-    if chosen := [a for a in sys.argv[1:] if a in PARTS]:
+    if chosen := [a for a in sys.argv[1:] if a in parts]:
         for name in chosen:
-            run(name, out)
+            run(name, out, parts)
         return
-    parts = [subprocess.Popen([sys.executable, "-X", "utf8", __file__, *args, name]) for name in PARTS]
-    codes = [p.wait() for p in parts]
+    jobs = [subprocess.Popen([sys.executable, "-X", "utf8", script, *args, name]) for name in parts]
+    codes = [p.wait() for p in jobs]
     if any(codes):
         sys.exit("connections failed")
 

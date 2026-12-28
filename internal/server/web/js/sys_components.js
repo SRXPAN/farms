@@ -3,10 +3,11 @@
 (() => {
   const { el, box, small, data: D, sys } = FW;
   const GROUPS = [
-    ['Медіа', { ffmpeg: 'Монтує та кодує відео', ffprobe: 'Читає довжину й розмір відео', exiftool: 'Прибирає приховані дані з файлів', 'yt-dlp': 'Завантажує відео за посиланням',
+    ['Медіа і браузер', { camoufox: 'Браузер для входу і публікації', ffmpeg: 'Монтує та кодує відео', ffprobe: 'Читає довжину й розмір відео', exiftool: 'Прибирає приховані дані з файлів', 'yt-dlp': 'Завантажує відео за посиланням',
       'yt-dlp:js': 'Потрібен для відео з YouTube', fonts: 'Написи та субтитри у кадрі', ppocr: 'Знаходить чужі написи у кадрі' }],
-    ['Відеокарта і моделі', { gpu: 'Прискорює монтаж і розпізнавання', ctranslate2: 'Перетворює мову на текст', 'whisper:vulkan': 'Розпізнає мову на відеокарті', fastembed_models: 'Шукає схожі теми й тексти' }],
-    ['Браузер і телефони', { camoufox: 'Браузер для входу і публікації', adb: 'Зв’язок із телефонами', scrcpy: 'Екран телефона на комп’ютері', singbox: 'Проксі для телефонів' }],
+    ['Відеокарта і моделі', { gpu: 'Прискорює монтаж і розпізнавання', ctranslate2: 'Перетворює мову на текст', fastembed_models: 'Шукає схожі теми й тексти' }],
+    ['Телефони · за потреби', { adb: 'Зв’язок із телефонами', scrcpy: 'Екран телефона на комп’ютері', singbox: 'Проксі для телефонів' }],
+    ['Експериментальне', { 'whisper:vulkan': 'Розпізнає мову на відеокарті' }],
     ['Програма', { config: 'Значення параметрів', '.env': 'Файл із ключами й параметрами', autopilot: 'Цикл і захист каналів', 'telegram:digest': 'Коли приходить звіт', uv: 'Запускає допоміжні програми',
       git: 'Потрібен для оновлень', node: 'Потрібен для завантажень' }]
   ];
@@ -47,7 +48,7 @@
       // Folders, weights and anything the core learns to check later get a card here too: no result is ever lost.
       for (const { name } of D.doctor?.checks || []) {
         if (!cards.has(name) && !shown.has(name) && sys.home(name) === 'components') {
-          add(name, name.startsWith('tts:') ? 0 : name.startsWith('model') ? 1 : 3, name.startsWith('dir:') ? 'Тут програма зберігає свої файли' : '');
+          add(name, name.startsWith('tts:') ? 0 : name.startsWith('model') ? 1 : GROUPS.length - 1, name.startsWith('dir:') ? 'Тут програма зберігає свої файли' : '');
         }
       }
       const all = [...cards.values()];

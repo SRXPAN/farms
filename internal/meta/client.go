@@ -24,42 +24,48 @@ type Client struct {
 	threads           bool
 	http              *http.Client
 	cfg               config.Config // where the token is read again before every request
-	owner             string        // the parameter with the account ID
+	key, owner        string        // the parameters with the token and with the account ID
 }
 
 func (c Client) String() string   { return "Meta [redacted]" }
 func (c Client) GoString() string { return c.String() }
 
 func New(cfg config.Config, platform string) (*Client, error) {
-	key, base := "IG_USER_ID", "https://graph.facebook.com/v24.0/"
-	if platform == "threads" {
-		key = "THREADS_USER_ID"
-		base = "https://graph.threads.net/v1.0/"
-	} else if platform != "instagram" {
-		return nil, errors.New("expected instagram or threads")
+	a, err := For(cfg, platform)
+	if err == nil {
+		err = a.valid()
 	}
-	token, _ := cfg.LookupSecret("META_ACCESS_TOKEN")
-	user, _ := cfg.LookupSecret(key)
-	if token == "" || user == "" {
-		return nil, ErrDisabled
+	if err != nil {
+		return nil, err
 	}
-	if !numeric.MatchString(user) || strings.ContainsAny(token, " \r\n\t") {
-		return nil, errors.New("invalid Meta configuration")
+	return &Client{cfg: cfg, key: a.TokenKey, owner: a.UserKey, token: a.Token, user: a.User, base: a.Base, threads: platform == "threads", http: &http.Client{Timeout: 20 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}}, nil
+}
+
+// User is the number of the account the client publishes to.
+func (c *Client) User() string { return c.user }
+
+// Username asks the platform whose account it is.
+func (c *Client) Username(ctx context.Context) (string, error) {
+	r, err := c.request(ctx, c.user+"?fields=username", nil)
+	if err == nil && r.Username == "" {
+		err = errors.New("Meta не назвала акаунт")
 	}
-	return &Client{cfg: cfg, owner: key, token: token, user: user, base: base, threads: platform == "threads", http: &http.Client{Timeout: 20 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}}, nil
+	return r.Username, err
 }
 
 type result struct {
 	ID     string `json:"id"`
 	Code   string `json:"status_code"`
 	Status string `json:"status"`
+
+	Username string `json:"username"`
 }
 
 func (c *Client) request(ctx context.Context, path string, params url.Values) (result, error) {
 	var out result
 	token := c.token
 	if c.owner != "" {
-		fresh, err := c.cfg.LiveSecret("META_ACCESS_TOKEN", c.owner)
+		fresh, err := c.cfg.LiveSecret(c.key, c.owner, "IG_LOGIN")
 		if err != nil {
 			return out, err
 		}
@@ -81,6 +87,15 @@ func (c *Client) request(ctx context.Context, path string, params url.Values) (r
 	}
 	defer res.Body.Close()
 	if res.StatusCode/100 != 2 {
+		var refusal struct {
+			Error struct {
+				Code int `json:"code"`
+			} `json:"error"`
+		}
+		_ = json.NewDecoder(io.LimitReader(res.Body, 65536)).Decode(&refusal)
+		if known := Fault(refusal.Error.Code); known != nil {
+			return out, known
+		}
 		return out, fmt.Errorf("Meta HTTP %d", res.StatusCode)
 	}
 	if json.NewDecoder(io.LimitReader(res.Body, 65536)).Decode(&out) != nil {

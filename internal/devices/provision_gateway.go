@@ -5,7 +5,6 @@ import (
 	"errors"
 	"net"
 	"os"
-	"path/filepath"
 	"strconv"
 	"strings"
 	"time"
@@ -107,14 +106,7 @@ func (s *Service) openGateway(ctx context.Context, dev db.AndroidDevice, refresh
 		return nil, err
 	}
 	root, _, _, _ := s.initDefaults()
-	override := cfg.Path
-	if override != "" && !filepath.IsAbs(override) {
-		local := filepath.Join(root, override)
-		if st, err := os.Stat(local); err == nil && st.Mode().IsRegular() {
-			override = local
-		}
-	}
-	bin := resolveExecutable(toolchain.Resolve(root), "sing-box", override)
+	bin := toolchain.Resolve(root).Program("sing-box", cfg.Path)
 	if bin == "" {
 		return nil, errors.New("не знайдено sing-box")
 	}

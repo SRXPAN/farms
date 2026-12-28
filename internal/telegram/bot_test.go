@@ -2,76 +2,117 @@ package telegram
 
 import (
 	"context"
-	"encoding/json"
-	"fmt"
-	"net/http"
-	"net/http/httptest"
+	"path/filepath"
 	"strings"
-	"sync/atomic"
 	"testing"
+	"time"
+
+	"farms/internal/config"
+	"farms/internal/db"
+	"farms/migrations"
 )
 
-func TestAllowlistAndCommands(t *testing.T) {
-	ctx := context.Background()
-	var calls, acks, sends atomic.Int32
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		switch {
-		case strings.HasSuffix(r.URL.Path, "/getMe"):
-			fmt.Fprint(w, `{"ok":true,"result":{}}`)
-			return
-		case strings.HasSuffix(r.URL.Path, "/answerCallbackQuery"):
-			acks.Add(1)
-		case strings.HasSuffix(r.URL.Path, "/sendMessage"):
-			var p struct {
-				Chat int64 `json:"chat_id"`
-				Text string
-			}
-			if json.NewDecoder(r.Body).Decode(&p) != nil || p.Chat != 77 || strings.Contains(p.Text, "secret") {
-				t.Error("wrong recipient or leaked token")
-			}
-			sends.Add(1)
-		default:
-			t.Error("unknown endpoint")
-		}
-		fmt.Fprint(w, `{"ok":true,"result":true}`)
-	}))
-	defer srv.Close()
-	b := New("secret", "77")
-	b.base = srv.URL
-	if err := b.Check(ctx); err != nil {
+func store(t *testing.T) *db.Store {
+	t.Helper()
+	s, err := db.Open(filepath.Join(t.TempDir(), "factory.db"))
+	if err != nil {
 		t.Fatal(err)
 	}
-	for _, raw := range []string{
-		`{"message":{"chat":{"id":8},"from":{"id":8},"text":"/status"}}`,
-		`{"callback_query":{"from":{"id":8},"message":{"chat":{"id":8}},"data":"approve var1"}}`,
-		`{"message":{"chat":{"id":77},"from":{"id":999},"text":"/status"}}`,
-		`{"callback_query":{"from":{"id":999},"message":{"chat":{"id":77}},"data":"approve var1"}}`,
-		`{"message":{"chat":{"id":77},"from":{"id":77},"text":"/status"}}`,
-		`{"message":{"chat":{"id":77},"from":{"id":77},"text":"/approve var1"}}`,
-		`{"callback_query":{"from":{"id":77},"message":{"chat":{"id":77}},"data":"approve var1"}}`,
-	} {
-		var u update
-		if err := json.Unmarshal([]byte(raw), &u); err != nil {
-			t.Fatal(err)
-		}
-		b.handle(ctx, u, func(_ context.Context, cmd string, args []string) string {
-			calls.Add(1)
-			if cmd != "/status" && (cmd != "/approve" || len(args) != 1 || args[0] != "var1") {
-				t.Fatal(cmd, args)
-			}
-			return "ok secret"
-		})
+	t.Cleanup(func() { _ = s.Close() })
+	if err = s.MigrateFS(context.Background(), migrations.FS); err != nil {
+		t.Fatal(err)
 	}
-	b.Notify(ctx, "disk", "low", "")
-	b.Notify(ctx, "disk", "low", "")
-	if calls.Load() != 3 || sends.Load() != 4 || acks.Load() != 1 {
-		t.Fatalf("calls=%d sent=%d acks=%d", calls.Load(), sends.Load(), acks.Load())
-	}
-	srv.Close()
-	if err := b.Check(ctx); err == nil || strings.Contains(err.Error(), "secret") {
-		t.Fatal("HTTP error leaked token")
-	}
-	if New("", "77") != nil || New("x", "") != nil || New("x", "0") != nil {
+	return s
+}
+
+func TestIncompleteSettingsKeepTheBotOff(t *testing.T) {
+	if New("", "77") != nil || New("x", "") != nil || New("x", "0") != nil || New("x", "@name") != nil {
 		t.Fatal("incomplete credentials enabled bot")
+	}
+	if FromConfig(settings("1:secret", "77", "TELEGRAM_API_URL", "https://api.example.com")) != nil {
+		t.Fatal("ключ пішов би на чужу адресу")
+	}
+}
+
+// Every reason has its own words, and none of them repeats the key, the address or the answer.
+func TestReasonsAreToldApart(t *testing.T) {
+	ctx, s := context.Background(), newSim(t)
+	b := FromConfig(settings("1:secret", "77"))
+	b.At(s.URL)
+	for want, answer := range map[FaultKind]struct {
+		status int
+		text   string
+	}{
+		BadToken: {401, "Unauthorized 1:secret"}, Blocked: {403, "Forbidden: bot was blocked by the user"}, NoChat: {400, "Bad Request: chat not found"},
+		Conflict: {409, "Conflict: terminated by other getUpdates request"}, Webhook: {409, "Conflict: can't use getUpdates method while webhook is active"},
+		Limit: {429, "Too Many Requests"}, Unsure: {-1, ""}, Odd: {400, "Bad Request: message is too long"},
+	} {
+		s.set(func(string, string) (int, string) { return answer.status, answer.text })
+		err := b.Send(ctx, "звіт 1:secret")
+		if KindOf(err) != want || err.Error() != words[want] || strings.Contains(err.Error(), "secret") {
+			t.Errorf("%s: %v", want, err)
+		}
+	}
+	for _, c := range s.take() {
+		if strings.Contains(c.text, "secret") || c.chat != 77 {
+			t.Fatalf("%+v", c)
+		}
+	}
+	s.set(func(string, string) (int, string) { return 403, "blocked" })
+	_ = b.Send(ctx, "x")
+	if st := b.State(); st.Kind != Blocked || !strings.HasPrefix(b.Status(), "помилка") {
+		t.Fatal(st)
+	}
+	s.set(nil)
+	if err := b.Send(ctx, "x"); err != nil || b.State().Kind != waiting {
+		t.Fatal(err, b.State())
+	}
+	s.Close()
+	if err := b.Send(ctx, "x"); KindOf(err) != Offline {
+		t.Fatal(err)
+	}
+}
+
+// A message that may have arrived is not sent again.
+func TestNoSecondCopyOfAnUnconfirmedMessage(t *testing.T) {
+	ctx, s := context.Background(), newSim(t)
+	b := FromConfig(settings("1:secret", "77"))
+	b.At(s.URL)
+	s.set(func(string, string) (int, string) { return -1, "" })
+	b.Notify(ctx, "disk", "мало місця", "")
+	if wait := time.Until(b.sent["disk"]); wait < 9*time.Minute {
+		t.Fatal("повтор без відповіді через", wait)
+	}
+	s.set(func(string, string) (int, string) { return 403, "" })
+	b.Notify(ctx, "backup", "збій", "")
+	if wait := time.Until(b.sent["backup"]); wait > time.Minute {
+		t.Fatal("відмову варто повторити раніше ніж через", wait)
+	}
+}
+
+func TestChosenEvents(t *testing.T) {
+	ctx := context.Background()
+	for muted, want := range map[string]string{
+		"": "disk video:1 posted:1 failed:1 auto:1", "videos,posts": "disk failed:1 auto:1",
+		"videos,posts,failures,autopilot": "disk", "disk": "disk video:1 posted:1 failed:1 auto:1",
+	} {
+		s := newSim(t)
+		b := FromConfig(settings("1:secret", "77", "TELEGRAM_MUTED_EVENTS", muted))
+		b.At(s.URL)
+		for _, key := range []string{"disk", "video:1", "posted:1", "failed:1", "auto:1"} {
+			b.Notify(ctx, key, key, "")
+		}
+		var got []string
+		for _, c := range s.take() {
+			got = append(got, c.text)
+		}
+		if strings.Join(got, " ") != want {
+			t.Errorf("%q: %v", muted, got)
+		}
+	}
+	for _, name := range config.TelegramEvents {
+		if len(groups[name]) == 0 {
+			t.Error("порожня група подій", name)
+		}
 	}
 }

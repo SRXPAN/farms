@@ -1,12 +1,8 @@
 'use strict';
 // «Підключення»: the only home of keys and accounts of other services. A card opens its window.
 (() => {
-  const { el, box, btn, num, data: D, sys, connections: C } = FW;
+  const { el, box, btn, data: D, sys, connections: C } = FW;
 
-  const testModel = target => async () => {
-    const r = (await FW.send('llm/test', { target }))?.result || {};
-    FW.toast(`${r.model || 'Модель'} · ${num(r.latency_ms)} мс`);
-  };
   const of = name => D.integrations?.connections?.[name] || {};
   const isOn = name => Boolean(of(name).on);
   // Whose key it is and when it worked. A service that is off says what it is for.
@@ -19,25 +15,25 @@
   const card = (name, glyph, { extra, action } = {}) => sys.card(name, { glyph, note: note(name, extra), action });
 
   function groups() {
-    const mainTest = btn('Тест моделі', testModel('primary'), 'bolt', 'small');
-    const localTest = btn('Тест локальної', testModel('local'), 'bolt', 'small');
-    const notice = btn('Тест сповіщення', () => FW.send('maintenance/telegram/test', {}, r => r.message || 'Тестове сповіщення надіслано'), 'send', 'small');
+    const mainTest = btn('Пробний запит', sys.testModel('primary'), 'bolt', 'small');
+    const localTest = btn('Пробний запит', sys.testModel('local'), 'bolt', 'small');
     const cards = [
-      ['models', 'Моделі ШІ', 'Пишуть сценарії, підписи й відповіді.', [
+      ['models', 'Моделі ШІ та голос', 'Пишуть сценарії й підписи, озвучують відео.', [
         card('llm', 'script', { extra: () => sys.model(D.info?.llm_provider, D.info?.llm_model), action: mainTest }),
-        card('llm:local', 'home', { extra: () => D.info?.local_llm_model, action: localTest })
+        card('llm:local', 'home', { extra: () => D.info?.local_llm_model, action: localTest }),
+        sys.ownCard('llm:limits', 'chart'), sys.ownCard('voice', 'mic')
       ]],
       ['stocks', 'Кадри й факти', 'Звідки програма бере відео та перевіряє сказане.', [
-        card('stocks:pexels', 'film'), card('stocks:pixabay', 'film'), card('research', 'search'), card('bgutil:pot', 'chain')
+        card('stocks:pexels', 'film'), card('stocks:pixabay', 'film'), card('stocks:commons', 'film'), card('research', 'search'), card('bgutil:pot', 'chain')
       ]],
       ['publish', 'Публікація і сповіщення', 'Офіційні сервіси платформ, переходи й новини про ферму.', [
-        card('telegram', 'send', { action: notice, extra: digest }), card('tracker', 'target'), card('meta:instagram', 'instagram'), card('meta:threads', 'threads'), card('healthchecks', 'bolt')
+        card('telegram', 'send', { extra: digest }), card('tracker', 'target'), card('meta:instagram', 'instagram'), card('meta:threads', 'threads'), card('healthchecks', 'bolt')
       ]],
-      ['copies', 'Копії в іншому місці', 'Збережуть роботу, якщо зламається диск.', [card('backup:sync', 'share'), card('backup:restic', 'layers')]]
+      ['copies', 'Копії в іншому місці', 'Збережуть роботу, якщо зламається диск.', [sys.ownCard('backup:plan', 'calendar'), card('backup:copy', 'folder'), card('backup:restic', 'layers'), card('backup:sync', 'share')]]
     ];
     const paint = () => {
       cards.flatMap(group => group[3]).forEach(c => c.paint());
-      for (const [button, name] of [[mainTest, 'llm'], [localTest, 'llm:local'], [notice, 'telegram']]) button.parentElement.hidden = !isOn(name);
+      for (const [button, name] of [[mainTest, 'llm'], [localTest, 'llm:local']]) button.parentElement.hidden = !isOn(name);
     };
     return { cards, paint };
   }
@@ -58,12 +54,13 @@
   }
 
   sys.tabs.integrations = { render() {
-    const { cards, paint } = groups(), exits = proxies(), safe = FW.vaultPanel();
+    const { cards, paint } = groups(), exits = proxies(), channels = FW.channelsPanel(), safe = FW.vaultPanel();
     const sections = cards.map(([key, title, text, list]) => el('section', { class: 'sys-group', 'data-key': key, tabindex: -1 },
       el('header', {}, el('h2', {}, title), FW.small(text)), box('check-grid', list)));
-    const failed = box('int-failed'), body = box('system-page', failed, sections, exits);
+    const failed = box('int-failed'), body = box('system-page', failed, sections.slice(0, 3), channels, sections.slice(3), exits);
     body.paint = () => {
       paint();
+      channels.paint();
       exits.paint();
       safe.paint();
       // Open or closed keys ask for a decision first, protected ones only inform at the end.
@@ -72,7 +69,7 @@
     };
     const load = () => C.load().then(() => failed.replaceChildren()).catch(error => failed.replaceChildren(FW.failure(error, load)));
     load();
-    FW.load('info zero-touch').catch(() => {}).then(sys.sync);
+    FW.load('info zero-touch llm/spending accounts brands devices').catch(() => {}).then(sys.sync);
     return { body };
   } };
 })();

@@ -173,3 +173,41 @@ def test_scout_never_exports_signed_download_url(monkeypatch, tmp_path, capsys):
     result = adapter.process_request(req)
     assert result.data["videos"][0]["url"] == video["url"]
     assert "signature" not in result.model_dump_json() + capsys.readouterr().out
+
+
+def test_pixabay_answer_is_kept_for_a_day_without_the_key(tmp_path: Path, monkeypatch):
+    asked = []
+    hit = {"id": 1, "pageURL": "https://pixabay.com/videos/1/", "duration": 9, "videos": {"tiny": {"height": 360, "url": "https://cdn.test/1.mp4"}}}
+    monkeypatch.setattr(stocks, "_fetch_json", lambda url: asked.append(url) or {"hits": [hit]})
+    for _ in range(2):
+        found, warnings = stocks.search_stock_candidates("fog", "", "secret-key", 3, 1080, set(), tmp_path)
+        assert len(found) == 1 and not warnings
+    assert len(asked) == 1
+    files = list(tmp_path.iterdir())
+    assert len(files) == 1 and "secret-key" not in files[0].read_text("utf-8") + files[0].name
+    import os
+
+    os.utime(files[0], (1, 1))
+    stocks.search_stock_candidates("fog", "", "secret-key", 3, 1080, set(), tmp_path)
+    assert len(asked) == 2
+
+
+def test_quota_reaches_the_result(tmp_path: Path, monkeypatch):
+    def refused(url, headers=None, **_):
+        raise urllib.error.HTTPError(url, 429, "slow down", {}, io.BytesIO())
+
+    monkeypatch.setattr(stocks, "_fetch_json", refused)
+    monkeypatch.setattr(adapter.scout, "search_candidates", lambda *a, **k: ([], ""))
+    req = adapter.AdapterRequest(job_id="t", stage="ingestion", schema_version="1.1", workdir=str(tmp_path),
+                                 payload={"query": "fog", "shots_dir": str(tmp_path / "shots"), "project_root": str(tmp_path), "pexels_api_key": "k"})
+    res = adapter.process_request(req)
+    assert not res.ok and res.error_reason == "pexels: HTTP 429" and res.data == {"source_warnings": ["pexels: HTTP 429"]}
+
+
+def test_contact_goes_to_wikimedia_only(monkeypatch):
+    import archives
+
+    seen = {}
+    monkeypatch.setattr(stocks, "_fetch_json", lambda url, headers=None, agent="", **_: seen.setdefault(url.split("/")[2], agent) and {} or {})
+    archives.targeted({"sources": ["commons", "pexels"], "pexels_api_key": "k", "wiki_agent": "Farm/1.0 (mailto:me@example.com)"}, ["fog"], 1080, set(), 2)
+    assert seen == {"commons.wikimedia.org": "Farm/1.0 (mailto:me@example.com)", "api.pexels.com": ""}

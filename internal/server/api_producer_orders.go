@@ -12,24 +12,36 @@ import (
 	"farms/internal/pipeline"
 )
 
-func (s *Server) producerTrials(w http.ResponseWriter,r *http.Request){
-	brand:=r.PathValue("id")
-	if !models.IsValidSafeID(brand){invalid(w);return}
-	now:=time.Now()
-	if r.Method==http.MethodPost{
+func (s *Server) producerTrials(w http.ResponseWriter, r *http.Request) {
+	brand := r.PathValue("id")
+	if !models.IsValidSafeID(brand) {
+		invalid(w)
+		return
+	}
+	now := time.Now()
+	if r.Method == http.MethodPost {
 		var req db.TrialRequest
-		if err:=decodeJSON(r,&req);err!=nil{writeErr(w,400,err);return}
-		id,err:=s.opts.Store.CreateProducerTrial(r.Context(),brand,req,now)
-		switch{
-		case errors.Is(err,db.ErrTrialConflict)||errors.Is(err,db.ErrPlanConflict):writeErr(w,409,err)
-		case err!=nil:writeErr(w,400,err)
-		default:writeJSON(w,200,map[string]string{"id":id})
+		if err := decodeJSON(r, &req); err != nil {
+			writeErr(w, 400, err)
+			return
+		}
+		id, err := s.opts.Store.CreateProducerTrial(r.Context(), brand, req, now)
+		switch {
+		case errors.Is(err, db.ErrTrialConflict) || errors.Is(err, db.ErrPlanConflict):
+			writeErr(w, 409, err)
+		case err != nil:
+			writeErr(w, 400, err)
+		default:
+			writeJSON(w, 200, map[string]string{"id": id})
 		}
 		return
 	}
-	list,err:=s.opts.Store.ProducerTrials(r.Context(),brand,now)
-	if err!=nil{writeErr(w,500,errors.New("Не вдалося прочитати експерименти."));return}
-	writeJSON(w,200,list)
+	list, err := s.opts.Store.ProducerTrials(r.Context(), brand, now)
+	if err != nil {
+		writeErr(w, 500, errors.New("Не вдалося прочитати експерименти."))
+		return
+	}
+	writeJSON(w, 200, list)
 }
 
 func (s *Server) producerOrders(w http.ResponseWriter, r *http.Request) {

@@ -17,6 +17,9 @@ type metaClient interface {
 	Create(ctx context.Context, videoURL, caption string) (string, error)
 	Status(ctx context.Context, containerID string) (string, error)
 	Publish(ctx context.Context, containerID string) (string, error)
+	User() string
+	Username(ctx context.Context) (string, error)
+	Reach(ctx context.Context, videoURL string, size int64) error
 }
 
 func (s Service) metaFor(platform string) (metaClient, error) {
@@ -76,14 +79,9 @@ func (s Service) publishMeta(ctx context.Context, a db.PublisherAccount, p db.Pu
 		return "", errors.New(reason)
 	}
 	if !exists {
-		videoURL, err := s.metaVideoURL(p)
+		containerID, err := s.handOver(ctx, client, a, p)
 		if err != nil {
-			return "", err
-		}
-		caption := strings.TrimSpace(p.CaptionText)
-		containerID, err := client.Create(ctx, videoURL, caption)
-		if err != nil {
-			return "", fmt.Errorf("Meta Create: %w", err)
+			return "", s.hold(ctx, a, p, err)
 		}
 		if err := s.Store.SaveMetaContainer(ctx, p.ID, containerID, "IN_PROGRESS", now.Add(2*time.Minute), now); err != nil {
 			return "", err
@@ -95,6 +93,9 @@ func (s Service) publishMeta(ctx context.Context, a db.PublisherAccount, p db.Pu
 	status, err := client.Status(ctx, mc.ContainerID)
 	if err != nil {
 		saveErr := s.Store.SaveMetaContainer(context.WithoutCancel(ctx), p.ID, mc.ContainerID, "IN_PROGRESS", now.Add(3*time.Minute), now)
+		if errors.Is(err, meta.ErrKey) || errors.Is(err, meta.ErrDenied) {
+			s.notify(ctx, "publisher:"+a.ID, "ACTION_REQUIRED · "+a.Handle+" · "+err.Error())
+		}
 		return "", errors.Join(fmt.Errorf("Meta Status: %w", err), saveErr)
 	}
 	switch status {
@@ -109,6 +110,7 @@ func (s Service) publishMeta(ctx context.Context, a db.PublisherAccount, p db.Pu
 		if err := s.Store.FinishMetaPublication(context.WithoutCancel(ctx), p.ID, mc.ContainerID, "PUBLISHED", "PUBLISHED", "", now); err != nil {
 			return "", err
 		}
+		s.clear(p.ID)
 		s.notify(ctx, "posted:"+p.ID, "PUBLISHED · Meta · "+a.ID+" · "+p.ID)
 		return "PUBLISHED", nil
 	case "FINISHED":
@@ -124,6 +126,7 @@ func (s Service) publishMeta(ctx context.Context, a db.PublisherAccount, p db.Pu
 		if err := s.Store.FinishMetaPublication(context.WithoutCancel(ctx), p.ID, mediaID, "PUBLISHED", "PUBLISHED", "", now); err != nil {
 			return "", err
 		}
+		s.clear(p.ID)
 		s.notify(ctx, "posted:"+p.ID, "PUBLISHED · Meta · "+a.ID+" · "+p.ID)
 		return "PUBLISHED", nil
 	default:

@@ -145,9 +145,10 @@ def process_request(req: AdapterRequest) -> AdapterResult:
     pot_url = scout.resolve_pot_url(p)
     emit_step(req, "RUNNING", 3, f"пошук чистого футажу: {query}")
     targets = [str(t).strip() for t in p.get("targets") or [] if str(t).strip()]
+    kept = project_root / "data" / "cache" / "pixabay"
     if targets:  # pictures of particular scenes: only libraries with known terms
         try:
-            stock_candidates, stock_warns = archives.targeted(p, targets, max_height, exclude, max_videos)
+            stock_candidates, stock_warns = archives.targeted(p, targets, max_height, exclude, max_videos, kept)
         except archives.Unavailable as exc:
             if not p.get("web_search"):
                 return AdapterResult(ok=False, error_code="TRANSIENT_ERROR", error_reason=f"бібліотеки не відповіли: {exc}")
@@ -160,6 +161,7 @@ def process_request(req: AdapterRequest) -> AdapterResult:
             max_videos,
             max_height,
             exclude,
+            kept,
         )
     if stock_warns:
         emit_step(req, "RUNNING", 4, f"стоки: {'; '.join(stock_warns)[:180]}")
@@ -179,8 +181,8 @@ def process_request(req: AdapterRequest) -> AdapterResult:
         candidates.extend(yt_candidates)
     if not candidates:
         code = scout.classify_error(search_err) if search_err else "INVALID_MEDIA"
-        reason = search_err or ("; ".join(stock_warns) if targets else "") or "пошук не знайшов відео потрібної тривалості"
-        return AdapterResult(ok=False, error_code=code, error_reason=reason)
+        reason = search_err or "; ".join(stock_warns) or "пошук не знайшов відео потрібної тривалості"
+        return AdapterResult(ok=False, error_code=code, error_reason=reason, data={"source_warnings": stock_warns})
     candidates = candidates[:max_videos]
 
     seen_hashes: list[dict[str, Any]] = list(p.get("existing_hashes") or [])
@@ -222,7 +224,7 @@ def process_request(req: AdapterRequest) -> AdapterResult:
             ok=False,
             error_code="INVALID_MEDIA",
             error_reason="не вдалося нарізати жодного плану",
-            data={"videos": videos, "duplicates_skipped": dup_skipped},
+            data={"videos": videos, "duplicates_skipped": dup_skipped, "source_warnings": stock_warns},
         )
 
     emit_step(req, "RUNNING", 87, "перевірка написів на кадрах")
@@ -249,7 +251,7 @@ def process_request(req: AdapterRequest) -> AdapterResult:
     return AdapterResult(
         ok=True,
         data={"videos": videos, "shots": all_shots, "sheets": sheets, "duplicates_skipped": dup_skipped,
-              "text_warning": warning},
+              "text_warning": warning, "source_warnings": stock_warns},
     )
 
 

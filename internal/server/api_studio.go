@@ -19,6 +19,7 @@ import (
 var studioTypes = []string{"sources", "scout", "script", "voice", "render", "qc", "channel", "phone", "analytics"}
 
 func (s *Server) studioRoutes() {
+	s.producerInsightsRoutes()
 	s.mux.HandleFunc("GET /api/brands/{id}/producer-trials", s.producerTrials)
 	s.mux.HandleFunc("POST /api/brands/{id}/producer-trials", s.producerTrials)
 	s.mux.HandleFunc("POST /api/brands/{id}/producer-orders", s.producerOrders)

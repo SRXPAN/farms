@@ -3,9 +3,9 @@
 (() => {
   const { el, box, small, num, get, data: D } = FW;
   const NAMES = { ffmpeg: 'FFmpeg', ffprobe: 'FFprobe', exiftool: 'ExifTool', 'yt-dlp': 'yt-dlp', git: 'Git', node: 'Node.js', uv: 'uv', fonts: 'Шрифти', camoufox: 'Camoufox', config: 'Конфігурація', '.env': 'Файл .env',
-    gpu: 'Відеокарта', ctranslate2: 'Розпізнавання мови', llm: 'Основна модель', 'llm:local': 'Локальна модель', adb: 'ADB', disk: 'Диск', telegram: 'Telegram', autopilot: 'Автопілот',
-    'telegram:digest': 'Щоденний звіт', tracker: 'Трекер', 'meta:instagram': 'Instagram API', 'meta:threads': 'Threads API', 'stocks:pexels': 'Pexels', 'stocks:pixabay': 'Pixabay',
-    'backup:sync': 'Зовнішній бекап', 'backup:restic': 'Restic', healthchecks: 'Healthchecks', keys: 'Захист ключів', research: 'Дослідження тем', scrcpy: 'scrcpy', 'whisper:vulkan': 'Whisper Vulkan', autostart: 'Автозапуск', fastembed_models: 'FastEmbed',
+    gpu: 'Відеокарта', ctranslate2: 'Розпізнавання мови', llm: 'Основна модель', 'llm:local': 'Локальна модель', 'llm:limits': 'Межі витрат', voice: 'Озвучка', adb: 'ADB', disk: 'Диск', telegram: 'Telegram', autopilot: 'Автопілот',
+    'telegram:digest': 'Щоденний звіт', tracker: 'Трекер', 'meta:instagram': 'Instagram API', 'meta:threads': 'Threads API', 'stocks:pexels': 'Pexels', 'stocks:pixabay': 'Pixabay', 'stocks:commons': 'Wikimedia Commons',
+    'backup:plan': 'Розклад копій', 'backup:copy': 'Папка для копій', 'backup:sync': 'Власна команда', 'backup:restic': 'Restic', healthchecks: 'Healthchecks', keys: 'Захист ключів', research: 'Дослідження тем', scrcpy: 'scrcpy', 'whisper:vulkan': 'Whisper Vulkan', autostart: 'Автозапуск', fastembed_models: 'FastEmbed',
     'tts:kokoro': 'Kokoro · US', ppocr: 'PP-OCR', 'yt-dlp:js': 'yt-dlp · JavaScript', 'bgutil:pot': 'Помічник YouTube', singbox: 'sing-box', models_manifest: 'Перелік моделей' };
   const ORDER = [['', 'Огляд'], ['integrations', 'Підключення'], ['components', 'Компоненти і TTS'], ['storage', 'Сховище і служби'],
     ['logs', 'Журнал'], ['build', 'Збірка та оновлення']];
@@ -24,7 +24,7 @@
     return name.startsWith('config[') ? 'Конфігурація' : name;
   };
   // The tab where a check is shown and fixed.
-  const home = name => /^(llm|stocks:|bgutil:|telegram$|tracker$|meta:|healthchecks$|research$|backup:|proxy:|keys$)/.test(name) ? 'integrations'
+  const home = name => /^(llm|voice$|stocks:|bgutil:|telegram$|tracker$|meta:|healthchecks$|research$|backup:|proxy:|keys$)/.test(name) ? 'integrations'
     : /^(disk$|autostart$)/.test(name) ? 'storage' : 'components';
   // «Google Gemini · gemini-3.5-flash»
   const model = (provider, name) => [{ gemini: 'Google Gemini', lmstudio: 'LM Studio', openai: 'OpenAI', ollama: 'Ollama' }[provider] || provider, name].filter(Boolean).join(' · ');
@@ -79,6 +79,7 @@
 
   // The state of a check in plain words. A connection answers for itself: a check of the core knows only the form of a key.
   function state(name) {
+    if (sys.own?.[name]) return sys.own[name].state();
     if (FW.connections.known(name)) return FW.connections.stateOf(name);
     const c = check(name);
     if (!c) return { status: '', text: D.doctor ? 'Немає даних' : 'Перевіряємо' };
@@ -109,15 +110,19 @@
       const card = document.querySelector('#view-system [data-check="' + CSS.escape(name) + '"]');
       (card?.matches('button') ? card : card?.querySelector('button'))?.focus({ preventScroll: true });
     });
+    if (sys.own?.[name]) return sys.openOwn(name, label(name), back);
     if (FW.connections.known(name)) return FW.integrationsForm.open(name, label(name), back);
     const panel = FW.drawer(label(name), 'module-detail');
     const summary = el('div', { class: 'stack', 'aria-live': 'polite' }), host = box('int-inline-host');
     panel.body.append(summary);
+    const configurable = () => form ?? Boolean(D.doctor?.env_hints?.[name]?.length);
+    const again = () => FW.btn('Перевірити', () => recheck(name), 'refresh', 'small');
     const draw = () => {
       const c = check(name), s = state(name);
-      keep(summary, [c, s.text], () => [FW.row(FW.badge(s.status, s.text), c && small(c.required ? 'Обов’язкова перевірка' : 'Додаткова перевірка')),
-        help && el('p', {}, help), c && el('p', {}, plain(c.detail))].filter(Boolean));
-      if (host.isConnected || !(form ?? D.doctor?.env_hints?.[name]?.length)) return;
+      const level = sys.programs.label(name) || c && (c.required ? 'Обов’язкова перевірка' : 'Додаткова перевірка');
+      keep(summary, [c, s.text, D.setup?.managed], () => [FW.row(FW.badge(s.status, s.text), level && small(level), configurable() && again()),
+        help && el('p', {}, help), c && el('p', {}, plain(c.detail)), sys.programs.repair(name, s), ...sys.programs.about(name)].filter(Boolean));
+      if (host.isConnected || !configurable()) return;
       panel.body.append(FW.section('Налаштувати', host));
       FW.integrationsForm.mount({ name, host, panel, onSaved: reply => settled(name, reply) });
     };

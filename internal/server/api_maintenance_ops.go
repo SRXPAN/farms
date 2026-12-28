@@ -15,13 +15,11 @@ import (
 
 	"farms/internal/backup"
 	"farms/internal/db"
-	"farms/internal/telegram"
 )
 
 func (s *Server) maintenanceOpsRoutes() {
 	s.mux.HandleFunc("POST /api/maintenance/watchdog", s.handleWatchdogToggle)
 	s.mux.HandleFunc("POST /api/maintenance/singbox", s.handleSingBoxToggle)
-	s.mux.HandleFunc("POST /api/maintenance/telegram/test", s.handleTelegramTest)
 	s.mux.HandleFunc("POST /api/maintenance/backup/open", s.handleBackupOpen)
 	s.mux.HandleFunc("POST /api/maintenance/backup/restore", s.handleBackupRestore)
 	s.mux.HandleFunc("GET /api/activity", s.handleActivity)
@@ -142,29 +140,6 @@ func (s *Server) handleSingBoxToggle(w http.ResponseWriter, r *http.Request) {
 		"ok":      true,
 		"singbox": s.singboxStatus(),
 	})
-}
-
-func (s *Server) handleTelegramTest(w http.ResponseWriter, r *http.Request) {
-	cfg, err := s.loadConfig()
-	if err != nil {
-		writeErr(w, http.StatusBadRequest, err)
-		return
-	}
-	bot := telegram.FromConfig(cfg)
-	if bot.Status() == "вимкнено" || cfg.TelegramBotToken == "" || cfg.TelegramChatID == "" {
-		writeErr(w, http.StatusBadRequest, errors.New("Telegram не підключено"))
-		return
-	}
-	// A diagnostic test must not replace the client used concurrently by the scheduler and digest.
-	ctx, cancel := context.WithTimeout(r.Context(), 12*time.Second)
-	defer cancel()
-	if err := bot.Send(ctx, "Frankenstein · тестове сповіщення працює"); err != nil {
-		s.feed.add("warn", "Telegram тест: "+err.Error())
-		writeErr(w, http.StatusBadGateway, err)
-		return
-	}
-	s.feed.add("info", "Telegram тест надіслано")
-	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "message": "Тестове сповіщення надіслано"})
 }
 
 func (s *Server) handleBackupOpen(w http.ResponseWriter, _ *http.Request) {

@@ -255,7 +255,7 @@ func TestBuildScrcpyCommandMissingBinaryHint(t *testing.T) {
 		t.Fatal("expected error when scrcpy is missing")
 	}
 	msg := err.Error()
-	if !strings.Contains(msg, "Компоненти і TTS") || !strings.Contains(msg, "install_android_tools.ps1") {
+	if !strings.Contains(msg, "Компоненти і TTS") || strings.Contains(msg, ".ps1") {
 		t.Fatalf("expected actionable error hint, got %q", msg)
 	}
 }

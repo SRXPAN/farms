@@ -2,40 +2,10 @@
 // The window of one connection: what the service is for, its state and the form with its key. The only place where a key
 // is entered. A connected service keeps working until the new values have been accepted.
 (() => {
-  const { el, box, btn, icon, small } = FW, C = FW.connections;
+  const { el, box, btn, icon, small } = FW, C = FW.connections, { hint, secretInput } = FW.connectionField;
   const when = value => FW.date(value, { day: 'numeric', month: 'long', hour: '2-digit', minute: '2-digit' });
-  const FIXED = 'Значення задає змінна середовища Windows. Змініть її там або видаліть, щоб керувати звідси';
+  const said = error => FW.errorText(error).replace(/^[а-яіїєґ]/, letter => letter.toUpperCase());
   let seq = 0;
-
-  // ---------- one field ----------
-  const hint = f => f.secret && f.set ? 'Збережено. Вставте новий, щоб замінити' : f.placeholder || '';
-  function secretInput(input) {
-    let shown = false;
-    const eye = FW.ib('Показати значення', 'eye', () => {
-      shown = !shown;
-      input.type = shown ? 'text' : 'password';
-      const tip = shown ? 'Сховати значення' : 'Показати значення';
-      eye.replaceChildren(icon(shown ? 'eyeOff' : 'eye', 16));
-      eye.title = tip;
-      eye.setAttribute('aria-label', tip);
-      eye.setAttribute('aria-pressed', String(shown));
-    }, 'int-eye');
-    return box('int-secret-wrap', input, eye);
-  }
-  function buildField(f, changed) {
-    const id = 'int-field-' + (++seq);
-    const now = () => f.value || (f.choices ? f.choices[0].value : '');
-    const input = f.choices
-      ? FW.select(f.key, [...f.choices.map(c => [c.value, c.label]), ...(f.value && !f.choices.some(c => c.value === f.value) ? [[f.value, 'Інше: ' + f.value]] : [])], now(), { id, disabled: f.fixed })
-      : el('input', { id, name: f.key, type: f.secret ? 'password' : 'text', value: f.secret ? '' : f.value, placeholder: hint(f),
-        autocomplete: f.secret ? 'new-password' : 'off', spellcheck: 'false', disabled: f.fixed });
-    input.addEventListener(f.choices ? 'change' : 'input', changed);
-    const control = f.secret && !f.fixed ? secretInput(input) : input;
-    const node = box('field int-field', el('label', { for: id }, f.label), control, f.fixed && small(FIXED));
-    const entry = { f, input, node, value: () => input.value.trim(),
-      changed: () => !f.fixed && (f.secret ? input.value.trim() !== '' : input.value.trim() !== now()) };
-    return entry;
-  }
 
   // ---------- the form ----------
   // fields come from the server, reply carries the state after every change.
@@ -65,6 +35,7 @@
           e.input.placeholder = same ? hint(e.f) : 'Вставте ключ цього сервісу';
         } else if (['LLM_MODEL', 'LLM_BASE_URL'].includes(e.f.key)) {
           e.input.value = same ? e.f.value : '';
+          e.combo?.set([], e.input.value);
           if (e.f.key === 'LLM_MODEL') e.input.placeholder = { gemini: 'gemini-2.5-flash', lmstudio: 'qwen/qwen3.5-9b' }[provider] || 'Точна назва зі списку сервісу';
         }
       }
@@ -74,10 +45,25 @@
     const refused = (error, form) => {
       const { kind, kept } = error.reply || {};
       const soft = ['network', 'setting'].includes(kind);
-      trouble.replaceChildren(FW.callout(FW.errorText(error), kind === 'limit' || soft ? 'warn' : 'bad'),
-        ...[kind && el('p', {}, [C.next(kind), kept && 'Попереднє підключення працює далі.'].filter(Boolean).join(' ')),
+      trouble.replaceChildren(FW.callout(said(error), kind === 'limit' || soft ? 'warn' : 'bad'),
+        ...[kind && el('p', {}, [C.next(kind, said(error)), kept && 'Попереднє підключення працює далі.'].filter(Boolean).join(' ')),
           soft && btn('Зберегти без перевірки', () => { force = true; form.requestSubmit(save); }, null, 'small')].filter(Boolean));
       trouble.scrollIntoView({ block: 'nearest' });
+    };
+
+    // The program looks for the values of a field: models, accounts, files. The form may be not saved yet.
+    const find = async field => {
+      trouble.replaceChildren();
+      try {
+        const reply = await FW.send('integrations/options', { check: name, field: field?.key, values: typed() });
+        for (const [key, value] of Object.entries(reply.also || {})) set(key, value);
+        return reply;
+      } catch (error) {
+        const next = error.reply?.kind && C.next(error.reply.kind, said(error));
+        trouble.replaceChildren(FW.callout(said(error), 'warn'), ...(next ? [el('p', {}, next)] : []));
+        trouble.scrollIntoView({ block: 'nearest' });
+        return null;
+      }
     };
 
     const form = el('form', { class: 'stack int-form', id: 'int-form-' + (++seq), autocomplete: 'off' });
@@ -112,7 +98,7 @@
     const need = key => !/^HEALTHCHECKS_|^RESEARCH_/.test(key);
 
     function draw(fields) {
-      entries.splice(0, entries.length, ...fields.map(f => buildField(f, changed)));
+      entries.splice(0, entries.length, ...fields.map(f => FW.connectionField.build(f, changed, find)));
       const hide = about().hide || [], shown = entries.filter(e => !hide.includes(e.f.key));
       const rare = shown.filter(e => e.f.advanced);
       const names = small('Назви для файла налаштувань: ' + entries.map(e => e.f.key).join(', '));
@@ -124,7 +110,14 @@
     form.append(host, trouble);
     save.setAttribute('form', form.id);
     draw(data.fields);
-    return { form, save, values, accept: reply => { connection = reply.connection || {}; draw(reply.fields); } };
+    const typed = () => Object.fromEntries(entries.filter(e => e.changed() && !e.node.hidden).map(e => [e.f.key, e.value()]));
+    const set = (key, value) => {
+      const entry = entries.find(e => e.f.key === key);
+      if (!entry || entry.f.fixed) return;
+      entry.input.value = value;
+      changed();
+    };
+    return { form, save, values, typed, set, find, fields: data.fields.length, accept: reply => { connection = reply.connection || {}; draw(reply.fields); } };
   }
 
   // ---------- the window of a service ----------
@@ -137,22 +130,25 @@
     const s = C.stateOf(name, c), bad = c.on && c.kind && c.kind !== 'ok';
     return [FW.row(FW.badge(s.status, s.text), c.account && el('strong', {}, c.account)),
       c.on && c.detail && (bad ? FW.callout(c.detail, s.status === 'FAIL' ? 'bad' : 'warn') : el('p', {}, c.detail)),
-      bad && el('p', {}, C.next(c.kind)),
+      bad && C.next(c.kind, c.detail) && el('p', {}, C.next(c.kind, c.detail)),
       c.on && !c.kind && el('p', {}, 'Ключ збережено. Натисніть «Перевірити», щоб запитати сервіс.'),
       c.on && c.kind && small('Перевірено ' + when(c.checked_at) + (bad && c.worked_at ? ' · востаннє працювало ' + when(c.worked_at) : '')),
       !c.on && c.worked_at && small('Востаннє працювало ' + when(c.worked_at))].filter(Boolean);
   }
 
-  const farewell = (name, c) => c.shared ? 'Ключ Meta лишиться, бо ним користується інша платформа.'
+  const farewell = (name, c) => C.info(name)?.off && !c.shared ? C.info(name).off : c.shared ? 'Ключ Meta лишиться, бо ним користується інша платформа.'
     : C.isProxy(name) ? 'Канали й телефони з цим проксі не виходитимуть в інтернет, доки ви не виберете інший.'
       : name === 'llm:local' ? 'Назва моделі лишиться, тож увімкнути її знову можна одним натисканням.'
         : 'Ключ зникне з цього комп’ютера, і програма більше не звертатиметься до сервісу. У кабінеті сервісу ключ діятиме, доки ви не відкличете його там.';
 
   async function open(name, title, ready = () => {}) {
+    if (name === 'telegram') return FW.telegram.open(title, ready); // a person is linked there, not typed as a number
     const panel = FW.drawer(title, 'module-detail connection');
     ready(panel);
     const summary = el('div', { class: 'stack', 'aria-live': 'polite' }), about = box('stack'), host = box('int-inline-host');
     panel.body.append(summary, about, host);
+    // What a service offers beyond its fields: a trial search, a choice of an account, a restore. See FW.extras.
+    let extra = null;
     let view = null, info = C.info(name), connection = {}, busy = false;
 
     const paintAbout = () => {
@@ -165,9 +161,10 @@
       summary.replaceChildren(...status(name, connection));
       paintAbout();
       panel.foot.replaceChildren(...[
-        connection.on && btn('Від’єднати', disconnect, null, 'ghost danger int-off'),
+        connection.on && !info.builtin && btn('Від’єднати', disconnect, null, 'ghost danger int-off'),
         connection.on && btn('Перевірити', check, 'refresh'),
-        view.save].filter(Boolean));
+        view.fields && view.save].filter(Boolean));
+      extra?.paint?.();
     };
     const settle = async reply => {
       connection = reply.connection || {};
@@ -202,7 +199,10 @@
           await settle(change);
         } });
         info = C.info(name, view.values());
-        host.replaceChildren(view.form);
+        host.replaceChildren(...(view.fields ? [view.form] : []));
+        extra?.node.remove();
+        extra = FW.extras[name]?.({ name, panel, settle, find: view.find, typed: view.typed, set: view.set, state: () => connection, reload: load });
+        if (extra) host.after(extra.node);
         paint();
         if (!connection.on) view.form.querySelector('input:not([disabled])')?.focus();
       } catch (error) {
@@ -250,5 +250,6 @@
     label.focus();
   }
 
-  FW.integrationsForm = { open, mount, addProxy };
+  FW.extras = FW.extras || {};
+  FW.integrationsForm = { open, mount, addProxy, secretInput, facts };
 })();

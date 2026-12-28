@@ -101,7 +101,7 @@ func checkGPU(ctx context.Context, deps Deps, cfg config.Config) Check {
 		return Check{
 			Name:     "gpu",
 			Status:   StatusSKIP,
-			Detail:   "обрано CPU-режим (HARDWARE_DEVICE=cpu)",
+			Detail:   "вибрано процесор",
 			Required: false,
 		}
 	case "auto", "cuda", "mps":

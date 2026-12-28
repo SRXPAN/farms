@@ -3,6 +3,9 @@ package doctor
 import (
 	"context"
 	"errors"
+	"net/http"
+	"net/http/httptest"
+	"slices"
 	"strings"
 	"testing"
 
@@ -75,31 +78,18 @@ func TestCheckLLMsHybridShowsBothEndpoints(t *testing.T) {
 	}
 }
 
-// Regression: Gemini still lists gemini-2.5-flash in GET /models but answers 404 on a real call
-// ("no longer available to new users"); doctor must report that instead of a green "key accepted".
-func TestCheckLLMProbesTheConfiguredModel(t *testing.T) {
-	cfg := config.Config{LLMProvider: "gemini", LLMBaseURL: "https://g/v1beta/openai", LLMAPIKey: "AIza", LLMModel: "gemini-2.5-flash"}
-	gone := `[{"error":{"code":404,"message":"This model models/gemini-2.5-flash is no longer available to new users.","status":"NOT_FOUND"}}]`
-	var posted string
-	deps := Deps{
-		HTTPGetAuth: func(context.Context, string, string) (int, error) { return 200, nil },
-		HTTPPostJSON: func(_ context.Context, url, bearer string, body []byte) (int, []byte, error) {
-			posted = url + " " + bearer + " " + string(body)
-			return 404, []byte(gone), nil
-		},
+// A diagnosis runs by itself many times a day: it may read the list of models and must never order a paid answer.
+func TestDoctorNeverOrdersACompletion(t *testing.T) {
+	var asked []string
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		asked = append(asked, r.Method+" "+r.URL.Path)
+	}))
+	defer srv.Close()
+	cfg := config.Config{LLMProvider: "gemini", LLMBaseURL: srv.URL + "/v1", LLMAPIKey: "AIza", LLMModel: "gemini-2.5-flash"}
+	if chk := checkLLM(context.Background(), DefaultDepsForRoot(t.TempDir()), cfg); chk.Status != StatusOK || !strings.Contains(chk.Detail, "пробна генерація") {
+		t.Fatalf("%+v", chk)
 	}
-	chk := checkLLM(context.Background(), deps, cfg)
-	if chk.Status != StatusFAIL || !chk.Required || !strings.Contains(chk.Detail, "no longer available") || !strings.Contains(chk.Detail, "LLM_MODEL") {
-		t.Fatalf("unavailable model must FAIL with Google's reason: %+v", chk)
-	}
-	if !strings.Contains(posted, "https://g/v1beta/openai/chat/completions AIza") || !strings.Contains(posted, `"max_tokens":8`) {
-		t.Errorf("probe must be a tiny authenticated completion, got %q", posted)
-	}
-
-	deps.HTTPPostJSON = func(context.Context, string, string, []byte) (int, []byte, error) {
-		return 200, []byte(`{"choices":[{"message":{"content":"pong"}}]}`), nil
-	}
-	if chk := checkLLM(context.Background(), deps, cfg); chk.Status != StatusOK || !strings.Contains(chk.Detail, "модель відповідає") {
-		t.Errorf("working model must be OK: %+v", chk)
+	if !slices.Equal(asked, []string{"GET /v1/models"}) {
+		t.Fatal("зайві запити", asked)
 	}
 }

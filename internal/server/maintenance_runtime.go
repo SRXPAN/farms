@@ -6,7 +6,6 @@ import (
 	"encoding/json"
 	"fmt"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"strings"
 	"sync"
@@ -68,7 +67,7 @@ func (s *Server) singboxStatus() SingBoxRuntime {
 			override = sbCfg.Path
 		}
 	}
-	st.BinaryInstalled = resolveSingBoxBinary(s.opts.Root, override) != ""
+	st.BinaryInstalled = toolchain.Resolve(s.opts.Root).Program("sing-box", override) != ""
 	if st.Running {
 		st.Configured = st.Routes > 0
 		return st
@@ -82,33 +81,6 @@ func (s *Server) singboxStatus() SingBoxRuntime {
 		}
 	}
 	return st
-}
-
-func resolveSingBoxBinary(root, override string) string {
-	override = strings.TrimSpace(override)
-	if override != "" {
-		if !filepath.IsAbs(override) && strings.ContainsAny(override, `/\`) {
-			cand := filepath.Join(root, override)
-			if st, err := os.Stat(cand); err == nil && !st.IsDir() {
-				return cand
-			}
-		}
-		if st, err := os.Stat(override); err == nil && !st.IsDir() {
-			if abs, err := filepath.Abs(override); err == nil {
-				return abs
-			}
-			return override
-		}
-		if p, err := exec.LookPath(override); err == nil {
-			return p
-		}
-		return ""
-	}
-	p, _, err := toolchain.Resolve(root).LookPath("sing-box")
-	if err != nil {
-		return ""
-	}
-	return p
 }
 
 func (s *Server) launchSingBox(ctx context.Context) func() {
@@ -136,7 +108,7 @@ func (s *Server) launchSingBox(ctx context.Context) func() {
 		s.feed.add("warn", "sing-box: "+err.Error())
 		return noop
 	}
-	binPath := resolveSingBoxBinary(s.opts.Root, sbCfg.Path)
+	binPath := toolchain.Resolve(s.opts.Root).Program("sing-box", sbCfg.Path)
 	if binPath == "" {
 		return noop
 	}

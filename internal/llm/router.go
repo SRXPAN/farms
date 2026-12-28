@@ -55,7 +55,7 @@ func (c *Client) WithLogger(l *slog.Logger) *Client {
 type routeKey struct{}
 
 // WithRoute pins the endpoint of the calls made with ctx, as a brand chose in the Node Studio:
-// "local" tries LM Studio first with the cloud as fallback, "cloud" never uses the local model.
+// "local" tries LM Studio first and the cloud only with the owner's permission, "cloud" never uses the local model.
 // OnlyLocal never leaves this computer, see HasLocal. Any other value keeps the configured routing.
 // Vision always stays in the cloud.
 func WithRoute(ctx context.Context, engine string) context.Context {
@@ -65,11 +65,20 @@ func WithRoute(ctx context.Context, engine string) context.Context {
 // OnlyLocal is the route of work that must cost nothing.
 const OnlyLocal = "only_local"
 
+// ErrNoPaidFallback stops a task whose local model is silent: only the owner may move it to the paid one.
+var ErrNoPaidFallback = errors.New("перехід на платну модель не дозволено")
+
+// paidFallback asks for the permission again before every such request: it may be given or taken back while work runs.
+func (c *Client) paidFallback() bool {
+	now, err := c.cfg.Live()
+	return err == nil && now.PaidFallback()
+}
+
 // HasLocal reports whether a model of this computer is configured.
 func (c *Client) HasLocal() bool { return c.local != nil || c.primary.IsLocal() }
 
 // route returns the endpoint to try first and the fallback (nil in single mode).
-// Hybrid: routine -> local first, cloud fallback; strict -> cloud first, local fallback.
+// Hybrid: routine -> local first, then the cloud when the owner allows it; strict -> cloud first, local fallback.
 func (c *Client) route(ctx context.Context, task TaskClass) (config.LLMEndpoint, *config.LLMEndpoint) {
 	if c.local == nil || task == TaskVision {
 		return c.primary, nil
@@ -114,6 +123,9 @@ func (c *Client) complete(ctx context.Context, promptID, prompt string, images [
 	out, err := c.callEndpoint(ctx, first, task, prompt, images)
 	if err == nil || second == nil || !shouldFallback(first, err) {
 		return out, first.Model, err
+	}
+	if first.IsLocal() && !second.IsLocal() && !c.paidFallback() {
+		return "", first.Model, fmt.Errorf("%w; %w", err, ErrNoPaidFallback)
 	}
 	if c.OnFallback != nil {
 		c.OnFallback(ctx, promptID)

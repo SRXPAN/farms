@@ -8,6 +8,7 @@
   const norm = text => text.trim().replace(/\s+/g, ' ').toLowerCase();
 
   // options: [{ id, label, note }]. create(text) names the last row, which offers a name that is not in the list.
+  // Without a word for an empty list the field is a plain one until set() brings the options.
   FW.combobox = ({ name, label, options = [], value = '', create, empty = 'Нічого не знайдено', onChange, ...attrs }) => {
     const id = 'combo-' + ++seq;
     let items = options, rows = [], menu = null, at = -1, filter = false;
@@ -15,6 +16,8 @@
       'aria-autocomplete': 'list', 'aria-haspopup': 'listbox', 'aria-expanded': 'false', 'aria-controls': id + '-list' });
     const toggle = el('button', { type: 'button', class: 'combo-toggle', tabindex: '-1', 'aria-hidden': 'true' }, icon('down', 18));
     const node = box('combo', input, toggle);
+    const plain = () => !empty && !items.length;
+    toggle.hidden = plain();
     const picked = () => items.find(o => norm(o.label) === norm(input.value));
 
     function place() {
@@ -68,6 +71,7 @@
     };
     function open(all) {
       if (input.disabled) return;
+      if (plain()) return void close();
       filter = !all;
       if (!menu) {
         menu = el('div', { id: id + '-list', class: 'ui-select-menu combo-menu', role: 'listbox', 'aria-label': label });
@@ -124,6 +128,6 @@
       }
     });
     return { node, input, close, get picked() { return picked(); },
-      set: (next, text = '') => { items = next; input.value = text; close(); } };
+      set: (next, text = '') => { items = next; input.value = text; toggle.hidden = plain(); close(); } };
   };
 })();

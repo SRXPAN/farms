@@ -146,7 +146,9 @@ func TestHybridCaptionFallsBackToCloudWhenLMStudioIsDown(t *testing.T) {
 	dead.Close() // connection refused from now on
 
 	var logBuf bytes.Buffer
-	c := NewClient(hybridConfig(cloud.URL, deadURL), nil, nil).WithLogger(slog.New(slog.NewTextHandler(&logBuf, nil)))
+	cfg := hybridConfig(cloud.URL, deadURL)
+	cfg.Extras = map[string]string{"LLM_PAID_FALLBACK": "true"}
+	c := NewClient(cfg, nil, nil).WithLogger(slog.New(slog.NewTextHandler(&logBuf, nil)))
 	start := time.Now()
 	res, _, err := CompleteJSON[hookOut](context.Background(), c, GenerateRequest{Prompt: promptsFor(t, "caption")["caption"]}, nil)
 	if err != nil || res.HookText != "cloud" {

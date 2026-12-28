@@ -9,11 +9,16 @@ import (
 )
 
 func approvalFarm(t *testing.T) (producerFarm, time.Time, ProducerApproval) {
+	return approvalFarmQuota(t, 15)
+}
+
+func approvalFarmQuota(t *testing.T, pct int) (producerFarm, time.Time, ProducerApproval) {
 	t.Helper()
 	f := newProducerFarm(t)
 	ctx := t.Context()
 	at := f.start.Add(72 * time.Hour)
 	g := testGoal()
+	g.ExperimentPct = pct
 	g.Channels = []string{"one"}
 	g.Days = 1
 	g.Daily = 2

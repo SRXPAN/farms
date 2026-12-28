@@ -49,9 +49,6 @@ type Deps struct {
 	// HTTPGetAuth is HTTPGet with an optional Bearer token (cloud LLM endpoint probes). When nil,
 	// it falls back to HTTPGet without the header, so mocked HTTPGet never reaches the network.
 	HTTPGetAuth func(ctx context.Context, url, bearer string) (int, error)
-	// HTTPPostJSON sends a JSON body and returns status + (truncated) body. It powers the real
-	// LLM_MODEL probe; when nil (mocked deps) the probe is skipped and nothing hits the network.
-	HTTPPostJSON func(ctx context.Context, url, bearer string, body []byte) (int, []byte, error)
 	// Installed is true for a copy made by Setup: programs of a developer are not expected there.
 	Installed bool
 	waitScale time.Duration
@@ -93,9 +90,6 @@ func DefaultDepsForRoot(root string) Deps {
 		HTTPGetAuth: func(ctx context.Context, url, bearer string) (int, error) {
 			return httpGetStatus(ctx, client, url, bearer)
 		},
-		HTTPPostJSON: func(ctx context.Context, url, bearer string, body []byte) (int, []byte, error) {
-			return httpPostJSON(ctx, &http.Client{Timeout: 20 * time.Second}, url, bearer, body)
-		},
 		FreeBytes: diskguard.FreeBytes,
 		Now:       time.Now,
 	}
@@ -118,24 +112,6 @@ func httpGetStatus(ctx context.Context, client *http.Client, url, bearer string)
 	return resp.StatusCode, nil
 }
 
-func httpPostJSON(ctx context.Context, client *http.Client, url, bearer string, body []byte) (int, []byte, error) {
-	req, err := http.NewRequestWithContext(ctx, http.MethodPost, url, bytes.NewReader(body))
-	if err != nil {
-		return 0, nil, err
-	}
-	req.Header.Set("Content-Type", "application/json")
-	if bearer != "" {
-		req.Header.Set("Authorization", "Bearer "+bearer)
-	}
-	resp, err := client.Do(req)
-	if err != nil {
-		return 0, nil, err
-	}
-	defer resp.Body.Close()
-	out, _ := io.ReadAll(io.LimitReader(resp.Body, 16*1024))
-	return resp.StatusCode, out, nil
-}
-
 // Run executes all diagnostic checks against root and envPath.
 func Run(ctx context.Context, deps Deps, root, envPath string) []Check {
 	if deps.Now == nil {
@@ -153,9 +129,6 @@ func Run(ctx context.Context, deps Deps, root, envPath string) []Check {
 			deps.HTTPGet = def.HTTPGet
 			if deps.HTTPGetAuth == nil {
 				deps.HTTPGetAuth = def.HTTPGetAuth
-			}
-			if deps.HTTPPostJSON == nil {
-				deps.HTTPPostJSON = def.HTTPPostJSON
 			}
 		}
 		if deps.FreeBytes == nil {

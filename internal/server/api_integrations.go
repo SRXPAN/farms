@@ -21,7 +21,9 @@ type integrationFieldMeta struct {
 	Secret      bool
 	Placeholder string
 	Choices     []fieldChoice
-	Advanced    bool // needed rarely, the form folds it
+	Advanced    bool   // needed rarely, the form folds it
+	Find        string // the name of the button that looks for the values, see chooser
+	Pick        string // exe, file or folder: a window of Windows may fill it
 }
 
 func choices(pairs ...string) []fieldChoice {
@@ -32,56 +34,77 @@ func choices(pairs ...string) []fieldChoice {
 	return out
 }
 
+const findOnPC = "Знайти на комп’ютері"
+
 var integrationFieldSpecs = map[string]integrationFieldMeta{
 	"LLM_PROVIDER": {Label: "Сервіс", Choices: choices(config.ProviderGemini, "Google Gemini", config.ProviderOpenAI, "OpenAI або сумісний", config.ProviderLMStudio, "LM Studio на цьому ПК", config.ProviderOllama, "Ollama на цьому ПК")},
 	"LLM_API_KEY":  {Label: "Ключ", Secret: true, Placeholder: "Вставте ключ"},
-	"LLM_MODEL":    {Label: "Назва моделі", Placeholder: "gemini-2.5-flash"},
+	"LLM_MODEL":    {Label: "Назва моделі", Placeholder: "gemini-2.5-flash", Find: "Показати моделі"},
 	"LLM_BASE_URL": {Label: "Адреса сервера", Placeholder: "Порожньо: стандартна адреса сервісу", Advanced: true},
 
 	"LLM_ROUTING_MODE":   {Label: "Запасна модель", Choices: choices(config.RoutingSingle, "Вимкнено", config.RoutingHybrid, "Увімкнено")},
-	"LOCAL_LLM_MODEL":    {Label: "Назва моделі в LM Studio", Placeholder: "qwen/qwen3.5-9b"},
+	"LOCAL_LLM_MODEL":    {Label: "Назва моделі в LM Studio", Placeholder: "qwen/qwen3.5-9b", Find: "Показати моделі"},
 	"LOCAL_LLM_BASE_URL": {Label: "Адреса LM Studio", Placeholder: "http://127.0.0.1:1234/v1", Advanced: true},
+
+	"LLM_PAID_FALLBACK": {Label: "Якщо LM Studio не відповідає", Choices: choices("false", "Чекати на нього", "true", "Дозволити платну модель")},
+
+	"LLM_INPUT_USD_PER_MILLION":  {Label: "Ціна запиту, $ за мільйон токенів", Placeholder: "0.30"},
+	"LLM_OUTPUT_USD_PER_MILLION": {Label: "Ціна відповіді, $ за мільйон токенів", Placeholder: "2.50"},
+	"LLM_MONTHLY_CAP_USD":        {Label: "Межа на місяць, $", Placeholder: "Порожньо: без межі в доларах"},
+	"LLM_DAILY_TOKEN_LIMIT":      {Label: "Межа на добу, токенів", Placeholder: "500000"},
+	"LLM_VIDEO_TOKEN_LIMIT":      {Label: "Межа на одне відео, токенів", Placeholder: "96000"},
 
 	"PEXELS_API_KEY":         {Label: "Ключ", Secret: true, Placeholder: "Вставте ключ"},
 	"PIXABAY_API_KEY":        {Label: "Ключ", Secret: true, Placeholder: "Вставте ключ"},
-	"YTDLP_POT_PROVIDER_URL": {Label: "Адреса помічника", Placeholder: "http://127.0.0.1:4416"},
+	"YTDLP_POT_PROVIDER_URL": {Label: "Адреса помічника", Placeholder: "http://127.0.0.1:4416", Find: "Знайти помічника"},
 
 	"TRACKER_ORIGIN":         {Label: "Адреса трекера", Placeholder: "https://go.example.com"},
 	"TRACKER_PULL_TOKEN":     {Label: "Ключ читання переходів", Secret: true, Placeholder: "32–256 символів"},
 	"TRACKER_SIGNING_SECRET": {Label: "Ключ підпису посилань", Secret: true, Placeholder: "Інший, 32–256 символів"},
 	"TRACKER_APPEND_CAPTION": {Label: "Додавати посилання до підпису", Choices: choices("false", "Ні", "true", "Так"), Advanced: true},
 
-	"META_ACCESS_TOKEN":   {Label: "Ключ доступу", Secret: true, Placeholder: "Вставте ключ"},
-	"IG_USER_ID":          {Label: "Номер акаунта Instagram", Placeholder: "1784140..."},
-	"THREADS_USER_ID":     {Label: "Номер акаунта Threads", Placeholder: "261..."},
-	"META_MEDIA_BASE_URL": {Label: "Адреса вашого сховища відео", Placeholder: "https://media.example.com", Advanced: true},
+	"META_ACCESS_TOKEN":    {Label: "Ключ доступу", Secret: true, Placeholder: "Вставте ключ"},
+	"IG_USER_ID":           {Label: "Акаунт Instagram", Placeholder: "Програма знайде номер сама", Find: "Знайти акаунт"},
+	"IG_LOGIN":             {Label: "Як створено ключ", Choices: choices("facebook", "Через сторінку Facebook", "instagram", "Через вхід Instagram"), Advanced: true},
+	"THREADS_ACCESS_TOKEN": {Label: "Ключ Threads", Secret: true, Placeholder: "Вставте ключ"},
+	"THREADS_USER_ID":      {Label: "Акаунт Threads", Placeholder: "Програма знайде номер сама", Find: "Знайти акаунт"},
+	"META_MEDIA_BASE_URL":  {Label: "Адреса сховища, звідки Meta завантажить відео", Placeholder: "https://media.example.com"},
+	"META_MEDIA_DIR":       {Label: "Папка цього сховища на комп’ютері", Placeholder: "D:\\Media", Advanced: true, Pick: "folder"},
 
 	"TELEGRAM_BOT_TOKEN":        {Label: "Ключ бота", Secret: true, Placeholder: "123456:ABC..."},
 	"TELEGRAM_CHAT_ID":          {Label: "Номер чату", Placeholder: "123456789"},
 	"TELEGRAM_QUIET_MODE":       {Label: "Сповіщення", Choices: choices("false", "Усі одразу", "true", "Лише важливі, решта у звіті")},
+	"TELEGRAM_MUTED_EVENTS":     {Label: "Вимкнені події"},
+	"TELEGRAM_DIGEST_ENABLED":   {Label: "Щоденний звіт", Choices: choices("true", "Надсилати", "false", "Не надсилати")},
 	"TELEGRAM_DIGEST_HOUR":      {Label: "Година щоденного звіту", Placeholder: "21"},
-	"TELEGRAM_ALLOWED_USER_IDS": {Label: "Хто ще може керувати (номери через кому)", Placeholder: "Порожньо: лише ви", Advanced: true},
+	"TELEGRAM_DIGEST_TZ":        {Label: "Часовий пояс звіту", Placeholder: "Europe/Kyiv"},
+	"TELEGRAM_ALLOWED_USER_IDS": {Label: "Хто може надсилати команди", Placeholder: "123456789:view", Advanced: true},
 
+	"BACKUP_EVERY_HOURS":      {Label: "Як часто робити копію", Choices: choices("24", "Щодня", "6", "Кожні 6 годин", "12", "Кожні 12 годин", "72", "Раз на 3 дні", "168", "Раз на тиждень")},
+	"BACKUP_KEEP_COUNT":       {Label: "Скільки копій зберігати", Placeholder: "14"},
+	"BACKUP_COPY_DIR":         {Label: "Папка для копій", Placeholder: "E:\\Копії ферми", Pick: "folder"},
+	"RESTIC_PATH":             {Label: "Файл restic.exe", Placeholder: "Порожньо: знайти автоматично", Advanced: true, Find: findOnPC, Pick: "exe"},
 	"BACKUP_SYNC_CMD":         {Label: "Команда зовнішньої копії", Secret: true, Placeholder: "rclone copy ..."},
 	"RESTIC_REPOSITORY":       {Label: "Сховище restic", Secret: true, Placeholder: "D:\\backups\\farm або s3:..."},
-	"RESTIC_PASSWORD_FILE":    {Label: "Файл пароля restic", Placeholder: "C:\\secrets\\restic.pass"},
+	"RESTIC_PASSWORD_FILE":    {Label: "Файл пароля restic", Placeholder: "C:\\secrets\\restic.pass", Pick: "file"},
 	"HEALTHCHECKS_CYCLE_URL":  {Label: "Адреса перевірки «ферма працює»", Secret: true, Placeholder: "https://hc-ping.com/..."},
 	"HEALTHCHECKS_BACKUP_URL": {Label: "Адреса перевірки «копію зроблено»", Secret: true, Placeholder: "https://hc-ping.com/..."},
 
 	"RESEARCH_PRIMARY": {Label: "Першоджерела (сайти через кому)", Placeholder: "city.example.org, gov.example"},
 	"RESEARCH_NEWS":    {Label: "Новинні сайти", Placeholder: "news.example.com"},
 	"RESEARCH_DOMAINS": {Label: "Довідкові сайти", Placeholder: "museum.example.org"},
-	"RESEARCH_CONTACT": {Label: "Ваша пошта для пошуку у Вікіпедії", Secret: true, Placeholder: "name@example.com"},
+	"RESEARCH_CONTACT": {Label: "Ваша пошта для пошуку у Вікіпедії та Wikimedia Commons", Secret: true, Placeholder: "name@example.com"},
 
-	"WHISPER_BACKEND":   {Label: "Рушій розпізнавання", Choices: choices(config.WhisperBackendFasterWhisper, "Звичайний", config.WhisperBackendVulkan, "На відеокарті (Vulkan)")},
-	"WHISPER_CPP_PATH":  {Label: "Шлях до whisper-cli.exe", Placeholder: "tools\\whisper-cpp\\whisper-cli.exe"},
-	"WHISPER_CPP_MODEL": {Label: "Шлях до моделі", Placeholder: "tools\\models\\whisper\\ggml-small.bin"},
-	"ADB_PATH":          {Label: "Шлях до adb.exe", Placeholder: "adb або C:\\platform-tools\\adb.exe"},
-	"SCRCPY_PATH":       {Label: "Шлях до scrcpy.exe", Placeholder: "scrcpy або шлях до .exe"},
-	"SINGBOX_PATH":      {Label: "Шлях до sing-box.exe", Placeholder: "tools\\sing-box\\sing-box.exe"},
-	"HARDWARE_DEVICE":   {Label: "Пристрій прискорення", Choices: choices("auto", "Автоматично", "cpu", "Процесор", "cuda", "NVIDIA", "mps", "Apple")},
-	"DISK_MIN_FREE_GB":  {Label: "Поріг вільного місця (ГБ)", Placeholder: "15"},
-	"TTS_PROVIDER":      {Label: "Озвучка", Choices: choices("auto", "Автоматично", "edge", "Edge через інтернет", "local", "Лише на цьому ПК")},
+	"WHISPER_BACKEND":       {Label: "Рушій розпізнавання", Choices: choices(config.WhisperBackendFasterWhisper, "Звичайний", config.WhisperBackendVulkan, "На відеокарті (Vulkan)")},
+	"WHISPER_CPP_PATH":      {Label: "Файл whisper-cli.exe", Placeholder: "Порожньо: знайти автоматично", Find: findOnPC, Pick: "exe"},
+	"WHISPER_CPP_MODEL":     {Label: "Файл моделі", Placeholder: "tools\\models\\whisper\\ggml-small.bin", Advanced: true},
+	"ADB_PATH":              {Label: "Файл adb.exe", Placeholder: "Порожньо: знайти автоматично", Find: findOnPC, Pick: "exe"},
+	"SCRCPY_PATH":           {Label: "Файл scrcpy.exe", Placeholder: "Порожньо: знайти автоматично", Find: findOnPC, Pick: "exe"},
+	"SINGBOX_PATH":          {Label: "Файл sing-box.exe", Placeholder: "Порожньо: знайти автоматично", Find: findOnPC, Pick: "exe"},
+	"HARDWARE_DEVICE":       {Label: "Пристрій прискорення", Choices: choices("auto", "Автоматично", "cpu", "Процесор", "cuda", "NVIDIA")},
+	"DISK_MIN_FREE_GB":      {Label: "Скільки гігабайтів тримати вільними", Placeholder: "15"},
+	"OUTBOX_RETENTION_DAYS": {Label: "Скільки днів зберігати опубліковані відео в папці відправлення", Placeholder: "7"},
+	"TTS_PROVIDER":          {Label: "Озвучка", Choices: choices("auto", "Автоматично", "edge", "Edge через інтернет", "local", "Лише на цьому ПК")},
 }
 
 const proxyModule = "proxy:"
@@ -113,6 +136,8 @@ type integrationKeyState struct {
 	Placeholder string        `json:"placeholder"`
 	Choices     []fieldChoice `json:"choices,omitempty"`
 	Advanced    bool          `json:"advanced,omitempty"`
+	Find        string        `json:"find,omitempty"`
+	Pick        string        `json:"pick,omitempty"`
 	Fixed       bool          `json:"fixed,omitempty"` // a variable of Windows decides, the form cannot change it
 }
 
@@ -121,6 +146,13 @@ func (s *Server) integrationRoutes() {
 	s.mux.HandleFunc("POST /api/integrations", s.handleIntegrationsSave)
 	s.mux.HandleFunc("POST /api/integrations/check", s.handleIntegrationsCheck)
 	s.mux.HandleFunc("POST /api/integrations/disconnect", s.handleIntegrationsDisconnect)
+	s.mux.HandleFunc("POST /api/integrations/options", s.handleIntegrationsOptions)
+	s.mux.HandleFunc("POST /api/integrations/pick", s.handleIntegrationsPick)
+	s.mux.HandleFunc("GET /api/integrations/channel", s.handleSocial)
+	s.mux.HandleFunc("POST /api/integrations/channel", s.handleSocialConfirm)
+	s.mux.HandleFunc("POST /api/integrations/renew", s.handleSocialRenew)
+	s.mux.HandleFunc("POST /api/integrations/search", s.handleIntegrationsSearch)
+	s.mux.HandleFunc("GET /api/llm/spending", s.handleSpending)
 	s.mux.HandleFunc("POST /api/vault", s.handleVault)
 }
 
@@ -133,7 +165,7 @@ func buildIntegrationStates(cfg config.Config, keys []string) []integrationKeySt
 		}
 		value := strings.TrimSpace(cfg.Value(key))
 		row := integrationKeyState{Key: key, Label: meta.Label, Set: value != "", Secret: meta.Secret, Placeholder: meta.Placeholder,
-			Choices: meta.Choices, Advanced: meta.Advanced, Fixed: config.FixedByProcess(key)}
+			Choices: meta.Choices, Advanced: meta.Advanced, Find: meta.Find, Pick: meta.Pick, Fixed: config.FixedByProcess(key)}
 		if key == "LLM_BASE_URL" && value == config.DefaultLLMBaseURL(cfg.LLMProvider) {
 			value = "" // the default follows the service, it is not a choice
 		}

@@ -112,3 +112,83 @@ func TestLoopSendsOncePerDay(t *testing.T) {
 		t.Fatal(len(sent), err)
 	}
 }
+
+// A report that may have arrived is not repeated: neither after a lost answer nor after a crash between sending and marking.
+func TestNoSecondReport(t *testing.T) {
+	now := time.Date(2026, 12, 15, 21, 5, 0, 0, time.Local)
+	ctx := context.Background()
+	for name, stopped := range map[string]bool{"без відповіді": false, "аварійна зупинка": true} {
+		s, root := farm(t, now)
+		sent := 0
+		loop := Loop{Store: s, Root: root, Settings: config.Digest{Hour: 21}, Now: func() time.Time { return now },
+			Send: func(context.Context, string) error { sent++; return ErrUnsure }}
+		if stopped {
+			if err := note(ctx, s, "2026-12-15", "sending", now); err != nil {
+				t.Fatal(err)
+			}
+			sent++
+		} else if err := loop.Tick(ctx); !errors.Is(err, ErrUnsure) {
+			t.Fatal(err)
+		}
+		for range 3 {
+			if err := loop.Tick(ctx); err != nil {
+				t.Fatal(name, err)
+			}
+		}
+		at, err := loop.Next(ctx)
+		if sent != 1 || err != nil || at.Format("02 15:04") != "16 21:00" || LastTry(ctx, s).State != "unsure" {
+			t.Fatal(name, sent, at, err, LastTry(ctx, s))
+		}
+		loop.Send = func(context.Context, string) error { sent++; return nil }
+		now = now.AddDate(0, 0, 1)
+		if err := loop.Tick(ctx); err != nil || sent != 2 || LastTry(ctx, s).State != "sent" {
+			t.Fatal(name, "наступний день", sent, err)
+		}
+		now = now.AddDate(0, 0, -1)
+	}
+}
+
+// The hour belongs to the zone of the owner, and a change of the zone does not bring the report of a day again.
+func TestReportFollowsTheZone(t *testing.T) {
+	utc := time.Date(2026, 12, 15, 12, 30, 0, 0, time.UTC)
+	s, root := farm(t, utc)
+	ctx := context.Background()
+	var sent []string
+	zone := "Asia/Tokyo" // 21:30
+	loop := Loop{Store: s, Root: root, Now: func() time.Time { return utc },
+		Live: func() (config.Digest, bool) {
+			loc, err := time.LoadLocation(zone)
+			if err != nil {
+				t.Fatal(err)
+			}
+			return config.Digest{Hour: 21, Loc: loc}, true
+		},
+		Send: func(_ context.Context, text string) error { sent = append(sent, text); return nil }}
+	zone = "Europe/Kyiv" // 14:30
+	if err := loop.Tick(ctx); err != nil || len(sent) != 0 {
+		t.Fatal(err, sent)
+	}
+	zone = "Asia/Tokyo"
+	if err := loop.Tick(ctx); err != nil || len(sent) != 1 || !strings.Contains(sent[0], "15.12.2026 21:30") {
+		t.Fatal(err, sent)
+	}
+	zone = "Europe/Kyiv"
+	utc = utc.Add(7 * time.Hour) // 21:30 of the same day
+	if err := loop.Tick(ctx); err != nil || len(sent) != 1 {
+		t.Fatal("той самий день двічі", err, len(sent))
+	}
+	// The night when the hour does not exist: 03:00 becomes 04:00 in Kyiv, the report still comes once.
+	utc = time.Date(2027, 3, 28, 1, 0, 0, 0, time.UTC)
+	loop.Live = func() (config.Digest, bool) {
+		loc, _ := time.LoadLocation("Europe/Kyiv")
+		return config.Digest{Hour: 3, Loc: loc}, true
+	}
+	for range 2 {
+		if err := loop.Tick(ctx); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if len(sent) != 2 {
+		t.Fatal("ніч переведення годинника", len(sent))
+	}
+}

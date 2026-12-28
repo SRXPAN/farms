@@ -19,7 +19,7 @@ func BuildScrcpyCommand(root string, cfg config.Config, serial string) (*exec.Cm
 	}
 	_, scrcpyBin := ToolAvailability(root, cfg)
 	if scrcpyBin == "" {
-		return nil, errors.New("scrcpy не встановлено: запустіть scripts/install_android_tools.ps1 -Download або вкажіть шлях до нього в «Налаштування → Компоненти і TTS»")
+		return nil, errors.New("scrcpy не встановлено. Завантажте або виберіть його в «Налаштування → Компоненти і TTS»")
 	}
 	return exec.Command(scrcpyBin, "-s", s), nil
 }

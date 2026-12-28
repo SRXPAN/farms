@@ -22,7 +22,7 @@ import (
 )
 
 func (s *Server) maintenanceRoutes() {
-	s.bot = telegram.Live(s.loadConfig)
+	s.bot = telegram.Live(s.loadConfig).Keep(s.opts.Store)
 	s.digest = digest.Loop{
 		Store: s.opts.Store,
 		Root:  s.opts.Root,
@@ -32,15 +32,23 @@ func (s *Server) maintenanceRoutes() {
 				return config.Digest{}, false
 			}
 			settings, _ := c.Digest()
-			return settings, settings.Quiet && s.bot.Ready()
+			return settings, settings.Enabled && s.bot.Ready()
 		},
-		Send:  func(ctx context.Context, text string) error { return s.bot.Send(ctx, text) },
+		Send: func(ctx context.Context, text string) error {
+			err := s.bot.Send(ctx, text)
+			if telegram.KindOf(err) == telegram.Unsure {
+				return digest.ErrUnsure
+			}
+			return err
+		},
 		Alert: func(ctx context.Context, msg string) { s.bot.Notify(ctx, "digest", msg, "") },
 	}
 	s.mux.HandleFunc("GET /api/maintenance", s.maintenanceInfo)
 	s.mux.HandleFunc("GET /api/maintenance/storage", s.storageUsage)
 	s.mux.HandleFunc("POST /api/maintenance/cache", s.clearCache)
 	s.maintenanceOpsRoutes()
+	s.copiesRoutes()
+	s.telegramRoutes()
 	for _, cmd := range []string{"backup", "cleanup"} {
 		s.mux.HandleFunc("POST /api/"+cmd, func(w http.ResponseWriter, r *http.Request) {
 			msg, err := s.maintain(r.Context(), cmd)
@@ -82,7 +90,7 @@ func (s *Server) maintenanceInfo(w http.ResponseWriter, r *http.Request) {
 	asCancel()
 	gb := float64(free) / (1 << 30)
 	writeJSON(w, 200, map[string]any{
-		"telegram": s.bot.Status(), "last_backup": stamp, "backups": recentSnapshots(s.opts.Root),
+		"telegram": s.bot.Status(), "last_backup": stamp, "backup_every_hours": c.BackupEvery().Hours(), "keep_copies": c.BackupKeepCount, "backups": recentSnapshots(s.opts.Root),
 		"free_gb": gb, "total_gb": capacityGB(s.opts.Root), "min_free_gb": c.DiskMinFreeGB,
 		"blocked":      gb < float64(c.DiskMinFreeGB),
 		"stage_leases": leases, "leases_known": err == nil,
@@ -107,7 +115,7 @@ func (s *Server) maintain(ctx context.Context, cmd string) (string, error) {
 			}
 			return "", err
 		}
-		synced, sErr := backup.Sync(ctx, c, path)
+		synced, sErr := s.sendCopies(ctx, c, path)
 		if sErr != nil {
 			s.bot.Notify(ctx, "backup", "Збій зовнішньої синхронізації бекапу: "+sErr.Error(), "")
 			return "", sErr
@@ -117,7 +125,7 @@ func (s *Server) maintain(ctx context.Context, cmd string) (string, error) {
 				s.feed.add("warn", "Healthchecks · "+pErr.Error())
 			}
 		}
-		if synced {
+		if synced > 0 {
 			return "Створено та синхронізовано " + filepath.Base(path), nil
 		}
 		return "Створено " + filepath.Base(path), nil
@@ -167,7 +175,7 @@ func (s *Server) startMaintenance(parent context.Context) func() {
 			}
 		})
 	}
-	spawn(func() { s.bot.Poll(ctx, s.command) })
+	spawn(func() { s.bot.Poll(ctx, s.telegramDesk()) })
 	spawn(func() { s.digest.Run(ctx) })
 	spawn(func() {
 		ticker := time.NewTicker(time.Hour)
@@ -183,8 +191,9 @@ func (s *Server) startMaintenance(parent context.Context) func() {
 					s.feed.add("warn", err.Error())
 				}
 			}
+			s.renewKeys(ctx, time.Now())
 			last, err := backup.Latest(s.opts.Root)
-			if err == nil && time.Since(last) >= 24*time.Hour {
+			if err == nil && time.Since(last) >= s.backupEvery() {
 				var msg string
 				msg, err = s.maintain(ctx, "backup")
 				if err == nil {

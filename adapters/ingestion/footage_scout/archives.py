@@ -12,6 +12,7 @@ import re
 import urllib.error
 import urllib.parse
 from collections.abc import Callable
+from pathlib import Path
 from typing import Any
 
 import stocks
@@ -99,6 +100,7 @@ def search(
     exclude: set[str],
     still: bool = False,
     fetch: Callable[[str], dict[str, Any]] | None = None,
+    agent: str = "",
 ) -> list[dict[str, Any]]:
     words = " ".join(_QUERY.sub(" ", query).split())[:120]
     if len(words) < 2:
@@ -112,7 +114,8 @@ def search(
     }
     if still:
         args["viurlwidth"] = str(STILL_WIDTH)
-    doc = (fetch or stocks._fetch_json)(f"{API}?{urllib.parse.urlencode(args)}")
+    url = f"{API}?{urllib.parse.urlencode(args)}"
+    doc = fetch(url) if fetch else stocks._fetch_json(url, **({"agent": agent} if agent else {}))
     if doc.get("error"):
         raise RuntimeError(str((doc["error"] or {}).get("code") or "error")[:40])
     pages = sorted((doc.get("query") or {}).get("pages") or [], key=lambda p: int(p.get("index") or 0))
@@ -121,21 +124,23 @@ def search(
 
 
 def targeted(
-    p: dict[str, Any], targets: list[str], max_height: int, exclude: set[str], limit: int
+    p: dict[str, Any], targets: list[str], max_height: int, exclude: set[str], limit: int, cache: Path | None = None
 ) -> tuple[list[dict[str, Any]], list[str]]:
     """One or two files for every wanted picture, the sources in the order of the core.
 
     Every picture gets its turn before any of them gets a second file.
     """
     sources: list[tuple[str, Callable[[str, set[str]], list[dict[str, Any]]]]] = []
+    # The contact goes to Wikimedia only, as its rules ask.
+    named = {"agent": str(p["wiki_agent"])} if p.get("wiki_agent") else {}
     for name in p.get("sources") or []:
         if name == "commons":
-            sources.append((name, lambda q, x: search(q, 1, max_height, x)))
-            sources.append(("commons", lambda q, x: search(q, 1, max_height, x, still=True)))
+            sources.append((name, lambda q, x: search(q, 1, max_height, x, **named)))
+            sources.append(("commons", lambda q, x: search(q, 1, max_height, x, still=True, **named)))
         elif name == "pexels" and str(p.get("pexels_api_key") or "").strip():
             sources.append((name, lambda q, x: stocks.search_pexels(q, str(p["pexels_api_key"]), 3, max_height, x)[:1]))
         elif name == "pixabay" and str(p.get("pixabay_api_key") or "").strip():
-            sources.append((name, lambda q, x: stocks.search_pixabay(q, str(p["pixabay_api_key"]), 3, max_height, x)[:1]))
+            sources.append((name, lambda q, x: stocks.search_pixabay(q, str(p["pixabay_api_key"]), 3, max_height, x, cache=cache)[:1]))
     seen, out, warnings = set(exclude), [], []
     tried: dict[str, int] = dict.fromkeys(targets, 0)
     down: set[str] = set()

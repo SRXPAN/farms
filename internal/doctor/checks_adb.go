@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"os"
+	"path/filepath"
 
 	"farms/internal/config"
 	"farms/internal/toolchain"
@@ -41,7 +42,7 @@ func checkSingBox(ctx context.Context, deps Deps, layout toolchain.Layout, cfg c
 	chk := probeOptionalAndroidTool(ctx, deps, layout, "sing-box", sbCfg.Path, "version")
 	chk.Name = "singbox"
 	if chk.Status == StatusSKIP {
-		chk.Detail = "не встановлено (опціонально для Android Wi-Fi проксі)"
+		chk.Detail = "не встановлено, потрібно лише для проксі телефонів"
 	}
 	return chk
 }
@@ -49,6 +50,9 @@ func checkSingBox(ctx context.Context, deps Deps, layout toolchain.Layout, cfg c
 func probeOptionalAndroidTool(ctx context.Context, deps Deps, layout toolchain.Layout, name, override string, args ...string) Check {
 	resolved := ""
 	if override != "" {
+		if !filepath.IsAbs(override) && filepath.Base(override) != override {
+			override = filepath.Join(layout.Root, override)
+		}
 		if st, err := os.Stat(override); err == nil && !st.IsDir() {
 			resolved = override
 		} else if p, lErr := deps.LookPath(override); lErr == nil {
@@ -67,9 +71,9 @@ func probeOptionalAndroidTool(ctx context.Context, deps Deps, layout toolchain.L
 			detail := "не встановлено (опціонально, для Android)"
 			switch name {
 			case "adb":
-				detail = "не встановлено (опціонально: tools/platform-tools/adb.exe або scripts/install_android_tools.ps1 -Download)"
+				detail = "не встановлено, потрібно лише для телефонів"
 			case "scrcpy":
-				detail = "не встановлено (опціонально: tools/scrcpy/scrcpy.exe або scripts/install_android_tools.ps1 -Download)"
+				detail = "не встановлено, потрібно лише щоб бачити екран телефона"
 			}
 			return Check{
 				Name:     name,

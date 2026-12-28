@@ -206,7 +206,7 @@ func TestMetaMultiTickNonBlockingAndErrorAlert(t *testing.T) {
 	pIG2 := seedReadyPub(t, store, brand.ID, igAcc.ID, "instagram", 21, now.Add(-2*time.Minute))
 	_ = seedReadyPub(t, store, brand.ID, ytAcc.ID, "youtube", 22, now.Add(-time.Minute))
 
-	fm := &fakeMetaClient{statuses: []string{"IN_PROGRESS", "FINISHED"}}
+	fm := &fakeMetaClient{statuses: []string{"IN_PROGRESS", "FINISHED"}, name: "ig_official"}
 	bot := &spy{}
 	curNow := now
 	svc := Service{

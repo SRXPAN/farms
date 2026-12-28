@@ -13,7 +13,7 @@ const MaxOrderVideos = 10
 // StoryOrder is what the author asks of one launch. The zero value is the usual automatic choice.
 type StoryOrder struct {
 	producerID, destination string
-	trialArm string
+	trialArm                string
 	Angle                   string // the idea of these very videos; it outranks the standing focus of the topic
 	Preset                  string // length for this launch, empty keeps the rule of the topic and the brand
 	Genre                   string // empty keeps the old route: the text is written for shots that were already found
@@ -35,9 +35,11 @@ func (o StoryOrder) briefVar(topicBrief string) string {
 	if focus != "none" {
 		out += "\n" + focus
 	}
-	switch o.trialArm{
-	case "A":out+="\nWrite hook_text as a declarative statement ending in a period (.)."
-	case "B":out+="\nWrite hook_text as a direct question ending in a question mark (?)."
+	switch o.trialArm {
+	case "A":
+		out += "\nWrite hook_text as a declarative statement ending in a period (.)."
+	case "B":
+		out += "\nWrite hook_text as a direct question ending in a question mark (?)."
 	}
 	return out
 }

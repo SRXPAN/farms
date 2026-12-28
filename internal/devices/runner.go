@@ -21,26 +21,9 @@ import (
 func ToolAvailability(root string, cfg config.Config) (adbBin, scrcpyBin string) {
 	layout := toolchain.Resolve(root)
 	androidCfg, _ := cfg.Android()
-	adbBin = resolveExecutable(layout, "adb", androidCfg.ADBPath)
-	scrcpyBin = resolveExecutable(layout, "scrcpy", androidCfg.ScrcpyPath)
+	adbBin = layout.Program("adb", androidCfg.ADBPath)
+	scrcpyBin = layout.Program("scrcpy", androidCfg.ScrcpyPath)
 	return adbBin, scrcpyBin
-}
-
-func resolveExecutable(layout toolchain.Layout, name, override string) string {
-	if strings.TrimSpace(override) != "" {
-		if st, err := os.Stat(override); err == nil && !st.IsDir() {
-			return override
-		}
-		if p, _, err := layout.LookPath(override); err == nil {
-			return p
-		}
-		return ""
-	}
-	p, _, err := layout.LookPath(name)
-	if err != nil {
-		return ""
-	}
-	return p
 }
 
 func defaultExecute(

@@ -12,6 +12,7 @@ import (
 	"farms/internal/config"
 	"farms/internal/db"
 	"farms/internal/models"
+	"farms/internal/research"
 	"farms/internal/runner"
 )
 
@@ -42,6 +43,7 @@ type scoutShot struct {
 
 type scoutData struct {
 	TextWarning string           `json:"text_warning"`
+	Sources     []string         `json:"source_warnings"`
 	Videos      []map[string]any `json:"videos"`
 	Shots       []scoutShot      `json:"shots"`
 	Sheets      []db.VisionSheet `json:"sheets"`
@@ -127,6 +129,9 @@ func (e *Engine) scout(ctx context.Context, t db.Topic, plan scoutPlan) (ScoutRe
 			payload[strings.ToLower(stock)] = strings.TrimSpace(key)
 		}
 	}
+	if agent := research.SearchAgent(e.Config.Value("RESEARCH_CONTACT")); agent != "" && len(plan.targets) > 0 && studio.StockSearch {
+		payload["wiki_agent"] = agent
+	}
 	search, release := ctx, func() {}
 	if studio.StockSearch {
 		search, release = e.Config.WhileConnected(ctx, stocks...)
@@ -144,6 +149,7 @@ func (e *Engine) scout(ctx context.Context, t db.Topic, plan scoutPlan) (ScoutRe
 		if reason == "" {
 			reason = execErr.Error()
 		}
+		reason = sourceWords(reason)
 		if out.CoreErr == models.CoreErrInvalidMedia {
 			var tried scoutData
 			if out.Result != nil {
@@ -174,6 +180,7 @@ func (e *Engine) scout(ctx context.Context, t db.Topic, plan scoutPlan) (ScoutRe
 			byNumber[sh.FirstN+n] = sh
 		}
 	}
+	res.Warnings = append(res.Warnings, sourceWarnings(data.Sources)...)
 	if data.TextWarning != "" {
 		res.Warnings = append(res.Warnings, data.TextWarning)
 	}

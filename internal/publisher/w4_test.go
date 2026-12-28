@@ -3,6 +3,7 @@ package publisher
 import (
 	"context"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
@@ -15,6 +16,11 @@ type fakeMetaClient struct {
 	statuses  []string
 	created   int
 	published int
+	user      string
+	name      string // whose account is connected
+	asked     int
+	nameErr   error
+	video     error
 }
 
 func (f *fakeMetaClient) Create(_ context.Context, _, _ string) (string, error) {
@@ -31,6 +37,17 @@ func (f *fakeMetaClient) Status(_ context.Context, _ string) (string, error) {
 	}
 	return s, nil
 }
+func (f *fakeMetaClient) User() string {
+	if f.user == "" {
+		return "178"
+	}
+	return f.user
+}
+func (f *fakeMetaClient) Username(context.Context) (string, error) {
+	f.asked++
+	return strings.TrimPrefix(f.name, "@"), f.nameErr
+}
+func (f *fakeMetaClient) Reach(context.Context, string, int64) error { return f.video }
 func (f *fakeMetaClient) Publish(_ context.Context, _ string) (string, error) {
 	f.published++
 	return "9002", nil
@@ -74,7 +91,7 @@ func TestW4MetaCycleAndWarmupRampUp(t *testing.T) {
 	p2, _, _ := store.CreateOrGetPublication(ctx, db.Publication{VariantID: v2.ID, AccountID: acc.ID, Platform: "instagram", ScheduledAt: db.FormatTime(now.Add(-time.Minute))}, now)
 	_, _ = store.Writer().Exec(`UPDATE variants SET status='READY' WHERE id IN (?,?)`, v1.ID, v2.ID)
 
-	fm := &fakeMetaClient{statuses: []string{"IN_PROGRESS", "FINISHED"}}
+	fm := &fakeMetaClient{statuses: []string{"IN_PROGRESS", "FINISHED"}, name: "IG_meta"}
 	curNow := now
 	svc := Service{
 		Root:     root,

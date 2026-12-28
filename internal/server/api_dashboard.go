@@ -30,6 +30,7 @@ type infoResponse struct {
 	LocalModel     string   `json:"local_llm_model"`
 	HardwareDevice string   `json:"hardware_device"`
 	FFMPEGEncoder  string   `json:"ffmpeg_encoder"`
+	Voice          string   `json:"tts_provider"`
 	Providers      []string `json:"providers"`
 }
 
@@ -59,6 +60,7 @@ func (s *Server) handleInfo(w http.ResponseWriter, r *http.Request) {
 		resp.LocalBaseURL, resp.LocalModel = local.BaseURL, local.Model
 	}
 	resp.HardwareDevice, resp.FFMPEGEncoder = cfg.HardwareDevice, cfg.FFMPEGEncoder
+	resp.Voice = cfg.TTSProvider
 	writeJSON(w, http.StatusOK, resp)
 }
 
@@ -80,7 +82,8 @@ func (s *Server) handleDoctor(w http.ResponseWriter, r *http.Request) {
 // empty body tests the primary one). Each side of a hybrid setup is tested without fallback.
 func (s *Server) handleLLMTest(w http.ResponseWriter, r *http.Request) {
 	var body struct {
-		Target string `json:"target"`
+		Target  string `json:"target"`
+		Confirm bool   `json:"confirm"` // the owner has seen that this request is paid
 	}
 	if r.ContentLength != 0 {
 		if err := decodeJSON(r, &body); err != nil {
@@ -99,6 +102,10 @@ func (s *Server) handleLLMTest(w http.ResponseWriter, r *http.Request) {
 	}
 	if errs := cfg.Validate(); len(errs) > 0 {
 		writeErr(w, http.StatusBadRequest, errs[0])
+		return
+	}
+	if ep := cfg.PrimaryLLM(); body.Target != config.RoleLocal && !ep.IsLocal() && !body.Confirm {
+		writeJSON(w, http.StatusConflict, map[string]any{"error": "проба моделі " + ep.Model + " може бути платною, спершу підтвердьте її", "paid": true})
 		return
 	}
 	ctx, cancel := context.WithTimeout(r.Context(), 90*time.Second)

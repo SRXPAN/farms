@@ -78,6 +78,14 @@ func (t Client) signLink(brand, platform, slug, offer string) string {
 	return t.Origin + "/r/" + path + "." + hex.EncodeToString(mac.Sum(nil)[:16])
 }
 
+// TestLink is a signed link that belongs to no post. It proves that the tracker knows the signing key.
+func (t Client) TestLink(brand, offer string) string {
+	if t.Origin == "" || t.sign == "" || !models.IsValidSafeID(brand) {
+		return ""
+	}
+	return t.signLink(brand, "youtube", strings.Repeat("0", 32), offer)
+}
+
 // Do not redirect a previously rendered CTA to a different offer after a brand edit.
 func (t Client) Attach(p *db.Publication, brand, offer, resolved string) error {
 	if t.Origin == "" || t.sign == "" || resolved == "" {

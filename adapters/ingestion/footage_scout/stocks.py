@@ -5,10 +5,12 @@ If PEXELS_API_KEY / PIXABAY_API_KEY are empty, all functions return immediately 
 
 from __future__ import annotations
 
+import hashlib
 import http.client
 import json
 import os
 import tempfile
+import time
 import urllib.error
 import urllib.parse
 import urllib.request
@@ -23,8 +25,8 @@ PEXELS_LICENSE = "Pexels License · https://www.pexels.com/license/"
 PIXABAY_LICENSE = "Pixabay Content License · https://pixabay.com/service/license-summary/"
 
 
-def _fetch_json(url: str, headers: dict[str, str] | None = None, timeout: int = 15) -> dict[str, Any]:
-    req = urllib.request.Request(url, headers={"User-Agent": USER_AGENT})
+def _fetch_json(url: str, headers: dict[str, str] | None = None, timeout: int = 15, agent: str = "") -> dict[str, Any]:
+    req = urllib.request.Request(url, headers={"User-Agent": agent or USER_AGENT})
     for name, value in (headers or {}).items():
         req.add_unredirected_header(name, value)
     with urllib.request.urlopen(req, timeout=timeout) as resp:
@@ -34,6 +36,25 @@ def _fetch_json(url: str, headers: dict[str, str] | None = None, timeout: int = 
         if not isinstance(data, dict):
             raise TypeError("invalid stock response")
         return data
+
+
+def _kept_json(url: str, name: str, folder: Path | None) -> dict[str, Any]:
+    """Pixabay asks to keep every answer for 24 hours. name is the question without the key."""
+    kept = folder / f"{hashlib.sha256(name.encode()).hexdigest()[:32]}.json" if folder else None
+    if kept:
+        with suppress(OSError, ValueError):
+            if 0 <= time.time() - kept.stat().st_mtime < 86400:
+                old = json.loads(kept.read_text("utf-8"))
+                if isinstance(old, dict):
+                    return old
+    data = _fetch_json(url)
+    if kept:
+        with suppress(OSError):
+            kept.parent.mkdir(parents=True, exist_ok=True)
+            part = kept.with_suffix(".part")
+            part.write_text(json.dumps(data), "utf-8")
+            os.replace(part, kept)
+    return data
 
 
 def _pick_pexels_file(files: list[dict[str, Any]], max_height: int) -> str:
@@ -52,7 +73,7 @@ def search_pexels(
     per_page: int,
     max_height: int,
     exclude_urls: set[str],
-    base_url: str = "https://api.pexels.com/videos/search",
+    base_url: str = "https://api.pexels.com/v1/videos/search",
 ) -> list[dict[str, Any]]:
     key = api_key.strip()
     if not key:
@@ -107,12 +128,13 @@ def search_pixabay(
     max_height: int,
     exclude_urls: set[str],
     base_url: str = "https://pixabay.com/api/videos/",
+    cache: Path | None = None,
 ) -> list[dict[str, Any]]:
     key = api_key.strip()
     if not key:
         return []
-    qs = urllib.parse.urlencode({"key": key, "q": query, "per_page": max(3, min(per_page, 10)), "safesearch": "true"})
-    data = _fetch_json(f"{base_url}?{qs}")
+    ask = {"q": query, "per_page": max(3, min(per_page, 10)), "safesearch": "true"}
+    data = _kept_json(f"{base_url}?{urllib.parse.urlencode({'key': key, **ask})}", urllib.parse.urlencode(ask), cache)
     out: list[dict[str, Any]] = []
     for hit in data.get("hits") or []:
         page_url = str(hit.get("pageURL") or "").strip()
@@ -146,14 +168,15 @@ def search_stock_candidates(
     per_source: int,
     max_height: int,
     exclude_urls: set[str],
+    cache: Path | None = None,
 ) -> tuple[list[dict[str, Any]], list[str]]:
     candidates: list[dict[str, Any]] = []
     warnings: list[str] = []
-    for source, key, search in (("pexels", pexels_key, search_pexels), ("pixabay", pixabay_key, search_pixabay)):
+    for source, key, search, extra in (("pexels", pexels_key, search_pexels, {}), ("pixabay", pixabay_key, search_pixabay, {"cache": cache})):
         if not key.strip():
             continue
         try:
-            candidates.extend(search(query, key, per_source, max_height, exclude_urls))
+            candidates.extend(search(query, key, per_source, max_height, exclude_urls, **extra))
         except urllib.error.HTTPError as exc:
             warnings.append(f"{source}: HTTP {exc.code}")
             exc.close()

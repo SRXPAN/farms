@@ -18,11 +18,11 @@ func growthChecks(c config.Config) []Check {
 		auto.Detail = err.Error()
 	}
 	d, err := c.Digest()
-	digest := Check{Name: "telegram:digest", Required: true, Status: StatusOK, Detail: fmt.Sprintf("quiet=%t · звіт о %02d:00", d.Quiet, d.Hour)}
+	digest := Check{Name: "telegram:digest", Required: true, Status: StatusOK, Detail: fmt.Sprintf("quiet=%t · звіт о %02d:00 · %s", d.Quiet, d.Hour, map[bool]string{true: "час ПК", false: d.Zone}[d.Zone == ""])}
 	if err != nil {
 		digest.Status, digest.Detail = StatusFAIL, err.Error()
-	} else if !d.Quiet {
-		digest.Detail = "режим тиші вимкнено, звіт за командою /digest"
+	} else if !d.Enabled {
+		digest.Detail = "щоденний звіт вимкнено, він доступний за командою /digest"
 	}
 	out := []Check{auto, digest}
 	tr, trErr := tracker.New(c)

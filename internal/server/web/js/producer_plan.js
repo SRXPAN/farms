@@ -49,6 +49,10 @@
       }
       d.foot.replaceChildren(btn(p ? 'Перерахувати решту' : 'Скласти план', () => save('generate'), null, 'primary'));
       d.body.replaceChildren(small('Розрахунок охоплює до 7 днів від завтра. Схвалення резервує місця. Запис сценарію запускається окремо на локальній моделі без платних запитів і публікації.'));
+      const base = path.replace(/plan$/, '');
+      d.body.append(row(btn('Тижневий звіт', () => FW.producerWeek(base), null, 'small'),
+        btn('Сигнали тем', () => FW.producerSignals(base), null, 'small'),
+        btn('Економіка', () => FW.producerMoney(base), null, 'small')));
       if (!p) {
         d.body.append(el('strong', {}, 'Перший план'), small('Франк перевірить мету, календар і кадри для кожної теми. Закріплені пропозиції можна зберегти під час перерахунку.'));
         return;
@@ -64,10 +68,11 @@
       const reserved = [...current.values()].some(o => !['cancelled', 'failed'].includes(o.state));
       const refresh = async () => show(await FW.get(path));
       if (view.orders.length) {
-        d.body.append(row(el('strong', {}, 'Завдання · ' + view.orders.length), btn('Оновити стан', refresh, null, 'small')));
+        d.body.append(row(el('strong', {}, 'Завдання · ' + view.orders.length), btn('Оновити стан', refresh, null, 'small'),
+          btn('Експерименти A/B', () => FW.producerTrials(path, refresh), null, 'small')));
         for (const o of view.orders) {
           const target = orders + '/' + encodeURIComponent(o.id);
-          const card = stack(el('strong', {}, o.topic + ' · ' + statuses[o.state]),
+          const card = stack(el('strong', {}, o.topic + (o.trial_arm ? ' · ' + o.trial_arm : '') + ' · ' + statuses[o.state]),
             small('Версія ' + o.revision + ' · ' + o.key.slice(0, 10) + ' · ' + (p.rows.find(r => r.account === o.account)?.channel || o.account)),
             el('details', {}, el('summary', {}, 'Дані завдання'), small(o.topic_id + ' → ' + o.id)));
           if (o.variant) card.append(small(o.variant + ' · QC ' + (o.qc || 'очікується')),
@@ -99,6 +104,7 @@
         const card = stack(small(r.day + ' · ' + r.channel), el('strong', {}, caption(r)));
         if (r.topic_id) {
           const info = [r.series, r.rubric, r.format].filter(Boolean).join(' · ');
+          if (r.rule) card.append(small('Заплановане правило · почати із запитання. Чинність перевіряється перед запуском.'));
           card.append(el('span', {}, r.angle), small(info), small(r.why));
           if (r.evidence) card.append(small('Вимір · ' + r.evidence));
           card.append(small('Гіпотеза · перевірити цей ракурс за показником «' + metric[p.metric] + '».'));

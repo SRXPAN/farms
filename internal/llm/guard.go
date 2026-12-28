@@ -26,6 +26,12 @@ const (
 	imageTokens         = 2600 // upper estimate for one contact sheet
 )
 
+// TrialTokens is the most one trial of the owner can use: a question of two lines and the longest answer allowed for it.
+const (
+	trialOutput = 2048
+	TrialTokens = trialOutput + 128
+)
+
 type (
 	jobKey    struct{}
 	manualKey struct{}
@@ -82,8 +88,15 @@ func (c *Client) admit(ctx context.Context, ep config.LLMEndpoint) (tokenLimits,
 		return tokenLimits{}, nil
 	}
 	l, err := c.tokenLimits()
-	if err != nil || c.ledger == nil {
+	if err != nil {
 		return l, err
+	}
+	manual, _ := ctx.Value(manualKey{}).(bool)
+	if manual {
+		l.output = min(l.output, trialOutput)
+	}
+	if c.ledger == nil {
+		return l, nil
 	}
 	key := endpointKey(ep)
 	if job, _ := ctx.Value(jobKey{}).(*jobState); job != nil {
@@ -94,7 +107,7 @@ func (c *Client) admit(ctx context.Context, ep config.LLMEndpoint) (tokenLimits,
 		}
 		job.passed[key] = true
 	}
-	if manual, _ := ctx.Value(manualKey{}).(bool); manual {
+	if manual {
 		return l, nil
 	}
 	if err := c.ledger.CheckCircuit(ctx, key, c.now()); err != nil {

@@ -52,28 +52,28 @@ func checkWhisperVulkan(root string, cfg config.Config) Check {
 	if model != "" && pinned != "" {
 		if got, err := hashFileHex(model); err != nil || got != pinned {
 			c.Status = StatusFAIL
-			c.Detail = "не збігається SHA-256 для моделі whisper.cpp: " + filepath.Base(model) + "; працює резерв faster-whisper"
+			c.Detail = "модель " + filepath.Base(model) + " пошкоджено: її SHA-256 не збігається. Завантажте її знову, поки що мову розпізнає звичайний рушій"
 			return c
 		}
 	}
 
 	if wc.Backend != config.WhisperBackendVulkan && (bin == "" || model == "") {
 		c.Status = StatusSKIP
-		c.Detail = "опціонально (дефолт: faster-whisper cpu/int8); підготовка: scripts/install_whisper_vulkan.ps1"
+		c.Detail = "вимкнено, мову розпізнає звичайний рушій"
 		return c
 	}
 	if bin == "" || model == "" {
 		c.Status = StatusWARN
-		c.Detail = "WHISPER_BACKEND=whisper_cpp_vulkan, але бінарник або модель відсутні; працює резерв faster-whisper cpu/int8"
+		c.Detail = "вибрано відеокарту, але програми або моделі немає. Мову розпізнає звичайний рушій"
 		return c
 	}
 	if pinned == "" {
 		c.Status = StatusWARN
-		c.Detail = "SHA-256 моделі whisper.cpp немає в config/models_manifest.json; модель не використовується, працює резерв faster-whisper"
+		c.Detail = "цієї моделі немає в переліку перевірених, тому її не використано. Мову розпізнає звичайний рушій"
 		return c
 	}
 	c.Status = StatusOK
-	c.Detail = "whisper.cpp Vulkan готовий (під GPU_LOCK, резерв cpu/int8)"
+	c.Detail = "програма і модель готові. Якщо відеокарта відмовить, мову розпізнає звичайний рушій"
 	return c
 }
 

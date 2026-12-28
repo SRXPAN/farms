@@ -45,7 +45,7 @@
 | Аналітика, Shield, економіка | `internal/analytics/`, `internal/shield/`, `internal/tracker/`, `internal/db/economics.go`, `scripts/tracker_worker/` | §5.8 | Go + `node --test` |
 | Порівняння форматів, ціна прийнятого | `internal/ab/`, `internal/db/{format_results,video_cost}.go`, `web/js/format_results.js` | §5.8 | `internal/ab`, `internal/db` |
 | GeoROI, реплікація | `internal/allocator/`, `internal/regions/`, `internal/replication/`, `internal/db/geo_*.go` | §5.11, §5.13 | `internal/allocator`, `internal/replication` |
-| Обслуговування, Telegram | `internal/diskguard/`, `internal/backup/`, `internal/telegram/`, `internal/digest/` | §5.1 | ці пакети |
+| Обслуговування, Telegram | `internal/diskguard/`, `internal/backup/`, `internal/telegram/`, `internal/digest/`, `internal/qr/`, `internal/server/{api_telegram,api_telegram_people,telegram_desk}.go`, `web/js/telegram{,_link}.js` | §5.1 | ці пакети, `api_telegram_test.go`, `tests/workbench_telegram.py` |
 | Workbench UI | `internal/server/api_*.go`, `internal/server/web/{js,styles}/` | §5, §5.3, §5.12 | `tests/workbench_*.py`, `node --test` |
 | Doctor, конфіг | `internal/doctor/`, `internal/config/`, `.env.example` | §5.17 | `internal/doctor`, `internal/config`, `settings_spec_test.go` |
 | Ключі, підключення сервісів | `internal/vault/`, `internal/connect/`, `internal/config/{store,envfile,live}.go`, `internal/server/{api_integrations,api_connect,api_vault}.go`, `cmd/factory/cli_secrets.go`, `web/js/{connections_info,integrations_form,sys_integrations,sys_vault}.js` | §5.17 | `internal/config`, `api_integrations_test.go`, `tests/workbench_connections.py` |

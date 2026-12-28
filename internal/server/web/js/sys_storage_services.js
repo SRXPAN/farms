@@ -68,6 +68,7 @@
 
     const job = (title, note, button) => FW.line(null, title, small(note), button);
     const node = panel('disk', 'Робочі папки та диск', [at, total], usage, free, el('div', { class: 'lines' },
+      job('Запас місця і термін зберігання', 'Коли вільного місця менше, нова робота не починається', btn('Змінити', () => sys.details('disk', { form: true }))),
       job('Кеш', 'Службові файли завершених задач', btn('Очистити кеш', clearCache, null, 'cache-clear')),
       job('Тимчасові файли', 'Залишки обробки, кадри й бекапи зберігаються', btn('Очистити тимчасові', FW.clean)),
       job('Однакові відео', 'Лише звіт, нічого не видаляється', btn('Знайти дублі', findCopies)),

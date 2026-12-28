@@ -55,6 +55,7 @@ type Server struct {
 	feed    *feed
 	run     *runState
 	devExec devices.ExecuteFunc
+	desk    desktop // windows of the system: a test puts its own in place
 	gateway liveGateway
 	storage storageCache
 	mix     mixCache
@@ -68,7 +69,9 @@ type Server struct {
 	watchdog    watchdogState
 	autopilotMu sync.Mutex
 	connectMu   sync.Mutex // one change of the connections at a time
+	telegramMu  sync.Mutex // one message of the window at a time
 	prober      connect.Prober
+	searches    searches
 
 	stopMu sync.Mutex
 	stop   context.CancelFunc // cancels the running Serve; set while it accepts requests
@@ -208,6 +211,7 @@ func (s *Server) Serve(ctx context.Context, ln net.Listener, onReady func(url st
 		BaseContext:       func(net.Listener) context.Context { return ctx },
 	}
 	url := "http://" + ln.Addr().String() + "/"
+	s.digest.Weekly = s.weeklyTick(url + "?weekly=1#analytics")
 	if s.opts.Owner == nil {
 		owner, err := LockScheduler(s.opts.Root)
 		if err != nil {

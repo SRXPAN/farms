@@ -3,7 +3,7 @@ package server
 import (
 	"context"
 	"fmt"
-	"strconv"
+	"slices"
 	"strings"
 	"time"
 
@@ -20,7 +20,7 @@ import (
 func (s *Server) command(ctx context.Context, cmd string, args []string) string {
 	switch cmd {
 	case "/digest":
-		text, err := digest.Text(ctx, s.opts.Store, s.opts.Root, time.Now())
+		text, err := s.digestText(ctx)
 		if err != nil {
 			return "Звіт недоступний"
 		}
@@ -39,53 +39,29 @@ func (s *Server) command(ctx context.Context, cmd string, args []string) string 
 		return s.summary(ctx)
 	case "/devices":
 		return s.devicesSummary(ctx)
-	case "/topics", "/generate":
+	case "/topics":
 		topics, err := s.opts.Store.ListTopics(ctx)
 		if err != nil {
 			return "БД недоступна"
 		}
-		if cmd == "/topics" {
-			var lines []string
-			for _, t := range topics {
-				lines = append(lines, fmt.Sprintf("%s · %s · %s · %d чистих (%s)", monetize.Slug(t.Query), t.BrandID, t.Query, t.ShotsClean, t.ID))
-			}
-			if len(lines) == 0 {
-				return "Тем немає"
-			}
-			return strings.Join(lines, "\n")
-		}
-		if len(args) < 1 || len(args) > 2 {
-			return "/generate <topic_slug> [1–5]"
-		}
-		count := 1
-		if len(args) > 1 {
-			count, err = strconv.Atoi(args[1])
-			if err != nil || count < 1 || count > 5 {
-				return "Кількість від 1 до 5"
-			}
-		}
-		var target db.Topic
+		var lines []string
 		for _, t := range topics {
-			if t.ID == args[0] {
-				target = t
-				break
-			}
-			if monetize.Slug(t.Query) == strings.ToLower(args[0]) {
-				if target.ID != "" {
-					return "Неоднозначна тема. Вкажіть ID з /topics"
-				}
-				target = t
-			}
+			lines = append(lines, fmt.Sprintf("%s · %s · %s · %d чистих (%s)", monetize.Slug(t.Query), t.BrandID, t.Query, t.ShotsClean, t.ID))
 		}
-		if target.ID == "" {
-			return "Тему не знайдено. /topics"
+		if len(lines) == 0 {
+			return "Тем немає"
+		}
+		return strings.Join(lines, "\n")
+	case "/generate":
+		target, count, problem := s.topicFor(ctx, args)
+		if problem != "" {
+			return problem
 		}
 		opts, err := s.passOptions(true, false)
 		if err != nil {
 			return "Перевірте налаштування у doctor"
 		}
-		_, err = s.startGenerate(opts, target, count)
-		if err != nil {
+		if _, err = s.startGenerate(opts, target, count); err != nil {
 			return "Черга зайнята"
 		}
 		return "Запит прийнято · " + target.Query
@@ -119,7 +95,17 @@ func (s *Server) command(ctx context.Context, cmd string, args []string) string 
 		}
 		return msg
 	}
-	return "/status /devices /topics /generate /approve /backup /cleanup /publish /stats /digest /autopilot /reset"
+	return strings.Join(append(slices.Clone(telegramViews), telegramChanges...), " ")
+}
+
+// digestText is the report with the clock of the owner.
+func (s *Server) digestText(ctx context.Context) (string, error) {
+	now := time.Now()
+	if cfg, err := s.loadConfig(); err == nil {
+		d, _ := cfg.Digest()
+		now = d.Now(now)
+	}
+	return digest.Text(ctx, s.opts.Store, s.opts.Root, now)
 }
 
 func (s *Server) devicesSummary(ctx context.Context) string {

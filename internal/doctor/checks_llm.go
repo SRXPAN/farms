@@ -2,9 +2,7 @@ package doctor
 
 import (
 	"context"
-	"encoding/json"
 	"fmt"
-	"regexp"
 	"strings"
 	"time"
 
@@ -14,16 +12,23 @@ import (
 const lmStudioHint = "запустіть LM Studio → Developer → Start Server і завантажте модель"
 
 // checkLLMs probes the selected LLM_PROVIDER and, in LLM_ROUTING_MODE=hybrid, the local LM Studio
-// too. A dead local server is only a WARN in hybrid mode: routine tasks fall back to the cloud.
+// too. A dead local server is only a WARN in hybrid mode: captions wait for it or, when the owner allows it, go to the cloud.
 func checkLLMs(ctx context.Context, deps Deps, cfg config.Config) []Check {
 	checks := []Check{checkLLM(ctx, deps, cfg)}
 	if local, ok := cfg.LocalLLM(); ok {
 		chk := checkLocalModels(ctx, deps, "llm:local", strings.TrimRight(local.BaseURL, "/")+"/models",
 			local.Model, "", "Локальний LM Studio",
-			lmStudioHint+"; поки він вимкнений, caption іде в хмару (fallback)")
+			lmStudioHint+"; "+withoutLocal(cfg))
 		checks = append(checks, chk)
 	}
 	return checks
+}
+
+func withoutLocal(cfg config.Config) string {
+	if cfg.PaidFallback() {
+		return "поки він вимкнений, підписи пише платна модель (fallback дозволено)"
+	}
+	return "поки він вимкнений, підписи чекають: перехід на платну модель (fallback) не дозволено"
 }
 
 // checkLLM probes only the selected LLM_PROVIDER. No provider requires a running Ollama.
@@ -70,50 +75,10 @@ func checkCloudLLM(ctx context.Context, deps Deps, cfg config.Config, base strin
 		return Check{Name: "llm", Status: StatusWARN,
 			Detail: fmt.Sprintf("%s відповів HTTP %d на %s/models", label, code, base)}
 	}
-	if chk, failed := probeCloudModel(ctx, deps, cfg, base, label); failed {
-		return chk
-	}
+	// A completion costs money, so Doctor never asks for one: the owner starts it from the card of the model.
 	return Check{Name: "llm", Status: StatusOK,
-		Detail: fmt.Sprintf("%s доступний, ключ прийнято, модель відповідає (провайдер=%s, модель=%s, хмара — без GPU_LOCK)",
+		Detail: fmt.Sprintf("%s доступний, ключ прийнято; пробна генерація — у «Налаштування → Підключення» (провайдер=%s, модель=%s, хмара — без GPU_LOCK)",
 			label, cfg.LLMProvider, cfg.LLMModel)}
-}
-
-var apiMessageRe = regexp.MustCompile(`"message"\s*:\s*"([^"]{1,300})"`)
-
-// probeCloudModel sends a tiny real completion: GET /models still lists models that already answer
-// HTTP 404 "no longer available to new users", so only a real call proves LLM_MODEL works.
-// failed=false means OK or probe skipped (no HTTPPostJSON in mocked deps).
-func probeCloudModel(ctx context.Context, deps Deps, cfg config.Config, base, label string) (Check, bool) {
-	if deps.HTTPPostJSON == nil {
-		return Check{}, false
-	}
-	payload, _ := json.Marshal(map[string]any{
-		"model":      cfg.LLMModel,
-		"messages":   []map[string]string{{"role": "user", "content": "ping"}},
-		"max_tokens": 8,
-	})
-	reqCtx, cancel := context.WithTimeout(ctx, 20*time.Second)
-	defer cancel()
-	code, body, err := deps.HTTPPostJSON(reqCtx, base+"/chat/completions", cfg.LLMAPIKey, payload)
-	reason := fmt.Sprintf("HTTP %d", code)
-	if m := apiMessageRe.FindSubmatch(body); m != nil {
-		reason += ": " + string(m[1])
-	}
-	switch {
-	case err != nil:
-		return Check{Name: "llm", Status: StatusWARN,
-			Detail: fmt.Sprintf("%s: ключ прийнято, але тестовий запит до %s не вдався (%s)", label, cfg.LLMModel, firstLine(err.Error()))}, true
-	case code == 404:
-		return Check{Name: "llm", Status: StatusFAIL, Required: true,
-			Detail: fmt.Sprintf("%s: модель LLM_MODEL=%s недоступна (%s) — змініть LLM_MODEL у «Налаштування → Підключення»", label, cfg.LLMModel, reason)}, true
-	case code == 401 || code == 403:
-		return Check{Name: "llm", Status: StatusFAIL, Required: true,
-			Detail: fmt.Sprintf("%s: немає доступу до моделі %s (%s)", label, cfg.LLMModel, reason)}, true
-	case code >= 400:
-		return Check{Name: "llm", Status: StatusWARN,
-			Detail: fmt.Sprintf("%s: тестовий запит до %s повернув %s", label, cfg.LLMModel, reason)}, true
-	}
-	return Check{}, false
 }
 
 // checkLocalModels verifies a local OpenAI-compatible server answers its model listing.

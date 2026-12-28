@@ -51,7 +51,10 @@
     const current = pub.studio_visibility || pub.default_visibility;
     const d = FW.drawer('Опублікувати зараз', 'confirm');
     const visibility = select('visibility', choices, choices.includes(current) ? current : choices[0]);
-    d.body.append(FW.field('Видимість · ' + pub.handle, visibility));
+    // The last look before viewers see it: whose video, in which account and by which way.
+    const account = (FW.data.accounts || []).find(a => a.id === pub.account_id);
+    const brand = pub.brand_name || (FW.data.brands || []).find(b => b.id === account?.brand_id)?.name;
+    d.body.append(FW.values({ 'Бренд': brand, 'Акаунт': FW.label(pub.platform) + ' · ' + pub.handle, 'Спосіб': FW.label(pub.publish_mode || account?.publish_mode) }), FW.field('Видимість', visibility));
     d.foot.append(btn('Скасувати', d.close), primary('Опублікувати', async () => {
       await FW.send(path(pub) + '/publish', { visibility: visibility.value }, 'Публікацію запущено');
       d.close();

@@ -3,6 +3,7 @@
 .combo > input[type="text"] { padding: 0 40px 0 12px; text-overflow: ellipsis; }
 .combo.open > input { border-color: var(--accent); }
 .combo-toggle { position: absolute; inset: 1px 1px 1px auto; display: grid; place-items: center; width: 36px; color: var(--muted); }
+.combo-toggle[hidden] { display: none; }
 .combo-toggle .icon { transition: transform var(--ease); }
 .combo.open .combo-toggle .icon { transform: rotate(180deg); }
 .combo-menu .ui-select-opt { cursor: pointer; }

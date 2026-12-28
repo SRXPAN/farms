@@ -15,6 +15,9 @@ import (
 
 func checkProducerOrder(ctx context.Context, c *sql.Conn, brand string, o *ProducerOrder, now time.Time) (PlanRow, error) {
 	var r PlanRow
+	if err := producerEnabled(ctx, c, brand, now); err != nil {
+		return r, err
+	}
 	var raw string
 	if err := c.QueryRowContext(ctx, "SELECT draft FROM producer_plans WHERE brand_id=? AND revision=?", brand, o.Revision).Scan(&raw); err != nil {
 		return r, err
@@ -76,10 +79,14 @@ func checkProducerOrder(ctx context.Context, c *sql.Conn, brand string, o *Produ
 		return r, ErrPlanConflict
 	}
 	o.Topic = r.Topic
-	if o.TrialArm!=""{
+	if o.TrialArm != "" {
 		var same bool
-		if err=c.QueryRowContext(ctx,"SELECT genre=coalesce((SELECT genre FROM topic_editorial WHERE topic_id=?),'') FROM producer_arms WHERE order_id=?",r.TopicID,o.ID).Scan(&same);err!=nil{return r,err}
-		if !same{return r,ErrTrialConflict}
+		if err = c.QueryRowContext(ctx, "SELECT genre=coalesce((SELECT genre FROM topic_editorial WHERE topic_id=?),'') FROM producer_arms WHERE order_id=?", r.TopicID, o.ID).Scan(&same); err != nil {
+			return r, err
+		}
+		if !same {
+			return r, ErrTrialConflict
+		}
 	}
 	o.Account, o.TopicID, o.Preset, o.Slot = r.Account, r.TopicID, GeoPreset(seconds), FormatTime(day)
 	busy := map[string]bool{}

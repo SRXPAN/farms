@@ -63,7 +63,9 @@ class Answer(BaseHTTPRequestHandler):
 @contextmanager
 def farm(root: Path):
     """The program as a buyer starts it: no variable of Windows decides for the form."""
-    env = {k: v for k, v in environment().items() if not k.startswith(("LLM_", "TELEGRAM_", "TTS_", "PROXY_"))}
+    env = {k: v for k, v in environment().items() if not k.startswith(("LLM_", "TELEGRAM_", "TTS_", "PROXY_", "HARDWARE_", "DISK_"))}
+    # A closed door instead of the internet: no request of a test can reach a real service.
+    env |= {"HTTPS_PROXY": "http://127.0.0.1:9", "HTTP_PROXY": "http://127.0.0.1:9", "NO_PROXY": "127.0.0.1,localhost"}
     proc = subprocess.Popen([BASE / "bin/factory.exe", "ui", "--addr", "127.0.0.1:0", "--no-browser"], cwd=root, env=env,
                             stdout=subprocess.PIPE, stderr=subprocess.STDOUT, encoding="utf8")
     lines = []

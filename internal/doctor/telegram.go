@@ -7,6 +7,9 @@ import (
 )
 
 func checkTelegram(ctx context.Context, c config.Config) Check {
+	if _, err := c.Telegram(); err != nil {
+		return Check{Name: "telegram", Status: StatusWARN, Detail: err.Error()}
+	}
 	b := telegram.FromConfig(c)
 	if b == nil {
 		status := StatusSKIP

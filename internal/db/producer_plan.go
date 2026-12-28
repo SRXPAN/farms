@@ -14,6 +14,7 @@ import (
 var ErrPlanConflict = errors.New("Умови або версія змінилися. Відкрийте план знову й перерахуйте його.")
 
 type PlanRow struct {
+	Rule    string `json:"rule,omitempty"`
 	Key     string `json:"key"`
 	Day     string `json:"day"`
 	Account string `json:"account"`
@@ -100,6 +101,13 @@ func (s *Store) ChangeProducerPlan(ctx context.Context, brand string, c PlanChan
 		return out, errors.New("Вкажіть причину до 300 символів.")
 	}
 	err := s.WithWriteTx(ctx, func(q *sql.Conn) error {
+		pilot, err := pilotMode(ctx, q, brand, now)
+		if err != nil {
+			return err
+		}
+		if pilot.Mode == "off" {
+			return errors.New("Продюсера вимкнено в тижневому звіті.")
+		}
 		v, err := readPlans(ctx, q, brand)
 		if err != nil {
 			return err
@@ -309,6 +317,11 @@ func buildDraft(ctx context.Context, q goalReader, brand string, old ProducerPla
 			}
 		} else {
 			mark(r.proposal)
+		}
+	}
+	if c.Action == "generate" || c.Action == "replace" {
+		if err = attachLearning(ctx, q, brand, &p, now); err != nil {
+			return p, err
 		}
 	}
 	return p, nil

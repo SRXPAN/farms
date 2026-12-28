@@ -39,6 +39,21 @@ func (s *Store) CheckBudget(ctx context.Context, now time.Time, capMicro int64) 
 	return nil
 }
 
+// Spent is what the paid model has used: tokens of this UTC day, booked ones included, and money of this month.
+type Spent struct {
+	Day     int64 `json:"day_tokens"`
+	Month   int64 `json:"month_micro"`
+	Unknown int64 `json:"unknown"` // requests of this month without a known price
+}
+
+func (s *Store) Spent(ctx context.Context, now time.Time) (out Spent, err error) {
+	start, end := monthBounds(now)
+	err = s.reader.QueryRowContext(ctx, `SELECT (SELECT coalesce(sum(tokens),0) FROM llm_reservations WHERE day=?),
+ coalesce(sum(cost_micro),0),count(*) FILTER(WHERE cost_micro IS NULL) FROM llm_usage WHERE at>=? AND at<? AND local=0`,
+		now.UTC().Format("2006-01-02"), start, end).Scan(&out.Day, &out.Month, &out.Unknown)
+	return
+}
+
 // Freeze cost allocation at call time. Never divide again when a new account is added.
 func (s *Store) RecordUsage(ctx context.Context, u Usage) error {
 	return s.WithWriteTx(ctx, func(c *sql.Conn) error {

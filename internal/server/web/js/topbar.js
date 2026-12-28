@@ -59,7 +59,7 @@
   }
   FW.backupDue = () => {
     const saved = Date.parse(D.maintenance?.last_backup), failure = Date.parse(D.backupFailed);
-    return D.maintenance && (!saved || Date.now() - saved > 26 * 3600000 || failure > saved);
+    return D.maintenance && (!saved || Date.now() - saved > ((D.maintenance.backup_every_hours || 24) + 2) * 3600000 || failure > saved);
   };
 
   // ---------- the theme ----------

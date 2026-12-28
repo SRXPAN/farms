@@ -62,7 +62,7 @@ func fake(t *testing.T, s *Server, good ...string) *services {
 	}))
 	t.Cleanup(f.Close)
 	s.prober.Address = func(real string) string {
-		for _, host := range []string{"https://api.pexels.com", "https://pixabay.com", "https://api.telegram.org", "https://graph.facebook.com", "https://graph.threads.net", "https://go.example.com", "https://hc.example.com"} {
+		for _, host := range []string{"https://commons.wikimedia.org", "https://uk.wikipedia.org", "https://museum.example.org", "https://api.pexels.com", "https://pixabay.com", "https://api.telegram.org", "https://graph.facebook.com", "https://graph.instagram.com", "https://media.example.com", "https://graph.threads.net", "https://go.example.com", "https://hc.example.com"} {
 			real = strings.Replace(real, host, f.URL, 1)
 		}
 		return real
@@ -233,7 +233,7 @@ func TestModelConnection(t *testing.T) {
 func TestMetaSharesOneKey(t *testing.T) {
 	s := connectFarm(t, "")
 	fake(t, s, "meta-key-1")
-	if body := save(t, s, "meta:instagram", map[string]string{"META_ACCESS_TOKEN": "meta-key-1", "IG_USER_ID": "178"}, 200); !strings.Contains(body, "@farm") {
+	if body := save(t, s, "meta:instagram", map[string]string{"META_ACCESS_TOKEN": "meta-key-1", "IG_USER_ID": "178", "META_MEDIA_BASE_URL": "https://media.example.com"}, 200); !strings.Contains(body, "@farm") {
 		t.Fatal(body)
 	}
 	save(t, s, "meta:threads", map[string]string{"THREADS_USER_ID": "26"}, 200)
@@ -369,4 +369,8 @@ func TestMarkerIsNowhere(t *testing.T) {
 	if err != nil || count < 4 {
 		t.Fatal(count, err)
 	}
+}
+
+func configSave(s *Server, values map[string]string) error {
+	return config.Save(s.opts.EnvPath, values)
 }

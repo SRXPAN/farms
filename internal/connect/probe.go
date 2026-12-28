@@ -15,7 +15,6 @@ import (
 	"time"
 
 	"farms/internal/config"
-	"farms/internal/meta"
 	"farms/internal/telegram"
 	"farms/internal/tracker"
 )
@@ -57,14 +56,16 @@ func New() Prober {
 // Services lists the connections that can be asked without cost.
 func (p Prober) Services() map[string]func(context.Context, config.Config) Result {
 	return map[string]func(context.Context, config.Config) Result{
-		"llm": p.model, "llm:local": p.localModel, "stocks:pexels": p.pexels, "stocks:pixabay": p.pixabay, "telegram": p.telegram,
-		"meta:instagram": p.instagram, "meta:threads": p.threads, "tracker": p.tracker, "healthchecks": p.healthchecks,
+		"llm": p.model, "llm:local": p.localModel, "stocks:pexels": p.sample("stocks:pexels"), "stocks:pixabay": p.sample("stocks:pixabay"),
+		"stocks:commons": p.sample("stocks:commons"), "research": p.research, "telegram": p.telegram,
+		"meta:instagram": p.meta("instagram"), "meta:threads": p.meta("threads"), "tracker": p.tracker, "healthchecks": p.healthchecks, "bgutil:pot": p.helper,
 	}
 }
 
 type reply struct {
 	status int
 	body   []byte
+	header http.Header
 }
 
 func (p Prober) ask(ctx context.Context, method, address string, header map[string]string, body any) (reply, bool) {
@@ -92,7 +93,7 @@ func (p Prober) ask(ctx context.Context, method, address string, header map[stri
 	}
 	defer resp.Body.Close()
 	out, err := io.ReadAll(io.LimitReader(resp.Body, 2<<20))
-	return reply{resp.StatusCode, out}, err == nil
+	return reply{resp.StatusCode, out, resp.Header}, err == nil
 }
 
 func bearer(key string) map[string]string {
@@ -122,8 +123,7 @@ func byStatus(service string, status int) Result {
 }
 
 func (p Prober) model(ctx context.Context, c config.Config) Result {
-	name := map[string]string{config.ProviderGemini: "Google Gemini", config.ProviderOpenAI: "Сервер OpenAI", config.ProviderLMStudio: "LM Studio", config.ProviderOllama: "Ollama"}[c.LLMProvider]
-	return p.models(ctx, name, c.PrimaryLLM())
+	return p.models(ctx, c.PrimaryLLM())
 }
 
 func (p Prober) localModel(ctx context.Context, c config.Config) Result {
@@ -131,25 +131,15 @@ func (p Prober) localModel(ctx context.Context, c config.Config) Result {
 	if !on {
 		return Result{Kind: Setting, Detail: "Локальну модель вимкнено"}
 	}
-	return p.models(ctx, "LM Studio", ep)
+	return p.models(ctx, ep)
 }
 
 // The list of models costs nothing, unlike a completion, and also tells whether the chosen model exists.
-func (p Prober) models(ctx context.Context, service string, ep config.LLMEndpoint) Result {
+func (p Prober) models(ctx context.Context, ep config.LLMEndpoint) Result {
+	service := serviceOf(ep)
 	got, ok := p.ask(ctx, "GET", strings.TrimRight(ep.BaseURL, "/")+"/models", bearer(ep.APIKey), nil)
-	if !ok {
-		if ep.IsLocal() {
-			return Result{Kind: Network, Detail: service + " не відповідає. Запустіть його сервер на цьому комп’ютері"}
-		}
-		return offline(service)
-	}
-	switch {
-	case got.status == 400: // Gemini answers this way to a key of a wrong form
-		return byStatus(service, 401)
-	case got.status == 404:
-		return Result{Kind: Setting, Detail: "За цією адресою немає сервера моделі"}
-	case got.status != 200:
-		return byStatus(service, got.status)
+	if answer := modelReply(service, ep, got, ok); !answer.Works() {
+		return answer
 	}
 	var list struct {
 		Data []struct {
@@ -168,105 +158,69 @@ func (p Prober) models(ctx context.Context, service string, ep config.LLMEndpoin
 	return Result{Kind: Setting, Detail: "Підключення працює, але моделі " + ep.Model + " немає у списку сервісу. Виправте назву моделі"}
 }
 
-func (p Prober) pexels(ctx context.Context, c config.Config) Result {
-	got, ok := p.ask(ctx, "GET", "https://api.pexels.com/v1/videos/search?query=nature&per_page=1", map[string]string{"Authorization": c.Value("PEXELS_API_KEY")}, nil)
+// TelegramBot asks a bot who it is and whether another service receives its messages. That service is never cut off here.
+func (p Prober) TelegramBot(ctx context.Context, c config.Config, token string) (telegram.Identity, Result) {
+	set, err := c.Telegram()
+	if set.API == "" {
+		return telegram.Identity{}, Result{Kind: Setting, Detail: err.Error()}
+	}
+	base := set.API + "/bot" + token + "/"
+	var me struct {
+		Result struct {
+			ID        int64  `json:"id"`
+			Username  string `json:"username"`
+			FirstName string `json:"first_name"`
+		} `json:"result"`
+	}
+	got, ok := p.ask(ctx, "POST", base+"getMe", nil, struct{}{})
 	if !ok {
-		return offline("Pexels")
+		return telegram.Identity{}, offline("Telegram")
 	}
-	if got.status != 200 {
-		return byStatus("Pexels", got.status)
+	if got.status == 404 {
+		got.status = 401 // the form of the token itself is wrong
 	}
-	return Result{Kind: OK, Detail: "Pexels приймає ключ"}
-}
-
-func (p Prober) pixabay(ctx context.Context, c config.Config) Result {
-	got, ok := p.ask(ctx, "GET", "https://pixabay.com/api/videos/?"+url.Values{"key": {c.Value("PIXABAY_API_KEY")}, "q": {"nature"}, "per_page": {"3"}}.Encode(), nil, nil)
-	if !ok {
-		return offline("Pixabay")
+	if got.status != 200 || json.Unmarshal(got.body, &me) != nil || me.Result.Username == "" {
+		return telegram.Identity{}, byStatus("Telegram", got.status)
 	}
-	if got.status == 400 {
-		return byStatus("Pixabay", 401)
+	bot := telegram.Identity{ID: me.Result.ID, Username: me.Result.Username, Name: me.Result.FirstName}
+	var hook struct {
+		Result struct {
+			URL string `json:"url"`
+		} `json:"result"`
 	}
-	if got.status != 200 {
-		return byStatus("Pixabay", got.status)
+	if got, ok = p.ask(ctx, "POST", base+"getWebhookInfo", nil, struct{}{}); !ok {
+		return bot, offline("Telegram")
 	}
-	return Result{Kind: OK, Detail: "Pixabay приймає ключ"}
+	if got.status != 200 || json.Unmarshal(got.body, &hook) != nil {
+		return bot, byStatus("Telegram", got.status)
+	}
+	if hook.Result.URL != "" {
+		return bot, Result{Kind: Setting, Account: "@" + bot.Username, Detail: "Бот @" + bot.Username + " уже працює з іншим сервісом (webhook). Програма нічого в ньому не змінила. Від’єднайте його там або створіть для ферми окремого бота"}
+	}
+	return bot, Result{Kind: OK, Account: "@" + bot.Username, Detail: "Бот @" + bot.Username + " відповідає"}
 }
 
 // The bot introduces itself and looks at the chat. No message is sent.
 func (p Prober) telegram(ctx context.Context, c config.Config) Result {
 	if telegram.FromConfig(c) == nil {
-		return Result{Kind: Setting, Detail: "Потрібні ключ бота й числовий номер чату"}
+		return Result{Kind: Setting, Detail: "Потрібні ключ бота й прив’язаний чат"}
 	}
-	base := "https://api.telegram.org/bot" + c.TelegramBotToken + "/"
-	var bot struct {
-		Result struct {
-			Username string `json:"username"`
-		} `json:"result"`
+	bot, answer := p.TelegramBot(ctx, c, c.TelegramBotToken)
+	if !answer.Works() {
+		return answer
 	}
-	got, ok := p.ask(ctx, "POST", base+"getMe", nil, struct{}{})
-	if !ok {
-		return offline("Telegram")
-	}
-	if got.status == 404 {
-		got.status = 401 // the form of the token itself is wrong
-	}
-	if got.status != 200 || json.Unmarshal(got.body, &bot) != nil {
-		return byStatus("Telegram", got.status)
-	}
-	account := "@" + bot.Result.Username
-	got, ok = p.ask(ctx, "POST", base+"getChat", nil, map[string]string{"chat_id": c.TelegramChatID})
+	account := "@" + bot.Username
+	set, _ := c.Telegram()
+	got, ok := p.ask(ctx, "POST", set.API+"/bot"+c.TelegramBotToken+"/getChat", nil, map[string]string{"chat_id": c.TelegramChatID})
 	switch {
 	case !ok:
 		return offline("Telegram")
 	case got.status == 400 || got.status == 403:
-		return Result{Kind: Setting, Account: account, Detail: "Ключ бота правильний, але бот не бачить цього чату. Напишіть боту /start і перевірте номер чату"}
+		return Result{Kind: Setting, Account: account, Detail: "Ключ бота правильний, але бот не бачить цього чату. Відкрийте бота в Telegram, натисніть «Запустити» і повторіть"}
 	case got.status != 200:
 		return byStatus("Telegram", got.status)
 	}
 	return Result{Kind: OK, Account: account, Detail: "Бот " + account + " бачить ваш чат"}
-}
-
-func (p Prober) instagram(ctx context.Context, c config.Config) Result {
-	return p.meta(ctx, c, "instagram", "Instagram", "https://graph.facebook.com/v24.0/"+c.Value("IG_USER_ID")+"?fields=username")
-}
-
-func (p Prober) threads(ctx context.Context, c config.Config) Result {
-	return p.meta(ctx, c, "threads", "Threads", "https://graph.threads.net/v1.0/"+c.Value("THREADS_USER_ID")+"?fields=id,username")
-}
-
-func (p Prober) meta(ctx context.Context, c config.Config, platform, service, address string) Result {
-	if _, err := meta.New(c, platform); err != nil {
-		return Result{Kind: Setting, Detail: "Потрібні ключ доступу й числовий номер акаунта"}
-	}
-	got, ok := p.ask(ctx, "GET", address, bearer(c.Value("META_ACCESS_TOKEN")), nil)
-	if !ok {
-		return offline(service)
-	}
-	var out struct {
-		Username string `json:"username"`
-		Error    struct {
-			Code int `json:"code"`
-		} `json:"error"`
-	}
-	_ = json.Unmarshal(got.body, &out)
-	switch code := out.Error.Code; {
-	case got.status == 200 && code == 0:
-		account := ""
-		if out.Username != "" {
-			account = "@" + out.Username
-		}
-		return Result{Kind: OK, Account: account, Detail: strings.TrimSpace(service + " приймає ключ " + account)}
-	case code == 190:
-		return Result{Kind: BadKey, Detail: service + ": ключ недійсний або його строк минув. Створіть новий у кабінеті Meta"}
-	case code == 4 || code == 17:
-		return byStatus(service, 429)
-	case code == 10 || code >= 200 && code <= 299:
-		return byStatus(service, 403)
-	case code == 100:
-		return Result{Kind: Setting, Detail: service + ": ключ не бачить акаунта з таким номером. Перевірте номер акаунта"}
-	}
-	return byStatus(service, got.status)
 }
 
 func (p Prober) tracker(ctx context.Context, c config.Config) Result {
@@ -292,6 +246,25 @@ func (p Prober) tracker(ctx context.Context, c config.Config) Result {
 		return Result{Kind: Setting, Detail: "За цією адресою немає трекера"}
 	}
 	return Result{Kind: OK, Detail: "Трекер віддає переходи"}
+}
+
+// TrackerLink opens a test link the way a browser does before a click: the tracker checks the signature and counts nothing.
+func (p Prober) TrackerLink(ctx context.Context, c config.Config, brand, offer string) Result {
+	t, err := tracker.New(c)
+	link := t.TestLink(brand, offer)
+	if err != nil || link == "" {
+		return Result{Kind: OK, Detail: "Трекер віддає переходи"}
+	}
+	got, ok := p.ask(ctx, "GET", link, map[string]string{"Sec-Purpose": "prefetch"}, nil)
+	switch {
+	case !ok:
+		return offline("Трекер")
+	case got.status == 204:
+		return Result{Kind: OK, Detail: "Трекер віддає переходи і приймає ваші посилання"}
+	case got.status == 404 || got.status == 403:
+		return Result{Kind: Setting, Detail: "Трекер віддає переходи, але відхиляє посилання. Ключ підпису або адреса пропозиції бренду в ньому інші"}
+	}
+	return byStatus("Трекер", got.status)
 }
 
 // The address with /log writes a line into the journal of the check and does not change its status.

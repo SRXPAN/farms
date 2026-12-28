@@ -52,7 +52,7 @@ type LLMEndpoint struct {
 // IsLocal reports whether the endpoint is a model on this machine (loopback host). Local models share
 // the GPU with ML adapters and must take GPU_LOCK; cloud providers never do.
 func (e LLMEndpoint) IsLocal() bool {
-	if e.Provider == ProviderGemini {
+	if e.Provider == ProviderGemini || e.runsElsewhere() {
 		return false
 	}
 	u, err := url.Parse(e.BaseURL)

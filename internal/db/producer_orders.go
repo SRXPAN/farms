@@ -10,7 +10,7 @@ import (
 )
 
 type ProducerOrder struct {
-	TrialArm string `json:"trial_arm,omitempty"`
+	TrialArm     string   `json:"trial_arm,omitempty"`
 	Topic        string   `json:"topic"`
 	ID           string   `json:"id"`
 	Revision     int64    `json:"revision"`
@@ -46,7 +46,7 @@ func producerOrders(ctx context.Context, q goalReader, brand string) ([]Producer
 	for rows.Next() {
 		var o ProducerOrder
 		var pubs string
-		if err = rows.Scan(&o.ID, &o.Revision, &o.GoalRevision, &o.Key, &o.State, &o.TopicID, &o.Account, &o.Slot, &o.Preset, &o.Variant, &o.QC, &pubs, &o.Topic,&o.TrialArm); err != nil {
+		if err = rows.Scan(&o.ID, &o.Revision, &o.GoalRevision, &o.Key, &o.State, &o.TopicID, &o.Account, &o.Slot, &o.Preset, &o.Variant, &o.QC, &pubs, &o.Topic, &o.TrialArm); err != nil {
 			return nil, err
 		}
 		if err = json.Unmarshal([]byte(pubs), &o.Publications); err != nil {
@@ -166,6 +166,19 @@ func (s *Store) BeginProducerOrder(ctx context.Context, brand, id string, now ti
 				return orderCAS(ctx, c, brand, id, "writing", "failed", "")
 			}
 			return err
+		}
+		if o.TrialArm == "" && r.Rule != "" {
+			goal, err := readGoal(ctx, c, brand, now)
+			if err != nil {
+				return err
+			}
+			active, err := applicableRule(ctx, c, brand, r.Rule, goal.Goal.Metric, r, now)
+			if err != nil {
+				return err
+			}
+			if active {
+				o.TrialArm = "B"
+			}
 		}
 		return orderCAS(ctx, c, brand, id, o.State, "writing", "")
 	})
