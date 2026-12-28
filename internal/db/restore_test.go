@@ -37,7 +37,7 @@ func TestRestoreFromSnapshot(t *testing.T) {
 	if _, err := store.CreateBrand(ctx, Brand{ID: "br_extra", Slug: "extrabrand", Name: "ExtraBrand", Niche: "tech", Language: "de-DE", MarketCountry: "DE", Status: "ACTIVE"}, now); err != nil {
 		t.Fatalf("create extra brand: %v", err)
 	}
-	if err := store.RestoreFromSnapshot(ctx, snapPath); err != nil {
+	if _, err := store.RestoreFromSnapshot(ctx, snapPath); err != nil {
 		t.Fatalf("RestoreFromSnapshot: %v", err)
 	}
 
@@ -53,7 +53,7 @@ func TestRestoreFromSnapshot(t *testing.T) {
 	if err := os.WriteFile(corrupt, []byte("not-a-sqlite-db"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	if err := store.RestoreFromSnapshot(ctx, corrupt); err == nil {
+	if _, err := store.RestoreFromSnapshot(ctx, corrupt); err == nil {
 		t.Fatal("expected corrupt snapshot to fail restore")
 	}
 }

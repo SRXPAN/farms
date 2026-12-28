@@ -4,7 +4,7 @@
   const { el, box, small, num, get, data: D } = FW;
   const NAMES = { ffmpeg: 'FFmpeg', ffprobe: 'FFprobe', exiftool: 'ExifTool', 'yt-dlp': 'yt-dlp', git: 'Git', node: 'Node.js', uv: 'uv', fonts: 'Шрифти', camoufox: 'Camoufox', config: 'Конфігурація', '.env': 'Файл .env',
     gpu: 'Відеокарта', ctranslate2: 'Розпізнавання мови', llm: 'Основна модель', 'llm:local': 'Локальна модель', 'llm:limits': 'Межі витрат', voice: 'Озвучка', adb: 'ADB', disk: 'Диск', telegram: 'Telegram', autopilot: 'Автопілот',
-    'telegram:digest': 'Щоденний звіт', tracker: 'Трекер', 'meta:instagram': 'Instagram API', 'meta:threads': 'Threads API', 'stocks:pexels': 'Pexels', 'stocks:pixabay': 'Pixabay', 'stocks:commons': 'Wikimedia Commons',
+    'telegram:digest': 'Щоденний звіт', tracker: 'Трекер', 'meta:instagram': 'Instagram API', 'meta:threads': 'Threads API', 'stocks:pexels': 'Pexels', 'stocks:pixabay': 'Pixabay', 'stocks:commons': 'Wikimedia Commons', 'art:fal': 'Малювання персонажів · fal.ai',
     'backup:plan': 'Розклад копій', 'backup:copy': 'Папка для копій', 'backup:sync': 'Власна команда', 'backup:restic': 'Restic', healthchecks: 'Healthchecks', keys: 'Захист ключів', research: 'Дослідження тем', scrcpy: 'scrcpy', 'whisper:vulkan': 'Whisper Vulkan', autostart: 'Автозапуск', fastembed_models: 'FastEmbed',
     'tts:kokoro': 'Kokoro · US', ppocr: 'PP-OCR', 'yt-dlp:js': 'yt-dlp · JavaScript', 'bgutil:pot': 'Помічник YouTube', singbox: 'sing-box', models_manifest: 'Перелік моделей' };
   const ORDER = [['', 'Огляд'], ['integrations', 'Підключення'], ['components', 'Компоненти і TTS'], ['storage', 'Сховище і служби'],

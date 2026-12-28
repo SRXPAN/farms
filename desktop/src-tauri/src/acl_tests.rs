@@ -49,8 +49,10 @@ fn every_page_reaches_its_commands_and_nothing_more() {
     };
     let bridge = called(include_str!("../../../internal/server/web/js/sys_build_desktop.js"));
     let tab = called(include_str!("../../../internal/server/web/js/sys_build.js"));
+    let updates = called(include_str!("../../../internal/server/web/js/sys_updates.js"));
+    assert!(updates.contains(&"install_update".to_string()));
     assert!(bridge.contains(&"settings_info".to_string()) && tab.contains(&"update_core".to_string()));
-    for cmd in bridge.iter().chain(&tab) {
+    for cmd in bridge.iter().chain(&tab).chain(&updates) {
         assert_eq!(reach(WORKBENCH, cmd), Ok(()), "{cmd} is refused for the Workbench");
         assert!(reach("http://192.168.0.5:8081/", cmd).is_err(), "{cmd} is open to another host");
     }

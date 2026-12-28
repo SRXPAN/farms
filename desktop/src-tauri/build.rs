@@ -13,6 +13,7 @@ const COMMANDS: &[&str] = &[
     "open_folder",
     "set_autostart",
     "open_workbench",
+    "install_update",
     "get_ui_theme",
     "set_ui_theme",
 ];

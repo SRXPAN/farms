@@ -33,6 +33,8 @@ def picture(kind: str, seed: int) -> Image.Image:
     dark, light = TINTS[seed % len(TINTS)]
     img = ImageOps.colorize(ground, dark, light)
     font = ImageFont.truetype(str(SIGNS), 860)
+    # The empty box of a missing sign once stood for a mirror in two videos, and nobody but a viewer could notice.
+    assert drawn(font, kind) != drawn(font, "\U0010ffff"), f"цей Windows не має знака {kind}"
     one = Image.new("RGBA", (1200, 1200))
     ImageDraw.Draw(one).text((600, 600), kind, font=font, embedded_color=True, anchor="mm")
     sign = Image.new("RGBA", (W, H))
@@ -45,6 +47,12 @@ def picture(kind: str, seed: int) -> Image.Image:
     img.paste(shade, (26, 40), shade.filter(ImageFilter.GaussianBlur(22)))
     img.paste(sign, (0, 0), sign)
     return img
+
+
+def drawn(font: ImageFont.FreeTypeFont, sign: str) -> bytes:
+    img = Image.new("RGBA", (1200, 1200))
+    ImageDraw.Draw(img).text((600, 600), sign, font=font, embedded_color=True, anchor="mm")
+    return img.tobytes()
 
 
 def clip(folder: Path, name: str, kind: str, seed: int) -> dict:

@@ -215,7 +215,7 @@ func (e *Engine) fanoutSourceClips(
 
 func (e *Engine) processPendingClips(ctx context.Context, bootID string, sum *RunSummary) error {
 	clips, err := e.Store.ListClipsByStatus(ctx, string(models.ClipPending), e.now())
-	if err != nil {
+	if err != nil || len(clips) == 0 {
 		return err
 	}
 	ytDir := filepath.Join(e.Root, "adapters", "ingestion", "yt_dlp")

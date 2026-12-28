@@ -139,16 +139,25 @@ func (e *Engine) RunOnce(ctx context.Context, bootID string, dryRun bool) (RunSu
 	if e.subscriptions, err = e.Store.Subscriptions(ctx); err != nil {
 		return sum, err
 	}
-	if err := e.processPendingSources(ctx, bootID, &sum); err != nil {
+	// Without the parts that load donor videos everything else still goes on: what waits for them is named at the end.
+	var missing error
+	loading := func(err error) error {
+		if part := runner.IsMissingPart(err); part != nil {
+			missing = part
+			return nil
+		}
+		return err
+	}
+	if err := loading(e.processPendingSources(ctx, bootID, &sum)); err != nil {
 		return sum, err
 	}
-	if err := e.processTriagedSources(ctx, bootID, &sum); err != nil {
+	if err := loading(e.processTriagedSources(ctx, bootID, &sum)); err != nil {
 		return sum, err
 	}
 	if err := e.refanoutClippedSources(ctx, &sum); err != nil {
 		return sum, err
 	}
-	if err := e.processPendingClips(ctx, bootID, &sum); err != nil {
+	if err := loading(e.processPendingClips(ctx, bootID, &sum)); err != nil {
 		return sum, err
 	}
 	if e.sourceScope != nil {
@@ -169,7 +178,7 @@ func (e *Engine) RunOnce(ctx context.Context, bootID string, dryRun bool) (RunSu
 	if err := e.scheduleAndExportReady(ctx, &sum); err != nil {
 		return sum, err
 	}
-	return sum, nil
+	return sum, missing
 }
 
 func (e *Engine) runDryPreview(ctx context.Context) (RunSummary, error) {

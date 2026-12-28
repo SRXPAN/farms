@@ -24,9 +24,10 @@ type PilotView struct {
 	Previous    ProducerWeek
 }
 type PilotChange struct {
-	Revision int    `json:"revision"`
-	Mode     string `json:"mode"`
-	Minutes  *int   `json:"minutes"`
+	Revision     int    `json:"revision"`
+	Mode         string `json:"mode"`
+	Minutes      *int   `json:"minutes"`
+	ClearMinutes bool   `json:"clear_minutes,omitempty"`
 }
 
 func pilotMode(ctx context.Context, q goalReader, brand string, at time.Time) (PilotView, error) {
@@ -166,7 +167,13 @@ func weekAt(ctx context.Context, q goalReader, brand string, at time.Time, calen
 	if err != nil {
 		return w, start, err
 	}
-	err = q.QueryRowContext(ctx, "SELECT (SELECT minutes FROM producer_time WHERE brand_id=? AND week=? AND recorded_at<=?)", brand, w.Start, FormatTime(at)).Scan(&w.Minutes)
+	// Read from append-only history so as-of queries preserve earlier values and explicit clears (NULL).
+	err = q.QueryRowContext(ctx, `SELECT minutes FROM producer_time_history WHERE brand_id=? AND week=? AND recorded_at<=? ORDER BY recorded_at DESC, id DESC LIMIT 1`,
+		brand, w.Start, FormatTime(at)).Scan(&w.Minutes)
+	if errors.Is(err, sql.ErrNoRows) {
+		err = q.QueryRowContext(ctx, "SELECT (SELECT minutes FROM producer_time WHERE brand_id=? AND week=? AND recorded_at<=?)",
+			brand, w.Start, FormatTime(at)).Scan(&w.Minutes)
+	}
 	switch {
 	case w.Duplicates > 0:
 		w.Suggestion = "Призупиніть запуск і звірте повторні публікації."
@@ -218,11 +225,23 @@ func (s *Store) ChangePilot(ctx context.Context, brand string, in PilotChange, n
 		if err != nil {
 			return err
 		}
+		if in.ClearMinutes {
+			nowText := FormatTime(now)
+			if _, err = c.ExecContext(ctx, "DELETE FROM producer_time WHERE brand_id=? AND week=?", brand, w.Start); err != nil {
+				return err
+			}
+			_, err = c.ExecContext(ctx, "INSERT INTO producer_time_history(brand_id,week,minutes,recorded_at) VALUES(?,?,NULL,?)", brand, w.Start, nowText)
+			return err
+		}
 		if in.Minutes != nil {
 			if *in.Minutes < 0 || *in.Minutes > 10080 {
 				return errors.New("Вкажіть хвилини за тиждень.")
 			}
-			_, err = c.ExecContext(ctx, "INSERT INTO producer_time VALUES(?,?,?,?) ON CONFLICT(brand_id,week) DO UPDATE SET minutes=excluded.minutes,recorded_at=excluded.recorded_at", brand, w.Start, *in.Minutes, FormatTime(now))
+			nowText := FormatTime(now)
+			if _, err = c.ExecContext(ctx, "INSERT INTO producer_time VALUES(?,?,?,?) ON CONFLICT(brand_id,week) DO UPDATE SET minutes=excluded.minutes,recorded_at=excluded.recorded_at", brand, w.Start, *in.Minutes, nowText); err != nil {
+				return err
+			}
+			_, err = c.ExecContext(ctx, "INSERT INTO producer_time_history(brand_id,week,minutes,recorded_at) VALUES(?,?,?,?)", brand, w.Start, *in.Minutes, nowText)
 			return err
 		}
 		if in.Mode != "manual" && in.Mode != "observe" {

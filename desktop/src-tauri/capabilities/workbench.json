@@ -17,6 +17,7 @@
     "allow-open-installer",
     "allow-open-folder",
     "allow-set-autostart",
+    "allow-install-update",
     "allow-get-ui-theme",
     "allow-set-ui-theme"
   ]

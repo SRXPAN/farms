@@ -12,6 +12,7 @@ RATE = 8000
 REACH = RATE // 4  # the sound of the file may be late by the delay of the codec, never by more
 PIECE = RATE // 2
 HEARD = 0.35  # music under a voice leaves far more than this, another recording far less
+CLEAR = 0.75  # below it something else is as loud as the voice; a normal bed of music leaves 0.95 and more
 
 
 def sound(path: str, root: Path) -> np.ndarray:
@@ -44,7 +45,8 @@ def alike(a: np.ndarray, b: np.ndarray) -> float:
 
 
 def lines_of(voice: np.ndarray, whole: np.ndarray, lines: list[dict[str, Any]]) -> list[dict[str, Any]]:
-    """ok, bad (missing, cut or moved) or unknown for every line, with the moment of the first loss."""
+    """ok, bad (missing, cut or moved), noisy (another sound is as loud for a second) or unknown for every line, with the
+    moment of the first loss."""
     out = []
     for i, line in enumerate(lines):
         entry = {"line": i + 1, "scene": int(line["scene"]), "at_ms": int(line["start_ms"]), "state": "unknown", "value": 0.0}
@@ -58,15 +60,22 @@ def lines_of(voice: np.ndarray, whole: np.ndarray, lines: list[dict[str, Any]]) 
             continue
         shift, value = lag_of(want, whole, a)
         loud, lost = float(np.sqrt((want ** 2).mean())), []
+        masked, before = [], False
         for k in range(0, len(want) - PIECE + 1, PIECE):
             piece = want[k:k + PIECE]
             if float(np.sqrt((piece ** 2).mean())) < loud * 0.5:
                 continue  # a pause inside the line
             there = whole[max(0, a + shift + k):a + shift + k + PIECE]
-            if len(there) < PIECE // 2 or alike(piece, there) < HEARD:
+            seen = alike(piece, there) if len(there) >= PIECE // 2 else 0.0
+            if seen < HEARD:
                 lost.append(k)
+            if seen < CLEAR and before:  # one piece may hold a short effect
+                masked.append(k - PIECE)
+            before = seen < CLEAR
         entry["value"] = round(value, 3)
         entry["state"] = "bad" if value < HEARD or lost else "ok"
+        if entry["state"] == "ok" and masked:
+            entry["state"], lost = "noisy", masked
         if lost:
             entry["at_ms"] += lost[0] * 1000 // RATE
     return out

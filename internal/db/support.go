@@ -51,6 +51,7 @@ func (s *Store) StoppedWork(ctx context.Context, limit int) ([]StoppedWork, erro
  UNION ALL SELECT 'джерело', id, status, coalesce(error_code,''), coalesce(error_reason,''), updated_at, retry_count FROM sources WHERE error_reason IS NOT NULL AND error_reason<>''
  UNION ALL SELECT 'публікація', id, status, coalesce(error_code,''), coalesce(error_reason,''), updated_at, retry_count FROM publications WHERE error_reason IS NOT NULL AND error_reason<>''
  UNION ALL SELECT 'тема', id, status, '', error_reason, updated_at, 0 FROM topics WHERE error_reason IS NOT NULL AND error_reason<>''
+ UNION ALL SELECT 'хмарні малюнки', id, state, '', note, updated_at, 0 FROM cloud_orders WHERE note<>''
  ) ORDER BY at DESC LIMIT ?`, limit)
 	if err != nil {
 		return nil, err
@@ -113,6 +114,7 @@ var privateColumns = map[string][]string{
 	"android_devices":       {"serial", "label", "wifi_proxy_host", "proxy_env_key"},
 	"studio_brand_settings": {"custom_instruction", "pronunciation"},
 	"feed_items":            {"title", "url"},
+	"cloud_orders":          {"name", "look"},
 }
 
 // PrivateWords returns the names, texts and addresses of the farm, so a report for support can leave them out.

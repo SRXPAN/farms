@@ -186,8 +186,8 @@ func copyVerified(from, to, sum string) error {
 	if err := os.MkdirAll(filepath.Dir(to), 0o755); err != nil {
 		return diskError(err)
 	}
-	if err := os.WriteFile(part, raw, 0o644); err != nil {
-		return diskError(err)
+	if err := writeSynced(part, raw); err != nil {
+		return err
 	}
 	if got, err := hashFile(part); err != nil || got != sum {
 		_ = os.Remove(part)

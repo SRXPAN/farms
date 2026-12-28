@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"net/http"
 	"os"
 	"os/exec"
@@ -171,10 +172,6 @@ func (s *Server) handleBackupRestore(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusBadRequest, errors.New("дозволені лише знімки factory_YYYYMMDD_HHMMSS.db"))
 		return
 	}
-	if s.run.snapshot().Running {
-		writeErr(w, http.StatusConflict, errors.New("спочатку дочекайтеся завершення конвеєра"))
-		return
-	}
 	snapPath := filepath.Join(s.opts.Root, "backups", name)
 	if _, err := os.Stat(snapPath); err != nil {
 		writeErr(w, http.StatusNotFound, errors.New("файл бекапу не знайдено"))
@@ -185,14 +182,37 @@ func (s *Server) handleBackupRestore(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusInternalServerError, err)
 		return
 	}
+	free, err := s.calmNow(r.Context())
+	if err != nil {
+		writeErr(w, http.StatusConflict, err)
+		return
+	}
+	defer free()
 	safety, err := backup.Create(r.Context(), s.opts.Store, s.opts.Root, cfg.BackupKeepCount+1)
 	if err != nil && !errors.Is(err, db.ErrDaemonAlreadyRunning) {
 		writeErr(w, http.StatusInternalServerError, err)
 		return
 	}
-	if err := s.opts.Store.RestoreFromSnapshot(r.Context(), snapPath); err != nil {
+	held, err := s.opts.Store.RestoreFromSnapshot(r.Context(), snapPath)
+	if err != nil {
 		writeErr(w, http.StatusUnprocessableEntity, err)
 		return
+	}
+	message := "Відновлено з " + name
+	if held > 0 {
+		message += fmt.Sprintf(". Перевірте на платформі пости, які могли вийти після копії: %d", held)
+	}
+	if s.loop != nil { // the queue of the copy may hold posts that have gone out since: a person looks at it first
+		if err := s.setAutopilot(r.Context(), false); err != nil {
+			message += ". " + err.Error()
+		} else {
+			message += ". Автопілот вимкнено: перегляньте розклад і ввімкніть його"
+		}
+	}
+	if n, err := s.opts.Store.AskLogins(r.Context(), s.opts.Root); err != nil {
+		message += ". Перевірте вхід у каналах: " + err.Error()
+	} else if n > 0 {
+		message += fmt.Sprintf(". Увійдіть знову в канали, їхніх профілів тут немає: %d", n)
 	}
 	s.invalidateStorage()
 	s.feed.add("warn", "БД відновлено зі знімка "+name)
@@ -200,7 +220,7 @@ func (s *Server) handleBackupRestore(w http.ResponseWriter, r *http.Request) {
 		"ok":            true,
 		"restored":      name,
 		"safety_backup": filepath.Base(safety),
-		"message":       "Відновлено з " + name,
+		"message":       message,
 	})
 }
 

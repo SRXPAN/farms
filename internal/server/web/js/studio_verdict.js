@@ -113,9 +113,10 @@
       box('fv-head', pill(d.state), el('strong', {}, scoreOf(d)), el('small', {}, [FW.when(r.at), APPROVED[r.approval]].filter(Boolean).join(' · '))),
       r.stale && FW.callout(r.stale + '. Оцінка стосується попередньої версії', 'warn'),
       known.length > 0 ? el('ul', { class: 'fv-reasons' }, known.map(line)) : K.note('Зауважень до змісту немає', unknown.length ? '' : 'ok'),
-      unknown.length > 0 && box('fv-unknown', el('strong', {}, 'Не перевірено'), el('ul', { class: 'fv-reasons' }, unknown.map(line))),
+      unknown.length > 0 && box('fv-unknown', el('strong', {}, 'Не перевірялось автоматично'), el('ul', { class: 'fv-reasons' }, unknown.map(line))),
       marks(d), attempts(r),
-      box('fv-tools', again, !known.some(f => f.criterion === 'facts') && FW.btn('Переглянути джерело', () => evidence(sel.variant_id), 'chain', 'small'),
+      box('fv-tools', again, FW.btn('Вигляд 9:16', () => FW.publishPreview?.({ id: sel.variant_id, has_video: Boolean(sel.video), brand_name: ctx.node.brand_name || '' }), 'eye', 'small'),
+        !known.some(f => f.criterion === 'facts') && FW.btn('Переглянути джерело', () => evidence(sel.variant_id), 'chain', 'small'),
         r.history.length > 1 && FW.btn('Порівняти версії', () => compare(r), 'layers', 'small')),
       K.note([d.critic ? 'Рецензент: ' + d.critic : 'Рецензент не відповів', usage(r.usage)].join(' · ')));
   };

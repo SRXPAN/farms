@@ -27,6 +27,7 @@ type runState struct {
 	message    string
 	lastErr    string
 	stopped    bool // a person has pressed «Зупинити»
+	blocked    error
 }
 
 type runSnapshot struct {
@@ -81,6 +82,10 @@ func (s *Server) startJob(kind string, dryRun bool, fn jobFunc) (runSnapshot, er
 	if rs.closing {
 		rs.mu.Unlock()
 		return runSnapshot{}, fmt.Errorf("сервер зупиняється")
+	}
+	if rs.blocked != nil {
+		defer rs.mu.Unlock()
+		return runSnapshot{}, rs.blocked
 	}
 	if rs.running {
 		busy := rs.kind

@@ -54,6 +54,19 @@
 
 !macro NSIS_HOOK_POSTUNINSTALL
   ${If} $UpdateMode <> 1
+    ; An update from the program brings files this uninstaller has never heard of. Version 0.1 kept the farm here: such a
+    ; folder is left alone.
+    ${IfNot} ${FileExists} "$INSTDIR\data\factory.db"
+      Delete "$INSTDIR\factory.exe"
+      Delete "$INSTDIR\package.json"
+      RMDir /r "$INSTDIR\adapters"
+      RMDir /r "$INSTDIR\config"
+      RMDir /r "$INSTDIR\licenses"
+      RMDir /r "$INSTDIR\data\assets\fonts"
+      RMDir "$INSTDIR\data\assets"
+      RMDir "$INSTDIR\data"
+      RMDir "$INSTDIR"
+    ${EndIf}
     ${GetFileName} "$INSTDIR" $R9
     !insertmacro KeysLeftIn "$INSTDIR"
     !insertmacro KeysLeftIn "$INSTDIR-data"

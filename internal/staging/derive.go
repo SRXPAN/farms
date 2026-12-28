@@ -12,6 +12,10 @@ var (
 	valued = regexp.MustCompile(`([№#]\s?)?` + amount + `(?:\s?[–—-]\s?` + amount + `|\s(?:до|to|bis|do|a|à)\s` + amount + `)?`)
 	clause = regexp.MustCompile(`[.!?;,:]\s`)
 	joints = strings.Fields("з із від о об у в на до за по at from in of to on by and is the a а і та")
+	// These words lean on the number. Without it they hang in the air.
+	leaning = strings.Fields("вже уже лише тільки аж майже рівно щойно приблизно only already just almost nearly about")
+	// A lone unit under a year says nothing about it.
+	periods = strings.Fields("рік року році роки років year years jahr jahre")
 )
 
 // Derive makes a graphic of a line that names a proven number, when the writer offered none.
@@ -45,16 +49,13 @@ func around(line string, from, to int) string {
 	if all := clause.FindAllStringIndex(before, -1); all != nil {
 		before = before[all[len(all)-1][1]:]
 	}
-	if at := clause.FindStringIndex(after + " "); at != nil {
-		after = after[:at[0]]
-	}
 	words := strings.Fields(before)
-	for len(words) > 0 && joint(words[len(words)-1]) {
+	for len(words) > 0 && (oneOf(joints, words[len(words)-1]) || oneOf(leaning, words[len(words)-1])) {
 		words = words[:len(words)-1]
 	}
 	first := 1 // cut the far end of the text before the number
 	if len(words) < 2 {
-		words, first = strings.Fields(after), 0
+		words, first = following(after), 0
 	}
 	for len(words) > 1 && utf8.RuneCountInString(strings.Join(words, " ")) > 60 {
 		words = words[first : len(words)-1+first]
@@ -62,8 +63,20 @@ func around(line string, from, to int) string {
 	return strings.Trim(strings.Join(words, " "), " ,.;:!?–—-")
 }
 
-func joint(w string) bool {
-	for _, j := range joints {
+// following is the first part of the sentence after the number that says something.
+func following(after string) (words []string) {
+	for _, part := range clause.Split(after+" ", -1) {
+		if next := strings.Fields(part); len(next) > 0 {
+			if words = next; len(next) > 1 || !oneOf(periods, strings.Trim(next[0], ".,;:!?")) {
+				return next
+			}
+		}
+	}
+	return words
+}
+
+func oneOf(list []string, w string) bool {
+	for _, j := range list {
 		if strings.EqualFold(w, j) {
 			return true
 		}

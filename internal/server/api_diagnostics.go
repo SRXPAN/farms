@@ -21,6 +21,7 @@ var integrationKeys = map[string][]string{
 	"voice":            {"TTS_PROVIDER"},
 	"stocks:pexels":    {"PEXELS_API_KEY"},
 	"stocks:pixabay":   {"PIXABAY_API_KEY"},
+	"art:fal":          {falKey},
 	alwaysOn:           {},
 	"bgutil:pot":       {"YTDLP_POT_PROVIDER_URL"},
 	"tracker":          {"TRACKER_ORIGIN", "TRACKER_PULL_TOKEN", "TRACKER_SIGNING_SECRET", "TRACKER_APPEND_CAPTION"},

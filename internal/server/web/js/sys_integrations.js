@@ -24,7 +24,7 @@
         sys.ownCard('llm:limits', 'chart'), sys.ownCard('voice', 'mic')
       ]],
       ['stocks', 'Кадри й факти', 'Звідки програма бере відео та перевіряє сказане.', [
-        card('stocks:pexels', 'film'), card('stocks:pixabay', 'film'), card('stocks:commons', 'film'), card('research', 'search'), card('bgutil:pot', 'chain')
+        card('stocks:pexels', 'film'), card('stocks:pixabay', 'film'), card('stocks:commons', 'film'), card('art:fal', 'user'), card('research', 'search'), card('bgutil:pot', 'chain')
       ]],
       ['publish', 'Публікація і сповіщення', 'Офіційні сервіси платформ, переходи й новини про ферму.', [
         card('telegram', 'send', { extra: digest }), card('tracker', 'target'), card('meta:instagram', 'instagram'), card('meta:threads', 'threads'), card('healthchecks', 'bolt')
@@ -56,8 +56,11 @@
   sys.tabs.integrations = { render() {
     const { cards, paint } = groups(), exits = proxies(), channels = FW.channelsPanel(), safe = FW.vaultPanel();
     const sections = cards.map(([key, title, text, list]) => el('section', { class: 'sys-group', 'data-key': key, tabindex: -1 },
-      el('header', {}, el('h2', {}, title), FW.small(text)), box('check-grid', list)));
-    const failed = box('int-failed'), body = box('system-page', failed, sections.slice(0, 3), channels, sections.slice(3), exits);
+      el('header', { class: 'pg-head' }, box('grow', el('h2', {}, title), FW.small(text)),
+        key === 'models' && btn('Центр витрат', () => FW.spendCenter?.(), 'chart', 'small')), box('check-grid', list)));
+    const returnBanner = FW.uxReturnRoute ? box('ux-ready-card', box('grow', el('strong', {}, 'Повернутися до роботи'), FW.small('Після перевірки ключа автоматичний платний запуск не почнеться')),
+      btn('Повернутися', () => { const r = FW.uxReturnRoute; FW.uxReturnRoute = ''; FW.go(r); }, 'left', 'small primary')) : null;
+    const failed = box('int-failed'), body = box('system-page', ...[returnBanner, failed, sections.slice(0, 3), channels, sections.slice(3), exits].filter(Boolean));
     body.paint = () => {
       paint();
       channels.paint();

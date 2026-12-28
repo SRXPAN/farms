@@ -96,6 +96,13 @@
           await load(true);
           if (id && alive && ctx.hostState === st) set('mascot', id, true);
         }), 'plus', 'tonal small', { 'data-art-library': brand }),
+        FW.btn('Скинути образ', () => {
+          set('mascot', 'auto', false);
+          set('mascot_hue', 0, false);
+          set('mascot_size_pct', 32, false);
+          set('mascot_side', 'right', true);
+          FW.toast('Початковий образ повернуто офлайн');
+        }, 'refresh', 'link small'),
         FW.btn('Своє зображення', () => ctx.smFocusAssetTab?.('mascots'), 'plus', 'link small'),
         K.slider({ label: 'Відтінок', value: s.mascot_hue, min: 0, max: 359, format: v => v + '°', disabled: !on, onInput: v => {
           set('mascot_hue', v);

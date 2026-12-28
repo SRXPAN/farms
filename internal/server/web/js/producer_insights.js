@@ -139,11 +139,16 @@
      if(v.Baseline)body.append(weekCard('До спостереження',v.Baseline));
      if(input.value)return;
      const save=async data=>{await FW.send(path,{revision:v.Revision,...data});await load();};
-     const minutes=FW.number('minutes',v.Week.Minutes??'',0,10080);
-     body.append(field('Витрачений час за завершений тиждень, хв',minutes),row(btn('Зберегти час',()=>{
-       if(!minutes.reportValidity())return;
-       return save({minutes:Number(minutes.value)});
-     },null,'small')),small('Спостереження блокує схвалення та запуск. Вимкнення також зупиняє зміни плану. Звичайна черга залишається доступною.'));
+     const minutes=FW.number('minutes',v.Week.Minutes??'',0,10080,{required:false});
+     body.append(field('Витрачений час за завершений тиждень, хв',minutes),row(
+       btn('Зберегти час',()=>{
+         if(!minutes.reportValidity())return;
+         const raw=minutes.value.trim();
+         if(raw==='')return save({clear_minutes:true});
+         return save({minutes:Number(raw)});
+       },null,'small'),
+       v.Week.Minutes!=null && btn('Очистити час',()=>save({clear_minutes:true}),null,'small ghost')),
+       small('Порожнє поле означає «не внесено» і не перетворюється на нуль. Спостереження блокує схвалення та запуск. Вимкнення також зупиняє зміни плану.'));
      for(const [mode,label] of Object.entries(modes))if(mode!==v.Mode)d.foot.append(btn(mode==='off'?'Вимкнути продюсера':label,()=>save({mode}),null,'small'));
      const sub=await FW.get(base+'digest');
      if(token!==seq)return;

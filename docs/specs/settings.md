@@ -40,6 +40,8 @@
 |---|---|---|---|---|---|---|---|---|---|
 | `PEXELS_API_KEY` | ПК | секрет | ні | pexels.com/api | форма: stocks:pexels | `stocks:pexels` мережа у вікні | робота | вимкнено | `internal/pipeline/topic_scout.go` |
 | `PIXABAY_API_KEY` | ПК | секрет | ні | pixabay.com/api/docs | форма: stocks:pixabay | `stocks:pixabay` мережа у вікні | робота | вимкнено | `internal/pipeline/topic_scout.go` |
+| `FAL_API_KEY` | ПК | секрет | ні | fal.ai/dashboard/keys, ключ із правом API | форма: art:fal | `art:fal` мережа у вікні | одразу | вимкнено | `internal/server/cloud_art.go` falKey |
+| `FAL_API_URL` | ПК | відкрите | ні | лише симулятор на цьому ПК, інша адреса вимикає малювання | файл | немає | одразу | офіційні адреси | `internal/server/cloud_art.go` FalAPI |
 | `RESEARCH_PRIMARY` | бренд* | відкрите | ні | сайти першоджерел теми | форма: research | `research` формат | робота | вимкнено | `internal/pipeline/research.go` RESEARCH_ |
 | `RESEARCH_NEWS` | бренд* | відкрите | ні | новинні сайти теми | форма: research | `research` формат | робота | вимкнено | `internal/pipeline/research.go` RESEARCH_ |
 | `RESEARCH_DOMAINS` | бренд* | відкрите | ні | довідкові сайти теми | форма: research | `research` формат | робота | вимкнено | `internal/pipeline/research.go` RESEARCH_ |
@@ -151,10 +153,11 @@
 | запобіжники телефонів. Публікацію вмикають лише після калібрування | `ALLOW_EXPERIMENTAL_ADB`, `ANDROID_MIN_BATTERY_PCT`, `ANDROID_MAX_TEMP_C` |
 | телефон працює через USB (`adb reverse`). Інша адреса відкрила б проксі без пароля всій мережі | `SINGBOX_BIND_HOST` |
 | лише власний сервер Bot API на цьому ПК | `TELEGRAM_API_URL` |
+| лише симулятор для перевірок на цьому ПК | `FAL_API_URL` |
 
 #### Перевірено лише на імітаторах
 
-Живої відповіді сервісу для цих значень ще немає, доки власник не підключить справжні акаунти: ключі Gemini, OpenAI, Pexels, Pixabay, `META_ACCESS_TOKEN`, `THREADS_ACCESS_TOKEN` і номери акаунтів, `META_MEDIA_BASE_URL`, усі `TRACKER_*`, `HEALTHCHECKS_*`, `TELEGRAM_*`, хмарні адреси `RESTIC_REPOSITORY`, `BACKUP_SYNC_CMD`, `YTDLP_POT_PROVIDER_URL`. `HARDWARE_DEVICE=cuda` не перевірено без відеокарти NVIDIA, `WHISPER_BACKEND=whisper_cpp_vulkan` свідомо не вмикали. Телефон, scrcpy з екраном і проксі телефону перевіряє оператор.
+Живої відповіді сервісу для цих значень ще немає, доки власник не підключить справжні акаунти: ключі Gemini, OpenAI, Pexels, Pixabay, fal.ai, `META_ACCESS_TOKEN`, `THREADS_ACCESS_TOKEN` і номери акаунтів, `META_MEDIA_BASE_URL`, усі `TRACKER_*`, `HEALTHCHECKS_*`, `TELEGRAM_*`, хмарні адреси `RESTIC_REPOSITORY`, `BACKUP_SYNC_CMD`, `YTDLP_POT_PROVIDER_URL`. `HARDWARE_DEVICE=cuda` не перевірено без відеокарти NVIDIA, `WHISPER_BACKEND=whisper_cpp_vulkan` свідомо не вмикали. Телефон, scrcpy з екраном і проксі телефону перевіряє оператор.
 
 #### Службові змінні процесу
 
@@ -172,7 +175,7 @@
 | `UV_PYTHON_INSTALL_DIR`, `UV_CACHE_DIR`, `UV_OFFLINE` | ядро за теками tools | `internal/toolchain/toolchain.go` |
 | `HF_HOME`, `HF_HUB_OFFLINE`, `TRANSFORMERS_OFFLINE` | ядро за теками tools | `internal/toolchain/toolchain.go` |
 | `U2NET_HOME` | адаптер монтажу для своїх ваг | `adapters/renderer/ffmpeg_stable_ts/overlays.py` |
-| `FRANKENSTEIN_RELEASE_KEY` | розробник: шлях до ключа підпису переліку компонентів, не сам ключ. У пакет не входить | `cmd/release/main.go` |
+| `FRANKENSTEIN_RELEASE_KEY` | розробник: шлях до ключа підпису переліку компонентів і оновлень, не сам ключ. У пакет не входить | `cmd/release/main.go` |
 
 #### Порядок джерел
 

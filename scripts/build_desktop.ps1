@@ -8,6 +8,7 @@
     файлів версії) і зупиняється, якщо в переліку компонентів бракує залежності чи підпису. Далі записує desktop\src-tauri\target\bundle.override.json
     з bundle.resources та запускає cargo tauri build. Готові файли копіюються в dist\desktop\:
     Frankenstein.exe і Frankenstein-Setup.exe (встановлення для поточного користувача без UAC).
+    Коли задано FRANKENSTEIN_RELEASE_KEY, у dist\desktop\update\ з'являється підписане оновлення тієї самої версії.
     Cargo та Tauri CLI беруться з %USERPROFILE%\.cargo\bin, навіть якщо його немає в PATH.
 .PARAMETER SkipGo
     Не збирати ядро, а взяти наявний bin\factory.exe.
@@ -208,6 +209,26 @@ function Copy-Artifacts {
     $table | Format-Table -AutoSize | Out-String -Width 200 | Write-Host
 }
 
+# Те саме, що в Setup, одним підписаним комплектом для кнопки «Перевірити оновлення». Ключ лишається поза репозиторієм.
+function Write-Update {
+    $out = Join-Path $distDir 'update'
+    if (-not $env:FRANKENSTEIN_RELEASE_KEY) {
+        Write-Warning 'Оновлення для вже встановлених копій не зібрано: задайте FRANKENSTEIN_RELEASE_KEY (docs\DESKTOP_BUILD.md).'
+        return
+    }
+    Write-Step "Оновлення: $out"
+    $version = (Get-Content -LiteralPath (Join-Path $tauriDir 'tauri.conf.json') -Raw -Encoding UTF8 | ConvertFrom-Json).version
+    Reset-Directory $out
+    Push-Location -LiteralPath $root
+    try {
+        Invoke-Native 'Комплект оновлення (go run ./cmd/release kit)' {
+            go run ./cmd/release kit -dir $resourcesDir -shell (Join-Path $distDir 'Frankenstein.exe') -version $version -out $out
+        }
+    } finally {
+        Pop-Location
+    }
+}
+
 if (-not (Test-Path -LiteralPath $tauriDir -PathType Container)) {
     throw "Не знайдено проєкт Tauri: $tauriDir."
 }
@@ -243,6 +264,7 @@ try {
     } else {
         Invoke-TauriBuild
         Copy-Artifacts
+        Write-Update
         Write-Host 'Готово. Інсталятор встановлює застосунок у %LOCALAPPDATA%\Frankenstein без прав адміністратора.'
     }
 } finally {

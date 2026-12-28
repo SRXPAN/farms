@@ -20,33 +20,47 @@ const firstRunKey = "first_run"
 // firstRunTopic holds the texts of an author. The autopilot never takes it: a new topic is off by default.
 const firstRunTopic = "Мої тексти"
 
+type firstRunSavedFile struct {
+	Ext    string `json:"ext"` // ".mp4", ".srt", ".jpg", ".txt"
+	Name   string `json:"name"`
+	Path   string `json:"path"`
+	Status string `json:"status"` // "written", "existing", "preserved_user_file", "missing_source", "failed"
+	SHA256 string `json:"sha256,omitempty"`
+	Bytes  int64  `json:"bytes,omitempty"`
+	Detail string `json:"detail,omitempty"`
+}
+
 type firstRunDoc struct {
-	PCSeen  bool     `json:"pc_seen"`
-	Hidden  bool     `json:"hidden"` // «Пропустити»
-	Brand   string   `json:"brand"`
-	Topic   string   `json:"topic"`
-	Variant string   `json:"variant"`
-	Title   string   `json:"title"`
-	Text    string   `json:"text"`
-	Shots   []string `json:"shots"`
-	Problem string   `json:"problem"` // why the last attempt stopped
-	Folder  string   `json:"folder"`  // chosen by the person
-	Saved   string   `json:"saved"`   // the MP4 outside the farm
-	SavedOf string   `json:"saved_of"`
-	Done    bool     `json:"done"` // a video has been saved at least once
+	PCSeen     bool                `json:"pc_seen"`
+	Hidden     bool                `json:"hidden"` // «Пропустити»
+	Brand      string              `json:"brand"`
+	Topic      string              `json:"topic"`
+	Variant    string              `json:"variant"`
+	Title      string              `json:"title"`
+	Text       string              `json:"text"`
+	Shots      []string            `json:"shots"`
+	Problem    string              `json:"problem"` // why the last attempt stopped
+	Folder     string              `json:"folder"`  // chosen by the person
+	Saved      string              `json:"saved"`   // the MP4 outside the farm
+	SavedOf    string              `json:"saved_of"`
+	SavedFiles []firstRunSavedFile `json:"saved_files"`
+	Done       bool                `json:"done"` // a video has been saved at least once
 }
 
 func (s *Server) firstRunDoc(ctx context.Context) (firstRunDoc, error) {
-	d := firstRunDoc{Shots: []string{}}
+	d := firstRunDoc{Shots: []string{}, SavedFiles: []firstRunSavedFile{}}
 	raw, ok, err := s.opts.Store.GetRuntimeState(ctx, firstRunKey)
 	if err != nil || !ok {
 		return d, err
 	}
 	if json.Unmarshal([]byte(raw), &d) != nil {
-		return firstRunDoc{Shots: []string{}}, nil // an unreadable note is not a reason to lock a person out
+		return firstRunDoc{Shots: []string{}, SavedFiles: []firstRunSavedFile{}}, nil // an unreadable note is not a reason to lock a person out
 	}
 	if d.Shots == nil {
 		d.Shots = []string{}
+	}
+	if d.SavedFiles == nil {
+		d.SavedFiles = []firstRunSavedFile{}
 	}
 	return d, nil
 }

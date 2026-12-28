@@ -16,7 +16,7 @@
 
   FW.pickShot = pickShotDrawer;
 
-  function sceneCard(sc, i, scenes, choices, text) {
+  function sceneCard(sc, i, scenes, choices, text, onMove) {
     if (text?.text_only) {
       return FW.field((i + 1) + '. ' + (text.scenes?.[i]?.role || 'Сцена'), FW.area('narration_' + i, sc.narration, 3, { maxlength: 1500, required: true, oninput: e => { sc.narration = e.target.value; } }));
     }
@@ -62,11 +62,15 @@
       required: true, maxlength: 1500,
       oninput: e => { sc.narration = e.target.value; }
     });
+    const info = choices.find(c => c.id === sc.shot_id);
+    const origin = info ? [info.author || info.source_title || 'Власний кадр', info.license_terms || 'Перевірено'].filter(Boolean).join(' · ') : '';
 
     return box('scene-card',
       preview,
       stack(
-        FW.field('Сцена ' + (i + 1), narration), row(changeBtn, playBtn)
+        FW.field('Сцена ' + (i + 1), narration),
+        origin && small('Джерело: ' + origin),
+        row(changeBtn, playBtn, typeof onMove === 'function' && FW.sceneReorderControls?.(i, scenes.length, onMove))
       ));
   }
 
@@ -91,6 +95,14 @@
         return false;
       }
 
+      const sceneHost = box('story-scenes');
+      const drawScenes = () => {
+        const moveScene = (from, to) => {
+          if (FW.moveSceneItem?.(scenes, from, to)) drawScenes();
+        };
+        sceneHost.replaceChildren(...scenes.map((sc, i) => sceneCard(sc, i, scenes, choices, res.text, moveScene)));
+      };
+      drawScenes();
       FW.form(d, 'Зробити відео', async data => {
         const missing = res.text?.text_only ? -1 : scenes.findIndex(s => !available.has(s.shot_id));
         if (missing >= 0) return warn('Немає кадру · сцена ' + (missing + 1));
@@ -107,7 +119,7 @@
       },
       notice, res.text && FW.textSummary(res.text), FW.field('Напис на початку відео', FW.input('hook_text', edit.hook_text || '', { required: true, maxlength: 300 })),
       FW.field('Підпис до публікації', FW.area('caption_text', edit.caption_text || '', 2, { required: true, maxlength: 2200 })),
-      box('story-scenes', scenes.map((sc, i) => sceneCard(sc, i, scenes, choices, res.text))));
+      sceneHost);
     } catch (err) {
       if (d.dialog.open) d.body.replaceChildren(FW.failure(err, () => { d.close(); FW.openStory(v); }));
     }

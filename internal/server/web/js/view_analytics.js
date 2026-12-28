@@ -112,7 +112,8 @@
     if (sub === 'money') return { nav, ...await FW.moneyPage() };
     const studio = btn('Воронка і GeoROI', () => FW.openNodeStudio({ type: 'analytics', brand: FW.brand || '' }), 'sliders');
     studio.title = 'Студія аналітики: воронка, квоти регіонів, авто-клони';
-    const tools = [studio, btn('Оновити', () => send('metrics/collect', {}, 'Збір метрик запущено'), 'refresh')];
+    const weekBtn = FW.brand ? btn('Мій тиждень', () => FW.producerWeek('brands/' + encodeURIComponent(FW.brand) + '/producer-'), 'calendar') : null;
+    const tools = [weekBtn, studio, btn('Оновити', () => send('metrics/collect', {}, 'Збір метрик запущено'), 'refresh')].filter(Boolean);
     await FW.load('analytics brands accounts publications variants script/state');
     if (new URLSearchParams(location.search).get('weekly') === '1') {
       history.replaceState(null, '', location.pathname + '#analytics');
@@ -126,7 +127,15 @@
       angles: Object.fromEntries(Object.entries(all.angles || {}).filter(([brand]) => FW.inBrand(brand))) };
     if (sub === 'health') return { nav, tools, body: shield(data.accounts) };
     const measured = data.videos.some(v => v.views != null);
+    const pickBrandPrompt = !FW.brand && (D.brands || []).length > 1
+      ? FW.panel({ title: 'Мій тиждень' }, box('stack',
+        el('p', {}, 'У вас кілька проєктів. Виберіть бренд у меню зліва, щоб побачити його тижневі рішення, економіку й витрачений час без змішування даних.'),
+        box('row', ...(D.brands || []).slice(0, 6).map(b => btn(b.name, () => FW.setBrand(b.id), null, 'small')))))
+      : null;
+    const emptyWhy = !data.videos.length ? FW.panel({ title: 'Чому даних ще немає' },
+      el('p', {}, 'Тут з’являться перегляди, утримання й тижневі підсумки після перших публікацій і збору метрик. Локальне збереження MP4 не вимагає аналітики.')) : null;
     return { nav, tools, body: box('pg-stack', ...[measured ? box('pg-pair wide', overview(data), FW.compare(data.videos)) : overview(data),
+      pickBrandPrompt, emptyWhy,
       FW.brand && await FW.producerReview(FW.brand).catch(() => FW.callout('Огляд продюсера зараз недоступний', 'warn')),
       videosTable(data.videos), await FW.formatResults().catch(() => FW.callout('Порівняння відео зараз недоступне', 'warn')), angles(data)].filter(Boolean)) };
   };

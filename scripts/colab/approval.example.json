@@ -1,5 +1,7 @@
 {
  "approved": false,
+ "order": "Замовлення 1",
+ "hard_budget": false,
  "source": "",
  "model": "",
  "revision": "",

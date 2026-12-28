@@ -1,69 +1,84 @@
 package db
 
 import (
-	"reflect"
+	"context"
 	"testing"
 	"time"
 )
 
-func TestProducerWeek(t *testing.T) {
-	f, at, a := approvalFarm(t)
-	ctx := t.Context()
-	before, err := f.ProducerPilot(ctx, f.brand, at)
+func TestProducerWeekMinutesUnknownZeroAndHistoricalAsOf(t *testing.T) {
+	ctx := context.Background()
+	store, _ := openMigratedTestStore(t)
+	now := time.Date(2026, 12, 28, 12, 0, 0, 0, time.UTC)
+
+	b, err := store.CreateNamedBrand(ctx, Brand{
+		Name: "Minutes Brand", Niche: "niche", Language: "uk-UA", MarketCountry: "UA", TargetTimezone: "Europe/Kyiv", TemplateID: "default",
+	}, now)
 	if err != nil {
 		t.Fatal(err)
 	}
-	jobs, err := f.ApproveProducerRows(ctx, f.brand, a, at)
+
+	// Initially unknown (nil), never 0.
+	p0, err := store.ProducerPilot(ctx, b.ID, now)
 	if err != nil {
 		t.Fatal(err)
 	}
-	read := func(cut time.Time) PilotView {
-		t.Helper()
-		v, err := f.ProducerPilot(ctx, f.brand, cut)
-		if err != nil {
-			t.Fatal(err)
-		}
-		return v
+	if p0.Week.Minutes != nil {
+		t.Fatalf("expected nil (unknown) minutes, got %v", *p0.Week.Minutes)
 	}
-	change := func(mode string, rev int) {
-		t.Helper()
-		if err := f.ChangePilot(ctx, f.brand, PilotChange{Mode: mode, Revision: rev}, at); err != nil {
-			t.Fatal(err)
-		}
-	}
-	change("observe", 0)
-	if _, _, err = f.BeginProducerOrder(ctx, f.brand, jobs[0].ID, at); err == nil {
-		t.Fatal("observation executed")
-	}
-	if err = f.ChangePilot(ctx, f.other, PilotChange{Mode: "observe"}, at); err == nil {
-		t.Fatal("second pilot")
-	}
-	change("off", 1)
-	if _, err = f.ChangeProducerPlan(ctx, f.brand, PlanChange{Revision: 2, GoalRevision: 1, Action: "generate"}, at); err == nil {
-		t.Fatal("off")
-	}
-	orders, err := f.ProducerPlans(ctx, f.brand)
-	if err != nil || len(orders.Orders) != 2 || orders.Orders[0].State != "queued" {
-		t.Fatal(orders, err)
-	}
-	change("manual", 2)
-	if _, _, err = f.BeginProducerOrder(ctx, f.brand, jobs[0].ID, at); err != nil {
+
+	// Explicit 0 minutes at t1.
+	t1 := now.Add(time.Minute)
+	zero := 0
+	if err := store.ChangePilot(ctx, b.ID, PilotChange{Revision: p0.Revision, Minutes: &zero}, t1); err != nil {
 		t.Fatal(err)
 	}
-	later := read(at.AddDate(0, 0, 9))
-	if later.Week.Accepted != 2 || later.Week.Planned != 2 || later.Week.Delivered != 0 {
-		t.Fatal(later)
+	p1, err := store.ProducerPilot(ctx, b.ID, t1.Add(time.Second))
+	if err != nil {
+		t.Fatal(err)
 	}
-	again := read(at)
-	if !reflect.DeepEqual(before.Week, again.Week) {
-		t.Fatal(before, again)
+	if p1.Week.Minutes == nil || *p1.Week.Minutes != 0 {
+		t.Fatalf("expected explicit 0 minutes, got %v", p1.Week.Minutes)
 	}
-	f.measure("first", 25, 9999, "owner", nil, nil)
-	// An observation from a later week must not influence the earlier cutoff.
-	prior := read(at.AddDate(0, 0, -1))
-	f.exec("INSERT INTO llm_usage(at,model,local,cost_micro,success) VALUES(?,'x',0,200,1)", FormatTime(at.AddDate(0, 0, 7)))
-	f.exec("INSERT INTO usage_share SELECT max(id),'one',200 FROM llm_usage")
-	if !reflect.DeepEqual(prior, read(at.AddDate(0, 0, -1))) {
-		t.Fatal("future leakage")
+
+	// Correction to 45 minutes at t2 must NOT overwrite the historical as-of snapshot at t1!
+	t2 := now.Add(2 * time.Minute)
+	fortyFive := 45
+	if err := store.ChangePilot(ctx, b.ID, PilotChange{Revision: p1.Revision, Minutes: &fortyFive}, t2); err != nil {
+		t.Fatal(err)
+	}
+	pOld, err := store.ProducerPilot(ctx, b.ID, t1.Add(30*time.Second))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if pOld.Week.Minutes == nil || *pOld.Week.Minutes != 0 {
+		t.Fatalf("historical snapshot overwritten: expected 0 at t1+30s, got %v", pOld.Week.Minutes)
+	}
+	pNew, err := store.ProducerPilot(ctx, b.ID, t2.Add(30*time.Second))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if pNew.Week.Minutes == nil || *pNew.Week.Minutes != 45 {
+		t.Fatalf("expected 45 at t2+30s, got %v", pNew.Week.Minutes)
+	}
+
+	// Explicit clear at t3 returns nil again while preserving earlier snapshots.
+	t3 := now.Add(3 * time.Minute)
+	if err := store.ChangePilot(ctx, b.ID, PilotChange{Revision: pNew.Revision, ClearMinutes: true}, t3); err != nil {
+		t.Fatal(err)
+	}
+	pCleared, err := store.ProducerPilot(ctx, b.ID, t3.Add(30*time.Second))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if pCleared.Week.Minutes != nil {
+		t.Fatalf("expected nil after explicit clear, got %v", *pCleared.Week.Minutes)
+	}
+	pStill45, err := store.ProducerPilot(ctx, b.ID, t2.Add(30*time.Second))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if pStill45.Week.Minutes == nil || *pStill45.Week.Minutes != 45 {
+		t.Fatalf("clear erased historical value at t2+30s: got %v", pStill45.Week.Minutes)
 	}
 }

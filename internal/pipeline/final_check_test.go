@@ -153,6 +153,14 @@ func TestBlinkingHostIsMontagedAgain(t *testing.T) {
 	}
 }
 
+// A tone over one line of the pilot of R8 went through as ready. The words are there, nobody can hear them.
+func TestDrownedLineIsHeld(t *testing.T) {
+	found := fileFindings(fileReport{Lines: []fileLine{{Line: 5, Scene: 5, At: 15200, State: "noisy", Value: 0.62}, {Line: 6, Scene: 6, State: "ok"}}}, nil)
+	if len(found) != 1 || found[0].Code != "drowned_line" || found[0].Scene != 5 || verdict.Judge(found).State != verdict.Fix {
+		t.Fatalf("%+v", found)
+	}
+}
+
 func TestLostWordsStopTheVideo(t *testing.T) {
 	t.Setenv("PIPE_LOST_WORDS", "1")
 	f := textFarm(t, newWriterMock())

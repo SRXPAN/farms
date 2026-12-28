@@ -1,0 +1,108 @@
+/* Cover Studio & 9:16 Publish Preview (UX8) + Calendar drag/drop polish (UX7). Strict CSP, Light & Dark tokens. */
+.cs-grid,
+.pp-grid {
+  display: grid;
+  grid-template-columns: minmax(220px, 280px) minmax(0, 1fr);
+  gap: 20px;
+  align-items: start;
+}
+
+.cs-canvas {
+  width: 100%;
+  max-width: 270px;
+  height: auto;
+  border-radius: 12px;
+  border: 1px solid var(--line);
+  background: var(--media);
+}
+
+.cs-grid input[type="range"],
+.cs-grid input[type="color"] {
+  height: 36px;
+}
+
+.cs-mini {
+  border-radius: 8px;
+  border: 1px solid var(--line);
+  background: var(--media);
+}
+
+.pp-stage {
+  position: relative;
+  width: 100%;
+  max-width: 270px;
+  aspect-ratio: 9 / 16;
+  border-radius: 14px;
+  overflow: hidden;
+  border: 1px solid var(--line);
+  background: var(--media);
+}
+
+.pp-video {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.pp-safe {
+  position: absolute;
+  inset: 8% 10% 16% 8%;
+  border: 1.5px dashed rgba(255, 255, 255, 0.85);
+  pointer-events: none;
+}
+
+.pp-ui {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  display: flex;
+  flex-direction: column;
+  justify-content: flex-end;
+  padding: 12px;
+  color: var(--on-media);
+}
+
+.pp-side-btns {
+  position: absolute;
+  right: 10px;
+  bottom: 84px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  font-size: 12px;
+  padding: 6px;
+  border-radius: 8px;
+  background: rgba(0, 0, 0, 0.45);
+}
+
+.pp-caption {
+  max-width: 78%;
+  margin-bottom: 44px;
+  padding: 8px 10px;
+  border-radius: 8px;
+  background: rgba(0, 0, 0, 0.58);
+}
+
+.pp-caption small {
+  display: block;
+  color: rgba(255, 255, 255, 0.86);
+}
+
+.week-day.drop-target {
+  outline: 2px dashed var(--accent);
+  outline-offset: -2px;
+  background: var(--accent-soft);
+}
+
+.story-reorder-btns {
+  gap: 6px;
+}
+
+@media (max-width: 720px) {
+  .cs-grid,
+  .pp-grid {
+    grid-template-columns: 1fr;
+  }
+}

@@ -114,7 +114,7 @@ func runUI(args []string, stdout, stderr io.Writer, logger *slog.Logger) int {
 	}
 
 	srv, err := server.New(server.Options{
-		Owner: owner, Root: absRoot, EnvPath: resolvedEnv, Store: store, LockPath: lockPath, Logger: uiLog, Version: Version, Instance: id,
+		Owner: owner, Root: absRoot, EnvPath: resolvedEnv, Store: store, LockPath: lockPath, Logger: uiLog, Version: Version, Instance: id, Program: *program,
 		ShutdownToken: shutdownToken,
 	})
 	if err != nil {

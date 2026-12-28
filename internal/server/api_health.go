@@ -17,6 +17,7 @@ const MinShutdownToken = 32
 type healthResponse struct {
 	OK        bool             `json:"ok"`
 	Version   string           `json:"version"`
+	Release   string           `json:"release,omitempty"` // the installed version, the update asks for it
 	Commit    string           `json:"commit,omitempty"`
 	Root      string           `json:"root"`
 	Port      int              `json:"port"`
@@ -39,7 +40,7 @@ func (s *Server) handleHealth(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusServiceUnavailable, map[string]any{"ok": false, "error": "база даних недоступна"})
 		return
 	}
-	resp := healthResponse{OK: true, Version: s.opts.Version, Commit: Build().Commit, Root: s.opts.Root,
+	resp := healthResponse{OK: true, Version: s.opts.Version, Release: s.updates.Installed(), Commit: Build().Commit, Root: s.opts.Root,
 		Migration: migration, Scheduler: s.loop.Status()}
 	if addr, ok := r.Context().Value(http.LocalAddrContextKey).(net.Addr); ok {
 		if tcp, ok := addr.(*net.TCPAddr); ok {

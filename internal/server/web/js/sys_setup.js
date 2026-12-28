@@ -121,7 +121,11 @@
     const action = running() || p.condition === 'absent' ? null : p.condition === 'ready' ? btn('Перевстановити', ask, null, 'small ghost', { 'aria-label': 'Перевстановити: ' + p.title })
       : btn(p.condition === 'broken' ? 'Полагодити' : 'Оновити', ask, null, 'small', { 'aria-label': 'Полагодити: ' + p.title });
     const pick = p.language && p.condition === 'absent' && !running() ? FW.check('voice', p.title, picked.has(p.id)) : el('strong', {}, p.title);
-    pick.querySelector?.('input')?.addEventListener('change', e => { picked[e.target.checked ? 'add' : 'delete'](p.id); count().then(() => FW.emit('health')); });
+    pick.querySelector?.('input')?.addEventListener('change', e => {
+      picked[e.target.checked ? 'add' : 'delete'](p.id);
+      agreed = false; // reset consent whenever component selection changes (UX2.3)
+      count().then(() => FW.emit('health'));
+    });
     return el('article', { class: 'line setup-part', 'data-key': p.id, 'data-condition': p.condition },
       box('grow', pick, small([p.purpose, size, p.kept > 0 && 'уже завантажено ' + sys.bytes(p.kept)].filter(Boolean).join(' · ')),
         p.condition !== 'ready' && p.condition !== 'absent' && p.detail && el('small', { class: 'bad-text' }, FW.human(p.detail)),
@@ -150,11 +154,12 @@
     return { body };
   } };
 
-  // A copy that cannot make a video yet opens here: every other page would only show what is missing.
+  // A copy that cannot make a video yet opens here; returning simple-mode buyers land in «Мої відео» instead of an empty Schema (F01/F08).
   document.addEventListener('DOMContentLoaded', async () => {
     try { await FW.load('setup first-run brands'); } catch { return; }
     if (!view().managed || !['', '#canvas'].includes(location.hash)) return;
     if (FW.firstRunOpens(D['first-run'])) FW.go('videos/start');
     else if (!view().complete) FW.go('system/setup');
+    else if (D['first-run']?.done && FW.uxMode?.isSimple()) FW.go('videos');
   });
 })();

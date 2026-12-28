@@ -93,12 +93,16 @@
     const appPaths = box('build-vals-host');
     const appOpts = box('build-opts-host');
     const appActions = box('build-actions-host');
-    const shellCard = el('section', { class: 'sys-card build-card', 'data-key': 'update', tabindex: -1 },
-      box('build-card-head', el('h2', {}, 'Оболонка та десктоп'), shellHeadBadge),
-      shellVals, shellActions,
-      box('build-sub',
-        el('h3', {}, 'Програма'),
-        appPaths, appOpts, appActions));
+    // The buyer of an installed copy gets ready versions, the developer of a checkout builds them here.
+    const buyer = FW.updates.managed() ? FW.updatesCard() : null;
+    const shellCard = buyer ? el('section', { class: 'sys-card build-card', 'data-key': 'update', tabindex: -1 },
+      el('h2', {}, 'Програма'), coreVals, appPaths, appOpts, appActions)
+      : el('section', { class: 'sys-card build-card', 'data-key': 'update', tabindex: -1 },
+        box('build-card-head', el('h2', {}, 'Оболонка та десктоп'), shellHeadBadge),
+        shellVals, shellActions,
+        box('build-sub',
+          el('h3', {}, 'Програма'),
+          appPaths, appOpts, appActions));
 
     const jobTitle = el('h2', {}, 'Хід оновлення');
     const jobBadge = box('build-head-badge');
@@ -120,7 +124,7 @@
       changesHost);
 
     const problemHost = box('build-problem', { hidden: true });
-    const body = box('system-page build-page', problemHost, box('sys-pair build-pair', coreCard, shellCard), jobCard, changesCard);
+    const body = box('system-page build-page', problemHost, box('sys-pair build-pair', buyer || coreCard, shellCard), !buyer && jobCard, !buyer && changesCard);
 
     function paintProblem(problem) {
       problemHost.hidden = !problem;
@@ -274,6 +278,7 @@
       const running = Boolean(desk()?.updating || job?.running);
       const problem = tauri ? desk().problem : null;
       paintProblem(problem);
+      buyer?.paint();
       paintCore(tauri, dInfo, running, problem);
       paintShell(tauri, dInfo, running, problem);
       paintJob(job);
@@ -291,7 +296,7 @@
     async render() {
       // The answer of the shell repaints the page when it comes; a slow one never holds the tab.
       if (hasTauri()) Promise.all([desk().refreshInfo(), desk().refreshJob()]);
-      await Promise.all([FW.load('info'), FW.load(LOG).catch(() => {})]);
+      await Promise.all([FW.load('info'), FW.updates.sync(), FW.load(LOG).catch(() => {})]);
       return { body: createView() };
     }
   };

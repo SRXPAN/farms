@@ -11,7 +11,6 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
-	"strings"
 
 	"farms/internal/components"
 )
@@ -21,6 +20,8 @@ const usage = `release <команда>
   pin                                   складає config/components.json: завантажує кожен файл і записує розмір та SHA-256
   sign     -key файл                    підписує config/components.json
   pack     -dir тека -version версія    збирає файли версії для Setup і записує їх список у package.json
+  kit      -dir тека -shell файл -version версія -from версія -key файл -out тека
+                                        складає підписане оновлення для встановлених програм
   licenses -out файл                    збирає тексти ліцензій ядра й оболонки
   check    [-dir тека]                  шукає відсутню залежність до випуску Setup`
 
@@ -40,7 +41,9 @@ func run(args []string) error {
 	key := fs.String("key", os.Getenv("FRANKENSTEIN_RELEASE_KEY"), "файл із ключем підпису")
 	dir := fs.String("dir", "", "тека пакета")
 	version := fs.String("version", "", "версія")
-	out := fs.String("out", "", "файл результату")
+	out := fs.String("out", "", "файл або тека результату")
+	shell := fs.String("shell", "", "зібраний Frankenstein.exe")
+	from := fs.String("from", "0.2.0", "найстаріша версія, яка оновлюється до цієї напряму")
 	if err := fs.Parse(args[1:]); err != nil {
 		return err
 	}
@@ -53,6 +56,8 @@ func run(args []string) error {
 		return sign(*root, *key)
 	case "pack":
 		return pack(*root, *dir, *version)
+	case "kit":
+		return kit(*root, *dir, *shell, *version, *from, *key, *out)
 	case "licenses":
 		return licenses(*root, *out)
 	case "check":
@@ -90,16 +95,9 @@ func keygen(name string) error {
 }
 
 func sign(root, name string) error {
-	if name == "" {
-		return errors.New("вкажіть -key або FRANKENSTEIN_RELEASE_KEY")
-	}
-	text, err := os.ReadFile(name)
+	key, err := readKey(name)
 	if err != nil {
 		return err
-	}
-	seed, err := base64.StdEncoding.DecodeString(strings.TrimSpace(string(text)))
-	if err != nil || len(seed) != ed25519.SeedSize {
-		return errors.New("файл ключа пошкоджено")
 	}
 	raw, err := os.ReadFile(filepath.Join(root, filepath.FromSlash(components.CatalogPath)))
 	if err != nil {
@@ -108,9 +106,9 @@ func sign(root, name string) error {
 	if _, err := components.Parse(raw); err != nil {
 		return err
 	}
-	mark := []byte(base64.StdEncoding.EncodeToString(ed25519.Sign(ed25519.NewKeyFromSeed(seed), components.Canonical(raw))) + "\n")
-	if !components.VerifySignature(raw, mark, components.PublicKey()) {
+	sig := mark(key, raw)
+	if !components.VerifySignature(raw, sig, components.PublicKey()) {
 		return errors.New("ключ не відповідає відкритій половині в internal/components/catalog.go")
 	}
-	return os.WriteFile(filepath.Join(root, filepath.FromSlash(components.SignaturePath)), mark, 0o644)
+	return os.WriteFile(filepath.Join(root, filepath.FromSlash(components.SignaturePath)), sig, 0o644)
 }

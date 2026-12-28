@@ -1,0 +1,128 @@
+/* Simple vs Professional mode polish (UX2) + UX1 readiness banner */
+body[data-ux-mode="simple"] #vitals,
+body[data-ux-mode="simple"] #pilot-area,
+body[data-ux-mode="simple"] #side-queue {
+  display: none;
+}
+
+.ux-mode-switch,
+.ux-simple-nav-link,
+.ux-simple-nav-cta {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 36px;
+  padding: 6px 12px;
+  border-radius: var(--radius);
+  font-size: 13px;
+  font-weight: 500;
+  color: var(--muted);
+  transition: background var(--ease), color var(--ease);
+}
+
+.ux-mode-switch:hover,
+.ux-simple-nav-link:hover {
+  background: var(--hover);
+  color: var(--ink);
+}
+
+#side-foot .ux-simple-nav-cta {
+  background: var(--primary);
+  color: var(--on-primary);
+  font-weight: 600;
+}
+
+#side-foot .ux-simple-nav-cta:hover {
+  background: var(--primary-hover);
+  color: var(--on-primary);
+}
+
+:root[data-side="rail"] .ux-mode-switch span,
+:root[data-side="rail"] .ux-simple-nav-link span,
+:root[data-side="rail"] .ux-simple-nav-cta span {
+  display: none;
+}
+
+.ux-ready-card {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  padding: 14px 16px;
+  border-radius: var(--card);
+  border: 1px solid var(--line);
+  background: var(--surface);
+}
+
+.ux-ready-card strong { display: block; font-size: 14px; }
+.ux-ready-card small { display: block; margin-top: 2px; }
+
+.ux-ready-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 24px;
+  padding: 2px 10px;
+  border-radius: var(--pill);
+  font-size: 13px;
+  font-weight: 500;
+  background: var(--soft);
+  color: var(--ink);
+}
+
+.ux-ready-pill.ok { color: var(--ok-text); }
+.ux-ready-pill.warn { color: var(--warn-text); }
+
+/* Quiet secondary optional group in System Overview (UX1/F02) */
+.sys-optional {
+  margin-top: 12px;
+  padding-top: 12px;
+  border-top: 1px solid var(--line);
+}
+.sys-optional > small {
+  display: block;
+  margin-bottom: 8px;
+  font-weight: 500;
+}
+
+.ux-err-box {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 14px 16px;
+  border-radius: var(--card);
+  border: 1px solid var(--line);
+  background: var(--surface);
+}
+.ux-err-box .ux-err-code {
+  color: var(--muted);
+  font-size: 13px;
+}
+.ux-err-box .ux-err-ext {
+  color: var(--warn-text);
+  font-size: 13px;
+}
+
+.ux-route-cards {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+}
+@media (max-width: 720px) {
+  .ux-route-cards { grid-template-columns: 1fr; }
+}
+.ux-route-card {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 6px;
+  padding: 16px;
+  border-radius: var(--card);
+  border: 1px solid var(--line);
+  background: var(--surface);
+  text-align: left;
+  transition: background var(--ease), border-color var(--ease);
+}
+.ux-route-card:hover { background: var(--hover); border-color: var(--stroke); }
+.ux-route-card small { color: var(--muted); }

@@ -6,12 +6,13 @@
   const POLL_MS = 400;
   const MAX_FAILURES = 3;
   const ORDER = ['starting', 'database', 'ready'];
-  const PHASES = new Set([...ORDER, 'error', 'stopping']);
+  const PHASES = new Set([...ORDER, 'error', 'stopping', 'updating']);
   const DEFAULT_TEXT = {
     starting: 'Запускаю ядро…',
     database: 'Перевіряю базу даних…',
     ready: 'Відкриваю робочий простір…',
     stopping: 'Зупинка ядра…',
+    updating: 'Оновлюю програму…',
     error: 'Невідома помилка',
   };
   const STATE_TEXT = { pending: 'очікує', active: 'триває', done: 'готово', failed: 'помилка' };
@@ -71,15 +72,17 @@
     const attempt = Number(status.attempt) || 0;
     const isError = phase === 'error';
     const raw = typeof status.message === 'string' ? status.message.trim() : '';
+    const aside = phase === 'stopping' || phase === 'updating'; // the steps of a start say nothing here
     const text = phase === 'stopping' ? DEFAULT_TEXT.stopping : raw || DEFAULT_TEXT[phase];
 
-    if (phase !== 'stopping') renderSteps(phase);
+    if (!aside) renderSteps(phase);
     if (ORDER.includes(phase)) lastProgress = phase;
 
     root.dataset.phase = phase;
     root.classList.toggle('is-error', isError);
     root.classList.toggle('is-stopping', phase === 'stopping');
-    root.setAttribute('aria-busy', String(phase === 'starting' || phase === 'database'));
+    root.classList.toggle('is-updating', phase === 'updating');
+    root.setAttribute('aria-busy', String(phase === 'starting' || phase === 'database' || phase === 'updating'));
 
     messageEl.hidden = isError;
     if (!isError) messageEl.textContent = text;

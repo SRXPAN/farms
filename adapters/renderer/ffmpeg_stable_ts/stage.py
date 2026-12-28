@@ -191,8 +191,8 @@ def prepare(payload: dict[str, Any], scenes: list[dict[str, Any]], framings: lis
         try:
             for a in acts_of(at, found, not before, greet) if found else []:
                 person, mark = cast[a.spot.who]
-                if a.spot.who == "a" and at.spec.get("art"):
-                    person, mark = dress(person, mark, at.spec["art"], a, voice, entry)
+                if a.spot.who == "a" and "art" in at.spec:  # an empty choice still names the layers of a library host
+                    person, mark = dress(person, mark, at.spec["art"] or {}, a, voice, entry)
                 path, old = track(person, mark, a, voice, folder)
                 used.add(path)
                 x, y = corner(a.spot)

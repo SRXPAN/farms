@@ -31,7 +31,8 @@ func newTestServer(t *testing.T) (*Server, *db.Store, string) {
 		t.Fatal(err)
 	}
 	env := filepath.Join(root, ".env")
-	_ = os.WriteFile(env, []byte("LLM_PROVIDER=lmstudio\nLLM_MODEL=qwen\nHARDWARE_DEVICE=cpu\n"), 0o600)
+	// Nobody listens there: a model running on this PC must not take part in a test.
+	_ = os.WriteFile(env, []byte("LLM_PROVIDER=lmstudio\nLLM_BASE_URL=http://127.0.0.1:9/v1\nLLM_MODEL=qwen\nHARDWARE_DEVICE=cpu\n"), 0o600)
 	srv, err := New(Options{Root: root, EnvPath: env, Store: store, LockPath: filepath.Join(root, "data", "factory.lock"), Version: "test"})
 	if err != nil {
 		t.Fatal(err)

@@ -140,6 +140,11 @@ impl Backend {
         }
     }
 
+    /// The farm is in the hands of the helper; the splash shows its step.
+    pub fn updating(&self, message: &str) {
+        self.set("updating", message);
+    }
+
     pub fn start(self: &Arc<Self>, app: AppHandle) {
         let me = Arc::clone(self);
         thread::spawn(move || {
@@ -322,6 +327,9 @@ impl Backend {
     }
 
     fn fail(&self, app: &AppHandle, message: &str) {
+        if crate::release::proving(&self.layout.root) {
+            return app.exit(3);
+        }
         self.set("error", message);
         lock(&self.status).log_tail = paths::last_run(&self.layout.log_file(), 30);
         crate::tray::set_tooltip(app, "Frankenstein · ядро не працює");

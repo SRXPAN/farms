@@ -10,20 +10,46 @@
     return Number.isFinite(minutes) ? Math.floor(minutes / 60) + ' год ' + minutes % 60 + ' хв' : null;
   }
   const LIVE = new Set(['PUBLISHED', 'DRAFT_UPLOADED']), BAD = new Set(['ACTION_REQUIRED', 'FAILED', 'NEEDS_HUMAN', 'QUARANTINE']);
+  const MOVABLE = new Set(['SCHEDULED', 'EXPORTED']);
+  function moveSlotDialog(slot, onDone) {
+    const d = FW.drawer('Перенести час');
+    const nowLocal = new Date(Date.parse(slot.scheduled_at) - new Date().getTimezoneOffset() * 60000).toISOString().slice(0, 16);
+    const input = FW.input('when', nowLocal, { type: 'datetime-local', required: true });
+    const tz = Intl.DateTimeFormat().resolvedOptions().timeZone;
+    d.body.append(
+      FW.values({ Канал: slot.handle, 'Поточний час': FW.when(slot.scheduled_at), 'Часовий пояс': tz }),
+      FW.field('Новий час публікації', input),
+      FW.small('Сервер повторно перевірить стан роботи, часове вікно й конфлікти (не ближче 30 хв до іншої публікації). Зміна каналу не виконується.'));
+    d.foot.append(btn('Скасувати', () => d.close(), null, 'small'),
+      FW.primary('Підтвердити перенос', async () => {
+        if (!input.value) return;
+        const iso = new Date(input.value).toISOString();
+        await FW.send('publications/' + encodeURIComponent(slot.id) + '/reschedule', {
+          scheduled_at: iso, expected_at: slot.scheduled_at, account_id: slot.account_id
+        }, 'Час публікації оновлено');
+        d.close();
+        await onDone();
+      }, 'calendar'));
+  }
   function slotCard(slot, full, variant) {
     const title = variant && FW.videoName(variant);
+    const canMove = MOVABLE.has(slot.status);
     function show() {
       const d = FW.drawer(slot.handle);
       d.body.append(...[FW.lines(FW.line(slot.platform, variant ? FW.videoName(variant) : slot.brand_name, FW.when(slot.scheduled_at), FW.badge(slot.status),
         FW.ib('Відкрити відео', 'play', () => { d.close(); FW.studio(slot.variant_id, slot.id); }, 'small'),
         FW.ib('Розклад каналу', 'calendar', () => { d.close(); FW.openNodeStudio({ type: 'channel', id: slot.account_id }); }, 'small'))),
+      canMove && box('row', btn('Перенести час', () => { d.close(); moveSlotDialog(slot, () => FW.refresh()); }, 'calendar', 'small')),
       FW.values({ Опубліковано: slot.published_at && FW.date(slot.published_at), Спосіб: FW.label(full.publish_mode || slot.publish_mode),
         Видимість: FW.label(full.studio_visibility || slot.default_visibility, 'Невідомо'), 'Час бренду': slot.window, 'Після попереднього': gap(slot) }),
       FW.pubControl({ ...slot, ...full }, d.close), FW.ids(slot.id, slot.variant_id)].filter(Boolean));
     }
     const time = FW.clock(slot.scheduled_at);
-    return el('button', { type: 'button', class: 'slot-card', onclick: show, title: FW.label(slot.status), 'aria-label': [time, slot.handle, FW.label(slot.status)].join(' · '),
-      'data-video': slot.variant_id, onpointerenter: link, onfocus: link, onpointerleave: unlink, onblur: unlink },
+    return el('button', { type: 'button', class: 'slot-card', onclick: show, title: FW.label(slot.status) + (canMove ? ' · можна перетягнути на інший день' : ''),
+      'aria-label': [time, slot.handle, FW.label(slot.status)].join(' · '),
+      draggable: canMove ? 'true' : null,
+      ondragstart: canMove ? e => { e.dataTransfer.setData('text/plain', slot.id); e.dataTransfer.effectAllowed = 'move'; } : null,
+      'data-video': slot.variant_id, 'data-pub': slot.id, onpointerenter: link, onfocus: link, onpointerleave: unlink, onblur: unlink },
       box('slot-thumb', variant ? FW.preview(variant, '') : icon('film', 16)),
       box('grow', box('slot-time', icon(slot.platform, 14), el('b', {}, time), el('i', { class: 'dot ' + FW.tone(slot.status) })),
         title && el('span', { class: 'ellipsis' }, title), el('small', { class: 'ellipsis' }, slot.handle)));
@@ -57,7 +83,27 @@
     const days = Array.from({ length: 7 }, (_, i) => {
       const d = plusDays(start, i);
       const daySlots = own.filter(p => new Date(p.scheduled_at).toDateString() === d.toDateString());
-      return el('section', { class: 'week-day' + (d.toDateString() === today ? ' today' : ''), 'aria-label': shortDate(d) },
+      return el('section', { class: 'week-day' + (d.toDateString() === today ? ' today' : ''), 'aria-label': shortDate(d),
+        ondragover: e => { if (e.dataTransfer.types.includes('text/plain')) { e.preventDefault(); e.currentTarget.classList.add('drop-target'); } },
+        ondragleave: e => e.currentTarget.classList.remove('drop-target'),
+        ondrop: async e => {
+          e.preventDefault();
+          e.currentTarget.classList.remove('drop-target');
+          const pubId = e.dataTransfer.getData('text/plain');
+          const slot = own.find(p => p.id === pubId);
+          if (!slot || !MOVABLE.has(slot.status)) return;
+          const old = new Date(slot.scheduled_at);
+          const target = new Date(d.getFullYear(), d.getMonth(), d.getDate(), old.getHours(), old.getMinutes(), 0, 0);
+          if (target.toDateString() === old.toDateString()) return;
+          try {
+            await FW.send('publications/' + encodeURIComponent(slot.id) + '/reschedule', {
+              scheduled_at: target.toISOString(), expected_at: slot.scheduled_at, account_id: slot.account_id
+            }, 'Перенесено на ' + shortDate(target));
+          } catch (err) {
+            FW.toast(FW.errorText(err), 'bad'); // snap back on server refusal
+          }
+          await FW.refresh();
+        } },
         box('day-heading', el('span', {}, d.toLocaleDateString('uk-UA', { weekday: 'short' })), el('b', {}, d.getDate()), daySlots.length > 0 && el('span', { class: 'day-count' }, daySlots.length)),
         daySlots.length ? daySlots.map(p => slotCard(p, posts.get(p.id) || {}, videos.get(p.variant_id))) : el('span', { class: 'day-free' }, 'Вільно'));
     });

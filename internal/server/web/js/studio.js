@@ -130,7 +130,18 @@
     const cues = await buildCues(v, videoEl);
     if (seq !== state.seq || !state.panel.dialog.open) return null;
 
-    const actions = [v.status === 'REVIEW_BUFFER' && ['PASSED', 'FAILED'].includes(v.qc_status) && primary('Схвалити', () => FW.approve(v, FW.refreshStudio)), FW.editButton(v, ''), FW.retryButton('variant', v, FW.refreshStudio)].filter(Boolean);
+    const openReview = v.has_video && btn('Текст і хвиля', async () => {
+      const d = FW.drawer('Перегляд відео', 'wide vr-drawer');
+      let cleanup = null;
+      d.cleanup(() => cleanup?.());
+      await FW.readDrawer(d, () => FW.videoReview(v, {
+        exportInfo: FW.exportOf?.(v.id), posts, hostCleanup: fn => { cleanup = fn; },
+        onAnother: () => { d.close(); FW.go('videos/start'); }
+      }));
+    }, 'script', 'small');
+    const uxTools = v.has_video ? [openReview, btn('Обкладинка', () => FW.coverStudio?.(v), 'image', 'small'),
+      btn('Вигляд 9:16', () => FW.publishPreview?.(v), 'eye', 'small'), btn('Версії', () => FW.videoVersionsDrawer?.(v), 'layers', 'small')].filter(Boolean) : [];
+    const actions = [v.status === 'REVIEW_BUFFER' && ['PASSED', 'FAILED'].includes(v.qc_status) && primary('Схвалити', () => FW.approve(v, FW.refreshStudio)), FW.editButton(v, ''), FW.retryButton('variant', v, FW.refreshStudio), ...uxTools].filter(Boolean);
     const caption = [sc.caption_text, Array.isArray(sc.hashtags) ? sc.hashtags.join(' ') : ''].filter(Boolean).join('\n\n');
     const problem = [v.error_code ? FW.label(v.error_code) : v.error_reason && FW.human(v.error_reason), v.qc_status === 'FAILED' && (FW.qcReasons(v).join(' · ') || 'Брак')].filter(Boolean).join(' · ');
     const ids = FW.ids(v.id, posts.find(p => p.id === state.pubId)?.id);

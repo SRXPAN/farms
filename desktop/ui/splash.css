@@ -52,8 +52,8 @@ body {
 .splash.is-stopping .progress-bar { animation-play-state: paused; opacity: 0.5; }
 
 .steps { box-shadow: var(--lift); }
-.splash.is-stopping .steps { opacity: 0.45; }
-.splash.is-stopping .step-icon { animation-play-state: paused; }
+.splash.is-stopping .steps, .splash.is-updating .steps { opacity: 0.45; }
+.splash.is-stopping .step-icon, .splash.is-updating .step-icon { animation-play-state: paused; }
 
 .message { min-height: 20px; margin: 0; color: var(--muted); font-size: 13px; text-align: center; overflow-wrap: anywhere; }
 

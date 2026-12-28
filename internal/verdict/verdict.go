@@ -9,7 +9,7 @@ import (
 )
 
 // Version names the rules. A decision made by other rules is a decision about another video.
-const Version = "e6.1"
+const Version = "e6.2"
 
 // The parts of the score. Together they give 100.
 const (

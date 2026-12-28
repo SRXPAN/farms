@@ -177,6 +177,7 @@ func (s *Server) startMaintenance(parent context.Context) func() {
 	}
 	spawn(func() { s.bot.Poll(ctx, s.telegramDesk()) })
 	spawn(func() { s.digest.Run(ctx) })
+	spawn(func() { s.cloud.Run(ctx) })
 	spawn(func() {
 		ticker := time.NewTicker(time.Hour)
 		defer ticker.Stop()
@@ -192,6 +193,7 @@ func (s *Server) startMaintenance(parent context.Context) func() {
 				}
 			}
 			s.renewKeys(ctx, time.Now())
+			go s.updates.Look(24 * time.Hour) // it sends nothing about the farm and installs nothing
 			last, err := backup.Latest(s.opts.Root)
 			if err == nil && time.Since(last) >= s.backupEvery() {
 				var msg string

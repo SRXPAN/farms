@@ -92,6 +92,15 @@ def articles(root: Path, brand: str, topic: dict) -> None:
                    published_date=(now - timedelta(days=ago)).strftime("%Y-%m-%d"), extracted_text=text.replace("{event}", event), headline_only=0, extracted_at=ts)
 
 
+def parts_of(made: dict) -> list:
+    """Where every scene stands in the film and what is said there, for the person who watches it."""
+    spans = {}
+    for c in made.get("cuts") or []:
+        n = max(1, c.get("scene", 0))
+        spans[n] = (spans.get(n, (c["start_ms"],))[0], c["end_ms"])
+    return [{"scene": n, "start": a / 1000, "end": b / 1000, "say": made["scenes"][n - 1]["narration"], "show": (made["scenes"][n - 1].get("show") or {}).get("type")} for n, (a, b) in sorted(spans.items())]
+
+
 def one(api: Client, root: Path, brand: str, topic: dict, model: Model, out: Path, texts: bool) -> dict:
     began, row = time.monotonic(), {k: topic[k] for k in ("id", "group", "topic", "genre", "show", "control")}
     made = api.call("POST", "/api/topics", {"brand_id": brand, "query": topic["topic"], "modifiers": []})
@@ -114,7 +123,7 @@ def one(api: Client, root: Path, brand: str, topic: dict, model: Model, out: Pat
             "SELECT v.id,v.status,v.qc_status,v.qc_report,v.render_manifest,v.script_json,v.video_path,v.error_reason,v.duration_sec "
             "FROM variants v JOIN source_clips c ON c.id=v.clip_id WHERE c.source_id=? ORDER BY v.created_at DESC LIMIT 1", ("src_" + made["id"],)).fetchone()
     if not found:
-        reason = started.get("message") or started.get("error_reason") or json.dumps(state.get("last") or state, ensure_ascii=False)[:600]
+        reason = started.get("message") or started.get("error_reason") or started.get("error") or json.dumps(state.get("last") or state, ensure_ascii=False)[:600]
         return row | {"status": "no_video", "stop": reason, "sec": round(time.monotonic() - began, 1)}
     video, status, qc, qc_report, manifest, script, path, error, length = found
     script, manifest = json.loads(script), json.loads(manifest or "{}")
@@ -123,6 +132,7 @@ def one(api: Client, root: Path, brand: str, topic: dict, model: Model, out: Pat
         "video": video, "status": status, "qc": qc, "error": error, "length_sec": length, "scenes": len(script["scenes"]),
         "voice": manifest.get("voice"), "answer_kept": script["scenes"][-1]["narration"] == topic["lines"][-1][2],
         "forbidden": [x for x in topic.get("never", []) if x in spoken + script["caption_text"]],
+        "parts": parts_of({"cuts": manifest.get("cuts"), "scenes": script["scenes"]}),
         "shown": [(s.get("show") or {}).get("type") + (":" + s["show"]["graphic"]["kind"] if s["show"].get("graphic") else "") for s in script["scenes"] if s.get("show")],
     }
     if qc == "FAILED":

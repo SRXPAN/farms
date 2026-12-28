@@ -288,7 +288,7 @@ def test_a_real_run_uses_only_the_approved_model(tmp_path, env, monkeypatch):
     weights = b"weights"
     with pytest.raises(SystemExit, match="before"):
         play(got["folder"], "generate.ipynb", monkeypatch)
-    spent = [("before = None", "before = 9.5"), ("after = None", "after = 8.5"), ("accepted = None", "accepted = 2")]
+    spent = [("before = None", "before = 9.5"), ("fresh = None", "fresh = True"), ("after = None", "after = 8.5"), ("accepted = None", "accepted = 2")]
     ns = play(got["folder"], "generate.ipynb", monkeypatch, spent)
     assert ns["real"] and len(ns["done"]) == 2 and ns["summary"]["units_per_accepted"] == 0.5  # the batch keeps its limit
     assert {a for a in asked if isinstance(a, tuple)} == {("artist/model", "a" * 40, False)}
@@ -298,7 +298,7 @@ def test_a_real_run_uses_only_the_approved_model(tmp_path, env, monkeypatch):
     with Image.open(ns["done"]["smile_soft.png"]) as img:
         assert img.size == (640, 760) and img.getpixel((5, 755))[3] == 0 and img.getpixel((320, 500))[3] == 255
     ns = play(got["folder"], "generate.ipynb", monkeypatch, spent)
-    assert len(ns["done"]) == 3 and sum(isinstance(a, str) for a in asked) == 3  # only the missing one was drawn
+    assert len(ns["done"]) == 2 and sum(isinstance(a, str) for a in asked) == 2  # the order allows two, however often it is started
     with pytest.raises(ValueError, match="погоджену"):
         painter.paint(ns["rows"], ns["order"], None, tmp_path, limit=9, seconds=1, real=True)
 

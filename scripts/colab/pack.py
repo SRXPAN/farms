@@ -118,13 +118,15 @@ def build(spec: dict, material: dict[str, bytes], dest: Path):
     return doc
 
 
-def batch(ids, folder, run, limit, seconds, *, job):
-    """Interruptible local batch. The caller supplies already approved inputs and implementation."""
+def batch(ids, folder, run, limit, seconds, *, job, ledger=None, again=()):
+    """Interruptible local batch. The limits here are of this batch only, the whole order is held by its ledger."""
     if not job or limit <= 0 or seconds <= 0:
         raise ValueError("Потрібні додатні межі й відбиток завдання")
     folder = Path(folder) / sha(job.encode())[:24]
     folder.mkdir(exist_ok=True, parents=True)
-    end, calls = time.monotonic() + seconds, 0
+    clock = ledger.clock if ledger else time.monotonic
+    lost = set(ledger.state()["unknown"]) - set(again) if ledger else set()
+    end, calls = clock() + seconds, 0
     ready = {}
     for name in ids:
         if not SAFE.fullmatch(name):
@@ -134,10 +136,11 @@ def batch(ids, folder, run, limit, seconds, *, job):
         if dest.exists() and stamp.exists() and sha(dest.read_bytes()) == stamp.read_text():
             ready[name] = dest
             continue
-        if calls >= limit or time.monotonic() >= end:
+        left = end - clock()
+        if calls >= limit or left <= 0 or name in lost or ledger and ledger.why():
             continue
         calls += 1
-        data = run(name)
+        data = ledger.call(name, lambda name=name: run(name), left) if ledger else run(name)
         tmp = dest.with_suffix(".part")
         tmp.write_bytes(data)
         tmp.replace(dest)

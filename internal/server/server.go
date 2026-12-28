@@ -16,8 +16,10 @@ import (
 	"path/filepath"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
+	"farms/internal/cloudart"
 	"farms/internal/commons"
 	"farms/internal/config"
 	"farms/internal/connect"
@@ -27,6 +29,7 @@ import (
 	"farms/internal/events"
 	"farms/internal/scheduler"
 	"farms/internal/telegram"
+	"farms/internal/update"
 )
 
 //go:embed web
@@ -42,6 +45,7 @@ type Options struct {
 	Logger   *slog.Logger
 	Version  string
 	Instance string // Non-secret identifier for reopening the same local UI.
+	Program  string // folder of the installed program, "" in a checkout
 	// ShutdownToken enables POST /api/system/shutdown for the desktop launcher; empty disables it.
 	ShutdownToken string
 }
@@ -61,7 +65,11 @@ type Server struct {
 	mix     mixCache
 	dupes   dupesJob
 	free    *commons.Client
-	setup   *setupState // nil in a checkout
+	cloud   *cloudart.Engine // drawings from a cloud model, works in the background
+	setup   *setupState      // nil in a checkout
+	updates *update.Manager
+	quiet   quiet
+	held    atomic.Bool // a version that still proves itself does no work
 	pc      pcFacts
 	support supportState
 	first   sync.Mutex // one change of the first-run wizard at a time
@@ -96,7 +104,10 @@ func New(opts Options) (*Server, error) {
 	if err := s.routes(); err != nil {
 		return nil, err
 	}
+	s.cloud = s.cloudEngine()
 	s.openSetup()
+	s.updates = update.NewManager(opts.Root, opts.Program, opts.Store)
+	s.held.Store(update.Held(opts.Root))
 	s.prepareLoop()
 	return s, nil
 }
@@ -163,7 +174,14 @@ func (s *Server) routes() error {
 	s.scriptRoutes()
 	s.setupRoutes()
 	s.firstRunRoutes()
+	s.readinessRoutes()
+	s.videoReviewRoutes()
+	s.calendarMoveRoutes()
+	s.coverRoutes()
+	s.revisionRoutes()
 	s.supportRoutes()
+	s.cloudArtRoutes()
+	s.updateRoutes()
 	return nil
 }
 
@@ -226,10 +244,11 @@ func (s *Server) Serve(ctx context.Context, ln net.Listener, onReady func(url st
 		defer owner.Release()
 	}
 	s.feed.add("info", "Workbench запущено: "+url)
-	stop := s.startMaintenance(ctx)
+	stop := s.startProven(ctx)
 	defer func() {
 		cancel()
 		s.run.shutdown()
+		s.closeUpdates()
 		stop()
 		s.closeSetup()
 		s.run.wait()
@@ -303,6 +322,9 @@ func (s *Server) guard(next http.Handler) http.Handler {
 		w.Header().Set("X-Content-Type-Options", "nosniff")
 		w.Header().Set("X-Frame-Options", "DENY")
 		w.Header().Set("Referrer-Policy", "no-referrer")
+		if s.heldBack(w, r) {
+			return
+		}
 		if strings.HasPrefix(r.URL.Path, "/api/") && r.URL.Path != "/api/events/stream" {
 			w = s.jsonGuard(w)
 		}

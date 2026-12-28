@@ -157,6 +157,16 @@ def render(tmp_path, req):
     return multi_scene.render(req, tmp_path, ROOT, ["libx264"], HELP)
 
 
+@pytest.mark.parametrize("art", [{}, None])
+def test_a_library_host_names_its_layers_even_without_a_special_one(tmp_path, art):
+    """A small drawn set has no extra layer for a scene. The core refuses a host whose layers are not named."""
+    acts = [{"scene": 1, "show": "host", "pose": "think", "art": art}, {"scene": 2, "show": "host", "pose": "idle"}]
+    made = render(tmp_path, request(tmp_path, [scene(1, "host"), scene(2, "host")], acts))
+    assert made.ok, made.error_reason
+    library, own = made.data["stage"]
+    assert {"head.png", "body_think.png"} <= set(library["layers"]) and "layers" not in own
+
+
 def test_video_without_any_footage_and_one_changed_pose(tmp_path):
     scenes = [scene(1, "host", emotion="curious"), scene(2, "scheme", graphic=GRAPHICS[1])]
     acts = [{"scene": 1, "show": "host", "pose": "think", "eyes": "up", "must": True}, {"scene": 2, "show": "scheme", "pose": "point"}]

@@ -9,51 +9,60 @@ import (
 	"path/filepath"
 	"regexp"
 	"strings"
+	"time"
+
+	"farms/migrations"
 )
 
 var validSQLIdent = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_]*$`)
 
-// RestoreFromSnapshot verifies integrity on snapshotPath and atomically replaces all
-// user table rows inside main while leaving WAL connections open and schema intact.
-func (s *Store) RestoreFromSnapshot(ctx context.Context, snapshotPath string) error {
+// ErrNewerCopy means the copy was made by a version that knows more than this one.
+var ErrNewerCopy = errors.New("цю копію зробила новіша версія програми. Оновіть програму й повторіть")
+
+// RestoreFromSnapshot replaces every row of the database with the rows of a copy, all of them or none. A copy of an
+// older version is brought to the present schema aside first, so nothing of later work stays behind. held counts the posts
+// that may be online already and wait for a person.
+func (s *Store) RestoreFromSnapshot(ctx context.Context, snapshotPath string) (held int, err error) {
 	if strings.TrimSpace(snapshotPath) == "" {
-		return errors.New("db: порожній шлях бекапу")
+		return 0, errors.New("db: порожній шлях бекапу")
 	}
 	absSnap, err := filepath.Abs(snapshotPath)
 	if err != nil {
-		return err
+		return 0, err
 	}
 	info, err := os.Lstat(absSnap)
 	if err != nil || info.Mode()&os.ModeSymlink != 0 || !info.Mode().IsRegular() || info.Size() == 0 {
-		return errors.New("db: некоректний файл бекапу")
+		return 0, errors.New("db: некоректний файл бекапу")
 	}
 	if err := checkSnapshotIntegrity(ctx, absSnap); err != nil {
-		return err
+		return 0, err
+	}
+	dir, err := os.MkdirTemp(s.dir, "restore-")
+	if err != nil {
+		return 0, err
+	}
+	defer os.RemoveAll(dir)
+	fresh := filepath.Join(dir, "factory.db")
+	if err := s.presentCopy(ctx, absSnap, fresh); err != nil {
+		return 0, err
 	}
 	conn, err := s.writer.Conn(ctx)
 	if err != nil {
-		return err
+		return 0, err
 	}
 	defer func() { _ = conn.Close() }()
 	if _, err := conn.ExecContext(ctx, "PRAGMA foreign_keys = OFF"); err != nil {
-		return err
+		return 0, err
 	}
 	defer func() { _, _ = conn.ExecContext(context.Background(), "PRAGMA foreign_keys = ON") }()
 
-	if _, err := conn.ExecContext(ctx, "ATTACH DATABASE ? AS restore_src", absSnap); err != nil {
-		return fmt.Errorf("db: attach snapshot: %w", err)
+	if _, err := conn.ExecContext(ctx, "ATTACH DATABASE ? AS restore_src", fresh); err != nil {
+		return 0, fmt.Errorf("db: attach snapshot: %w", err)
 	}
 	defer func() { _, _ = conn.ExecContext(context.Background(), "DETACH DATABASE restore_src") }()
 
-	tables, err := commonRestoreTables(ctx, conn)
-	if err != nil {
-		return err
-	}
-	if len(tables) == 0 {
-		return errors.New("db: бекап не містить таблиць робочої БД")
-	}
 	if _, err := conn.ExecContext(ctx, "BEGIN IMMEDIATE"); err != nil {
-		return err
+		return 0, err
 	}
 	committed := false
 	defer func() {
@@ -61,10 +70,69 @@ func (s *Store) RestoreFromSnapshot(ctx context.Context, snapshotPath string) er
 			_, _ = conn.ExecContext(context.Background(), "ROLLBACK")
 		}
 	}()
+	if held, err = replaceQueue(ctx, conn, time.Now()); err != nil {
+		return 0, err
+	}
+	if _, err := conn.ExecContext(ctx, "COMMIT"); err != nil {
+		return 0, err
+	}
+	committed = true
+	return held, nil
+}
+
+// presentCopy copies a snapshot and applies the migrations it lacks. The snapshot itself stays as it is.
+func (s *Store) presentCopy(ctx context.Context, snapshot, to string) error {
+	src, err := sql.Open("sqlite", "file:"+filepath.ToSlash(snapshot)+"?mode=ro&_pragma=busy_timeout(3000)")
+	if err != nil {
+		return err
+	}
+	_, err = src.ExecContext(ctx, "VACUUM INTO ?", filepath.ToSlash(to))
+	if err = errors.Join(err, src.Close()); err != nil {
+		return fmt.Errorf("db: копія бекапу: %w", err)
+	}
+	fresh, err := Open(to)
+	if err != nil {
+		return err
+	}
+	defer fresh.Close()
+	var farm int
+	if err := fresh.reader.QueryRowContext(ctx, `SELECT count(*) FROM sqlite_master WHERE type='table' AND name='schema_migrations'`).Scan(&farm); err != nil {
+		return err
+	}
+	if farm == 0 {
+		return errors.New("db: бекап не містить таблиць робочої БД")
+	}
+	if err := fresh.MigrateFS(ctx, migrations.FS); err != nil {
+		return fmt.Errorf("db: бекап не вдалося привести до цієї версії: %w", err)
+	}
+	theirs, err := fresh.LatestMigration(ctx)
+	if err != nil {
+		return err
+	}
+	ours, err := s.LatestMigration(ctx)
+	if err == nil && theirs > ours {
+		err = ErrNewerCopy
+	}
+	return err
+}
+
+// replaceRows runs without triggers: they would write rows of their own next to the restored ones.
+func replaceRows(ctx context.Context, conn *sql.Conn) error {
+	tables, err := commonRestoreTables(ctx, conn)
+	if err != nil {
+		return err
+	}
+	triggers, err := dropTriggers(ctx, conn)
+	if err != nil {
+		return err
+	}
 	for _, tbl := range tables {
 		qName := `"` + tbl.name + `"`
 		if _, err := conn.ExecContext(ctx, `DELETE FROM main.`+qName); err != nil {
 			return err
+		}
+		if len(tbl.cols) == 0 { // the copy does not know this table: its rows are later work
+			continue
 		}
 		cols := strings.Join(tbl.cols, ", ")
 		stmt := fmt.Sprintf(`INSERT INTO main.%s (%s) SELECT %s FROM restore_src.%s`, qName, cols, cols, qName)
@@ -72,11 +140,40 @@ func (s *Store) RestoreFromSnapshot(ctx context.Context, snapshotPath string) er
 			return fmt.Errorf("db: restore table %s: %w", tbl.name, err)
 		}
 	}
-	if _, err := conn.ExecContext(ctx, "COMMIT"); err != nil {
-		return err
+	for _, text := range triggers {
+		if _, err := conn.ExecContext(ctx, text); err != nil {
+			return fmt.Errorf("db: тригери після відновлення: %w", err)
+		}
 	}
-	committed = true
 	return nil
+}
+
+func dropTriggers(ctx context.Context, conn *sql.Conn) ([]string, error) {
+	rows, err := conn.QueryContext(ctx, `SELECT name, sql FROM main.sqlite_master WHERE type='trigger' ORDER BY rowid`)
+	if err != nil {
+		return nil, err
+	}
+	var names, texts []string
+	for rows.Next() {
+		var name, text string
+		if err := rows.Scan(&name, &text); err != nil {
+			_ = rows.Close()
+			return nil, err
+		}
+		names, texts = append(names, name), append(texts, text)
+	}
+	if err := errors.Join(rows.Err(), rows.Close()); err != nil {
+		return nil, err
+	}
+	for _, name := range names {
+		if !validSQLIdent.MatchString(name) {
+			return nil, fmt.Errorf("db: некоректний тригер %q", name)
+		}
+		if _, err := conn.ExecContext(ctx, `DROP TRIGGER main."`+name+`"`); err != nil {
+			return nil, err
+		}
+	}
+	return texts, nil
 }
 
 type restoreTable struct {
@@ -112,6 +209,7 @@ func commonRestoreTables(ctx context.Context, conn *sql.Conn) ([]restoreTable, e
 	var out []restoreTable
 	for _, name := range mainList {
 		if !srcSet[name] {
+			out = append(out, restoreTable{name: name})
 			continue
 		}
 		cols, err := sharedColumns(ctx, conn, name)
@@ -197,4 +295,37 @@ func tableColumns(ctx context.Context, conn *sql.Conn, schema, table string) (ma
 		}
 	}
 	return set, order, rows.Err()
+}
+
+// AskLogins marks the channels whose browser profile is not on this computer: a copy of the database says that somebody
+// has signed in, but the sign-in itself never leaves the old computer.
+func (s *Store) AskLogins(ctx context.Context, root string) (asked int, err error) {
+	err = s.WithWriteTx(ctx, func(conn *sql.Conn) error {
+		rows, err := conn.QueryContext(ctx, `SELECT id, profile_dir FROM platform_accounts WHERE publish_mode='camoufox' AND session_status IN ('ACTIVE','VALID')`)
+		if err != nil {
+			return err
+		}
+		var gone []string
+		for rows.Next() {
+			var id, dir string
+			if err := rows.Scan(&id, &dir); err != nil {
+				_ = rows.Close()
+				return err
+			}
+			if st, err := os.Stat(filepath.Join(root, filepath.FromSlash(dir))); dir == "" || err != nil || !st.IsDir() {
+				gone = append(gone, id)
+			}
+		}
+		if err := errors.Join(rows.Err(), rows.Close()); err != nil {
+			return err
+		}
+		for _, id := range gone {
+			if _, err := conn.ExecContext(ctx, `UPDATE platform_accounts SET session_status='NEEDS_LOGIN' WHERE id=?`, id); err != nil {
+				return err
+			}
+		}
+		asked = len(gone)
+		return nil
+	})
+	return asked, err
 }

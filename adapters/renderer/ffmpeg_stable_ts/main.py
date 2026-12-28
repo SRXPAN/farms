@@ -12,6 +12,7 @@ from typing import Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
+import artset
 import donor_frame
 import finalcheck
 import multi_scene
@@ -218,6 +219,8 @@ def process_request(req: AdapterRequest) -> AdapterResult:
     if req.payload.get("mode") == "final_check":  # the finished file against its plan
         root = Path(str(req.payload.get("project_root") or Path(__file__).resolve().parents[3])).resolve()
         return finalcheck.check(req, workdir, root, SimpleNamespace(AdapterResult=AdapterResult, emit_step=emit_step))
+    if req.payload.get("mode") == "art_set":  # layers of a character from chosen drawings
+        return artset.make(req, workdir, AdapterResult)
     if req.payload.get("mode") == "captions":
         return preview.measure_captions(req, SimpleNamespace(AdapterResult=AdapterResult))
     if req.payload.get("mode") == "scene_frame":  # one frame for the studio

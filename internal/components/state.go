@@ -55,10 +55,20 @@ func writeAtomic(name string, raw []byte) error {
 		return diskError(err)
 	}
 	part := name + ".part"
-	if err := os.WriteFile(part, raw, 0o644); err != nil {
-		return diskError(err)
+	if err := writeSynced(part, raw); err != nil {
+		return err
 	}
 	return diskError(rename(part, name))
+}
+
+// writeSynced returns when the bytes are on the disk: a rename that outlives a power cut must not name an empty file.
+func writeSynced(name string, raw []byte) error {
+	f, err := os.Create(name)
+	if err != nil {
+		return diskError(err)
+	}
+	_, err = f.Write(raw)
+	return diskError(errors.Join(err, f.Sync(), f.Close()))
 }
 
 // Inspect compares the disk with the note of the installation. deep reads every byte, otherwise sizes are enough.

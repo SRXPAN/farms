@@ -92,13 +92,14 @@
       } finally { upload.disabled = false; }
     });
     const content = box('stack', FW.skeleton());
-    d.body.append(row(upload, input, el('small', {}, 'До 64 МБ · перевірка відбувається на цьому ПК')), content);
+    const draw = btn('Намалювати новий набір', () => FW.artOrder(brand, key => load(key).catch(fail)), 'edit', 'primary');
+    d.body.append(row(draw, upload, input, el('small', {}, 'До 64 МБ · перевірка відбувається на цьому ПК')), content);
     d.foot.append(note, btn('Закрити', d.close));
     async function load(key) {
       const data = await FW.get(endpoint + query);
       if (!d.dialog.open) return;
       if (!data.items.length) {
-        content.replaceChildren(FW.empty('Імпортуйте перший набір персонажа з файлом pack.json'));
+        content.replaceChildren(FW.empty('Імпортуйте перший набір персонажа з файлом pack.json або намалюйте новий'));
         return;
       }
       const a = data.items.find(x => x.key === key || !key && choice(x) === current) || data.items[0];

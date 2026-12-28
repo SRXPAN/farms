@@ -56,6 +56,7 @@ var integrationFieldSpecs = map[string]integrationFieldMeta{
 
 	"PEXELS_API_KEY":         {Label: "Ключ", Secret: true, Placeholder: "Вставте ключ"},
 	"PIXABAY_API_KEY":        {Label: "Ключ", Secret: true, Placeholder: "Вставте ключ"},
+	falKey:                   {Label: "Ключ", Secret: true, Placeholder: "Вставте ключ"},
 	"YTDLP_POT_PROVIDER_URL": {Label: "Адреса помічника", Placeholder: "http://127.0.0.1:4416", Find: "Знайти помічника"},
 
 	"TRACKER_ORIGIN":         {Label: "Адреса трекера", Placeholder: "https://go.example.com"},

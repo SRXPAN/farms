@@ -27,7 +27,14 @@
       await put('', { hidden: true }, 'PUT');
       FW.go(v.done ? 'videos' : 'canvas');
     }, null, 'ghost');
-    return { body: box('create first-run', el('header', { class: 'cr-head' }, box('fr-title', el('h2', {}, v.done ? 'Відео з мого тексту' : 'Перше відео'), skip),
+    const helpBtn = btn('Допомога', () => {
+      const d = FW.drawer('Як це працює');
+      d.body.append(el('p', {}, 'Цей майстер створює вертикальне відео прямо на вашому комп’ютері без ключів, каналів і оплати.'),
+        el('p', {}, 'Кожен крок автоматично зберігається. Якщо закрити вікно, наступного разу ви продовжите з того самого місця.'),
+        el('p', {}, 'Існуючі файли в папці експорту ніколи не перезаписуються.'));
+      d.foot.append(primary('Зрозуміло', () => d.close()));
+    }, 'help', 'ghost small');
+    return { body: box('create first-run', el('header', { class: 'cr-head' }, box('fr-title', el('h2', {}, v.done ? 'Відео з мого тексту' : 'Перше відео'), box('row', helpBtn, skip)),
       el('ol', { class: 'cr-steps fr-steps' }, steps)), body) };
   }
   const intro = (title, text) => box('cr-intro', el('h3', {}, title), text && el('p', {}, text));
@@ -37,8 +44,10 @@
     const setup = D.setup || {}, bad = (setup.pc || []).filter(r => r.level === 'bad'), card = FW.setupKit.computer();
     paint = () => card.paint();
     paint();
-    return frame('pc', box('cr-card', intro('Зробімо перше відео на цьому комп’ютері', 'Ключі, канали й платні сервіси не потрібні. Спершу подивіться, чи вистачає ресурсів.'),
-      bad.length > 0 && FW.callout('Програма може працювати повільно або з помилками: ' + bad.map(r => r.title.toLowerCase()).join(', '), 'warn'), box('setup-page', card),
+    return frame('pc', box('cr-card', intro('Перше відео з вашого тексту', 'Працює на цьому ПК. Публікації й платних запитів не буде.'),
+      bad.length > 0 && FW.callout('Програма може працювати повільно або з помилками: ' + bad.map(r => r.title.toLowerCase()).join(', '), 'warn'),
+      el('p', { class: 'fr-note' }, 'Ключі, канали й платні сервіси не потрібні. Спершу подивіться, чи вистачає ресурсів.'),
+      FW.detail('Технічні деталі', box('setup-page', card)),
       M.foot('', primary('Далі', () => next('', { pc_seen: true }, 'PUT'), 'right'))));
   }
 
@@ -72,7 +81,16 @@
     const pick = FW.select('brand', [...brands.map(b => [b.id, b.name + ' · ' + langName(b.language)]), ['', 'Новий бренд']], v.brand || (brands.length ? brands[0].id : ''), {});
     const name = FW.input('name', '', { required: true, maxlength: 80, placeholder: 'Наприклад, Моя кухня', autocomplete: 'off' });
     const lang = FW.select('language', voices.map(x => [x.language, langName(x.language)]), wanted, {});
-    const note = el('p', { class: 'fr-note', role: 'status' }), fresh = box('stack', FW.field('Назва бренду', name, 'Так ви називатимете свій канал. Змінити можна пізніше'), FW.field('Мова озвучки', lang));
+    const note = el('p', { class: 'fr-note', role: 'status' }), fresh = box('stack', FW.field('Назва проєкту', name, 'Наприклад, Моя кухня. У професійному режимі називається брендом'), FW.field('Мова озвучки', lang));
+    const sampleAudio = el('audio', { hidden: true });
+    const listen = btn('Слухати голос', async () => {
+      const targetLang = brands.find(b => b.id === pick.value)?.language || lang.value;
+      const sampleText = v.voices.find(x => x.language === targetLang)?.sample_text?.slice(0, 140) || 'Привіт, так звучить обраний голос.';
+      try {
+        const res = await FW.send('studio/tts-preview', { brand_id: pick.value || '', tts_engine: 'piper', sample_text: sampleText });
+        if (res?.audio) { sampleAudio.src = res.audio; await sampleAudio.play().catch(() => {}); }
+      } catch (e) { FW.toast(FW.errorText(e), 'warn'); }
+    }, 'play', 'small ghost');
     const sync = () => {
       const own = brands.find(b => b.id === pick.value);
       fresh.hidden = Boolean(own);
@@ -88,8 +106,8 @@
     };
     name.addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); save.click(); } });
     const save = primary('Далі', go, 'right');
-    return frame('brand', box('cr-card cr-form', intro('Для якого каналу це відео?', 'Бренд зберігає мову, голос і вигляд ваших відео.'),
-      brands.length > 0 && FW.field('Бренд', pick), fresh, note, M.foot('', save)));
+    return frame('brand', box('cr-card cr-form', intro('Для якого проєкту це відео?', 'Проєкт зберігає мову, голос і вигляд ваших відео.'),
+      brands.length > 0 && FW.field('Проєкт', pick), fresh, box('row', listen, sampleAudio), note, M.foot('', save)));
   }
 
   // ---------- 5. watching ----------
@@ -103,14 +121,23 @@
       return frame('result', M.working('Робимо відео', [['voice', 'Озвучуємо текст'], ['render', 'Монтуємо відео'], ['qc', 'Перевіряємо якість']], 'Зазвичай це одна-дві хвилини. Вікно можна закрити: програма продовжить із готової частини.', stop));
     }
     if (film.state === 'failed') {
-      return frame('result', M.message('alert', 'Відео не вийшло', FW.connections.reason(film.reason), again, FW.connections.fixButton(film.reason, ''), edit()),
-        el('p', { class: 'fr-note' }, 'Повториться лише та частина, яка не вдалася.'));
+      return frame('result', box('cr-card', FW.uxErrorCard ? FW.uxErrorCard(film.reason, { language: v.language, onRetry: make, extraActions: [edit()] })
+        : M.message('alert', 'Відео не вийшло', FW.connections.reason(film.reason), again, FW.connections.fixButton(film.reason, ''), edit())));
     }
     if (film.state !== 'ready') return frame('result', M.message('pause', 'Роботу зупинено', 'Готові частини збережено. Можна продовжити з того самого місця.', primary('Продовжити', make, 'play'), edit()));
     const row = { ...(D.variants || []).find(x => x.id === id), id, has_video: true };
+    const openReview = btn('Текст і хвиля', async () => {
+      const d = FW.drawer('Перегляд відео', 'wide vr-drawer');
+      let cleanup = null;
+      d.cleanup(() => cleanup?.());
+      await FW.readDrawer(d, () => FW.videoReview(row, {
+        hostCleanup: fn => { cleanup = fn; },
+        onAnother: () => { d.close(); put('', { restart: true }, 'PUT').then(() => { shown = null; FW.refresh(); }); }
+      }));
+    }, 'script', 'small');
     return frame('result', box('cr-split', box('cr-card cr-form', intro('Подивіться своє відео', [film.sec && num(Math.round(film.sec)) + ' с', '1080 × 1920', FW.sys.bytes(film.bytes)].filter(Boolean).join(' · ')),
       el('p', {}, 'Якщо щось не так, змініть текст або кліпи: відео зробиться знову, другого не з’явиться.'),
-      M.foot('', edit(), primary('Далі: зберегти', () => open('save'), 'right'))), M.player(row)));
+      M.foot('', edit(), openReview, primary('Далі: зберегти', () => open('save'), 'right'))), M.player(row)));
   }
   async function make() {
     await put('/make', {});
@@ -128,10 +155,14 @@
       return frame('save', box('cr-card', intro('Куди зберегти відео?', 'Програма покладе туди MP4, субтитри, обкладинку й підпис. Наявні файли вона не замінює.'),
         FW.lines(FW.line('folder', 'Папка', v.target || 'Не вибрано', folder)), M.foot('', btn('Назад до перегляду', () => open('result')), primary('Зберегти MP4', store, 'download'))));
     }
+    const FILE_LABELS = { written: 'записано', existing: 'вже є', preserved_user_file: 'залишено файл користувача', missing_source: 'відсутнє джерело', failed: 'не вдалося записати' };
+    const savedFiles = Array.isArray(v.saved_files) ? v.saved_files : [];
+    const hasFailedSidecar = savedFiles.some(f => f.status === 'failed');
     const more = async () => { await put('', { restart: true }, 'PUT'); shown = null; await FW.refresh(); };
     return frame('save', box('cr-card', intro('Відео збережено', 'Відкрийте його у звичайному програвачі або надішліть, куди потрібно.'),
-      FW.lines(FW.line('good', v.saved.split(/[\\/]/).pop(), v.saved, folder)),
-      M.foot('', btn('Зберегти ще раз', store, 'download', 'ghost'), btn('Ще одне відео', more, 'bolt'), primary('Показати в папці', () => FW.send('first-run/show', {}), 'folder'))),
+      FW.lines(FW.line('good', v.saved.split(/[\\/]/).pop(), v.saved, folder),
+        ...savedFiles.map(f => FW.line(f.status === 'failed' ? 'alert' : 'check', f.name || f.ext, [FILE_LABELS[f.status] || f.status, f.detail].filter(Boolean).join(' · ')))),
+      M.foot('', btn(hasFailedSidecar ? 'Дозберегти файли' : 'Зберегти ще раз', store, 'download', 'ghost'), btn('Ще одне відео', more, 'bolt'), primary('Показати в папці', () => FW.send('first-run/show', {}), 'folder'))),
     box('cr-card', intro('Що ще вміє програма', 'Це не обов’язково і нічого не змінить у вашому відео.'), FW.lines(
       FW.line('script', 'Писати тексти й шукати кадри', 'Потрібна модель тексту: безкоштовна на цьому ПК або хмарна', btn('Підключення', () => FW.openSystemTab('integrations', 'llm'), null, 'small')),
       FW.line('send', 'Публікувати за розкладом', 'Додайте канал і схваліть відео', btn('Відкрити відео', () => FW.go('videos/' + v.variant), null, 'small')))));

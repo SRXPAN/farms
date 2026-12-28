@@ -79,3 +79,10 @@
 .build-problem { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; }
 .build-problem[hidden] { display: none; }
 .build-problem .callout { flex: 1 1 320px; min-width: 0; overflow-wrap: anywhere; }
+
+/* ---------- ready versions for an installed copy ---------- */
+.update-card .build-card-head > .stack { gap: 2px; min-width: 0; }
+.update-card small { color: var(--muted); }
+.update-changes { display: grid; gap: 6px; padding-left: 18px; color: var(--ink); line-height: 20px; }
+.update-bar { width: 100%; }
+.update-card .stack[hidden] { display: none; }

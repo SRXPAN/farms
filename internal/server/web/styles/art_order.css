@@ -1,0 +1,17 @@
+.art-steps { flex-wrap: wrap; }
+.art-choice { display: grid; grid-template-columns: repeat(auto-fill, minmax(148px, 1fr)); gap: 12px; }
+.art-card { display: grid; gap: 6px; align-content: start; justify-items: start; padding: 8px; min-width: 0; text-align: left; color: var(--ink); background: var(--card-bg, transparent); border: 1px solid var(--line); border-radius: 12px; }
+.art-card img, .art-empty { width: 100%; aspect-ratio: 16/19; object-fit: contain; background: var(--soft); border-radius: 8px; }
+.art-card small, .art-empty small { overflow-wrap: anywhere; }
+.art-empty { display: grid; place-content: center; justify-items: center; gap: 6px; padding: 8px; text-align: center; color: var(--body); }
+button.art-card:hover:not(:disabled) { background: var(--soft); }
+.art-card[aria-pressed=true] { border-color: var(--accent); }
+.art-ref { position: relative; width: 96px; }
+.art-ref img { width: 96px; height: 96px; object-fit: cover; border-radius: 8px; border: 1px solid var(--line); }
+.art-ref .btn { position: absolute; top: 2px; right: 2px; background: var(--soft); }
+.art-groups { display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: 16px; }
+.art-groups input[name=outfit] { width: 100%; }
+.art-line { position: relative; width: 160px; }
+.art-line img { display: block; width: 100%; }
+.art-neck { position: absolute; left: 0; right: 0; height: 2px; background: var(--accent); }
+.art-order progress { width: 100%; }

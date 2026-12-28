@@ -83,7 +83,7 @@
     schedulePoll(1200);
   }
 
-  const hasPending = () => Boolean(
+  const hasPending = () => Boolean(FW.updates?.pending()) || Boolean(
     info && (info.code_changed || info.build_newer || info.shell_changed || (info.adapters || []).some(a => a.stale))
   );
 

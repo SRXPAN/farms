@@ -28,7 +28,10 @@
     const body = box('stack'), panel = FW.panel({ title: 'Потребує уваги' }, body);
     panel.paint = () => {
       const rows = FW.issues();
-      sys.keep(body, rows.map(i => [i.title, i.detail, i.action, i.tone]), () => rows.length ? FW.issueRows(rows) : el('p', {}, 'Усе гаразд: жодна робота не зупинилася.'));
+      sys.keep(body, rows.map(i => [i.title, i.detail, i.action, i.tone]), () => rows.length ? FW.issueRows(rows.map(i => {
+        const tr = FW.uxError?.(i.detail || i.title);
+        return tr ? { ...i, detail: `${tr.message} (код: ${tr.code})` } : i;
+      })) : el('p', {}, 'Усе гаразд: жодна робота не зупинилася.'));
     };
     return panel;
   }
@@ -36,7 +39,7 @@
   // ---------- what it has cost ----------
   const usd = micro => '$' + (micro / 1e6).toLocaleString('uk-UA', { maximumFractionDigits: micro && micro < 1e4 ? 4 : 2 });
   function costs() {
-    const body = box('stack'), panel = FW.panel({ title: 'Історія витрат', actions: [btn('Межі витрат', () => FW.openSystemTab('integrations', 'llm:limits'), null, 'small ghost')] }, body);
+    const body = box('stack'), panel = FW.panel({ title: 'Історія витрат', actions: [btn('Центр витрат', () => FW.spendCenter?.(), 'chart', 'small'), btn('Межі витрат', () => FW.openSystemTab('integrations', 'llm:limits'), null, 'small ghost')] }, body);
     panel.paint = () => {
       const rows = D.support?.costs;
       sys.keep(body, [rows, D.variants?.length], () => {

@@ -15,6 +15,7 @@ import (
 	"farms/internal/doctor"
 	"farms/internal/mapgen"
 	"farms/internal/toolchain"
+	"farms/internal/update"
 	"farms/migrations"
 )
 
@@ -74,6 +75,8 @@ func run(args []string, stdout, stderr io.Writer, logger *slog.Logger) int {
 		return runSecrets(args[1:], stdout, stderr)
 	case "ui":
 		return runUI(args[1:], stdout, stderr, logger)
+	case "update":
+		return runUpdate(args[1:], stdout, stderr)
 	case "version", "--version", "-v":
 		_, _ = fmt.Fprintf(stdout, "%s\n", Version)
 		return 0
@@ -175,7 +178,7 @@ func openMigratedStore(ctx context.Context, root, dbFlag string, dbExplicit bool
 	if err != nil {
 		return nil, "", err
 	}
-	if err := store.MigrateFS(ctx, migrations.FS); err != nil {
+	if err := update.Migrate(ctx, store, root, migrations.FS); err != nil {
 		_ = store.Close()
 		return nil, "", err
 	}
@@ -238,6 +241,7 @@ func printUsage(w io.Writer) {
   secrets   Ключі сервісів: status | find --dir ТЕКА | protect | unprotect | service-on | service-off | start-over
   ui        Workbench 2.0 у браузері (HTTP_ADDR, стандартно 127.0.0.1:8080)
             Прапорці: --root . --env .env --addr <host:port> --no-browser
+  update    Замінити встановлену версію підготовленою: switch | resume --root ТЕКА [--wait PID] (запускає вікно програми)
   version   Показати версію програми
   help      Показати цю довідку
 

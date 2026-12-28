@@ -12,11 +12,12 @@ from io import BytesIO
 from pathlib import Path
 from zipfile import ZIP_DEFLATED, ZipFile
 
+import ledger as book
 from pack import SAFE, batch, sha
 from PIL import Image, ImageChops, ImageDraw
 from session import preflight, stop_reason
 
-NOTEBOOK = "generate.ipynb v1"
+NOTEBOOK = "generate.ipynb v2"
 CANVAS = (640, 760)
 
 
@@ -64,6 +65,8 @@ def ready(order: dict) -> str:
             return f"У дозволі не заповнено {key}"
     if len(str(order["revision"])) != 40:
         return "Потрібна точна ревізія моделі: 40 знаків"
+    if order.get("hard_budget"):
+        return "Замовлення вимагає жорсткої грошової межі, а Colab її не має. Приберіть цю вимогу або не запускайте"
     return ""
 
 
@@ -137,13 +140,18 @@ def model(order: dict, folder: Path, place: Path = Path("/tmp/farm-model")):  # 
     return run, state
 
 
-def paint(rows: list, order: dict, run, folder: Path, *, limit: int, seconds: int, real: bool) -> dict:
-    """One small batch. Ready drawings of an earlier session are kept, only missing names are asked again."""
+def paint(rows: list, order: dict, run, folder: Path, *, limit: int, seconds: int, real: bool, spent=None, again: tuple = ()) -> dict:
+    """One small batch. Ready drawings are kept. A name with a lost result is asked again only when the owner lists it."""
     by = {r["name"]: r for r in rows}
     if real and limit > order["max_images"]:
         raise ValueError("Партія більша за погоджену кількість")
     job = json.dumps([NOTEBOOK, real, rows, {k: order.get(k) for k in ("model", "revision", "weights", "size", "steps")}], sort_keys=True)
-    return batch(by, folder, lambda name: run(by[name]), limit, seconds, job=job)
+    if not real:
+        return batch(by, folder, lambda name: run(by[name]), limit, seconds, job=job)
+    if spent is None:
+        raise ValueError("Справжній запуск потребує журналу замовлення")
+    with spent:
+        return batch(by, folder, lambda name: run(by[name]), limit, seconds, job=job, ledger=spent, again=again)
 
 
 def drafts(rows: list, order: dict, done: dict, dest: Path, *, real: bool) -> dict:
@@ -169,10 +177,13 @@ def drafts(rows: list, order: dict, done: dict, dest: Path, *, real: bool) -> di
 def keep(folder: Path, dest: Path) -> int:
     """Ready drawings in one file, to carry them into a new session."""
     names = [p for p in sorted(folder.glob("*/*")) if p.suffix in (".png", ".sha256")]
+    record = folder / book.NAME
     tmp = dest.with_suffix(".zip.part")
     with ZipFile(tmp, "w", ZIP_DEFLATED) as z:
         for p in names:
             z.write(p, f"{p.parent.name}/{p.name}")
+        if record.is_file():
+            z.write(record, book.NAME)
     tmp.replace(dest)
     return sum(p.suffix == ".png" for p in names)
 
@@ -184,6 +195,9 @@ def restore(source: Path, folder: Path) -> int:
     count = 0
     with ZipFile(source) as z:
         for f in z.infolist():
+            if f.filename == book.NAME and f.file_size <= book.MAX:
+                book.merge(folder / book.NAME, z.read(f))
+                continue
             job, _, name = f.filename.partition("/")
             stem = name.removesuffix(".sha256").removesuffix(".png") + ".png"
             if len(job) != 24 or set(job) - set("0123456789abcdef") or not SAFE.fullmatch(stem) or f.file_size > 12 << 20:

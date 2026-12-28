@@ -58,7 +58,7 @@ func (p Prober) Services() map[string]func(context.Context, config.Config) Resul
 	return map[string]func(context.Context, config.Config) Result{
 		"llm": p.model, "llm:local": p.localModel, "stocks:pexels": p.sample("stocks:pexels"), "stocks:pixabay": p.sample("stocks:pixabay"),
 		"stocks:commons": p.sample("stocks:commons"), "research": p.research, "telegram": p.telegram,
-		"meta:instagram": p.meta("instagram"), "meta:threads": p.meta("threads"), "tracker": p.tracker, "healthchecks": p.healthchecks, "bgutil:pot": p.helper,
+		"meta:instagram": p.meta("instagram"), "meta:threads": p.meta("threads"), "tracker": p.tracker, "art:fal": p.fal, "healthchecks": p.healthchecks, "bgutil:pot": p.helper,
 	}
 }
 

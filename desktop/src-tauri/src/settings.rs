@@ -18,6 +18,8 @@ use crate::{corebin, nav, probe, tray};
 #[derive(Serialize)]
 pub struct Info {
     source: Option<String>,
+    /// An installed copy takes signed ready versions, a checkout builds its own.
+    installed: bool,
     root: String,
     owns_core: bool,
     phase: String,
@@ -58,6 +60,7 @@ pub fn settings_info(app: AppHandle, backend: State<'_, Arc<Backend>>) -> Info {
     let core_now = status.core_path.as_deref().map(PathBuf::from).and_then(|p| freshness::unix(freshness::mtime(&p)));
     let mut info = Info {
         source: source.as_ref().map(|s| s.to_string_lossy().into_owned()),
+        installed: layout.package.is_some(),
         root: layout.root.to_string_lossy().into_owned(),
         owns_core: backend.owns_core(),
         phase: status.phase.clone(),

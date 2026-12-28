@@ -52,6 +52,14 @@ func growthChecks(c config.Config) []Check {
 		}
 		out = append(out, sc)
 	}
+	fal := Check{Name: "art:fal", Status: StatusSKIP, Detail: "FAL_API_KEY не задано (опціонально)"}
+	if raw, ok := c.LookupSecret("FAL_API_KEY"); ok && strings.TrimSpace(raw) != "" {
+		fal.Status, fal.Detail = StatusOK, "FAL_API_KEY налаштовано (малюнки персонажа, лише після згоди)"
+	}
+	if _, err := c.FalAPI(); err != nil {
+		fal.Status, fal.Detail = StatusWARN, err.Error()
+	}
+	out = append(out, fal)
 	syncCheck := Check{Name: "backup:sync", Status: StatusSKIP, Detail: "BACKUP_SYNC_CMD не налаштовано (опціонально)"}
 	if raw, ok := c.LookupSecret("BACKUP_SYNC_CMD"); ok && strings.TrimSpace(raw) != "" {
 		syncCheck.Status = StatusOK

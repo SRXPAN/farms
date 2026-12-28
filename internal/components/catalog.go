@@ -35,8 +35,8 @@ const (
 	KindPythonEnv = "python_env" // wheels unpacked into the environment of one adapter
 )
 
-// publicKey checks the list. The private half never enters the repository or the package (docs/DESKTOP_BUILD.md).
-const publicKey = "cj8S67xNOUR0d54u0vygv3UahO8XtIZyJOjMmmXQ60w="
+// publicKey checks the list and the updates. A test build replaces it with -ldflags -X. The private half never enters the repository or the package (docs/DESKTOP_BUILD.md).
+var publicKey = "cj8S67xNOUR0d54u0vygv3UahO8XtIZyJOjMmmXQ60w="
 
 // ErrUntrusted stops everything: a list nobody signed must not name a file to run.
 var ErrUntrusted = errors.New("перелік компонентів не підтверджено підписом. Перевстановіть програму з офіційного файла")

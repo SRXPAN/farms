@@ -108,6 +108,18 @@ def test_a_sabotaged_film_is_found(film, tag, edit, want):
     assert want in faults(film, tag, *edit)
 
 
+@pytest.mark.parametrize("level, music, want", [("8dB", False, {"noisy"}), ("-14dB", True, {"ok"})], ids=["tone", "bed"])
+def test_a_sound_as_loud_as_the_voice_is_found(film, level, music, want):
+    """A tone of 1 kHz over one line left the words measurable, so the film was called ready. Quiet music is no fault."""
+    folder, plan, _ = film
+    out, when = folder / f"sound{level}.mp4", "1" if music else "between(t,3.1,5.9)"
+    ffmpeg("-i", plan["video_path"], "-filter_complex", f"sine=1000:r=48000:d=9,volume={level},volume=0:enable='not({when})'[t];[0:a][t]amix=inputs=2:duration=first:normalize=0[a]",
+           "-map", "0:v", "-map", "[a]", "-c:v", "copy", out)
+    answer = finalcheck.inspect(json.loads(json.dumps(plan | {"video_path": str(out)})), folder, ROOT, "sound")
+    assert {x["state"] for x in answer["lines"] if x["scene"] == 2} == want
+    assert {x["state"] for x in answer["lines"] if x["scene"] != 2} == {"ok"}
+
+
 def test_another_shot_than_the_chosen_one_is_found(film):
     cuts = copy.deepcopy(film[1]["cuts"])
     cuts[1]["shot_path"] = cuts[2]["shot_path"]

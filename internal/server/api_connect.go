@@ -24,7 +24,7 @@ var errUnknownModule = errors.New("невідоме підключення")
 // enough when there are several.
 var connectable = map[string][][]string{
 	"llm": {{"LLM_API_KEY"}}, "llm:local": {{"LOCAL_LLM_MODEL"}},
-	"stocks:pexels": {{"PEXELS_API_KEY"}}, "stocks:pixabay": {{"PIXABAY_API_KEY"}}, alwaysOn: nil, "bgutil:pot": {{"YTDLP_POT_PROVIDER_URL"}},
+	"stocks:pexels": {{"PEXELS_API_KEY"}}, "stocks:pixabay": {{"PIXABAY_API_KEY"}}, "art:fal": {{falKey}}, alwaysOn: nil, "bgutil:pot": {{"YTDLP_POT_PROVIDER_URL"}},
 	"research": {{"RESEARCH_PRIMARY"}, {"RESEARCH_NEWS"}, {"RESEARCH_DOMAINS"}, {"RESEARCH_CONTACT"}},
 	"telegram": {{"TELEGRAM_BOT_TOKEN", "TELEGRAM_CHAT_ID"}}, "tracker": {{"TRACKER_ORIGIN", "TRACKER_PULL_TOKEN"}, {"TRACKER_API_URL", "TRACKER_API_TOKEN"}},
 	"meta:instagram": {{"META_ACCESS_TOKEN", "IG_USER_ID"}}, "meta:threads": {{"THREADS_ACCESS_TOKEN", "THREADS_USER_ID"}, {"META_ACCESS_TOKEN", "THREADS_USER_ID"}},

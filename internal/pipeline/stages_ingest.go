@@ -15,7 +15,7 @@ import (
 
 func (e *Engine) processPendingSources(ctx context.Context, bootID string, sum *RunSummary) error {
 	sources, err := e.Store.ListReadySourcesByStatus(ctx, string(models.SourcePending), e.now())
-	if err != nil {
+	if err != nil || len(sources) == 0 {
 		return err
 	}
 	manifestDir := filepath.Join(e.Root, "adapters", "ingestion", "yt_dlp")
@@ -105,7 +105,7 @@ func (e *Engine) processPendingSources(ctx context.Context, bootID string, sum *
 
 func (e *Engine) processTriagedSources(ctx context.Context, bootID string, sum *RunSummary) error {
 	sources, err := e.Store.ListReadySourcesByStatus(ctx, string(models.SourceTriaged), e.now())
-	if err != nil {
+	if err != nil || len(sources) == 0 {
 		return err
 	}
 	whisperManifest, err := runner.LoadManifest(filepath.Join(e.Root, "adapters", "ingestion", "faster_whisper", "adapter.json"))

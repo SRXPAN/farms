@@ -17,9 +17,9 @@ from pack import FORBIDDEN, SAFE, clean, public, references
 
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parents[1]
-MODES = {"prepare": ("pack.py", "session.py"), "generate": ("pack.py", "session.py", "painter.py"), "compare": ("pack.py", "experiments.py")}
+MODES = {"prepare": ("pack.py", "session.py"), "generate": ("pack.py", "session.py", "painter.py", "ledger.py"), "compare": ("pack.py", "experiments.py")}
 KEYS = {"approved", "model", "revision", "license", "weights", "gpu", "min_vram_mib", "budget_units", "max_images", "max_minutes",
-        "source", "size", "steps", "references"}
+        "source", "size", "steps", "references", "order", "hard_budget"}
 
 
 def phrase(value: str) -> str:
@@ -55,9 +55,11 @@ def order(doc: dict) -> dict:
     """The permission of the owner. A copy without a decision is allowed: the notebook then only rehearses."""
     if set(doc) - KEYS or type(doc.get("approved")) is not bool:
         raise ValueError("У дозволі зайві або відсутні поля")
-    for key in ("model", "revision", "license", "gpu"):
+    for key in ("model", "revision", "license", "gpu", "order"):
         if doc.get(key):
             public(doc[key])
+    if type(doc.get("hard_budget", False)) is not bool:
+        raise ValueError("hard_budget: так або ні")
     if doc.get("source") and not re.fullmatch(r"[\w.-]{1,60}/[\w.-]{1,90}", doc["source"]):
         raise ValueError("Джерело моделі вказують як автор/назва")
     for name, sha in (doc.get("weights") or {}).items():

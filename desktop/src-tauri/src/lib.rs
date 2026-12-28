@@ -9,6 +9,7 @@ mod freshness;
 mod nav;
 mod paths;
 mod probe;
+mod release;
 mod runner;
 mod settings;
 mod theme;
@@ -112,6 +113,7 @@ pub fn run() {
             settings::open_folder,
             settings::set_autostart,
             settings::open_workbench,
+            release::install_update,
             theme::get_ui_theme,
             theme::set_ui_theme,
         ])
@@ -121,13 +123,18 @@ pub fn run() {
                 // and this process would already be gone; reaching setup means nothing runs.
                 std::process::exit(0);
             }
+            let after_update = std::env::args().any(|a| a == release::AFTER_UPDATE);
             let data_dir =
                 app.path().app_local_data_dir().unwrap_or_else(|_| std::env::temp_dir().join("frankenstein"));
             let core_dir = data_dir.join("core");
             let theme_state = theme::ThemeState::new(data_dir);
             let initial_theme = theme_state.read();
             app.manage(theme_state);
-            let backend = Arc::new(Backend::new(paths::Layout::detect(core_dir)));
+            let layout = paths::Layout::detect(core_dir);
+            if !after_update && release::unfinished(&layout) {
+                std::process::exit(0);
+            }
+            let backend = Arc::new(Backend::new(layout));
             app.manage(Arc::clone(&backend));
             let updater = Arc::new(updater::Updater::default());
             updater.set_app(app.handle().clone());

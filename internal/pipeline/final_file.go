@@ -221,6 +221,8 @@ func fileFindings(r fileReport, must map[int]bool) (out []verdict.Finding) {
 	for _, l := range r.Lines {
 		if l.State == "bad" {
 			add(verdict.Block, verdict.Voice, "lost_line", l.Scene, l.At, verdict.Recompose, fmt.Sprintf("Репліки %d не чути у готовому файлі", l.Line), "Змонтуй звук ще раз")
+		} else if l.State == "noisy" {
+			add(verdict.Must, verdict.Voice, "drowned_line", l.Scene, l.At, verdict.Recompose, fmt.Sprintf("Репліку %d заглушує інший звук", l.Line), "Змонтуй звук ще раз або стиш музику")
 		} else if l.State == "unknown" {
 			add(verdict.Unknown, verdict.Voice, "unheard", l.Scene, l.At, "", fmt.Sprintf("Репліку %d не вдалося знайти в озвучці", l.Line), "Прослухай це місце")
 		}

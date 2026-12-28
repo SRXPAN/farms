@@ -89,3 +89,29 @@ func (s *Store) LatestMigration(ctx context.Context) (string, error) {
 	err := s.reader.QueryRowContext(ctx, "SELECT coalesce(max(version),'') FROM schema_migrations").Scan(&version)
 	return version, err
 }
+
+// PendingMigrations counts what the database already has and what fsys would add. It changes nothing.
+func (s *Store) PendingMigrations(ctx context.Context, fsys fs.FS) (applied, pending int, err error) {
+	names, err := fs.Glob(fsys, "*.sql")
+	if err != nil {
+		return 0, 0, err
+	}
+	var known int
+	if err := s.reader.QueryRowContext(ctx, `SELECT count(*) FROM sqlite_master WHERE type='table' AND name='schema_migrations'`).Scan(&known); err != nil {
+		return 0, 0, err
+	}
+	if known == 0 {
+		return 0, len(names), nil
+	}
+	if err := s.reader.QueryRowContext(ctx, `SELECT count(*) FROM schema_migrations`).Scan(&applied); err != nil {
+		return 0, 0, err
+	}
+	for _, name := range names {
+		var has int
+		if err := s.reader.QueryRowContext(ctx, `SELECT count(*) FROM schema_migrations WHERE version=?`, path.Base(name)).Scan(&has); err != nil {
+			return 0, 0, err
+		}
+		pending += 1 - has
+	}
+	return applied, pending, nil
+}
