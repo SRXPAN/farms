@@ -8,6 +8,7 @@ import argparse
 import json
 import re
 import shutil
+import subprocess
 import sys
 from pathlib import Path
 
@@ -35,6 +36,19 @@ def own_secrets(env: Path) -> list[bytes]:
     lines = [line.split("=", 1)[1].strip().strip("\"'") for line in env.read_text(encoding="utf-8", errors="replace").splitlines()
              if "=" in line and not line.lstrip().startswith("#")]
     return [v.encode() for v in lines if len(v) >= 8 and not re.fullmatch(r"[a-z_./:-]+|\d+", v)]
+
+
+def protected_secrets(env: Path, dest: Path) -> bool:
+    """Protected keys open only for the program itself, so it looks through the folder and names no value."""
+    if not env.with_name(".env.vault").is_file():
+        return False
+    core = next((p for p in (env.parent / "bin/factory.exe", ROOT / "bin/factory.exe") if p.is_file()), None)
+    if core is None:
+        raise Unsafe("Немає factory.exe, тому захищені ключі не звірено. Теку не створено")
+    code = subprocess.run([core, "secrets", "find", "--root", env.parent, "--env", env, "--dir", dest], capture_output=True, check=False).returncode
+    if code not in (0, 1):
+        raise Unsafe("Захищені ключі не вдалося звірити. Теку не створено")
+    return code == 1
 
 
 def order(doc: dict) -> dict:
@@ -102,6 +116,8 @@ def assemble(mode: str, dest: Path, *, spec: dict | None = None, folder: Path | 
             if any(value in raw for value in private):
                 raise Unsafe("У файлі є значення з локальних налаштувань. Теку не створено")
             files.append({"name": path.relative_to(dest).as_posix(), "size": len(raw), "sha256": digest(path)})
+        if protected_secrets(Path(env).resolve(), dest.resolve()):
+            raise Unsafe("У файлі є захищений ключ. Теку не створено")
         (dest / LIST).write_text(json.dumps({"format": 1, "mode": mode, "files": files}, indent=1), encoding="utf-8")
         inspect(dest, Path("/nowhere"))
     except BaseException:
@@ -137,7 +153,7 @@ def main() -> None:
     for f in got["files"]:
         print(f"  {f['size']:>10}  {f['name']}")
     print(f"Разом файлів {len(got['files'])}, байт {sum(f['size'] for f in got['files'])}")
-    print(f"Відкрийте в окремому вікні VS Code саме цю теку: {got['folder'].resolve()}")
+    print(f"Готова тека: {got['folder'].resolve()}\nВідкрийте в окремому вікні VS Code теку над нею, потім права кнопка на готовій теці → Upload to Colab")
 
 
 if __name__ == "__main__":

@@ -91,7 +91,7 @@ func (s *Service) Scan(ctx context.Context) ([]db.AndroidDevice, error) {
 	root, _, execFn, now := s.initDefaults()
 	adbBin, _ := ToolAvailability(root, s.Config)
 	if adbBin == "" && s.Execute == nil {
-		return nil, errors.New("ADB не встановлено: додайте platform-tools у PATH або ADB_PATH у .env")
+		return nil, errors.New("ADB не встановлено. Вкажіть шлях до нього в «Налаштування → Компоненти і TTS»")
 	}
 	data, err := execFn(ctx, root, adbBin, nil, nil, "adb_scan", map[string]any{"action": "scan", "adb_bin": adbBin})
 	if err != nil {
@@ -130,7 +130,7 @@ func (s *Service) DumpUI(ctx context.Context, idOrSerial string) (DumpResult, er
 	root, pools, execFn, now := s.initDefaults()
 	adbBin, _ := ToolAvailability(root, s.Config)
 	if adbBin == "" && s.Execute == nil {
-		return DumpResult{}, errors.New("ADB не встановлено: додайте platform-tools у PATH або ADB_PATH у .env")
+		return DumpResult{}, errors.New("ADB не встановлено. Вкажіть шлях до нього в «Налаштування → Компоненти і TTS»")
 	}
 	dev, err := s.Store.GetDevice(ctx, idOrSerial)
 	if err != nil {

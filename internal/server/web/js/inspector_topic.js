@@ -272,7 +272,7 @@
         needShots ? FW.get(path(t) + '/shots').then(list => (list || []).filter(s => s.is_clean).slice(0, 4)).catch(() => []) : null
       ]);
       return [
-        t.error_reason && FW.callout(FW.errorText(t.error_reason), 'bad'),
+        t.error_reason && FW.callout(FW.errorText(t.error_reason), 'bad'), t.error_reason && FW.connections.fixButton(t.error_reason),
         actionsBlock(t),
         shotsBlock(t, loadedShots),
         briefBlock(t),

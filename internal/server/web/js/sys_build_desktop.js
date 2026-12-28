@@ -1,5 +1,5 @@
 'use strict';
-// Desktop Tauri IPC bridge for «Система → Збірка та оновлення».
+// Desktop Tauri IPC bridge for «Налаштування → Збірка та оновлення».
 (() => {
   const core = () => (window.__TAURI__ && typeof window.__TAURI__.core?.invoke === 'function') ? window.__TAURI__.core : null;
   const evApi = () => (window.__TAURI__ && typeof window.__TAURI__.event?.listen === 'function') ? window.__TAURI__.event : null;

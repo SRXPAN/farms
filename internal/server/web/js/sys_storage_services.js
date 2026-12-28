@@ -151,7 +151,8 @@
     const list = box('lines backup-list');
     const node = panel('backups', 'Бекапи', [
       btn('Відкрити папку', () => FW.send('maintenance/backup/open', {}, r => r.message || 'Відкрито папку backups'), 'folder'),
-      FW.primary('Створити бекап', FW.backup, 'plus')], list);
+      FW.primary('Створити бекап', FW.backup, 'plus')], list,
+      box('split', small('Копія в іншому місці врятує роботу, якщо зламається диск.'), btn('Підключити', () => FW.openSystemTab('integrations', 'copies'), 'share', 'small')));
     node.paint = () => sys.keep(list, sys.live ? sys.live.backups : wait(sys.live), () => {
       const items = sys.live?.backups || [];
       if (!items.length) return small(sys.live ? 'Ще немає жодної копії' : wait(sys.live));
@@ -162,14 +163,11 @@
   }
 
   sys.tabs.storage = { render() {
-    const keyed = { form: true };
     const services = [service('watchdog', 'Watchdog', watchdog), service('singbox', 'sing-box', singbox), autostart()];
-    const outside = [sys.card('backup:sync', { glyph: 'share', note: 'Ваша команда копіює кожен бекап в інше місце', panel: keyed }),
-      sys.card('backup:restic', { glyph: 'layers', note: 'Зашифроване сховище з історією копій', panel: keyed })];
     const disk = diskPanel(), copies = backups();
-    const body = box('system-page', disk, box('sys-pair', copies, box('stack',
-      panel('services', 'Фонові служби', [], box('lines', services)), box('check-grid small', outside))));
-    body.paint = () => [disk, copies, ...services, ...outside].forEach(part => part.paint());
+    const body = box('system-page', disk, box('sys-pair', copies,
+      panel('services', 'Фонові служби', [], box('lines', services))));
+    body.paint = () => [disk, copies, ...services].forEach(part => part.paint());
     sys.sync();
     return { body };
   } };

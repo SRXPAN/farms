@@ -8,7 +8,6 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
-	"time"
 
 	"farms/internal/models"
 	"farms/internal/orchestrator"
@@ -59,6 +58,11 @@ func piperReady(root, lang string, c *Check) bool {
 	return false
 }
 
+func hasPiper(root, lang string) bool {
+	found, _ := filepath.Glob(filepath.Join(root, "tools", "models", "piper", samples[lang].piper+".onnx*"))
+	return len(found) > 0
+}
+
 func ttsTasks(ctx context.Context, d Deps, root, mode string) []func() []Check {
 	if d.ProbeTTS == nil {
 		return nil
@@ -77,6 +81,9 @@ func ttsTasks(ctx context.Context, d Deps, root, mode string) []func() []Check {
 			tasks = append(tasks, func() []Check {
 				c := Check{Name: "tts:" + provider + ":" + lang, Required: mode != "auto" || provider == "local", Status: StatusOK}
 				if provider == "local" && !piperReady(root, lang, &c) {
+					if d.Installed && c.Status == StatusFAIL && !hasPiper(root, lang) {
+						c.Status, c.Required, c.Detail = StatusSKIP, false, "Голос не встановлено"
+					}
 					return []Check{c}
 				}
 				detail, err := d.ProbeTTS(ctx, root, provider, lang)
@@ -86,6 +93,9 @@ func ttsTasks(ctx context.Context, d Deps, root, mode string) []func() []Check {
 					c.Status = StatusWARN
 					if c.Required {
 						c.Status = StatusFAIL
+					}
+					if timedOut(ctx, err) || strings.Contains(err.Error(), string(models.CoreErrTimeout)) {
+						c.Status, c.Detail = StatusWARN, slowHint
 					}
 				}
 				return []Check{c}
@@ -202,7 +212,7 @@ func probeTTS(ctx context.Context, root, provider, lang string) (string, error) 
 		return "", err
 	}
 	defer os.RemoveAll(wd)
-	ctx, cancel := context.WithTimeout(ctx, 45*time.Second)
+	ctx, cancel := context.WithTimeout(ctx, ttsWait)
 	defer cancel()
 	r := runner.New(orchestrator.NewPools(1, 1, 1), nil, nil, nil).WithToolchain(toolchain.Resolve(root))
 	first, rest, _ := strings.Cut(samples[lang].text, " ")

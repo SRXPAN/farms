@@ -27,11 +27,15 @@ func (c Config) Proxy(key string) (string, error) {
 	if !proxyRef.MatchString(key) {
 		return "", errors.New("некоректний ключ проксі")
 	}
-	raw, ok := c.LookupSecret(key)
+	now, err := c.Live() // a removed proxy must not serve the next step of a cycle that began earlier
+	if err != nil {
+		return "", errors.New("не вдалося прочитати налаштування proxy")
+	}
+	raw, ok := now.LookupSecret(key)
 	u, err := url.Parse(raw)
 	if !ok || err != nil || u.Hostname() == "" || u.RawQuery != "" || u.Fragment != "" || u.Path != "" || strings.ContainsAny(raw, "\r\n\t \"'") ||
 		(u.Scheme != "http" && u.Scheme != "https" && u.Scheme != "socks5") {
-		return "", errors.New("перевірте налаштування proxy у .env")
+		return "", errors.New("перевірте проксі у «Налаштування → Підключення»")
 	}
 	port, err := strconv.Atoi(u.Port())
 	if err != nil || port < 1 || port > 65535 {
@@ -39,3 +43,6 @@ func (c Config) Proxy(key string) (string, error) {
 	}
 	return raw, nil
 }
+
+// IsProxyKey reports whether a name may hold the address of a proxy.
+func IsProxyKey(name string) bool { return proxyRef.MatchString(name) }

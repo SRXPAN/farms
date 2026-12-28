@@ -7,6 +7,8 @@ import (
 	"strconv"
 	"sync"
 	"time"
+
+	"farms/internal/events"
 )
 
 // feedItem is a Workbench-level log line (run started/finished, warnings, UI actions).
@@ -28,6 +30,7 @@ type feed struct {
 func newFeed(max int) *feed { return &feed{max: max} }
 
 func (f *feed) add(level, msg string) {
+	msg = events.Shared(msg) // the stream of the window does not pass the JSON guard
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	f.seq++

@@ -93,7 +93,7 @@
         phoneField
       ],
       advanced: [
-        FW.field('Проксі', keyInput, 'Назва змінної з .env, не сама адреса'),
+        FW.field('Проксі', keyInput, 'Назва проксі з «Налаштування → Підключення», не сама адреса'),
         proxyDatalist,
         FW.field('Android-пакет', pkgInput)
       ],

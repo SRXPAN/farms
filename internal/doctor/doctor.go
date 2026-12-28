@@ -14,6 +14,7 @@ import (
 	"sync"
 	"time"
 
+	"farms/internal/components"
 	"farms/internal/diskguard"
 	"farms/internal/toolchain"
 )
@@ -51,6 +52,9 @@ type Deps struct {
 	// HTTPPostJSON sends a JSON body and returns status + (truncated) body. It powers the real
 	// LLM_MODEL probe; when nil (mocked deps) the probe is skipped and nothing hits the network.
 	HTTPPostJSON func(ctx context.Context, url, bearer string, body []byte) (int, []byte, error)
+	// Installed is true for a copy made by Setup: programs of a developer are not expected there.
+	Installed bool
+	waitScale time.Duration
 }
 
 // DefaultDeps returns production dependencies bound to the local OS from the current directory.
@@ -164,6 +168,7 @@ func Run(ctx context.Context, deps Deps, root, envPath string) []Check {
 	}
 
 	layout := toolchain.Resolve(root)
+	deps.Installed = deps.Installed || components.Managed(root)
 	var checks []Check
 	checks = append(checks, checkBinaries(ctx, deps, layout)...)
 	checks = append(checks, checkEnvAndSystem(ctx, deps, root, envPath)...)

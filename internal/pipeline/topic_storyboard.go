@@ -126,6 +126,33 @@ func (e *Engine) orderStories(ctx context.Context, topicID string, count int, or
 		if err != nil {
 			return res, err
 		}
+		if order.producerID != "" {
+			studio.ScriptEngine = llm.OnlyLocal
+			plan.route = db.GeoRoute{Accounts: []string{order.destination}, Preset: order.Preset}
+			grants, err := e.Store.FootageGrants(ctx, t.BrandID)
+			if err != nil {
+				return res, err
+			}
+			accounts, err := e.Store.ListAccounts(ctx, t.BrandID)
+			if err != nil {
+				return res, err
+			}
+			var platform string
+			for _, a := range accounts {
+				if a.ID == order.destination {
+					platform = a.Platform
+				}
+			}
+			filtered := pool[:0]
+			for i, sh := range pool {
+				if sh.Permit(grants).Covers(platform) == "" {
+					filtered = append(filtered, sh)
+				} else if pinned && i == 0 {
+					pinned = false
+				}
+			}
+			pool = filtered
+		}
 		if lost {
 			res.Warnings = append(res.Warnings, "Закріплений шот недоступний або вичерпав ліміт")
 		}
@@ -136,7 +163,8 @@ func (e *Engine) orderStories(ctx context.Context, topicID string, count int, or
 		if plan.warning != "" {
 			res.Warnings = append(res.Warnings, plan.warning)
 		}
-		angles, aErr := e.Store.ListTopicAngles(ctx, t.ID)
+		history, aErr := e.Store.StoryHistory(ctx, t.BrandID, t.ID)
+		angles := history.Angles
 		if aErr != nil {
 			return res, aErr
 		}
@@ -147,7 +175,7 @@ func (e *Engine) orderStories(ctx context.Context, topicID string, count int, or
 			"brand_name": brand.Name, "niche": brand.Niche, "persona_prompt": hostPersona(brand.PersonaPrompt, who, hosted),
 			"style": styleInstructions(studio, pinned) + formatInstruction(studio.TonePreset, len(angles)), "angle_rule": memoryInstruction(studio.AngleStrictness),
 			"topic": t.Query, "language": t.Language,
-			"used_angles": storyMemory(angles, feedback), "angle_brief": order.briefVar(t.AngleBrief), "client_brief": briefVars["client_brief"],
+			"used_angles": seriesMemory(history, feedback), "angle_brief": order.briefVar(t.AngleBrief), "client_brief": briefVars["client_brief"],
 			"shots": shotMenu(pool), "min_words": fmt.Sprint(preset.MinWords),
 			"max_words": fmt.Sprint(preset.MaxWords), "target_sec": fmt.Sprint(preset.TargetSec), "min_scenes": fmt.Sprint(preset.MinScenes),
 			"max_scenes": fmt.Sprint(min(preset.MaxScenes, len(pool))), "cta_rule": plan.rule(),
@@ -165,9 +193,15 @@ func (e *Engine) orderStories(ctx context.Context, topicID string, count int, or
 				if err := facts.mark(&s, t.Language); err != nil {
 					return s, err
 				}
+				if rejectedAngle(history, s.AngleTitle, s.HookSummary) {
+					return s, errors.New("цей ракурс відхилено власником, оберіть інший")
+				}
 				s, err := e.validateStoryInMode(s, len(pool), t.Language, preset, angles, studio.AngleStrictness)
 				if err != nil {
 					return s, err
+				}
+				if order.trialArm!="" && db.HookArm(s.HookText)!=order.trialArm{
+					return s,errors.New("форма вступу не відповідає призначеній групі експерименту")
 				}
 				if err := doctor.check(s); err != nil {
 					return s, err
@@ -194,7 +228,7 @@ func (e *Engine) orderStories(ctx context.Context, topicID string, count int, or
 			sb.Scenes[k].Pick, sb.Scenes[k].Show = nil, nil // they belong to the core, not to the model
 		}
 		raw, _ := json.Marshal(sb)
-		v, cErr := e.Store.CreateStoryboard(ctx, t, db.Storyboard{Research: facts.snapshot, CampaignID: plan.campaignID(), VoiceID: brand.VoiceID, Script: string(raw),
+		v, cErr := e.Store.CreateStoryboard(ctx, t, db.Storyboard{ProducerOrder: order.producerID, Research: facts.snapshot, CampaignID: plan.campaignID(), VoiceID: brand.VoiceID, Script: string(raw),
 			Preset: preset.ID, Route: plan.route, Hold: hold, CTA: plan.cta, ShotIDs: sb.ShotIDs, AngleTitle: sb.AngleTitle, HookSummary: sb.HookSummary}, e.now())
 		if cErr != nil {
 			return res, cErr

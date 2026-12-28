@@ -14,6 +14,7 @@ import (
 	"strings"
 	"syscall"
 
+	"farms/internal/components"
 	"farms/internal/config"
 	"farms/internal/events"
 	"farms/internal/server"
@@ -28,6 +29,7 @@ func runUI(args []string, stdout, stderr io.Writer, logger *slog.Logger) int {
 	envPath := fs.String("env", ".env", "шлях до .env")
 	dbPath := fs.String("db", "data/factory.db", "шлях до factory.db")
 	addr := fs.String("addr", "", "адреса UI (за замовчуванням HTTP_ADDR з .env або 127.0.0.1:8080)")
+	program := fs.String("package", "", "тека встановленої програми: її файли версії оновлюють ферму перед запуском")
 	noBrowser := fs.Bool("no-browser", false, "не відкривати браузер автоматично")
 	if err := fs.Parse(args); err != nil || fs.NArg() != 0 {
 		return 2
@@ -46,6 +48,12 @@ func runUI(args []string, stdout, stderr io.Writer, logger *slog.Logger) int {
 	if err != nil {
 		logger.Error("некоректний --root", "err", err)
 		return 1
+	}
+	if *program != "" {
+		if err := components.Sync(*program, absRoot, false); err != nil {
+			fmt.Fprintln(stderr, err)
+			return 1
+		}
 	}
 	_ = toolchain.Resolve(absRoot).ActivateProcess()
 	resolvedEnv := resolveDoctorEnvPath(absRoot, *envPath, wasFlagSet(fs, "env"))

@@ -3,6 +3,7 @@ package publisher
 import (
 	"context"
 	"database/sql"
+	"errors"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -150,5 +151,28 @@ func TestMetaSlotCASAndLostResponse(t *testing.T) {
 	}
 	if err == nil || r.Blocked != 1 || fm.published != 0 || fm.created != 0 || state != "ACTION_REQUIRED" {
 		t.Fatal(r, err, fm, state)
+	}
+}
+
+// Two official channels can come from an older version: neither may send until the owner has chosen one.
+func TestMetaRefusesASecondBrandOnTheSameAccount(t *testing.T) {
+	ctx := context.Background()
+	s, p, now := metaFixture(t, "instagram")
+	publicMeta(t, s.Store, p.AccountID)
+	other, err := s.Store.CreateBrand(ctx, db.Brand{Name: "Друга", Slug: "second", Niche: "tech", Language: "en-US", MarketCountry: "US", TargetTimezone: "UTC"}, now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.Store.CreateAccount(ctx, db.PlatformAccount{BrandID: other.ID, Platform: "instagram", Handle: "@second", ExecutionMode: "official_api",
+		AccountStatus: "ACTIVE", MaxPostsPerDay: 3, PostingWindowStart: "00:00", PostingWindowEnd: "23:59"}, now); err != nil {
+		t.Fatal(err)
+	}
+	account, err := s.Store.PublisherAccount(ctx, p.AccountID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// The factory of the fixture fails the test when anything reaches Meta.
+	if _, err := s.publishMeta(ctx, account, db.PublicationDetail{Publication: p}); !errors.Is(err, db.ErrOfficialTaken) {
+		t.Fatal(err)
 	}
 }

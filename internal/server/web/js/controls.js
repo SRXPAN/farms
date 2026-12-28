@@ -6,7 +6,8 @@
   const top = () => panels.at(-1)?.dialog || document.body;
 
   const notices = new Map();
-  FW.toast = (message, tone = 'ok') => {
+  // action: a button inside the notice. It closes the notice.
+  FW.toast = (message, tone = 'ok', action = null) => {
     const host = by('toasts');
     const text = String(message ?? '').trim().replace(/\s+/g, ' ');
     if (!text) return;
@@ -25,6 +26,10 @@
       };
       entry = { item, badge, close, count: 1 };
       notices.set(key, entry);
+      if (action) {
+        action.addEventListener('click', close);
+        item.append(action);
+      }
       item.append(FW.ib('Закрити', 'close', close, 'small'));
       host.append(item);
     } else {
@@ -39,7 +44,7 @@
     button.disabled = true;
     button.setAttribute('aria-busy', 'true');
     try { return await fn(button); }
-    catch (error) { FW.toast(FW.errorText(error), 'bad'); }
+    catch (error) { FW.toast(FW.errorText(error), 'bad', FW.connections?.fixButton(error)); }
     finally {
       button.disabled = false;
       button.removeAttribute('aria-busy');

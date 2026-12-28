@@ -4,17 +4,25 @@ version = "0.1.0"
 description = "9:16 FFmpeg + ASS karaoke renderer with Safe Zones, loudnorm, and NVENC/AMF/x264 fallback"
 requires-python = ">=3.11,<3.12"
 dependencies = [
+  "numpy>=2.0",
   "opencv-python-headless>=4.10",
+  "pillow>=10.0",
   "pydantic>=2.7",
   "pysubs2>=1.7",
-  "rembg[cpu]>=2.0.59",
 ]
 
 [dependency-groups]
+# Cutting the background out of a picture weighs 260 MB and is not a part of the installed package (docs/specs/distribution.md).
+cutout = [
+  "rembg[cpu]>=2.0.59",
+]
 dev = [
   "pytest>=8.0",
   "ruff>=0.8",
 ]
+
+[tool.uv]
+default-groups = ["cutout", "dev"]
 
 [[tool.uv.index]]
 name = "pytorch-cu128"

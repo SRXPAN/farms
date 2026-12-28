@@ -374,7 +374,7 @@ def check_empty_canvas(page, url: str) -> None:
         expect(scan).to_be_enabled()
     else:
         expect(scan).to_be_disabled()
-        expect(dialog).to_contain_text("ADB_PATH")
+        expect(dialog).to_contain_text("Налаштування → Компоненти і TTS")
     page.keyboard.press("Escape")
     expect(dialog).to_have_count(0)
     assert not writes, writes

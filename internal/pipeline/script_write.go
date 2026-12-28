@@ -210,7 +210,8 @@ func (w *storyWriter) rules(g editorial.Genre, sells bool) editorial.Rules {
 
 // next takes the best idea that is still new. One answer of the model serves the whole order.
 func (w *storyWriter) next(ctx context.Context, base map[string]string) (editorial.Concept, error) {
-	used, err := w.e.Store.ListTopicAngles(ctx, w.t.ID)
+	history, err := w.e.Store.StoryHistory(ctx, w.t.BrandID, w.t.ID)
+	used := history.Angles
 	if err != nil {
 		return editorial.Concept{}, err
 	}
@@ -218,7 +219,7 @@ func (w *storyWriter) next(ctx context.Context, base map[string]string) (editori
 	fresh := func(list []editorial.Concept) []editorial.Concept {
 		list = editorial.Clean(list, w.genres, w.rules(w.genres[0], false))
 		list = slices.DeleteFunc(list, func(c editorial.Concept) bool {
-			return slices.ContainsFunc(used, func(a db.TopicAngle) bool { return duplicateInMode(w.studio.AngleStrictness, a, c.Title, c.Promise) })
+			return rejectedAngle(history, c.Title, c.Promise) || slices.ContainsFunc(used, func(a db.TopicAngle) bool { return duplicateInMode(w.studio.AngleStrictness, a, c.Title, c.Promise) })
 		})
 		return editorial.Rank(list, func(c editorial.Concept) float64 {
 			near := 0.0
@@ -258,7 +259,7 @@ func (w *storyWriter) next(ctx context.Context, base map[string]string) (editori
 	}
 	vars := maps.Clone(base)
 	vars["count"], vars["genres"] = fmt.Sprint(max(1, w.order.Count)+spareIdeas), strings.Join(menu, "\n")
-	vars["angle_rule"], vars["used_angles"] = memoryInstruction(w.studio.AngleStrictness), storyMemory(used, feedback)
+	vars["angle_rule"], vars["used_angles"] = memoryInstruction(w.studio.AngleStrictness), seriesMemory(history, feedback)
 	type answer struct {
 		Concepts []editorial.Concept `json:"concepts"`
 	}

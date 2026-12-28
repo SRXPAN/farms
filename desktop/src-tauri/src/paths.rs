@@ -6,6 +6,8 @@ use std::path::{Path, PathBuf};
 
 /// Absolute folder that overrides the detected farm root (for example C:\SRX\farms).
 pub const ROOT_ENV: &str = "FRANKENSTEIN_ROOT";
+/// Setup writes this list of version files next to factory.exe (cmd/release pack).
+pub const PACKAGE: &str = "package.json";
 /// desktop_backend.log is moved to desktop_backend.log.1 above this size.
 pub const LOG_LIMIT: u64 = 5 * 1024 * 1024;
 
@@ -14,8 +16,10 @@ pub struct Layout {
     pub exe_dir: PathBuf,
     /// Installed copy or repository checkout that holds the core binary.
     pub home: PathBuf,
-    /// Farm data: data\, logs\, .env, config\. Equals `home` unless FRANKENSTEIN_ROOT is set.
+    /// Farm data: data\, logs\, .env, tools\. An installed copy keeps it outside of its own folder.
     pub root: PathBuf,
+    /// Folder of an installed program: the core brings its version files into `root` before the start.
+    pub package: Option<PathBuf>,
     /// Per-user app data folder where the running copy of factory.exe lives (never bin\).
     pub core_dir: PathBuf,
 }
@@ -27,9 +31,22 @@ impl Layout {
             .and_then(|p| p.parent().map(Path::to_path_buf))
             .unwrap_or_else(|| PathBuf::from("."));
         let explicit = std::env::var_os(ROOT_ENV).map(PathBuf::from);
+        let spare = std::env::var_os("LOCALAPPDATA").map(PathBuf::from);
+        Layout::resolve(exe_dir, explicit, spare.as_deref(), core_dir)
+    }
+
+    fn resolve(exe_dir: PathBuf, explicit: Option<PathBuf>, spare: Option<&Path>, core_dir: PathBuf) -> Layout {
         let home = resolve_root(&exe_dir, None);
-        let root = resolve_root(&exe_dir, explicit);
-        Layout { exe_dir, home, root, core_dir }
+        let installed = exe_dir.join("factory.exe").is_file() && exe_dir.join(PACKAGE).is_file();
+        let chosen = explicit.filter(|d| d.is_absolute() && d.is_dir());
+        let root = match chosen {
+            Some(dir) => dir,
+            None if installed => data_root(&exe_dir, spare),
+            None => home.clone(),
+        };
+        // The programs of a checkout belong to its developer, even when an installed window opens it.
+        let package = (installed && !root.join("go.mod").is_file()).then(|| exe_dir.clone());
+        Layout { exe_dir, home, root, package, core_dir }
     }
 
     pub fn factory(&self) -> Option<PathBuf> {
@@ -58,6 +75,28 @@ pub fn resolve_root(exe_dir: &Path, explicit: Option<PathBuf>) -> PathBuf {
         }
     }
     exe_dir.to_path_buf()
+}
+
+/// Data of an installed copy: a neighbour «<program>-data», so that a new version or an uninstaller has nothing to do
+/// with it. Version 0.1 kept the farm inside of the program folder: such a farm stays where it is.
+pub fn data_root(exe_dir: &Path, spare: Option<&Path>) -> PathBuf {
+    if exe_dir.join("data").join("factory.db").is_file() {
+        return exe_dir.to_path_buf();
+    }
+    let name = format!("{}-data", exe_dir.file_name().map_or("Frankenstein".into(), |n| n.to_string_lossy()));
+    let near = exe_dir.with_file_name(&name);
+    match spare.map(|dir| dir.join(&name)) {
+        // The program may stand where this user cannot write, and so may a folder somebody else has left there.
+        Some(other) if !writable(&near) => other,
+        _ => near,
+    }
+}
+
+fn writable(dir: &Path) -> bool {
+    let probe = dir.join(".frankenstein-write");
+    let ok = fs::create_dir_all(dir).is_ok() && fs::write(&probe, b"").is_ok();
+    let _ = fs::remove_file(probe);
+    ok
 }
 
 /// The farm's own build (<root>\bin, rebuilt by «Оновити програму» or by agents) wins, then the
@@ -172,6 +211,36 @@ mod tests {
         fs::remove_file(dir.join("bin").join("factory.exe")).unwrap();
         assert_eq!(find_factory(&dir, &dir, &dir), Some(dir.join("factory.exe")));
         fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn a_program_from_setup_keeps_its_data_beside_itself() {
+        let base = scratch("setup").join("Користувач Іван");
+        let exe_dir = base.join("Мої програми").join("Frankenstein");
+        touch(&exe_dir.join("factory.exe"));
+        touch(&exe_dir.join(PACKAGE));
+        fs::create_dir_all(exe_dir.join("config")).unwrap();
+        let core = base.join("core");
+        let near = base.join("Мої програми").join("Frankenstein-data");
+        let fresh = Layout::resolve(exe_dir.clone(), None, Some(&base), core.clone());
+        assert_eq!((fresh.root.clone(), fresh.package.clone()), (near.clone(), Some(exe_dir.clone())));
+        assert_eq!(fresh.factory(), Some(exe_dir.join("factory.exe")));
+        assert!(near.is_dir() && fs::read_dir(&near).unwrap().next().is_none(), "the probe leaves nothing");
+        // A folder that cannot be made: the name is taken by a file.
+        fs::remove_dir(&near).unwrap();
+        touch(&near);
+        assert_eq!(data_root(&exe_dir, Some(&base)), base.join("Frankenstein-data"));
+        fs::remove_file(&near).unwrap();
+        // A checkout opened by the installed window is never written to.
+        let checkout = base.join("farms");
+        touch(&checkout.join("go.mod"));
+        let dev = Layout::resolve(exe_dir.clone(), Some(checkout.clone()), Some(&base), core.clone());
+        assert_eq!((dev.root, dev.package), (checkout, None));
+        // The farm of version 0.1 is found where it was.
+        touch(&exe_dir.join("data").join("factory.db"));
+        let old = Layout::resolve(exe_dir.clone(), None, Some(&base), core);
+        assert_eq!((old.root, old.package), (exe_dir.clone(), Some(exe_dir)));
+        fs::remove_dir_all(base.parent().unwrap()).unwrap();
     }
 
     #[test]

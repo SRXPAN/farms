@@ -1,0 +1,88 @@
+{
+  "schema_version": 1,
+  "release": "2026.12.28",
+  "platform": "windows-x64",
+  "components": [
+    {
+      "id": "python", "title": "Python", "purpose": "Запускає перевірку кадрів, озвучення й монтаж", "version": "3.11.16 з Visual C++ 14.44",
+      "kind": "archive", "target": "tools/python/cpython-3.11.16-windows-x86_64-none", "required": true,
+      "license": "PSF-2.0, умови Microsoft для Visual C++", "license_url": "https://docs.python.org/3.11/license.html", "source_url": "https://github.com/astral-sh/python-build-standalone/releases/tag/20260825",
+      "notice": "Разом ставляться дві бібліотеки Microsoft Visual C++. Без них озвучення не запускається на новій Windows.",
+      "check": ["python.exe", "-I", "-c", "import ctypes, sqlite3, ssl, venv; ctypes.WinDLL('msvcp140_1.dll')"],
+      "files": [{"url": "https://github.com/astral-sh/python-build-standalone/releases/download/20260825/cpython-3.11.16%2B20260825-x86_64-pc-windows-msvc-install_only_stripped.tar.gz",
+        "sha256": "f91242b07e318d2540f9da71162b92d494c39745abde9b994d7d906756453fc9", "strip": "python"},
+        {"url": "https://files.pythonhosted.org/packages/ce/92/5a10262c2a489d5854f96d69e287923d6f720c4935dd26634deb7a5426e9/msvc_runtime-14.44.35112-cp311-cp311-win_amd64.whl",
+        "sha256": "aba7fbe71897d25ed53fbb7f391e9f50289378a8a9ae218ba18530c663448391",
+        "pick": {"msvc_runtime-14.44.35112.data/data/msvcp140.dll": "msvcp140.dll", "msvc_runtime-14.44.35112.data/data/msvcp140_1.dll": "msvcp140_1.dll",
+          "msvc_runtime-14.44.35112.dist-info/licenses/LICENSE": "LICENSE-visual-cpp.txt"}}]
+    },
+    {
+      "id": "ffmpeg", "title": "FFmpeg", "purpose": "Монтує, кодує та перевіряє відео", "version": "9.0.2 essentials, gyan.dev",
+      "kind": "archive", "target": "tools/ffmpeg", "required": true,
+      "license": "GPL-3.0-or-later", "license_url": "https://www.gnu.org/licenses/gpl-3.0.html", "source_url": "https://github.com/FFmpeg/FFmpeg/tree/n9.0.2",
+      "notice": "Ліцензія програми не надає патентних прав на формати H.264, HEVC та AAC. У деяких країнах для комерційного використання потрібен дозвіл власників патентів.",
+      "check": ["ffmpeg.exe", "-hide_banner", "-version"],
+      "files": [{"url": "https://github.com/GyanD/codexffmpeg/releases/download/9.0.2/ffmpeg-9.0.2-essentials_build.zip",
+        "sha256": "60f467265b1e312373dbcd92200c2618a74850f98d3d078e94296bb3fa2047ba",
+        "pick": {"ffmpeg-9.0.2-essentials_build/bin/ffmpeg.exe": "ffmpeg.exe", "ffmpeg-9.0.2-essentials_build/bin/ffprobe.exe": "ffprobe.exe",
+          "ffmpeg-9.0.2-essentials_build/LICENSE": "LICENSE.txt", "ffmpeg-9.0.2-essentials_build/README.txt": "README.txt"}}]
+    },
+    {
+      "id": "footage", "title": "Перевірка кадрів", "purpose": "Приймає ваші MP4, шукає зміни сцен і повтори", "version": "2026.12.28",
+      "kind": "python_env", "target": "adapters/ingestion/footage_scout/.venv", "required": true, "needs": ["python"],
+      "license": "Apache-2.0, BSD, MIT, MPL-2.0", "license_url": "https://github.com/opencv/opencv-python/blob/4.x/LICENSE-3RD-PARTY.txt", "source_url": "https://pypi.org/project/opencv-python/",
+      "check": ["Scripts/python.exe", "-c", "import PIL, cv2, imagehash, numpy, pydantic, scenedetect"], "files": []
+    },
+    {
+      "id": "speech", "title": "Озвучення", "purpose": "Читає текст голосом на процесорі, без інтернету", "version": "2026.12.28",
+      "kind": "python_env", "target": "adapters/mutator/tts/.venv", "required": true, "needs": ["python"],
+      "license": "GPL-3.0-or-later, LGPL-3.0, Apache-2.0, BSD, MIT", "license_url": "https://github.com/OHF-Voice/piper1-gpl/blob/main/COPYING", "source_url": "https://github.com/OHF-Voice/piper1-gpl",
+      "check": ["Scripts/python.exe", "-c", "import edge_tts, kokoro_onnx, numpy, onnx, onnxruntime, piper_tts, pydantic"], "files": []
+    },
+    {
+      "id": "montage", "title": "Монтаж", "purpose": "Збирає сцени, титри, графіку й перевіряє готовий файл", "version": "2026.12.28",
+      "kind": "python_env", "target": "adapters/renderer/ffmpeg_stable_ts/.venv", "required": true, "needs": ["python"],
+      "license": "Apache-2.0, BSD, MIT, HPND", "license_url": "https://github.com/opencv/opencv-python/blob/4.x/LICENSE-3RD-PARTY.txt", "source_url": "https://pypi.org/project/opencv-python-headless/",
+      "check": ["Scripts/python.exe", "-c", "import PIL, cv2, numpy, pydantic, pysubs2"], "files": []
+    },
+    {
+      "id": "voice-uk", "title": "Голос · українська", "purpose": "Piper ukrainian_tts", "version": "medium", "kind": "files", "target": "tools/models/piper", "language": "uk-UA",
+      "license": "CC0-1.0", "license_url": "https://creativecommons.org/publicdomain/zero/1.0/", "source_url": "https://huggingface.co/rhasspy/piper-voices/tree/main/uk/uk_UA/ukrainian_tts/medium",
+      "files": [{"url": "@piper/uk/uk_UA/ukrainian_tts/medium/uk_UA-ukrainian_tts-medium"}]
+    },
+    {
+      "id": "voice-en-us", "title": "Голос · англійська (США)", "purpose": "Kokoro", "version": "1.0", "kind": "files", "target": "tools/models/kokoro", "language": "en-US",
+      "license": "Apache-2.0", "license_url": "https://www.apache.org/licenses/LICENSE-2.0", "source_url": "https://huggingface.co/hexgrad/Kokoro-82M",
+      "files": [{"url": "https://github.com/thewh1teagle/kokoro-onnx/releases/download/model-files-v1.0/kokoro-v1.0.onnx", "name": "kokoro-v1.0.onnx"},
+        {"url": "https://github.com/thewh1teagle/kokoro-onnx/releases/download/model-files-v1.0/voices-v1.0.bin", "name": "voices-v1.0.bin"}]
+    },
+    {
+      "id": "voice-en-gb", "title": "Голос · англійська (Британія)", "purpose": "Piper cori", "version": "medium", "kind": "files", "target": "tools/models/piper", "language": "en-GB",
+      "license": "CC-BY-4.0", "license_url": "https://creativecommons.org/licenses/by/4.0/", "source_url": "https://www.openslr.org/109/",
+      "notice": "Вкажіть авторство в описі відео: Hi-Fi Multi-Speaker English TTS Dataset, NVIDIA, CC BY 4.0.",
+      "files": [{"url": "@piper/en/en_GB/cori/medium/en_GB-cori-medium"}]
+    },
+    {
+      "id": "voice-pl", "title": "Голос · польська", "purpose": "Piper darkman", "version": "medium", "kind": "files", "target": "tools/models/piper", "language": "pl-PL",
+      "license": "CC0-1.0", "license_url": "https://creativecommons.org/publicdomain/zero/1.0/", "source_url": "https://huggingface.co/rhasspy/piper-voices/tree/main/pl/pl_PL/darkman/medium",
+      "files": [{"url": "@piper/pl/pl_PL/darkman/medium/pl_PL-darkman-medium"}]
+    },
+    {
+      "id": "voice-de", "title": "Голос · німецька", "purpose": "Piper thorsten", "version": "medium", "kind": "files", "target": "tools/models/piper", "language": "de-DE",
+      "license": "CC0-1.0", "license_url": "https://creativecommons.org/publicdomain/zero/1.0/", "source_url": "https://github.com/thorstenMueller/Thorsten-Voice",
+      "files": [{"url": "@piper/de/de_DE/thorsten/medium/de_DE-thorsten-medium"}]
+    },
+    {
+      "id": "voice-es", "title": "Голос · іспанська", "purpose": "Piper sharvard", "version": "medium", "kind": "files", "target": "tools/models/piper", "language": "es-ES",
+      "license": "CC-BY-3.0", "license_url": "https://creativecommons.org/licenses/by/3.0/", "source_url": "https://huggingface.co/rhasspy/piper-voices/tree/main/es/es_ES/sharvard/medium",
+      "notice": "Вкажіть авторство в описі відео: Sharvard Corpus, CC BY 3.0.",
+      "files": [{"url": "@piper/es/es_ES/sharvard/medium/es_ES-sharvard-medium"}]
+    },
+    {
+      "id": "voice-fr", "title": "Голос · французька", "purpose": "Piper siwis", "version": "medium", "kind": "files", "target": "tools/models/piper", "language": "fr-FR",
+      "license": "CC-BY-4.0", "license_url": "https://creativecommons.org/licenses/by/4.0/", "source_url": "https://huggingface.co/rhasspy/piper-voices/tree/main/fr/fr_FR/siwis/medium",
+      "notice": "Вкажіть авторство в описі відео: SIWIS French Speech Synthesis Database, CC BY 4.0.",
+      "files": [{"url": "@piper/fr/fr_FR/siwis/medium/fr_FR-siwis-medium"}]
+    }
+  ]
+}

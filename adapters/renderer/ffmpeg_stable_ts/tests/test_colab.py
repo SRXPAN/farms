@@ -2,9 +2,11 @@
 
 No network, no GPU, no model. The real run of generate.ipynb is replaced by a fake library, so 0 units are spent."""
 import json
+import os
 import re
 import shutil
 import socket
+import subprocess
 import sys
 import types
 from pathlib import Path
@@ -119,6 +121,22 @@ def test_the_folder_holds_only_what_was_shown(tmp_path, env):
     assert not (tmp_path / "bad").exists()
 
 
+@pytest.mark.skipif(os.name != "nt" or not (ROOT / "bin/factory.exe").is_file(), reason="потрібні Windows і зібране ядро")
+def test_protected_keys_stay_at_home(tmp_path):
+    """Once the keys are protected, the settings no longer show them: the program itself looks through the folder."""
+    farm = tmp_path / "farm"
+    farm.mkdir()
+    env = farm / ".env"
+    env.write_text("PEXELS_API_KEY=" + SECRET + "\n", encoding="utf-8")
+    subprocess.run([ROOT / "bin/factory.exe", "secrets", "protect", "--root", farm], check=True, capture_output=True)
+    assert SECRET not in env.read_text(encoding="utf-8")
+    handoff.assemble("prepare", tmp_path / "go", spec=(spec := read("example.json")), folder=BOLT, env=env)
+    spec["origin"]["note"] = SECRET
+    with pytest.raises(guard.Unsafe, match="захищений ключ"):
+        handoff.assemble("prepare", tmp_path / "leak", spec=spec, folder=BOLT, env=env)
+    assert not (tmp_path / "leak").exists()
+
+
 def test_references_lose_everything_but_the_picture(tmp_path, env):
     ref = photo(tmp_path / "Private person.png")
     tasks = read("jobs.example.json")
@@ -230,6 +248,7 @@ def test_a_real_run_uses_only_the_approved_model(tmp_path, env, monkeypatch):
         path = Path(options["local_dir"]) / "unet"
         path.mkdir(parents=True, exist_ok=True)
         (path / "model.safetensors").write_bytes(weights)
+        (path.parent / "model_index.json").write_text('{"_class_name": "StableDiffusionXLPipeline"}')
         return options["local_dir"]
 
     class Pipe:
@@ -282,6 +301,41 @@ def test_a_real_run_uses_only_the_approved_model(tmp_path, env, monkeypatch):
     assert len(ns["done"]) == 3 and sum(isinstance(a, str) for a in asked) == 3  # only the missing one was drawn
     with pytest.raises(ValueError, match="погоджену"):
         painter.paint(ns["rows"], ns["order"], None, tmp_path, limit=9, seconds=1, real=True)
+
+
+def test_klein_keeps_the_character_by_a_reference(tmp_path, env, monkeypatch):
+    asked = []
+
+    class Klein:
+        @classmethod
+        def from_pretrained(cls, home, **options):
+            assert options["torch_dtype"] == "brain" and options["use_safetensors"] and options["local_files_only"]
+            return cls()
+
+        def to(self, _):
+            return self
+
+        def __call__(self, **options):
+            assert "negative_prompt" not in options and options["guidance_scale"] == 1.0
+            asked.append((options["num_inference_steps"], options.get("image") and options["image"].mode))
+            return types.SimpleNamespace(images=[Image.new("RGB", (64, 64), "#8a4")])
+
+    torch, diffusers = types.ModuleType("torch"), types.ModuleType("diffusers")
+    torch.bfloat16, torch.Generator = "brain", lambda _: types.SimpleNamespace(manual_seed=lambda seed: seed)
+    diffusers.Flux2KleinPipeline = Klein
+    for m in (torch, diffusers):
+        monkeypatch.setitem(sys.modules, m.__name__, m)
+    gpu(monkeypatch, "NVIDIA A100-SXM4-40GB, 40960, 40500")
+    home = tmp_path / "model"
+    home.mkdir()
+    (home / "model_index.json").write_text('{"_class_name": "Flux2KleinPipeline"}')
+    monkeypatch.setattr(painter, "fetch", lambda order, place: home)
+    task = {"name": "wave.png", "role": "illustration", "prompt": "the same dragon waves", "seed": 7}
+    ref = photo(tmp_path / "look.png")
+    first = handoff.assemble("generate", tmp_path / "one", permission=approval(gpu="A100", steps=4), tasks=[task], refs=[ref], env=env)["folder"]
+    name = next((first / "references").glob("*.png")).name
+    run, _ = painter.model(approval(gpu="A100", steps=4), first)
+    assert run(task) and run(task | {"reference": name}) and asked == [(4, None), (4, "RGB")]
 
 
 def test_a_broken_session_repeats_only_the_missing(tmp_path):

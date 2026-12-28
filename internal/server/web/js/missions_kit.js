@@ -87,7 +87,7 @@
     // Proxy choices for a dropdown: burned and disabled keys stay visible but are marked and never preselected.
     proxyOptions(proxies, current = '') {
       return (proxies || []).map(p => {
-        const tag = p.status === 'burned' ? ' · спалений' : p.status === 'disabled' ? ' · вимкнено' : !p.configured ? ' · немає в .env' : '';
+        const tag = p.status === 'burned' ? ' · спалений' : p.status === 'disabled' ? ' · вимкнено' : !p.configured ? ' · немає адреси' : '';
         return [p.env_key, p.env_key + (p.env_key === current ? ' · поточний' : '') + tag];
       });
     }

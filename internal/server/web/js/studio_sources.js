@@ -157,7 +157,7 @@
       box('st-setting', choice(ctx, 'max_donor_min', 'Макс. тривалість відео-донора', LIMIT, v => 'До ' + v + ' хв'),
         K.note('Довші стрими пропускаються, щоб не перевантажувати транскрипцію')),
       K.toggle('Автоматично обробляти нові відео', ctx.draft.auto_process_new, next => ctx.set('auto_process_new', next)),
-      K.group('Підключення', K.systemLine(ctx, 'PO-token bgutil: ' + (connected ? 'підключено' : 'не підключено'), connected ? 'ok' : 'warn', 'integrations', 'bgutil:pot'))
+      K.group('Підключення', K.systemLine(ctx, 'Помічник YouTube: ' + (connected ? 'підключено' : 'не підключено'), connected ? 'ok' : '', 'bgutil:pot'))
     ];
   };
 

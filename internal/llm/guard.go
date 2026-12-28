@@ -69,7 +69,7 @@ func (c *Client) tokenLimits() (tokenLimits, error) {
 		}
 		n, err := strconv.ParseInt(raw, 10, 64)
 		if err != nil || n < f.min {
-			return l, fmt.Errorf("перевірте %s у .env", f.key)
+			return l, fmt.Errorf("перевірте %s у налаштуваннях", f.key)
 		}
 		*f.to = n
 	}
@@ -200,4 +200,11 @@ func (c *Client) log() *slog.Logger {
 func neverSent(err error) bool {
 	var op *net.OpError
 	return errors.As(err, &op) && op.Op == "dial"
+}
+
+// ResetCircuit lets the next request through at once: the owner has just connected the model with a checked key, so the
+// failures of the previous one say nothing.
+func ResetCircuit(ctx context.Context, store *db.Store, cfg config.Config, now time.Time) error {
+	_, err := store.CircuitResult(ctx, endpointKey(cfg.PrimaryLLM()), true, 1, now)
+	return err
 }

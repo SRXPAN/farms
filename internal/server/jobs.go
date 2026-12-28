@@ -2,6 +2,7 @@ package server
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"sync"
 	"time"
@@ -67,6 +68,9 @@ type jobFunc func(ctx context.Context) (*pipeline.RunSummary, string, error)
 // startJob runs fn in the background as the single UI job. It is detached from the HTTP request:
 // closing the browser tab must never kill a render or a download mid-way.
 func (s *Server) startJob(kind string, dryRun bool, fn jobFunc) (runSnapshot, error) {
+	if s.setup != nil && s.setup.manager != nil && s.setup.manager.Status().Running {
+		return runSnapshot{}, errors.New("триває встановлення компонентів — дочекайтеся завершення")
+	}
 	rs := s.run
 	rs.mu.Lock()
 	if rs.closing {
@@ -127,7 +131,10 @@ func (s *Server) passOptions(requireValid bool, dryRun bool) (pipeline.PassOptio
 		return pipeline.PassOptions{}, err
 	}
 	if errs := cfg.Validate(); len(errs) > 0 && requireValid {
-		return pipeline.PassOptions{}, fmt.Errorf("невалідний .env: %w", errs[0])
+		if !connected(cfg, "llm") && cfg.VaultError() == nil {
+			return pipeline.PassOptions{}, errors.New("модель тексту не підключено")
+		}
+		return pipeline.PassOptions{}, fmt.Errorf("налаштування потребують уваги: %w", inWords(errs[0]))
 	}
 	return pipeline.PassOptions{Bot: s.bot, Root: s.opts.Root, Config: cfg, Store: s.opts.Store, LockPath: s.opts.LockPath,
 		DryRun: dryRun, Logger: s.opts.Logger}, nil

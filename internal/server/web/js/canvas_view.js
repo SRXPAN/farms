@@ -366,7 +366,10 @@
         FW.renderTask();
       } catch (error) {
         loading = null;
-        if (FW.mode === 'canvas') host.replaceChildren(FW.failure(error, () => { ready = false; return FW.canvas.show(); }));
+        if (FW.mode !== 'canvas') return;
+        ready = false;
+        graph = null; // the board leaves the page, later events have nothing to draw on
+        host.replaceChildren(FW.failure(error, () => FW.canvas.show()));
       }
     },
     // Lights up a card without opening it, from any mode.

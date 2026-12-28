@@ -1,0 +1,16 @@
+/* Installation of the components: the state, the choice with its terms and one line for each part. */
+.setup-page .sys-health > progress { margin-top: 4px; }
+.setup-choice { gap: 12px; padding-top: 16px; border-top: 1px solid var(--line); }
+.setup-choice[hidden] { display: none; }
+.setup-part { align-items: flex-start; padding-block: 14px; }
+.setup-part .grow { display: grid; gap: 4px; }
+.setup-part small { overflow-wrap: anywhere; }
+.setup-part .bad-text { color: var(--bad-text); }
+.setup-terms { flex-wrap: wrap; gap: 4px 16px; font-size: var(--text-sm); }
+.setup-terms .text-link { overflow-wrap: anywhere; }
+.setup-fact { color: var(--body); font-size: var(--text-sm); text-align: right; overflow-wrap: anywhere; }
+.setup-page .line .ellipsis:is(small) { white-space: normal; }
+@media (max-width: 720px) {
+  .setup-part { flex-wrap: wrap; }
+  .setup-part .grow { flex-basis: 100%; }
+}

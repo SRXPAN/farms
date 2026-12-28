@@ -81,7 +81,7 @@ func (p *PublisherSettings) Validate(platform string) error {
 		return nil
 	case "adb_android":
 		if p.ProxyKey != "" {
-			return errors.New("проксі .env доступний лише в режимі camoufox")
+			return errors.New("проксі доступний лише для публікації через браузер")
 		}
 		if (platform != "youtube" && platform != "tiktok" && platform != "instagram") || !ValidVisibility(platform, p.Visibility) {
 			return errors.New("adb_android підтримує лише youtube, tiktok, instagram із валідною видимістю")
@@ -187,6 +187,9 @@ WHERE id=?`, p.Visibility, devSerial, nowStr, id)
 			return err
 		}
 		if p.Mode == "official_api" {
+			if err := onlyOfficial(c.QueryRowContext(ctx, officialQuery, platform, id)); err != nil {
+				return err
+			}
 			// The route is stored in execution_mode. There is no browser session to sign in to.
 			_, err := c.ExecContext(ctx, `UPDATE platform_accounts SET
  session_status=CASE WHEN account_status IN ('BANNED','COOLDOWN') THEN 'PAUSED' ELSE 'ACTIVE' END,

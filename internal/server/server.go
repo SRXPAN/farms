@@ -20,9 +20,11 @@ import (
 
 	"farms/internal/commons"
 	"farms/internal/config"
+	"farms/internal/connect"
 	"farms/internal/db"
 	"farms/internal/devices"
 	"farms/internal/digest"
+	"farms/internal/events"
 	"farms/internal/scheduler"
 	"farms/internal/telegram"
 )
@@ -58,12 +60,15 @@ type Server struct {
 	mix     mixCache
 	dupes   dupesJob
 	free    *commons.Client
+	setup   *setupState // nil in a checkout
 	freeMu  sync.Mutex
 	frameMu sync.Mutex // one preview frame is drawn at a time
 
 	digest      digest.Loop
 	watchdog    watchdogState
 	autopilotMu sync.Mutex
+	connectMu   sync.Mutex // one change of the connections at a time
+	prober      connect.Prober
 
 	stopMu sync.Mutex
 	stop   context.CancelFunc // cancels the running Serve; set while it accepts requests
@@ -81,10 +86,11 @@ func New(opts Options) (*Server, error) {
 	if opts.Logger == nil {
 		opts.Logger = slog.New(slog.NewTextHandler(io.Discard, nil))
 	}
-	s := &Server{opts: opts, mux: http.NewServeMux(), feed: newFeed(300), run: &runState{}, free: commons.New()}
+	s := &Server{opts: opts, mux: http.NewServeMux(), feed: newFeed(300), run: &runState{}, free: commons.New(), prober: connect.New()}
 	if err := s.routes(); err != nil {
 		return nil, err
 	}
+	s.openSetup()
 	s.prepareLoop()
 	return s, nil
 }
@@ -148,6 +154,7 @@ func (s *Server) routes() error {
 	s.passportRoutes()
 	s.uiExtrasRoutes()
 	s.scriptRoutes()
+	s.setupRoutes()
 	return nil
 }
 
@@ -214,6 +221,7 @@ func (s *Server) Serve(ctx context.Context, ln net.Listener, onReady func(url st
 		cancel()
 		s.run.shutdown()
 		stop()
+		s.closeSetup()
 		s.run.wait()
 	}()
 	errCh := make(chan error, 1)
@@ -293,7 +301,9 @@ func (s *Server) guard(next http.Handler) http.Handler {
 }
 
 func (s *Server) loadConfig() (config.Config, error) {
-	return config.Load(s.opts.EnvPath)
+	cfg, err := config.Load(s.opts.EnvPath)
+	events.Protect(cfg.SecretValues()...)
+	return cfg, err
 }
 
 func writeJSON(w http.ResponseWriter, status int, v any) {

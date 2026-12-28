@@ -21,6 +21,8 @@
 | [§5.5–§5.6, §5.15–§5.16](delivery.md) | Android, QC, рішення за файлом, місії, паспорт каналу |
 | [§5.7, §5.10](editorial.md) | Джерела, Vision, озвучка, монтаж, права |
 | [§5.8, §5.11, §5.13](growth.md) | Когорти, Shield, облік, реплікація, GeoROI |
+| [§5.17](settings.md) | Параметри `.env`: власник, джерело, застосування |
+| [§5.18](distribution.md) | Склад пакета, мінімальний ПК, ліцензії |
 | [§6](testing.md) | Обов’язкове покриття тестами |
 
 ### 0.2. Задача -> де дивитися
@@ -45,7 +47,9 @@
 | GeoROI, реплікація | `internal/allocator/`, `internal/regions/`, `internal/replication/`, `internal/db/geo_*.go` | §5.11, §5.13 | `internal/allocator`, `internal/replication` |
 | Обслуговування, Telegram | `internal/diskguard/`, `internal/backup/`, `internal/telegram/`, `internal/digest/` | §5.1 | ці пакети |
 | Workbench UI | `internal/server/api_*.go`, `internal/server/web/{js,styles}/` | §5, §5.3, §5.12 | `tests/workbench_*.py`, `node --test` |
-| Doctor, конфіг | `internal/doctor/`, `internal/config/`, `.env.example` | — | `internal/doctor`, `internal/config` |
+| Doctor, конфіг | `internal/doctor/`, `internal/config/`, `.env.example` | §5.17 | `internal/doctor`, `internal/config`, `settings_spec_test.go` |
+| Ключі, підключення сервісів | `internal/vault/`, `internal/connect/`, `internal/config/{store,envfile,live}.go`, `internal/server/{api_integrations,api_connect,api_vault}.go`, `cmd/factory/cli_secrets.go`, `web/js/{connections_info,integrations_form,sys_integrations,sys_vault}.js` | §5.17 | `internal/config`, `api_integrations_test.go`, `tests/workbench_connections.py` |
+| Склад пакета, базовий локальний шлях | `scripts/build_desktop.ps1`, `config/{tools,models}_manifest.json` | §5.18 | `tests/local_path.py` |
 | Нативна оболонка Windows | `desktop/src-tauri/src/`, `desktop/ui/`, `internal/server/api_health.go`, `scripts/build_desktop.ps1` | §5.14, `docs/DESKTOP_BUILD.md` | `cargo test` у `desktop/src-tauri`, `internal/server` |
 | Місії, пріоритети, паспорт каналу, бан | `internal/db/{missions,campaigns,passport,proxy_states,ban_recovery,mission_queue,isolation_guard}.go`, `internal/server/api_missions.go`, `web/js/{missions_kit,passport_card,ban_recovery,mission_nodes}.js` | §5.15 | `internal/db`, `internal/publisher`, `internal/server` |
 | Схема БД | `migrations/*.sql` (остання названа в `TASKS.md`) | §3 | `internal/db` |

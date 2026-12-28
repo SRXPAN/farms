@@ -138,6 +138,7 @@ func (s *Service) openGateway(ctx context.Context, dev db.AndroidDevice, refresh
 	deadline := time.Now().Add(4 * time.Second)
 	for ctx.Err() == nil && time.Now().Before(deadline) {
 		if listening() {
+			_ = os.Remove(plan.ConfigPath)
 			return cleanup, nil
 		}
 		time.Sleep(100 * time.Millisecond)

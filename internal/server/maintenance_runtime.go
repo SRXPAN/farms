@@ -150,9 +150,12 @@ func (s *Server) launchSingBox(ctx context.Context) func() {
 	}
 	gw, err := devices.StartSingBox(ctx, binPath, plan.ConfigPath)
 	if err != nil {
+		_ = os.Remove(plan.ConfigPath)
 		s.feed.add("warn", "sing-box: "+err.Error())
 		return noop
 	}
+	reading, readDone := context.WithCancel(ctx)
+	go plan.Forget(reading)
 	state := SingBoxRuntime{Running: true, Routes: len(plan.Routes), listeners: map[string]devices.GatewayRoute{}}
 	for _, route := range plan.Routes {
 		state.listeners[route.DeviceID] = route
@@ -160,6 +163,7 @@ func (s *Server) launchSingBox(ctx context.Context) func() {
 	singboxStates.Store(s, state)
 	s.feed.add("info", fmt.Sprintf("sing-box шлюз запущено (%d маршрутів)", len(plan.Routes)))
 	return func() {
+		readDone()
 		singboxStates.Delete(s)
 		if err := gw.Stop(); err != nil {
 			s.feed.add("warn", "sing-box: "+err.Error())

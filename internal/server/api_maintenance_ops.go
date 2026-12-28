@@ -152,7 +152,7 @@ func (s *Server) handleTelegramTest(w http.ResponseWriter, r *http.Request) {
 	}
 	bot := telegram.FromConfig(cfg)
 	if bot.Status() == "вимкнено" || cfg.TelegramBotToken == "" || cfg.TelegramChatID == "" {
-		writeErr(w, http.StatusBadRequest, errors.New("Telegram не налаштований (.env)"))
+		writeErr(w, http.StatusBadRequest, errors.New("Telegram не підключено"))
 		return
 	}
 	// A diagnostic test must not replace the client used concurrently by the scheduler and digest.

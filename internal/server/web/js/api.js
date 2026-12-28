@@ -61,7 +61,7 @@ const FW = (window.FW = { data: Object.create(null), live: [], views: {}, inspec
     const text = await response.text();
     let result;
     try { result = text ? JSON.parse(text) : null; } catch { throw Error('Сервер повернув неочікувану відповідь.'); }
-    if (!response.ok || (result?.ok === false && path !== 'studio/test-node')) throw Error(result?.error || 'Сервер не зміг виконати дію.');
+    if (!response.ok || (result?.ok === false && path !== 'studio/test-node')) throw Object.assign(Error(result?.error || 'Сервер не зміг виконати дію.'), { reply: result });
     return result;
   }
   FW.get = path => {

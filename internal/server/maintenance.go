@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"farms/internal/backup"
+	"farms/internal/config"
 	"farms/internal/db"
 	"farms/internal/digest"
 	"farms/internal/diskguard"
@@ -21,16 +22,20 @@ import (
 )
 
 func (s *Server) maintenanceRoutes() {
-	if c, err := s.loadConfig(); err == nil {
-		s.bot = telegram.FromConfig(c)
-		settings, _ := c.Digest()
-		s.digest = digest.Loop{
-			Store:    s.opts.Store,
-			Root:     s.opts.Root,
-			Settings: settings,
-			Send:     s.bot.Send,
-			Alert:    func(ctx context.Context, msg string) { s.bot.Notify(ctx, "digest", msg, "") },
-		}
+	s.bot = telegram.Live(s.loadConfig)
+	s.digest = digest.Loop{
+		Store: s.opts.Store,
+		Root:  s.opts.Root,
+		Live: func() (config.Digest, bool) {
+			c, err := s.loadConfig()
+			if err != nil {
+				return config.Digest{}, false
+			}
+			settings, _ := c.Digest()
+			return settings, settings.Quiet && s.bot.Ready()
+		},
+		Send:  func(ctx context.Context, text string) error { return s.bot.Send(ctx, text) },
+		Alert: func(ctx context.Context, msg string) { s.bot.Notify(ctx, "digest", msg, "") },
 	}
 	s.mux.HandleFunc("GET /api/maintenance", s.maintenanceInfo)
 	s.mux.HandleFunc("GET /api/maintenance/storage", s.storageUsage)
@@ -162,12 +167,8 @@ func (s *Server) startMaintenance(parent context.Context) func() {
 			}
 		})
 	}
-	if s.bot != nil {
-		spawn(func() { s.bot.Poll(ctx, s.command) })
-		if s.digest.Settings.Quiet {
-			spawn(func() { s.digest.Run(ctx) })
-		}
-	}
+	spawn(func() { s.bot.Poll(ctx, s.command) })
+	spawn(func() { s.digest.Run(ctx) })
 	spawn(func() {
 		ticker := time.NewTicker(time.Hour)
 		defer ticker.Stop()

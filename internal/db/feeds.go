@@ -271,7 +271,10 @@ func feedRoom(ctx context.Context, c *sql.Conn, feed BrandFeed, now time.Time) (
  (SELECT coalesce(sum(posts_per_day),0) FROM reserved),
  (SELECT count(*) FROM publications x JOIN variants v ON x.variant_id=v.id JOIN source_clips cl ON cl.id=v.clip_id
  WHERE x.account_id=a.id AND x.status NOT IN ('SUPERSEDED','FAILED','CANCELLED') AND x.scheduled_at>=?2
- AND x.scheduled_at<?3 AND cl.source_id NOT IN (SELECT source_id FROM reserved)),
+ AND x.scheduled_at<?3 AND cl.source_id NOT IN (SELECT source_id FROM reserved)) +
+ (SELECT count(*) FROM producer_orders o WHERE o.account_id=a.id AND o.state IN ('queued','writing','draft') AND o.slot_at>=?2 AND o.slot_at<?3
+ AND NOT EXISTS (SELECT 1 FROM publications p WHERE p.variant_id=o.variant_id AND p.account_id=a.id
+ AND p.scheduled_at>=?2 AND p.scheduled_at<?3 AND p.status NOT IN ('SUPERSEDED','FAILED','CANCELLED'))),
  EXISTS(SELECT 1 FROM publications x WHERE x.account_id=a.id AND x.status NOT IN ('SUPERSEDED','FAILED','CANCELLED')
  AND x.scheduled_at>=?4 AND x.scheduled_at<?2)
  FROM platform_accounts a

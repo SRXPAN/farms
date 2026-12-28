@@ -5,7 +5,6 @@ import (
 	"regexp"
 	"strconv"
 	"strings"
-	"time"
 )
 
 // Read only supported runtime IDs. Never expose the verbose diagnostic log
@@ -19,15 +18,17 @@ func checkYtRuntime(ctx context.Context, d Deps) Check {
 		c.Status, c.Detail = StatusSKIP, "Спочатку встановіть yt-dlp"
 		return c
 	}
-	ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
-	defer cancel()
 	// This local listing initializes yt-dlp's JS providers and exits without
 	// extracting a URL, opening a connection or reading user configuration.
 	args := []string{"--ignore-config", "--no-cache-dir", "--verbose", "--simulate", "--list-impersonate-targets"}
 	if _, err := d.LookPath("node"); err == nil {
 		args = append(args, "--js-runtimes", "node")
 	}
-	out, err := d.Run(ctx, "yt-dlp", args...)
+	out, slow, err := runPatiently(ctx, d, "yt-dlp", args...)
+	if slow {
+		c.Detail = slowHint
+		return c
+	}
 	if err != nil {
 		c.Detail = "Не вдалося перевірити JS, оновіть yt-dlp"
 		return c

@@ -29,6 +29,7 @@ type Client struct {
 	sign, token   string
 	appendCaption bool
 	transport     http.RoundTripper
+	cfg           config.Config // where the token is read again before every request
 }
 
 var keyPattern = regexp.MustCompile("^[!-~]{32,256}$")
@@ -66,6 +67,7 @@ func New(c config.Config) (Client, error) {
 	}
 	t.Origin = "https://" + strings.ToLower(u.Host)
 	t.appendCaption = caption == "true"
+	t.cfg = c
 	return t, nil
 }
 
@@ -115,14 +117,39 @@ type page struct {
 	More   bool
 }
 
+// liveToken returns the token of this moment: a sync takes up to 50 requests, and the owner may disconnect meanwhile.
+func (t Client) liveToken() (string, error) {
+	if !t.cfg.FromFile() {
+		return t.token, nil
+	}
+	now, err := t.cfg.Live()
+	if err != nil {
+		return "", errConfig
+	}
+	fresh, err := New(now)
+	switch {
+	case err != nil:
+		return "", err
+	case fresh.token == "":
+		return "", config.ErrDisconnected
+	case fresh.Origin != t.Origin:
+		return "", config.ErrChanged
+	}
+	return fresh.token, nil
+}
+
 func (t Client) read(ctx context.Context, seq int64) (page, error) {
+	token, err := t.liveToken()
+	if err != nil {
+		return page{}, err
+	}
 	var wp wirePage
 	client := http.Client{Timeout: 12 * time.Second, Transport: t.transport, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
 	req, err := http.NewRequestWithContext(ctx, "GET", fmt.Sprintf("%s/events?after=%d", t.Origin, seq), nil)
 	if err != nil {
 		return page{}, errConfig
 	}
-	req.Header.Set("Authorization", "Bearer "+t.token)
+	req.Header.Set("Authorization", "Bearer "+token)
 	resp, err := client.Do(req)
 	if err != nil {
 		return page{}, fmt.Errorf("tracker: немає зв’язку")

@@ -71,7 +71,7 @@ func (s *Server) handleZeroTouch(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusInternalServerError, err)
 		return
 	}
-	if s.bot != nil && s.digest.Settings.Quiet {
+	if _, wanted := s.digest.Live(); wanted {
 		next, err := s.digest.Next(r.Context())
 		if err != nil {
 			writeErr(w, http.StatusInternalServerError, err)

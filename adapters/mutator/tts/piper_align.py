@@ -14,6 +14,7 @@ from collections.abc import Sequence
 from pathlib import Path
 from typing import Any
 
+import espeak_path
 from text_clean import spoken_tokens
 from uk_text import speakable
 from vad_trim import shift_words_by_cuts
@@ -65,12 +66,14 @@ def load_aligned_voice(model_path: Path) -> Any:
         from piper_tts import PiperVoice
     except ImportError:  # piper-tts < 1.9 package name
         from piper import PiperVoice
+    data = espeak_path.piper_data()
+    place = {"espeak_data_dir": data} if data else {}
     try:
-        return PiperVoice.load(str(model_path), use_cuda=False, include_alignments=True)
+        return PiperVoice.load(str(model_path), use_cuda=False, include_alignments=True, **place)
     except TypeError:
         return PiperVoice.load(str(model_path), use_cuda=False)
     except Exception:  # noqa: BLE001 — graph patch error must not break voice loading
-        return PiperVoice.load(str(model_path), use_cuda=False)
+        return PiperVoice.load(str(model_path), use_cuda=False, **place)
 
 
 def synthesize_sentence(voice: Any, text: str, syn_config: Any = None) -> list[Any]:

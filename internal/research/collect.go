@@ -40,7 +40,7 @@ func (s Service) collect(ctx context.Context, in Request, r *Report, archive []d
 	case len(r.Usable()) >= minFacts:
 	case in.Kind == "news":
 		if !s.configured(true) {
-			r.warn("Для новин додайте посилання або вкажіть новинні сайти у «Система → Інтеграції»")
+			r.warn("Для новин додайте посилання або вкажіть новинні сайти у «Налаштування → Підключення»")
 		}
 	case in.Wiki:
 		c.discover(ctx)
@@ -124,11 +124,11 @@ func (c *collector) read(ctx context.Context, a db.ArticleFact, manual bool) {
 func (c *collector) discover(ctx context.Context) {
 	r := c.report
 	if c.Agent == "" {
-		r.warn("Для пошуку MediaWiki вкажіть контакт у «Система → Інтеграції»")
+		r.warn("Для пошуку MediaWiki вкажіть контакт у «Налаштування → Підключення»")
 		return
 	}
 	if !c.configured(false) {
-		r.warn("Пошук веде до першоджерел. Вкажіть довірені сайти у «Система → Інтеграції»")
+		r.warn("Пошук веде до першоджерел. Вкажіть довірені сайти у «Налаштування → Підключення»")
 		return
 	}
 	lang := strings.Split(c.in.Language, "-")[0]

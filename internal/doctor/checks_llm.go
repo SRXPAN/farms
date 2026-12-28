@@ -54,7 +54,7 @@ func checkCloudLLM(ctx context.Context, deps Deps, cfg config.Config, base strin
 	label := providerLabel(cfg.LLMProvider)
 	if cfg.LLMAPIKey == "" {
 		return Check{Name: "llm", Status: StatusFAIL, Required: true,
-			Detail: fmt.Sprintf("LLM_PROVIDER=%s потребує LLM_API_KEY у .env", cfg.LLMProvider)}
+			Detail: fmt.Sprintf("LLM_PROVIDER=%s потребує LLM_API_KEY: додайте його в «Налаштування → Підключення»", cfg.LLMProvider)}
 	}
 	reqCtx, cancel := context.WithTimeout(ctx, 5*time.Second)
 	defer cancel()
@@ -105,7 +105,7 @@ func probeCloudModel(ctx context.Context, deps Deps, cfg config.Config, base, la
 			Detail: fmt.Sprintf("%s: ключ прийнято, але тестовий запит до %s не вдався (%s)", label, cfg.LLMModel, firstLine(err.Error()))}, true
 	case code == 404:
 		return Check{Name: "llm", Status: StatusFAIL, Required: true,
-			Detail: fmt.Sprintf("%s: модель LLM_MODEL=%s недоступна (%s) — змініть LLM_MODEL у .env", label, cfg.LLMModel, reason)}, true
+			Detail: fmt.Sprintf("%s: модель LLM_MODEL=%s недоступна (%s) — змініть LLM_MODEL у «Налаштування → Підключення»", label, cfg.LLMModel, reason)}, true
 	case code == 401 || code == 403:
 		return Check{Name: "llm", Status: StatusFAIL, Required: true,
 			Detail: fmt.Sprintf("%s: немає доступу до моделі %s (%s)", label, cfg.LLMModel, reason)}, true

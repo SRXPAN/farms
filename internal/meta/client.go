@@ -23,6 +23,8 @@ type Client struct {
 	token, base, user string
 	threads           bool
 	http              *http.Client
+	cfg               config.Config // where the token is read again before every request
+	owner             string        // the parameter with the account ID
 }
 
 func (c Client) String() string   { return "Meta [redacted]" }
@@ -44,7 +46,7 @@ func New(cfg config.Config, platform string) (*Client, error) {
 	if !numeric.MatchString(user) || strings.ContainsAny(token, " \r\n\t") {
 		return nil, errors.New("invalid Meta configuration")
 	}
-	return &Client{token: token, user: user, base: base, threads: platform == "threads", http: &http.Client{Timeout: 20 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}}, nil
+	return &Client{cfg: cfg, owner: key, token: token, user: user, base: base, threads: platform == "threads", http: &http.Client{Timeout: 20 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}}, nil
 }
 
 type result struct {
@@ -55,6 +57,14 @@ type result struct {
 
 func (c *Client) request(ctx context.Context, path string, params url.Values) (result, error) {
 	var out result
+	token := c.token
+	if c.owner != "" {
+		fresh, err := c.cfg.LiveSecret("META_ACCESS_TOKEN", c.owner)
+		if err != nil {
+			return out, err
+		}
+		token = fresh
+	}
 	method := "POST"
 	if params == nil {
 		method = "GET"
@@ -63,7 +73,7 @@ func (c *Client) request(ctx context.Context, path string, params url.Values) (r
 	if err != nil {
 		return out, errors.New("invalid Meta request")
 	}
-	req.Header.Set("Authorization", "Bearer "+c.token)
+	req.Header.Set("Authorization", "Bearer "+token)
 	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 	res, err := c.http.Do(req)
 	if err != nil {
@@ -76,7 +86,7 @@ func (c *Client) request(ctx context.Context, path string, params url.Values) (r
 	if json.NewDecoder(io.LimitReader(res.Body, 65536)).Decode(&out) != nil {
 		return result{}, errors.New("invalid Meta response")
 	}
-	if method == "POST" && (!numeric.MatchString(out.ID) || out.ID == c.token) {
+	if method == "POST" && (!numeric.MatchString(out.ID) || out.ID == token) {
 		return result{}, errors.New("missing Meta ID")
 	}
 	return out, nil

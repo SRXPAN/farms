@@ -3,9 +3,12 @@
 package events
 
 import (
+	"maps"
 	"regexp"
+	"slices"
 	"sort"
 	"strings"
+	"sync"
 )
 
 var urlCredsPattern = regexp.MustCompile(`([a-zA-Z][a-zA-Z0-9+.-]*://)?([^:@/\s]+):([^@/\s]+)@`)
@@ -55,6 +58,46 @@ func NewRedactor(secrets ...string) *Redactor {
 	}
 }
 
+var shared struct {
+	sync.RWMutex
+	known    map[string]bool
+	redactor *Redactor
+}
+
+// Protect adds values to every redactor of the process. A key entered while the program runs is hidden from the logs
+// that were opened before it, and a removed key stays hidden.
+func Protect(values ...string) {
+	var fresh []string
+	shared.RLock()
+	for _, v := range values {
+		if v = strings.TrimSpace(v); len(v) >= 4 && !shared.known[v] {
+			fresh = append(fresh, v)
+		}
+	}
+	shared.RUnlock()
+	if len(fresh) == 0 {
+		return
+	}
+	shared.Lock()
+	defer shared.Unlock()
+	if shared.known == nil {
+		shared.known = map[string]bool{}
+	}
+	for _, v := range fresh {
+		shared.known[v] = true
+	}
+	shared.redactor = NewRedactor(slices.Collect(maps.Keys(shared.known))...)
+}
+
+// Shared hides the protected values and the credentials of addresses.
+func Shared(s string) string { return (*Redactor)(nil).Redact(s) }
+
+func protected() *Redactor {
+	shared.RLock()
+	defer shared.RUnlock()
+	return shared.redactor
+}
+
 // Redact replaces URL user:pass credentials and registered secrets with [REDACTED].
 func (r *Redactor) Redact(s string) string {
 	if s == "" {
@@ -63,6 +106,9 @@ func (r *Redactor) Redact(s string) string {
 	out := urlCredsPattern.ReplaceAllString(s, `${1}[REDACTED]:[REDACTED]@`)
 	if r != nil && r.replacer != nil {
 		out = r.replacer.Replace(out)
+	}
+	if all := protected(); all != nil && all != r {
+		out = all.replacer.Replace(out)
 	}
 	return out
 }
@@ -75,11 +121,8 @@ func (r *Redactor) ContainsSecret(s string) bool {
 	if urlCredsPattern.MatchString(s) {
 		return true
 	}
-	if r == nil {
-		return false
-	}
-	for _, sec := range r.secrets {
-		if strings.Contains(s, sec) {
+	for _, set := range []*Redactor{r, protected()} {
+		if set != nil && slices.ContainsFunc(set.secrets, func(sec string) bool { return strings.Contains(s, sec) }) {
 			return true
 		}
 	}

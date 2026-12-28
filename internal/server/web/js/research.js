@@ -30,8 +30,8 @@
       el('small', {}, 'Перевірено ' + when(report.as_of) + ' · діє до ' + when(report.valid_until)),
       report.kind === 'fiction' && el('p', {}, 'Перша сцена й підпис назвуть історію вигаданою.'),
       (report.warnings || []).map(w => el('p', { class: 'warn' }, w)),
-      (report.warnings || []).some(w => w.includes('Інтеграції')) && el('button', { type: 'button', class: 'btn link',
-        onclick: () => FW.openSystemTab('integrations', 'research') }, 'Відкрити налаштування джерел →'),
+      (report.warnings || []).some(w => w.includes('Підключення')) && el('button', { type: 'button', class: 'btn link',
+        onclick: () => FW.connections.open('research') }, 'Відкрити налаштування джерел →'),
       good.map(c => claim(c, sources)),
       rest.length > 0 && el('details', { class: 'details e1-rest', open: !report.ready }, el('summary', {}, icon('down', 16), 'Не потрапить у сценарій · ' + rest.length), rest.map(c => claim(c, sources))));
   };

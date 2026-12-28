@@ -6,11 +6,13 @@ import (
 	"fmt"
 	"time"
 
+	"farms/internal/config"
 	"farms/internal/scheduler"
 )
 
 func (s *Server) prepareLoop() {
-	opts, err := s.passOptions(true, false)
+	// The loop exists even before the first key is entered: it waits and starts working without a restart.
+	opts, err := s.passOptions(false, false)
 	if err != nil {
 		s.feed.add("warn", "Autopilot вимкнено: перевірте factory doctor")
 		return
@@ -18,20 +20,35 @@ func (s *Server) prepareLoop() {
 	g, err := opts.Config.Growth()
 	if err != nil {
 		s.feed.add("warn", err.Error())
-		return
+		g = config.Growth{Tick: 5 * time.Minute, MinViews: 50}
 	}
 	if g.Persist {
 		if saved, ok, err := s.opts.Store.GetRuntimeState(context.Background(), "autopilot_enabled"); err == nil && ok {
 			g.Enabled = saved == "true"
 		}
 	}
-	s.loop = scheduler.New(opts, g, func(text string) { s.feed.add("warn", text); s.opts.Logger.Warn(text) })
+	loop := scheduler.New(opts, g, func(text string) { s.feed.add("warn", text); s.opts.Logger.Warn(text) })
+	loop.Reload = s.usableConfig
+	s.loop = loop
+}
+
+// usableConfig returns the present settings and the first reason why work cannot start with them.
+func (s *Server) usableConfig() (config.Config, error) {
+	cfg, err := s.loadConfig()
+	if err != nil {
+		return cfg, err
+	}
+	if errs := cfg.Validate(); len(errs) > 0 {
+		return cfg, errs[0]
+	}
+	_, err = cfg.Growth()
+	return cfg, err
 }
 
 // Daemon reuses Telegram, online backups, cleanup and scheduling without binding HTTP.
 func (s *Server) Daemon(ctx context.Context) error {
-	if s.loop == nil {
-		return fmt.Errorf("перевірте налаштування через factory doctor")
+	if _, err := s.usableConfig(); err != nil || s.loop == nil {
+		return fmt.Errorf("перевірте налаштування через factory doctor: %w", err)
 	}
 	if s.opts.Owner == nil {
 		owner, err := LockScheduler(s.opts.Root)
@@ -85,6 +102,11 @@ func (s *Server) growthCommand(ctx context.Context, cmd string, args []string) s
 // back in a state the owner did not choose. A failed write changes nothing and is reported.
 func (s *Server) setAutopilot(ctx context.Context, on bool) error {
 	// Telegram and Workbench may toggle the same persisted switch concurrently.
+	if on && s.loop.Reload != nil {
+		if _, err := s.loop.Reload(); err != nil {
+			return fmt.Errorf("спершу виправте налаштування: %w", err)
+		}
+	}
 	s.autopilotMu.Lock()
 	defer s.autopilotMu.Unlock()
 	if s.loop.Settings.Persist {

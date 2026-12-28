@@ -4,7 +4,6 @@ import (
 	"context"
 	"fmt"
 	"os"
-	"time"
 
 	"farms/internal/config"
 	"farms/internal/toolchain"
@@ -82,14 +81,14 @@ func probeOptionalAndroidTool(ctx context.Context, deps Deps, layout toolchain.L
 		resolved = p
 	}
 
-	runCtx, cancel := context.WithTimeout(ctx, 10*time.Second)
-	defer cancel()
-
 	target := name
 	if override != "" {
 		target = resolved
 	}
-	out, err := deps.Run(runCtx, target, args...)
+	out, slow, err := runPatiently(ctx, deps, target, args...)
+	if slow {
+		return Check{Name: name, Status: StatusWARN, Detail: resolved + " · " + slowHint}
+	}
 	if err != nil {
 		return Check{
 			Name:     name,

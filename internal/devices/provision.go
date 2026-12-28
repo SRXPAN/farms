@@ -128,7 +128,7 @@ func (s *Service) provision(ctx context.Context, id, region, key string, refresh
 		return errors.New("виберіть активний регіон")
 	}
 	if raw, err := s.Config.Proxy(key); err != nil || raw == "" {
-		return errors.New("перевірте ключ PROXY_… у .env")
+		return errors.New("перевірте адресу проксі у «Налаштування → Підключення»")
 	}
 	if _, err := s.Config.Android(); err != nil {
 		return err

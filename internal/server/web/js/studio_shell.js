@@ -66,6 +66,7 @@
     panel.dialog.addEventListener('cancel', e => { e.preventDefault(); e.stopImmediatePropagation(); guarded(); }, { capture: true });
     panel.dialog.addEventListener('click', e => { if (e.target === panel.dialog && beyond(e)) { e.stopImmediatePropagation(); guarded(); } }, { capture: true });
     ctx.close = guarded;
+    ctx.cleanup(FW.on('connection', () => ctx.recheck()));
     saveBar(ctx);
     ctx.reload();
     return true;
@@ -185,6 +186,18 @@
         drawColumn(ctx, 'output');
         paintFoot(ctx);
         return ctx.test;
+      },
+      // A service was connected over the open studio: only what it can do is read again, the draft stays.
+      async recheck() {
+        try {
+          const next = await FW.get(query(ctx.target));
+          if (!panel.dialog.open || !ctx.node || ctx.saving || next.brand_id !== ctx.node.brand_id) return;
+          ctx.node.capabilities = next.capabilities;
+          if (ctx.dirtyExtra) return;
+          const body = panel.body.querySelector('[data-column="settings"] .ns-col-body'), top = body?.scrollTop;
+          drawColumn(ctx, 'settings');
+          if (body) body.scrollTop = top;
+        } catch { /* the studio keeps what it knew */ }
       },
       redraw: column => column ? drawColumn(ctx, column) : draw(ctx)
     };

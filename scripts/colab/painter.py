@@ -72,7 +72,7 @@ def fetch(order: dict, place: Path) -> Path:
     from huggingface_hub import snapshot_download
 
     home = Path(snapshot_download(order["source"], revision=order["revision"], local_dir=str(place), token=False,
-                                  allow_patterns=[*order["weights"], "*.json", "*/*.json", "*/*.txt", "*/*.model"]))
+                                  allow_patterns=[*order["weights"], "*.json", "*/*.json", "*/*.txt", "*/*.jinja", "*/*.model"]))
     for name, want in order["weights"].items():
         with (home / name).open("rb") as f:
             if hashlib.file_digest(f, "sha256").hexdigest() != want:
@@ -80,7 +80,33 @@ def fetch(order: dict, place: Path) -> Path:
     return home
 
 
-def model(order: dict, folder: Path, place: Path = Path("/content/model")):
+def finish(img: Image.Image, job: dict) -> bytes:
+    out = BytesIO()
+    (img.convert("RGB") if job["role"] == "illustration" else fit(cutout(img))).save(out, format="PNG")
+    return out.getvalue()
+
+
+def klein(order: dict, folder: Path, home: Path):
+    """FLUX.2 klein draws and edits with one pipeline, so a reference keeps the character. It has no list of things to avoid."""
+    import torch
+    from diffusers import Flux2KleinPipeline
+
+    pipe = Flux2KleinPipeline.from_pretrained(str(home), torch_dtype=torch.bfloat16, use_safetensors=True, local_files_only=True).to("cuda")
+    size = int(order.get("size") or 1024)
+
+    def run(job: dict) -> bytes:
+        extra = {}
+        if job.get("reference"):
+            with Image.open(folder / "references" / job["reference"]) as ref:
+                extra["image"] = ref.convert("RGB")
+        img = pipe(prompt=job["prompt"], width=size, height=size, guidance_scale=1.0, num_inference_steps=int(order.get("steps") or 4),
+                   generator=torch.Generator("cuda").manual_seed(job["seed"]), **extra).images[0]
+        return finish(img, job)
+
+    return run
+
+
+def model(order: dict, folder: Path, place: Path = Path("/tmp/farm-model")):  # beside the folder its "tokenizer" would stop the guard
     """The painter of a real run. Weights are safetensors, code from the model repository is never executed."""
     if why := ready(order):
         raise ValueError(why)
@@ -88,6 +114,8 @@ def model(order: dict, folder: Path, place: Path = Path("/content/model")):
     if why := stop_reason(state):
         raise ValueError(why)
     home = fetch(order, place)
+    if json.loads((home / "model_index.json").read_text(encoding="utf-8")).get("_class_name") == "Flux2KleinPipeline":
+        return klein(order, folder, home), state
     import torch
     from diffusers import AutoPipelineForImage2Image, AutoPipelineForText2Image
 
@@ -104,9 +132,7 @@ def model(order: dict, folder: Path, place: Path = Path("/content/model")):
                 extra = {"image": ref.convert("RGB").resize((size, size))}
         img = pipes[kind](prompt=job["prompt"], negative_prompt=job.get("avoid") or None, num_inference_steps=int(order.get("steps") or 30),
                           generator=torch.Generator("cuda").manual_seed(job["seed"]), **extra).images[0]
-        out = BytesIO()
-        (img.convert("RGB") if job["role"] == "illustration" else fit(cutout(img))).save(out, format="PNG")
-        return out.getvalue()
+        return finish(img, job)
 
     return run, state
 

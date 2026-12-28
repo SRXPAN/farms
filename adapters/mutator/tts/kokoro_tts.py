@@ -10,6 +10,7 @@ from zipfile import ZipFile
 
 import numpy as np
 
+import espeak_path
 import sound
 from local_tts import PAUSE_MS, SENTENCE_SPLIT, distribute_words
 from speech_locale import lang_key
@@ -75,6 +76,7 @@ def load_engine(onnx_path: Path, voices_path: Path):
     from kokoro_onnx import Kokoro
 
     session = ort.InferenceSession(str(onnx_path), providers=["CPUExecutionProvider"])
+    espeak_path.guard_phonemizer()
     return Kokoro.from_session(session, str(voices_path))
 
 

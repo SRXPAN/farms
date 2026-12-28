@@ -1,14 +1,15 @@
 'use strict';
-// «Система»: the router of its six tabs, the cards of checks they share (FW.sys) and three jobs other screens call.
+// «Налаштування»: the router of its tabs, the cards of checks they share (FW.sys) and three jobs other screens call.
 (() => {
   const { el, box, small, num, get, data: D } = FW;
   const NAMES = { ffmpeg: 'FFmpeg', ffprobe: 'FFprobe', exiftool: 'ExifTool', 'yt-dlp': 'yt-dlp', git: 'Git', node: 'Node.js', uv: 'uv', fonts: 'Шрифти', camoufox: 'Camoufox', config: 'Конфігурація', '.env': 'Файл .env',
     gpu: 'Відеокарта', ctranslate2: 'Розпізнавання мови', llm: 'Основна модель', 'llm:local': 'Локальна модель', adb: 'ADB', disk: 'Диск', telegram: 'Telegram', autopilot: 'Автопілот',
     'telegram:digest': 'Щоденний звіт', tracker: 'Трекер', 'meta:instagram': 'Instagram API', 'meta:threads': 'Threads API', 'stocks:pexels': 'Pexels', 'stocks:pixabay': 'Pixabay',
-    'backup:sync': 'Зовнішній бекап', 'backup:restic': 'Restic', healthchecks: 'Healthchecks', research: 'Дослідження тем', scrcpy: 'scrcpy', 'whisper:vulkan': 'Whisper Vulkan', autostart: 'Автозапуск', fastembed_models: 'FastEmbed',
-    'tts:kokoro': 'Kokoro · US', ppocr: 'PP-OCR', 'yt-dlp:js': 'yt-dlp · JavaScript', 'bgutil:pot': 'PO-token (bgutil)', singbox: 'sing-box', models_manifest: 'Перелік моделей' };
-  const ORDER = [['', 'Огляд'], ['integrations', 'Інтеграції та ключі'], ['components', 'Компоненти і TTS'], ['storage', 'Сховище і служби'],
+    'backup:sync': 'Зовнішній бекап', 'backup:restic': 'Restic', healthchecks: 'Healthchecks', keys: 'Захист ключів', research: 'Дослідження тем', scrcpy: 'scrcpy', 'whisper:vulkan': 'Whisper Vulkan', autostart: 'Автозапуск', fastembed_models: 'FastEmbed',
+    'tts:kokoro': 'Kokoro · US', ppocr: 'PP-OCR', 'yt-dlp:js': 'yt-dlp · JavaScript', 'bgutil:pot': 'Помічник YouTube', singbox: 'sing-box', models_manifest: 'Перелік моделей' };
+  const ORDER = [['', 'Огляд'], ['integrations', 'Підключення'], ['components', 'Компоненти і TTS'], ['storage', 'Сховище і служби'],
     ['logs', 'Журнал'], ['build', 'Збірка та оновлення']];
+  const order = () => D.setup?.managed ? [ORDER[0], ['setup', 'Встановлення'], ...ORDER.slice(1)] : ORDER; // a checkout has nothing to install
   const tabs = {};
 
   const label = name => {
@@ -17,13 +18,14 @@
       const [, engine, lang] = name.split(':');
       return ['Озвучка', lang && FW.label(lang, lang), { local: 'Piper', edge: 'Edge', kokoro: 'Kokoro' }[engine] || engine].filter(Boolean).join(' · ');
     }
+    if (name.startsWith('proxy:')) return 'Проксі ' + name.slice(12).replace(/_/g, ' ');
     if (name.startsWith('dir:')) return 'Папка ' + name.slice(4);
     if (name.startsWith('model:')) return 'Модель ' + name.slice(6);
     return name.startsWith('config[') ? 'Конфігурація' : name;
   };
   // The tab where a check is shown and fixed.
-  const home = name => /^(llm|stocks:|bgutil:|telegram$|tracker$|meta:|healthchecks$|research$)/.test(name) ? 'integrations'
-    : /^(disk$|backup:|autostart$)/.test(name) ? 'storage' : 'components';
+  const home = name => /^(llm|stocks:|bgutil:|telegram$|tracker$|meta:|healthchecks$|research$|backup:|proxy:|keys$)/.test(name) ? 'integrations'
+    : /^(disk$|autostart$)/.test(name) ? 'storage' : 'components';
   // «Google Gemini · gemini-3.5-flash»
   const model = (provider, name) => [{ gemini: 'Google Gemini', lmstudio: 'LM Studio', openai: 'OpenAI', ollama: 'Ollama' }[provider] || provider, name].filter(Boolean).join(' · ');
   const bytes = value => {
@@ -64,14 +66,20 @@
     }
     FW.emit('health');
   }
+  // After a changed connection: the new result of its check, then the names of models and services in the header.
+  async function settled(name, reply) {
+    if (reply.result?.name === name) applyCheck(reply.result);
+    else if (!FW.connections.isProxy(name)) await recheck(name).catch(() => {});
+    FW.load('info').then(() => FW.emit('health')).catch(() => {});
+  }
   async function recheck(name) {
     const { check: result } = await get('doctor?check=' + encodeURIComponent(name));
     if (result?.name === name) applyCheck(result);
   }
 
-  // The honest state of a check in plain words. These keys are only read from .env, nobody has called the service yet.
-  const UNPROVEN = /^(stocks:|tracker$|meta:|healthchecks$|research$|backup:)/;
+  // The state of a check in plain words. A connection answers for itself: a check of the core knows only the form of a key.
   function state(name) {
+    if (FW.connections.known(name)) return FW.connections.stateOf(name);
     const c = check(name);
     if (!c) return { status: '', text: D.doctor ? 'Немає даних' : 'Перевіряємо' };
     if (name === 'singbox' && c.status !== 'FAIL') {
@@ -79,10 +87,9 @@
       if (live?.running) return { status: 'OK', text: live.routes ? 'Запущено · ' + num(live.routes) + ' маршр.' : 'Запущено' };
       if (c.status === 'OK') return { status: 'SKIP', text: 'Встановлено · Вимкнено' };
     }
-    const linked = home(name) === 'integrations' || name.startsWith('backup:');
-    const text = c.status === 'OK' ? (UNPROVEN.test(name) ? 'Налаштовано' : linked ? 'Підключено' : 'Готово')
+    const text = c.status === 'OK' ? 'Готово'
       : c.status === 'WARN' ? 'Застереження' : c.status === 'FAIL' ? 'Помилка'
-        : c.required ? 'Пропущено' : linked ? 'Не підключено' : /не встановлено|не завантажено/i.test(c.detail) ? 'Не встановлено' : 'Вимкнено';
+        : c.required ? 'Пропущено' : /не встановлено|не завантажено/i.test(c.detail) ? 'Не встановлено' : 'Вимкнено';
     return { status: c.status, text };
   }
   // A message of the core without addresses, paths and names of parameters.
@@ -94,9 +101,15 @@
       .replace(/^[а-яіїєґ]/, letter => letter.toUpperCase());
   }
 
-  // ---------- one check: a card on the page, a panel with details and keys ----------
-  // form: true shows the keys at once, false never, by default they follow the hints of the core.
+  // ---------- one check: a card on the page, a panel with details and its fields ----------
+  // form: true shows the fields at once, false never, by default they follow the hints of the core.
   function details(name, { form, help = '' } = {}) {
+    // From a card the focus returns to it, from a studio the browser returns it by itself.
+    const back = panel => panel.cleanup(() => {
+      const card = document.querySelector('#view-system [data-check="' + CSS.escape(name) + '"]');
+      (card?.matches('button') ? card : card?.querySelector('button'))?.focus({ preventScroll: true });
+    });
+    if (FW.connections.known(name)) return FW.integrationsForm.open(name, label(name), back);
     const panel = FW.drawer(label(name), 'module-detail');
     const summary = el('div', { class: 'stack', 'aria-live': 'polite' }), host = box('int-inline-host');
     panel.body.append(summary);
@@ -106,19 +119,12 @@
         help && el('p', {}, help), c && el('p', {}, plain(c.detail))].filter(Boolean));
       if (host.isConnected || !(form ?? D.doctor?.env_hints?.[name]?.length)) return;
       panel.body.append(FW.section('Налаштувати', host));
-      FW.integrationsForm.mount({ checkName: name, title: label(name), bodyHost: host, footHost: panel.foot, panel,
-        onSaved: async res => {
-          if (res?.result?.name === name) applyCheck(res.result);
-          else await recheck(name);
-          FW.load('info').then(() => FW.emit('health')).catch(() => {});
-        } });
+      FW.integrationsForm.mount({ name, host, panel, onSaved: reply => settled(name, reply) });
     };
     draw();
     panel.cleanup(FW.on('health', draw));
-    panel.cleanup(() => {
-      const card = document.querySelector('#view-system [data-check="' + CSS.escape(name) + '"]');
-      (card?.matches('button') ? card : card?.querySelector('button'))?.focus({ preventScroll: true });
-    });
+    back(panel);
+    return panel;
   }
 
   // Redraws a part of the page only when its data has changed: the focus and the scroll stay where they are.
@@ -158,7 +164,7 @@
   }
   FW.on('tick', () => { if (!document.hidden && FW.mode === 'system' && ['', 'storage', 'components'].includes(FW.sub)) sync(); });
 
-  const sys = FW.sys = { tabs, live: undefined, label, home, bytes, model, check, state, plain, details, card, keep, sync, busy: () => Boolean(running) };
+  const sys = FW.sys = { tabs, live: undefined, label, home, bytes, model, check, state, plain, details, settled, card, keep, sync, busy: () => Boolean(running) };
 
   // ---------- jobs used by the schema, the palette and the tabs ----------
   FW.backup = async () => {
@@ -212,11 +218,13 @@
 
   // A tab draws itself at once from what is known. Its body.paint() brings in every later result without a redraw.
   FW.views.system = async sub => {
-    const key = Object.hasOwn(tabs, sub) ? sub : '';
+    if (!D.setup) await FW.load('setup').catch(() => {});
+    const key = order().some(([name]) => name === sub) ? sub : '';
     if (!D.doctor) FW.diagnose();
+    if (!D.integrations) FW.connections.load().catch(() => {});
     const page = await tabs[key].render();
     page.body.paint?.();
     setTimeout(() => seek(page.body)); // the shell puts the page on the screen right after this function
-    return { ...page, nav: FW.subnav('system', key, ORDER) };
+    return { ...page, nav: FW.subnav('system', key, order()) };
   };
 })();

@@ -7,8 +7,8 @@
   const RECENT = 'fastcore.recent';
   const PAGES = [['canvas', 'Схема', 'flow'], ['videos', 'Відео', 'videos'], ['videos/calendar', 'Календар', 'calendar'],
     ['analytics', 'Аналітика', 'chart'], ['analytics/money', 'Гроші', 'chart'], ['analytics/health', 'Захист каналів', 'quality'],
-    ['analytics/reply', 'Відповідь на коментар', 'edit'], ['system', 'Система', 'settings'],
-    ['system/integrations', 'Інтеграції та ключі', 'chain'], ['system/components', 'Компоненти і TTS', 'settings'],
+    ['analytics/reply', 'Відповідь на коментар', 'edit'], ['system', 'Налаштування', 'settings'],
+    ['system/integrations', 'Підключення', 'chain'], ['system/components', 'Компоненти і TTS', 'settings'],
     ['system/storage', 'Сховище і служби', 'folder'], ['system/logs', 'Журнал', 'flow'], ['system/build', 'Збірка та оновлення', 'refresh']];
   const MODES = ['canvas', 'videos', 'analytics', 'system'];
   const KIND = { topic: 'Тема', feed: 'Стрічка', donor: 'Донор', stage: 'Етап', analytics: 'Етап', channel: 'Канал', phone: 'Телефон', outbox: 'Канал' };

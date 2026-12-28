@@ -38,11 +38,11 @@ func (s *Server) deviceService() *devices.Service {
 func deviceToolHint(adbOK, scrcpyOK bool) string {
 	switch {
 	case !adbOK && !scrcpyOK:
-		return "ADB та scrcpy не встановлено. Додайте Android platform-tools та scrcpy у PATH або вкажіть ADB_PATH / SCRCPY_PATH у .env."
+		return "ADB та scrcpy не встановлено. Вкажіть шляхи до них у «Налаштування → Компоненти і TTS»."
 	case !adbOK:
-		return "ADB не знайдено. Додайте Android platform-tools у PATH або ADB_PATH у .env для роботи з телефонами."
+		return "ADB не знайдено. Вкажіть шлях до нього в «Налаштування → Компоненти і TTS»."
 	case !scrcpyOK:
-		return "scrcpy не знайдено — перегляд екрана на ПК недоступний (додайте scrcpy у PATH або SCRCPY_PATH у .env)."
+		return "scrcpy не знайдено — перегляд екрана на ПК недоступний (вкажіть шлях до нього в «Налаштування → Компоненти і TTS»)."
 	default:
 		return ""
 	}

@@ -216,7 +216,7 @@
     v.job.replaceChildren(...[job && el('section', { class: 'sc-job', 'aria-live': 'polite', 'aria-label': 'Генерація сценарію' },
       box('sc-line', el('i', { class: 'dot blue pulse' }), el('strong', {}, job.stage_label), job.total > 1 && el('small', {}, job.done + ' з ' + job.total), v.elapsed),
       el('p', {}, (job.source_type === 'donor' ? 'Відео · ' : 'Тема · ') + FW.human(job.title)), FW.scriptBar(job)),
-    st.failure && box('callout bad', icon('alert', 16), el('span', {}, 'Сценарій не написано. ' + st.failure),
+    st.failure && box('callout bad', icon('alert', 16), el('span', {}, 'Сценарій не написано. ' + st.failure), st.fix && FW.connections.fixButton(st.fix),
       FW.ib('Закрити', 'close', () => { st.failure = ''; drawJob(ctx); }, 'small')),
     st.arrived && box('sc-line', el('span', {}, 'Нова чернетка готова'), FW.btn('Відкрити', () => S.select(ctx, st.arrived), null, 'link'))].filter(Boolean));
   };

@@ -9,6 +9,7 @@ import (
 
 	"farms/internal/config"
 	"farms/internal/toolchain"
+	"farms/internal/vault"
 )
 
 var runtimeDirs = []string{"data", "temp", "logs", "backups"}
@@ -40,12 +41,10 @@ func checkEnvAndSystem(ctx context.Context, deps Deps, root, envPath string) []C
 		return checks
 	}
 
-	checks = append(checks, Check{
-		Name:     ".env",
-		Status:   StatusOK,
-		Detail:   envPath,
-		Required: true,
-	})
+	checks = append(checks, checkNames(cfg, envPath))
+	if vault.Supported {
+		checks = append(checks, checkKeys(cfg, envPath))
+	}
 
 	valErrs := cfg.Validate()
 	if len(valErrs) == 0 {
@@ -90,6 +89,9 @@ func checkEnvAndSystem(ctx context.Context, deps Deps, root, envPath string) []C
 		func() []Check { return checkRuntimeDirs(root) },
 	)
 	checks = append(checks, runGroups(maxDoctorWorkers, tasks)...)
+	if deps.Installed && cfg.TTSProvider != "edge" {
+		checks = installedVoices(checks)
+	}
 	return checks
 }
 

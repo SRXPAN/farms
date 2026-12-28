@@ -18,10 +18,14 @@ import (
 )
 
 type Loop struct {
-	Options         pipeline.PassOptions
-	Settings        config.Growth
-	Healthchecks    *healthchecks.Client
-	Warn            func(string)
+	Options      pipeline.PassOptions
+	Settings     config.Growth
+	Healthchecks *healthchecks.Client
+	Warn         func(string)
+	// Reload returns the present settings and why they cannot be used. Every cycle starts with it, so a key saved or
+	// removed in the window needs no restart. Without it the loop keeps the settings of its start.
+	Reload          func() (config.Config, error)
+	waiting         string // the reason already reported
 	mu              sync.Mutex
 	enabled         bool
 	online, running bool
@@ -97,6 +101,24 @@ func (l *Loop) Tick() bool {
 	return true
 }
 
+// refresh reports whether a cycle may start. A broken configuration never runs with the keys of the last good one.
+func (l *Loop) refresh() bool {
+	if l.Reload == nil {
+		return true
+	}
+	cfg, err := l.Reload()
+	l.Options.Config, l.Healthchecks = cfg, healthchecks.FromConfig(cfg)
+	reason := ""
+	if err != nil {
+		reason = err.Error()
+	}
+	if reason != l.waiting && reason != "" && l.Warn != nil {
+		l.Warn("Автопілот чекає на налаштування: " + reason)
+	}
+	l.waiting = reason
+	return err == nil
+}
+
 func (l *Loop) Run(ctx context.Context) {
 	l.mu.Lock()
 	l.online = true
@@ -115,7 +137,7 @@ func (l *Loop) Run(ctx context.Context) {
 		default:
 		}
 		l.mu.Unlock()
-		if enabled {
+		if ready := l.refresh(); ready && enabled {
 			l.cycle(tick)
 		} else if err := l.runCampaigns(tick, time.Now()); err != nil && l.Warn != nil {
 			// Campaign deadlines pass while the autopilot is off as well.

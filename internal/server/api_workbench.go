@@ -53,7 +53,7 @@ func (s *Server) autopilot(w http.ResponseWriter, r *http.Request) {
 		switch b.Action {
 		case "on", "off":
 			if err := s.setAutopilot(r.Context(), b.Action == "on"); err != nil {
-				writeErr(w, http.StatusInternalServerError, err)
+				writeErr(w, http.StatusConflict, err)
 				return
 			}
 		case "tick":

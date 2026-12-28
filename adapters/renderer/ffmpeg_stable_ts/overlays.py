@@ -71,7 +71,7 @@ def prepare_overlay(
         else:
             return None
         return _atomic_finalize(part, cache_path)
-    except (OSError, ValueError, RuntimeError):
+    except (ImportError, OSError, ValueError, RuntimeError):  # rembg is not a part of an installed copy
         return None
     finally:
         part.unlink(missing_ok=True)

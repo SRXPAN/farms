@@ -89,7 +89,7 @@ func TestPolicyAPI(t *testing.T) {
 		t.Fatalf("%+v", z)
 	}
 	s.bot = telegram.New("token", "77")
-	s.digest.Settings = config.Digest{Quiet: true, Hour: 21}
+	s.digest.Live = func() (config.Digest, bool) { return config.Digest{Quiet: true, Hour: 21}, s.bot.Ready() }
 	s.digest.Now = func() time.Time { return time.Date(2026, 12, 15, 9, 0, 0, 0, time.UTC) }
 	if read(); z.NextDigest != db.FormatTime(time.Date(2026, 12, 15, 21, 0, 0, 0, time.UTC)) {
 		t.Fatalf("%+v", z)

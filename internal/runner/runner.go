@@ -131,11 +131,13 @@ func (r *Runner) Execute(ctx context.Context, call Call) (Outcome, error) {
 		return out, err
 	}
 
-	entryCmd := append([]string(nil), call.Manifest.EntryCommand...)
-	if len(entryCmd) > 0 {
-		if resolved, _, lookErr := r.layout.LookPath(entryCmd[0]); lookErr == nil {
-			entryCmd[0] = resolved
-		}
+	entryCmd, err := entryFor(r.layout, call.AdapterDir, append([]string(nil), call.Manifest.EntryCommand...))
+	if err != nil {
+		out.CoreErr, out.ErrorReason = models.CoreErrNeedsHuman, err.Error()
+		return out, err
+	}
+	if resolved, _, lookErr := r.layout.LookPath(entryCmd[0]); lookErr == nil {
+		entryCmd[0] = resolved
 	}
 
 	if strings.TrimSpace(call.Request.Workdir) != "" {

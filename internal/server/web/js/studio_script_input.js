@@ -13,7 +13,7 @@
   // ---------- shared state ----------
   // edits: texts being changed, by script and part. known: drafts already seen, to spot a new one.
   const blank = brand => ({ brand, source: null, pick: '', edits: new Map(), known: null, other: null, ordered: null,
-    failure: '', renderFailure: null, arrived: '', shots: '', open: {}, scroll: {}, genre: null, length: '', show: '' });
+    failure: '', fix: '', renderFailure: null, arrived: '', shots: '', open: {}, scroll: {}, genre: null, length: '', show: '' });
 
   S.state = ctx => {
     let st = states.get(ctx);
@@ -47,22 +47,11 @@
       if (e.target.matches('.ns-col-body')) st.scroll[e.target.parentElement.dataset.column] = e.target.scrollTop;
     }, { capture: true, passive: true });
   }
-  // The reply of a model in plain words: the status and the raw text of the provider stay in the journal.
-  S.reason = error => {
-    const raw = String(error?.message || error || '');
-    const [, status] = raw.match(/LLM\[\w+\](?: HTTP (\d+))?:/) || [null, null];
-    if (status === null) {
-      const text = FW.errorText(error).replace(/^сценарій \d+\/\d+: /, '');
-      return text.charAt(0).toUpperCase() + text.slice(1);
-    }
-    if (status === undefined) return 'Модель не відповідає. Перевірте, чи вона запущена';
-    return { 401: 'Модель не прийняла ключ доступу', 403: 'Модель не прийняла ключ доступу', 404: 'Такої моделі немає в провайдера',
-      429: 'Вичерпано ліміт запитів до моделі, спробуйте пізніше' }[status] || 'Модель відповіла помилкою ' + status + '. Спробуйте ще раз';
-  };
+  S.reason = FW.connections.reason;
   function finished(st, run) {
     const text = run.error ? S.reason(run.error) : '';
     if (/^Draft/.test(run.kind)) {
-      if (st.ordered && text) st.failure = text;
+      if (st.ordered && text) Object.assign(st, { failure: text, fix: FW.connections.fixOf(run.error) });
       st.ordered = null;
     } else if (/^Кадрівка /.test(run.kind)) {
       st.renderFailure = text ? { id: run.kind.split(' ')[1], text } : null;
@@ -175,7 +164,7 @@
       else await FW.act('sources/' + encodeURIComponent(src.id) + '/draft', { brand_id: ctx.node.brand_id }, 'Чернетка готується');
     } catch (error) {
       if (FW.run?.running && /^Draft/.test(FW.run.kind)) return;
-      Object.assign(st, { ordered: null, failure: S.reason(error) });
+      Object.assign(st, { ordered: null, failure: S.reason(error), fix: FW.connections.fixOf(error) });
       S.refresh(ctx).catch(() => {});
       S.repaint(ctx);
     }

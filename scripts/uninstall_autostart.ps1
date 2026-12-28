@@ -82,6 +82,12 @@ if ($Mode -in @('All', 'Service')) {
     }
 }
 
+# Копія ключів для фонового ядра більше не потрібна.
+if ($Mode -in @('All', 'Service', 'HeadlessS4U') -and (Test-Path -LiteralPath (Join-Path $root '.env.vault-service')) -and (Test-Path -LiteralPath $exe) -and
+    $PSCmdlet.ShouldProcess('.env.vault-service', 'Видалити копію ключів для служби')) {
+    & $exe secrets service-off --root $root | Out-Host
+}
+
 if ($Stop) {
     # Лише фонові екземпляри цього проєкту (ui --no-browser або daemon --root).
     $background = @(Get-CimInstance -ClassName Win32_Process -Filter "Name='factory.exe'" |

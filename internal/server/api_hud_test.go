@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"io"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -176,11 +177,19 @@ func TestDiagnosticsMatrixAndSingleRecheck(t *testing.T) {
 		t.Fatalf("missing probes must stay unknown: %+v", rows)
 	}
 	s, _, _ := newTestServer(t)
+	s.prober.Client.Transport = fakeNet(func(r *http.Request) *http.Response {
+		status := http.StatusUnauthorized
+		if r.Header.Get("Authorization") == "test-value-never-echo-this" {
+			status = http.StatusOK
+		}
+		return &http.Response{StatusCode: status, Header: http.Header{}, Body: io.NopCloser(strings.NewReader("{}"))}
+	})
 	for _, tc := range []struct {
 		key, val string
 		status   doctor.Status
 	}{
 		{"stocks:pexels", "", doctor.StatusSKIP}, {"stocks:pexels", "test-value-never-echo-this", doctor.StatusOK},
+		{"stocks:pexels", "revoked-never-echo-this", doctor.StatusFAIL},
 	} {
 		t.Setenv("PEXELS_API_KEY", tc.val)
 		rec := do(t, s.Handler(), "GET", "/api/doctor?check="+tc.key, nil, nil)

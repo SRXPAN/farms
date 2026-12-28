@@ -32,6 +32,8 @@ func Recheck(ctx context.Context, deps Deps, root string, cfg config.Config, nam
 		return checkSingBox(ctx, deps, layout, cfg), nil
 	case "bgutil:pot":
 		return checkPotProvider(ctx, deps, cfg), nil
+	case "whisper:vulkan":
+		return checkWhisperVulkan(root, cfg), nil
 	case "telegram":
 		return checkTelegram(ctx, cfg), nil
 	case "tts:kokoro":

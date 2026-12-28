@@ -57,6 +57,15 @@ foreach ($file in $required) {
 
 $user = [Security.Principal.WindowsIdentity]::GetCurrent().Name
 
+# Ядро без вашого сеансу не може відкрити ключі, зашифровані для вас. Воно отримує окрему копію, доступну
+# лише службі, вам та адміністраторам. Вимкнути: «Налаштування → Підключення → Захист ключів».
+function Grant-ServiceKeys {
+    & $exe secrets service-on --root $root | Out-Host
+    if ($LASTEXITCODE -ne 0) {
+        Write-Warning "Фонове ядро не отримало ключів. Відкрийте Workbench і дозвольте доступ у «Налаштування → Підключення → Захист ключів»."
+    }
+}
+
 switch ($Mode) {
     'AtLogOn' {
         $shell = Join-Path $env:SystemRoot 'System32\WindowsPowerShell\v1.0\powershell.exe'
@@ -92,6 +101,7 @@ switch ($Mode) {
         if ($PSCmdlet.ShouldProcess("$TaskName ($user, HeadlessS4U)", 'Зареєструвати headless-завдання Планувальника (AtStartup + S4U, без пароля)')) {
             Register-ScheduledTask -TaskName $TaskName -Action $action -Trigger $trigger -Principal $principal -Settings $settings `
                 -Description "Farm Workbench Headless S4U (factory.exe daemon). Проєкт $root" -Force | Out-Null
+            Grant-ServiceKeys
             Write-Output "Готово (HeadlessS4U). Headless-демон стартуватиме при завантаженні Windows без збереження пароля."
             Write-Output "Запустити зараз: Start-ScheduledTask -TaskName '$TaskName'"
         }
@@ -142,6 +152,7 @@ switch ($Mode) {
                 Write-Warning "Автоперезапуск служби після збою не налаштовано (код sc.exe: $LASTEXITCODE)."
             }
             & sc.exe description $ServiceName "Farm Workbench headless daemon (no GUI, Camoufox, or AMD AMF). Root: $root" | Out-Host
+            Grant-ServiceKeys
             Write-Output "Готово (Service). Службу '$ServiceName' налаштовано (автоматичний запуск, headless-only)."
             Write-Output "Керування: sc.exe start $ServiceName | sc.exe stop $ServiceName"
         }

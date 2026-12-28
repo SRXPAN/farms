@@ -64,6 +64,21 @@ func (s *Server) refreshGateway() error {
 	return nil
 }
 
+// reloadGateway restarts a running gateway after a proxy was replaced or removed: sing-box keeps the old address in its
+// memory until then.
+func (s *Server) reloadGateway() {
+	g := &s.gateway
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	if g.ctx == nil || g.ctx.Err() != nil {
+		return
+	}
+	if g.stop != nil {
+		g.stop()
+	}
+	g.stop = s.launchSingBox(g.ctx)
+}
+
 func (s *Server) stopSingBoxService() {
 	g := &s.gateway
 	g.mu.Lock()

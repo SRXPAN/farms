@@ -105,7 +105,7 @@ func TestFailedQualityControlIsReported(t *testing.T) {
 
 func TestSenderAllowedPrivateAndGroupChats(t *testing.T) {
 	priv := FromConfig(config.Config{TelegramBotToken: "secret", TelegramChatID: "77"})
-	if !priv.senderAllowed(77) || priv.senderAllowed(999) || priv.senderAllowed(0) {
+	if !priv.now().senderAllowed(77) || priv.now().senderAllowed(999) || priv.now().senderAllowed(0) {
 		t.Fatalf("unexpected private chat senderAllowed defaults")
 	}
 	privAllow := FromConfig(config.Config{
@@ -113,7 +113,7 @@ func TestSenderAllowedPrivateAndGroupChats(t *testing.T) {
 		TelegramChatID:   "77",
 		Extras:           map[string]string{"TELEGRAM_ALLOWED_USER_IDS": "101, 202"},
 	})
-	if !privAllow.senderAllowed(101) || !privAllow.senderAllowed(202) || privAllow.senderAllowed(77) || privAllow.senderAllowed(999) {
+	if !privAllow.now().senderAllowed(101) || !privAllow.now().senderAllowed(202) || privAllow.now().senderAllowed(77) || privAllow.now().senderAllowed(999) {
 		t.Fatalf("unexpected private allowlisted senderAllowed behavior")
 	}
 
@@ -122,7 +122,7 @@ func TestSenderAllowedPrivateAndGroupChats(t *testing.T) {
 		TelegramChatID:   "-100123456",
 		Extras:           map[string]string{"TELEGRAM_ALLOWED_USER_IDS": "101, 202"},
 	})
-	if !grpAllow.senderAllowed(101) || !grpAllow.senderAllowed(202) || grpAllow.senderAllowed(303) || grpAllow.senderAllowed(0) || grpAllow.senderAllowed(-100123456) {
+	if !grpAllow.now().senderAllowed(101) || !grpAllow.now().senderAllowed(202) || grpAllow.now().senderAllowed(303) || grpAllow.now().senderAllowed(0) || grpAllow.now().senderAllowed(-100123456) {
 		t.Fatalf("unexpected group allowlisted senderAllowed behavior")
 	}
 

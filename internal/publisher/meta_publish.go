@@ -32,7 +32,7 @@ func (s Service) metaVideoURL(p db.PublicationDetail) (string, error) {
 	base, _ := s.Config.LookupSecret("META_MEDIA_BASE_URL")
 	base = strings.TrimRight(strings.TrimSpace(base), "/")
 	if base == "" {
-		return "", errors.New("META_MEDIA_BASE_URL не задано для official_api")
+		return "", errors.New("адресу сховища відео для Meta не задано: META_MEDIA_BASE_URL")
 	}
 	u, err := url.Parse(base)
 	if err != nil || u.Scheme != "https" || u.Hostname() == "" || u.User != nil {
@@ -55,6 +55,9 @@ func metaPublic(override, slot, account string) bool {
 // publishMeta drives the non-blocking 3-step Meta Graph API cycle (Create -> Status -> Publish)
 // across scheduler ticks without blocking other channels while Meta transcodes the container.
 func (s Service) publishMeta(ctx context.Context, a db.PublisherAccount, p db.PublicationDetail) (string, error) {
+	if err := s.Store.OnlyOfficial(ctx, a.Platform, a.ID); err != nil {
+		return "", err
+	}
 	client, err := s.metaFor(a.Platform)
 	if err != nil {
 		return "", err

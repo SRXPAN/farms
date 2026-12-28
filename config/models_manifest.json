@@ -69,7 +69,7 @@
       "path": "tools/models/piper/en_GB-cori-medium.onnx",
       "size_bytes": 63221984,
       "sha256": "2e0a55e140de672aa19b182602b407607bd2e6c35fc6020c0b1516053c02e995",
-      "license": "CC-BY-4.0 / verify MODEL_CARD",
+      "license": "CC-BY-4.0",
       "source": "rhasspy/piper-voices",
       "required": false
     },
@@ -78,7 +78,7 @@
       "path": "tools/models/piper/en_US-lessac-medium.onnx",
       "size_bytes": 63201294,
       "sha256": "5efe09e69902187827af646e1a6e9d269dee769f9877d17b16b1b46eeaaf019f",
-      "license": "verify MODEL_CARD before monetization",
+      "license": "Blizzard 2013 research licence, no commercial use",
       "source": "rhasspy/piper-voices",
       "required": false
     },
@@ -87,7 +87,7 @@
       "path": "tools/models/piper/es_ES-sharvard-medium.onnx",
       "size_bytes": 76753841,
       "sha256": "234dc4cf0fdb53ccb76b9b2c4d7ef1330364762674c1b78c1b62d8608c528a54",
-      "license": "verify MODEL_CARD before monetization",
+      "license": "CC-BY-3.0",
       "source": "rhasspy/piper-voices",
       "required": false
     },
@@ -105,7 +105,7 @@
       "path": "tools/models/piper/pl_PL-darkman-medium.onnx",
       "size_bytes": 63221984,
       "sha256": "cf757ee307e3a7c23d5d8f69934deab51683d01c1c6be376d3e13146020f1530",
-      "license": "verify MODEL_CARD before monetization",
+      "license": "CC0-1.0",
       "source": "rhasspy/piper-voices",
       "required": false
     },
@@ -114,7 +114,7 @@
       "path": "tools/models/piper/uk_UA-ukrainian_tts-medium.onnx",
       "size_bytes": 76735663,
       "sha256": "7920419ac5f6fd8b6450520f24b52ed5a319cb53dd018fbcd71c9e079cbac84f",
-      "license": "verify MODEL_CARD before monetization",
+      "license": "CC0-1.0",
       "source": "rhasspy/piper-voices",
       "required": false
     },

@@ -20,7 +20,7 @@
       "id": "platform-tools",
       "name": "Android SDK Platform-Tools (Windows)",
       "source": "Google Android SDK",
-      "license": "Apache-2.0",
+      "license": "Android SDK License Agreement, no redistribution",
       "release_tag": "37.0.3",
       "install_dir": "tools/platform-tools",
       "executable": "tools/platform-tools/adb.exe",

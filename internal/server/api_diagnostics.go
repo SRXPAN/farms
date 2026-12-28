@@ -3,43 +3,26 @@ package server
 import (
 	"context"
 	"errors"
+	"maps"
 	"net/http"
+	"strings"
 	"time"
 
 	"farms/internal/doctor"
 	"farms/internal/regions"
 )
 
-// Only configurable .env integrations carry edit hints for the Diagnostics UI.
-var configurableIntegrationKeys = map[string][]string{
-	"llm":            {"LLM_API_KEY"},
-	"stocks:pexels":  {"PEXELS_API_KEY"},
-	"stocks:pixabay": {"PIXABAY_API_KEY"},
-	"bgutil:pot":     {"YTDLP_POT_PROVIDER_URL"},
-	"tracker":        {"TRACKER_ORIGIN", "TRACKER_PULL_TOKEN"},
-	"meta:instagram": {"META_ACCESS_TOKEN", "IG_USER_ID"},
-	"meta:threads":   {"META_ACCESS_TOKEN", "THREADS_USER_ID"},
-	"telegram":       {"TELEGRAM_BOT_TOKEN", "TELEGRAM_CHAT_ID"},
-	"backup:sync":    {"BACKUP_SYNC_CMD"},
-	"backup:restic":  {"RESTIC_REPOSITORY", "RESTIC_PASSWORD_FILE"},
-	"research":       {"RESEARCH_PRIMARY", "RESEARCH_NEWS", "RESEARCH_DOMAINS", "RESEARCH_CONTACT"},
-	"healthchecks":   {"HEALTHCHECKS_CYCLE_URL", "HEALTHCHECKS_BACKUP_URL"},
-	"adb":            {"ADB_PATH"},
-	"whisper:vulkan": {"WHISPER_BACKEND", "WHISPER_CPP_PATH", "WHISPER_CPP_MODEL"},
-	"scrcpy":         {"SCRCPY_PATH"},
-	"singbox":        {"SINGBOX_PATH"},
-}
-
-// Re-check endpoint also covers runtime environment checks without exposing them as editable .env keys.
+// integrationKeys lists the fields of every form. Adding one here is not enough: docs/specs/settings.md has to describe it.
 var integrationKeys = map[string][]string{
-	"llm":              {"LLM_API_KEY"},
+	"llm":              {"LLM_PROVIDER", "LLM_API_KEY", "LLM_MODEL", "LLM_BASE_URL"},
+	"llm:local":        {"LLM_ROUTING_MODE", "LOCAL_LLM_MODEL", "LOCAL_LLM_BASE_URL"},
 	"stocks:pexels":    {"PEXELS_API_KEY"},
 	"stocks:pixabay":   {"PIXABAY_API_KEY"},
 	"bgutil:pot":       {"YTDLP_POT_PROVIDER_URL"},
-	"tracker":          {"TRACKER_ORIGIN", "TRACKER_PULL_TOKEN"},
-	"meta:instagram":   {"META_ACCESS_TOKEN", "IG_USER_ID"},
-	"meta:threads":     {"META_ACCESS_TOKEN", "THREADS_USER_ID"},
-	"telegram":         {"TELEGRAM_BOT_TOKEN", "TELEGRAM_CHAT_ID"},
+	"tracker":          {"TRACKER_ORIGIN", "TRACKER_PULL_TOKEN", "TRACKER_SIGNING_SECRET", "TRACKER_APPEND_CAPTION"},
+	"meta:instagram":   {"META_ACCESS_TOKEN", "IG_USER_ID", "META_MEDIA_BASE_URL"},
+	"meta:threads":     {"META_ACCESS_TOKEN", "THREADS_USER_ID", "META_MEDIA_BASE_URL"},
+	"telegram":         {"TELEGRAM_BOT_TOKEN", "TELEGRAM_CHAT_ID", "TELEGRAM_QUIET_MODE", "TELEGRAM_DIGEST_HOUR", "TELEGRAM_ALLOWED_USER_IDS"},
 	"backup:sync":      {"BACKUP_SYNC_CMD"},
 	"backup:restic":    {"RESTIC_REPOSITORY", "RESTIC_PASSWORD_FILE"},
 	"research":         {"RESEARCH_PRIMARY", "RESEARCH_NEWS", "RESEARCH_DOMAINS", "RESEARCH_CONTACT"},
@@ -55,6 +38,15 @@ var integrationKeys = map[string][]string{
 	"tts:kokoro:en-GB": {"TTS_PROVIDER"},
 	"tts:kokoro:fr-FR": {"TTS_PROVIDER"},
 }
+
+// configurableIntegrationKeys are the forms a person sees. The rest of the modules only repeat a check and accept a value.
+var configurableIntegrationKeys = func() map[string][]string {
+	out := maps.Clone(integrationKeys)
+	maps.DeleteFunc(out, func(name string, _ []string) bool {
+		return name == "gpu" || name == "disk" || name == "ctranslate2" || strings.HasPrefix(name, "tts:")
+	})
+	return out
+}()
 
 type voiceRow struct {
 	RegionCode string        `json:"region_code"`
@@ -94,6 +86,12 @@ func (s *Server) recheck(w http.ResponseWriter, r *http.Request, name string) {
 	cfg, err := s.loadConfig()
 	if err != nil {
 		writeErr(w, http.StatusBadRequest, errors.New("перевірте налаштування .env"))
+		return
+	}
+	if _, listed := connectable[name]; listed && connected(cfg, name) && name != "bgutil:pot" {
+		got := s.probe(r.Context(), cfg, name) // the same question as «Перевірити» on the card
+		s.remember(r.Context(), name, got)
+		writeJSON(w, http.StatusOK, map[string]any{"check": s.connection(r.Context(), cfg, name).check(name)})
 		return
 	}
 	ctx, cancel := context.WithTimeout(r.Context(), 45*time.Second)

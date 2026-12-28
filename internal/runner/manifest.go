@@ -5,8 +5,10 @@ package runner
 import (
 	"bytes"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"os"
+	"path/filepath"
 	"regexp"
 	"slices"
 	"strings"
@@ -19,6 +21,9 @@ var validAdapterName = regexp.MustCompile(`^[a-z0-9_-]+$`)
 // LoadManifest reads and strictly validates an adapter.json manifest file.
 func LoadManifest(path string) (models.AdapterManifest, error) {
 	raw, err := os.ReadFile(path)
+	if errors.Is(err, os.ErrNotExist) {
+		return models.AdapterManifest{}, fmt.Errorf("%w (%s)", MissingPart(filepath.Dir(path)), filepath.Base(path))
+	}
 	if err != nil {
 		return models.AdapterManifest{}, fmt.Errorf("читання маніфесту %s: %w", path, err)
 	}

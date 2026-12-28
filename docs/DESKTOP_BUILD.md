@@ -7,7 +7,7 @@
 - Rust stable з toolchain MSVC через [rustup](https://rustup.rs): `rustup default stable-x86_64-pc-windows-msvc`.
 - Tauri CLI: `cargo install tauri-cli --version "^2" --locked`.
 - Visual Studio Build Tools: робоче навантаження «Desktop development with C++» (MSVC) і Windows 10/11 SDK.
-- WebView2 Runtime (є в оновленій Windows 10/11; інсталятор сам довантажить його за відсутності).
+- WebView2 Runtime (є в оновленій Windows 10/11; інсталятор несе підписаний завантажувач Microsoft і ставить його за відсутності).
 - Go 1.23+ для ядра. NSIS Tauri завантажує сам під час першої збірки, тоді потрібна мережа.
 - Скрипт збірки сам додає `%USERPROFILE%\.cargo\bin` до `PATH`.
 
@@ -27,7 +27,7 @@ if (-not (Test-Path bin\factory.exe)) { powershell -ExecutionPolicy Bypass -File
 powershell -ExecutionPolicy Bypass -File scripts\build_desktop.ps1
 ```
 
-Скрипт збирає `bin\factory.exe` (`go build -trimpath`) і показує `vcs.revision`/`vcs.modified`. За `vcs.modified=true` він лише попереджає: для релізу збирайте з чистого дерева. Далі ресурси (`factory.exe`, `.env.example`, `config\`) копіюються в `desktop\src-tauri\resources\`, у `target\bundle.override.json` пишеться `bundle.resources` і запускається `cargo tauri build --bundles nsis`. Результат у `dist\desktop\`:
+Скрипт збирає `bin\factory.exe` (`go build -trimpath`) і показує `vcs.revision`/`vcs.modified`. За `vcs.modified=true` він лише попереджає: для релізу збирайте з чистого дерева. Далі `go run ./cmd/release pack` складає в `desktop\src-tauri\resources\` файли версії: `.env.example` (типовий голос локальний), `config\` з підписаним переліком компонентів, код трьох базових адаптерів без тестів і середовищ, шрифти, `licenses\` і `package.json` із SHA-256 кожного файла. Збірка зупиняється, якщо підпис переліку не сходиться, `uv.lock` змінено після складання переліку, код імпортує пакет поза переліком, немає голосу або підпис завантажувача WebView2 не від Microsoft. Після цього додається `factory.exe`, у `target\bundle.override.json` пишеться `bundle.resources` і запускається `cargo tauri build --bundles nsis`. Результат у `dist\desktop\`:
 
 - `Frankenstein-Setup.exe` — інсталятор для поточного користувача без UAC у `%LOCALAPPDATA%\Frankenstein`, ярлик у меню «Пуск» → Frankenstein.
 - `Frankenstein.exe` — сам застосунок без ресурсів. Запущений із `dist\desktop\` знаходить корінь репозиторію, тож годиться для швидкої перевірки, а не для іншого ПК.
@@ -42,7 +42,9 @@ powershell -ExecutionPolicy Bypass -File scripts\build_desktop.ps1
 2. Інакше найближча тека, починаючи з теки `Frankenstein.exe` і вгору, де є `config\` і `factory.exe` або `bin\factory.exe`. У розробці це корінь репозиторію.
 3. Інакше тека самого `Frankenstein.exe`.
 
-Встановлена копія використовує як корінь `%LOCALAPPDATA%\Frankenstein`: там з'являються `data\`, `logs\` і `.env`. Якщо `.env` немає, під час першого запуску його створює копія `.env.example`. Видалення програми зберігає `data\` і `.env`. Ядро береться з `<корінь>\bin\factory.exe` (власна збірка ферми), інакше поруч із `Frankenstein.exe`, інакше з `bin\factory.exe` репозиторію, звідки запущено програму. Запускається не сам файл, а його копія в `%LOCALAPPDATA%\com.frankenstein.factory\core\`, тому `bin\factory.exe` не блокується: агенти й скрипти можуть перезбирати його, поки програма працює.
+Встановлена копія (поруч із `Frankenstein.exe` лежать `factory.exe` і `package.json`) тримає дані **окремо від програми**, у сусідній теці `<тека програми>-data`, типово `%LOCALAPPDATA%\Frankenstein-data`. Якщо поруч писати не можна, береться `%LOCALAPPDATA%\<назва>-data`. Там `data\`, `logs\`, `.env`, сховище ключів `.env.vault` ([§5.17](specs/settings.md)), `tools\` і середовища адаптерів. Перед запуском ядро (`--package`) переносить туди файли своєї версії. Змінений покупцем файл версії зберігається в `backups\version-files\`. Нова версія й видалення програми, навіть із позначкою «видалити дані програми», цю теку не чіпають. Видалення запитує про ключі: «Так» стирає лише `.env*`, «Ні», тихий режим і оновлення лишають усе. Ферма версії 0.1, що лежить у теці програми, лишається на місці. Робочу копію з `go.mod` встановлена програма ніколи не змінює.
+
+Ядро береться з `<корінь>\bin\factory.exe` (власна збірка ферми), інакше поруч із `Frankenstein.exe`, інакше з `bin\factory.exe` репозиторію, звідки запущено програму. Запускається не сам файл, а його копія в `%LOCALAPPDATA%\com.frankenstein.factory\core\`, тому `bin\factory.exe` не блокується: агенти й скрипти можуть перезбирати його, поки програма працює.
 
 Щоб встановлена програма працювала з наявною фермою, де вже є адаптери з `.venv`, `tools\` і моделі, задайте корінь і перезапустіть застосунок:
 
@@ -52,9 +54,23 @@ powershell -ExecutionPolicy Bypass -File scripts\build_desktop.ps1
 
 Вивід ядра пишеться в `<корінь>\logs\desktop_backend.log`. Понад 5 МБ файл переходить у `.1`. Журнал самої ферми лишається в `logs\factory.log`.
 
+## Компоненти для покупця
+
+Setup не містить FFmpeg, Python, пакетів і голосів. Їх ставить сторінка «Налаштування» → «Встановлення» після показу розміру й умов. Склад — [§5.18](specs/distribution.md), код — `internal/components`.
+
+```powershell
+go run ./cmd/release pin      # після зміни cmd/release/components.json або uv.lock: завантажує файли, пише розміри та SHA-256, шукає бібліотеки, яких немає в чистій Windows
+go run ./cmd/release sign -key <файл поза репозиторієм>   # підписує config/components.json (ed25519)
+go run ./cmd/release check    # шукає відсутню залежність, без мережі
+```
+
+Закрита половина ключа не входить у репозиторій і пакет. Ключ зберігає власник, потрібна резервна копія: втрата означає новий ключ у `internal/components/catalog.go` і нову версію програми. Без вікна те саме робить `factory setup` (`--install base,voice-uk --accept-licenses`, `--repair`, `--verify`).
+
+Файл Setup і програма ще не мають підпису Authenticode, тому SmartScreen попереджатиме. Потрібен сертифікат власника.
+
 ## Оновлення з програми
 
-Відкрийте «Налаштування й оновлення» з меню трею або кнопкою «Оновити програму» в Workbench («Система» → картка «Збірка», видно лише всередині програми). Сторінка показує запущене ядро, коміт і кількість незакомічених файлів, останній змінений файл після збірки та адаптери з новішими залежностями.
+Відкрийте «Налаштування й оновлення» з меню трею або кнопкою «Оновити програму» в Workbench («Налаштування» → картка «Збірка», видно лише всередині програми). Сторінка показує запущене ядро, коміт і кількість незакомічених файлів, останній змінений файл після збірки та адаптери з новішими залежностями.
 
 - «Оновити програму»: `go build` у `bin\factory.next.exe` з кешами `.cache\` → перевірка `factory version` → за бажанням `go vet` і `go test ./...` та `uv sync --locked` для адаптерів із новішим `uv.lock` → заміна `bin\factory.exe` і перезапуск ядра. Невдала збірка чи тест нічого не змінює. Якщо нове ядро не відповіло на `/api/health`, програма сама повертає попередню версію.
 - «Повернути попередню» міняє місцями поточну й попередню версії ядра (зберігається одна).

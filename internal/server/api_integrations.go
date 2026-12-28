@@ -1,306 +1,209 @@
 package server
 
 import (
-	"context"
 	"errors"
 	"net/http"
-	"os"
-	"path/filepath"
-	"strconv"
+	"slices"
 	"strings"
-	"time"
 
 	"farms/internal/config"
 	"farms/internal/doctor"
+	"farms/internal/vault"
 )
+
+type fieldChoice struct {
+	Value string `json:"value"`
+	Label string `json:"label"`
+}
 
 type integrationFieldMeta struct {
 	Label       string
 	Secret      bool
 	Placeholder string
+	Choices     []fieldChoice
+	Advanced    bool // needed rarely, the form folds it
+}
+
+func choices(pairs ...string) []fieldChoice {
+	out := make([]fieldChoice, 0, len(pairs)/2)
+	for i := 0; i+1 < len(pairs); i += 2 {
+		out = append(out, fieldChoice{pairs[i], pairs[i+1]})
+	}
+	return out
 }
 
 var integrationFieldSpecs = map[string]integrationFieldMeta{
-	"LLM_API_KEY":             {Label: "Ключ моделі, яка пише текст", Secret: true, Placeholder: "AIza..."},
-	"PEXELS_API_KEY":          {Label: "Ключ API Pexels", Secret: true, Placeholder: "pxl_..."},
-	"PIXABAY_API_KEY":         {Label: "Ключ API Pixabay", Secret: true, Placeholder: "12345678-..."},
-	"YTDLP_POT_PROVIDER_URL":  {Label: "URL PO-token провайдера", Secret: false, Placeholder: "http://127.0.0.1:4416"},
-	"TRACKER_ORIGIN":          {Label: "URL трекера кліків", Secret: false, Placeholder: "https://go.example.com"},
-	"TRACKER_PULL_TOKEN":      {Label: "Токен трекера", Secret: true, Placeholder: "Bearer / pull token"},
-	"META_ACCESS_TOKEN":       {Label: "Meta Access Token", Secret: true, Placeholder: "EAAG..."},
-	"IG_USER_ID":              {Label: "Instagram User ID", Secret: false, Placeholder: "1784140..."},
-	"THREADS_USER_ID":         {Label: "Threads User ID", Secret: false, Placeholder: "261..."},
-	"TELEGRAM_BOT_TOKEN":      {Label: "Telegram Bot Token", Secret: true, Placeholder: "123456:ABC-..."},
-	"TELEGRAM_CHAT_ID":        {Label: "Telegram Chat ID", Secret: false, Placeholder: "-100..."},
-	"BACKUP_SYNC_CMD":         {Label: "Команда зовнішнього бекапу", Secret: false, Placeholder: "rclone copy ..."},
-	"RESTIC_REPOSITORY":       {Label: "Репозиторій restic", Secret: false, Placeholder: "D:\\backups\\farms-restic або s3:..."},
-	"RESTIC_PASSWORD_FILE":    {Label: "Файл пароля restic", Secret: false, Placeholder: "C:\\secrets\\restic.pass"},
-	"HEALTHCHECKS_CYCLE_URL":  {Label: "Ping URL циклу планувальника", Secret: true, Placeholder: "https://hc-ping.com/..."},
-	"HEALTHCHECKS_BACKUP_URL": {Label: "Ping URL успішного бекапу", Secret: true, Placeholder: "https://hc-ping.com/..."},
-	"RESEARCH_PRIMARY":        {Label: "Першоджерела (сайти через кому)", Secret: false, Placeholder: "city.example.org, gov.example"},
-	"RESEARCH_NEWS":           {Label: "Новинні сайти", Secret: false, Placeholder: "news.example.com"},
-	"RESEARCH_DOMAINS":        {Label: "Довідкові сайти", Secret: false, Placeholder: "museum.example.org"},
-	"RESEARCH_CONTACT":        {Label: "Пошта для пошуку MediaWiki", Secret: true, Placeholder: "name@example.com"},
-	"WHISPER_BACKEND":         {Label: "Рушій транскрипції", Secret: false, Placeholder: "faster_whisper / whisper_cpp_vulkan"},
-	"WHISPER_CPP_PATH":        {Label: "Шлях до whisper-cli.exe", Secret: false, Placeholder: "tools\\whisper-cpp\\whisper-cli.exe"},
-	"WHISPER_CPP_MODEL":       {Label: "Шлях до GGML моделі", Secret: false, Placeholder: "tools\\models\\whisper\\ggml-small.bin"},
-	"ADB_PATH":                {Label: "Шлях до adb.exe", Secret: false, Placeholder: "adb або C:\\platform-tools\\adb.exe"},
-	"SCRCPY_PATH":             {Label: "Шлях до scrcpy.exe", Secret: false, Placeholder: "scrcpy або шлях до .exe"},
-	"SINGBOX_PATH":            {Label: "Шлях до sing-box.exe", Secret: false, Placeholder: "tools\\sing-box\\sing-box.exe"},
-	"HARDWARE_DEVICE":         {Label: "Пристрій прискорення", Secret: false, Placeholder: "auto / cpu / cuda"},
-	"DISK_MIN_FREE_GB":        {Label: "Поріг вільного місця (ГБ)", Secret: false, Placeholder: "15"},
-	"TTS_PROVIDER":            {Label: "Провайдер озвучки", Secret: false, Placeholder: "auto / edge / local"},
+	"LLM_PROVIDER": {Label: "Сервіс", Choices: choices(config.ProviderGemini, "Google Gemini", config.ProviderOpenAI, "OpenAI або сумісний", config.ProviderLMStudio, "LM Studio на цьому ПК", config.ProviderOllama, "Ollama на цьому ПК")},
+	"LLM_API_KEY":  {Label: "Ключ", Secret: true, Placeholder: "Вставте ключ"},
+	"LLM_MODEL":    {Label: "Назва моделі", Placeholder: "gemini-2.5-flash"},
+	"LLM_BASE_URL": {Label: "Адреса сервера", Placeholder: "Порожньо: стандартна адреса сервісу", Advanced: true},
+
+	"LLM_ROUTING_MODE":   {Label: "Запасна модель", Choices: choices(config.RoutingSingle, "Вимкнено", config.RoutingHybrid, "Увімкнено")},
+	"LOCAL_LLM_MODEL":    {Label: "Назва моделі в LM Studio", Placeholder: "qwen/qwen3.5-9b"},
+	"LOCAL_LLM_BASE_URL": {Label: "Адреса LM Studio", Placeholder: "http://127.0.0.1:1234/v1", Advanced: true},
+
+	"PEXELS_API_KEY":         {Label: "Ключ", Secret: true, Placeholder: "Вставте ключ"},
+	"PIXABAY_API_KEY":        {Label: "Ключ", Secret: true, Placeholder: "Вставте ключ"},
+	"YTDLP_POT_PROVIDER_URL": {Label: "Адреса помічника", Placeholder: "http://127.0.0.1:4416"},
+
+	"TRACKER_ORIGIN":         {Label: "Адреса трекера", Placeholder: "https://go.example.com"},
+	"TRACKER_PULL_TOKEN":     {Label: "Ключ читання переходів", Secret: true, Placeholder: "32–256 символів"},
+	"TRACKER_SIGNING_SECRET": {Label: "Ключ підпису посилань", Secret: true, Placeholder: "Інший, 32–256 символів"},
+	"TRACKER_APPEND_CAPTION": {Label: "Додавати посилання до підпису", Choices: choices("false", "Ні", "true", "Так"), Advanced: true},
+
+	"META_ACCESS_TOKEN":   {Label: "Ключ доступу", Secret: true, Placeholder: "Вставте ключ"},
+	"IG_USER_ID":          {Label: "Номер акаунта Instagram", Placeholder: "1784140..."},
+	"THREADS_USER_ID":     {Label: "Номер акаунта Threads", Placeholder: "261..."},
+	"META_MEDIA_BASE_URL": {Label: "Адреса вашого сховища відео", Placeholder: "https://media.example.com", Advanced: true},
+
+	"TELEGRAM_BOT_TOKEN":        {Label: "Ключ бота", Secret: true, Placeholder: "123456:ABC..."},
+	"TELEGRAM_CHAT_ID":          {Label: "Номер чату", Placeholder: "123456789"},
+	"TELEGRAM_QUIET_MODE":       {Label: "Сповіщення", Choices: choices("false", "Усі одразу", "true", "Лише важливі, решта у звіті")},
+	"TELEGRAM_DIGEST_HOUR":      {Label: "Година щоденного звіту", Placeholder: "21"},
+	"TELEGRAM_ALLOWED_USER_IDS": {Label: "Хто ще може керувати (номери через кому)", Placeholder: "Порожньо: лише ви", Advanced: true},
+
+	"BACKUP_SYNC_CMD":         {Label: "Команда зовнішньої копії", Secret: true, Placeholder: "rclone copy ..."},
+	"RESTIC_REPOSITORY":       {Label: "Сховище restic", Secret: true, Placeholder: "D:\\backups\\farm або s3:..."},
+	"RESTIC_PASSWORD_FILE":    {Label: "Файл пароля restic", Placeholder: "C:\\secrets\\restic.pass"},
+	"HEALTHCHECKS_CYCLE_URL":  {Label: "Адреса перевірки «ферма працює»", Secret: true, Placeholder: "https://hc-ping.com/..."},
+	"HEALTHCHECKS_BACKUP_URL": {Label: "Адреса перевірки «копію зроблено»", Secret: true, Placeholder: "https://hc-ping.com/..."},
+
+	"RESEARCH_PRIMARY": {Label: "Першоджерела (сайти через кому)", Placeholder: "city.example.org, gov.example"},
+	"RESEARCH_NEWS":    {Label: "Новинні сайти", Placeholder: "news.example.com"},
+	"RESEARCH_DOMAINS": {Label: "Довідкові сайти", Placeholder: "museum.example.org"},
+	"RESEARCH_CONTACT": {Label: "Ваша пошта для пошуку у Вікіпедії", Secret: true, Placeholder: "name@example.com"},
+
+	"WHISPER_BACKEND":   {Label: "Рушій розпізнавання", Choices: choices(config.WhisperBackendFasterWhisper, "Звичайний", config.WhisperBackendVulkan, "На відеокарті (Vulkan)")},
+	"WHISPER_CPP_PATH":  {Label: "Шлях до whisper-cli.exe", Placeholder: "tools\\whisper-cpp\\whisper-cli.exe"},
+	"WHISPER_CPP_MODEL": {Label: "Шлях до моделі", Placeholder: "tools\\models\\whisper\\ggml-small.bin"},
+	"ADB_PATH":          {Label: "Шлях до adb.exe", Placeholder: "adb або C:\\platform-tools\\adb.exe"},
+	"SCRCPY_PATH":       {Label: "Шлях до scrcpy.exe", Placeholder: "scrcpy або шлях до .exe"},
+	"SINGBOX_PATH":      {Label: "Шлях до sing-box.exe", Placeholder: "tools\\sing-box\\sing-box.exe"},
+	"HARDWARE_DEVICE":   {Label: "Пристрій прискорення", Choices: choices("auto", "Автоматично", "cpu", "Процесор", "cuda", "NVIDIA", "mps", "Apple")},
+	"DISK_MIN_FREE_GB":  {Label: "Поріг вільного місця (ГБ)", Placeholder: "15"},
+	"TTS_PROVIDER":      {Label: "Озвучка", Choices: choices("auto", "Автоматично", "edge", "Edge через інтернет", "local", "Лише на цьому ПК")},
 }
 
+const proxyModule = "proxy:"
+
+// moduleKeys returns the fields of one connection. A proxy is a connection of its own, named by the owner.
+func moduleKeys(check string) ([]string, bool) {
+	if name, ok := strings.CutPrefix(check, proxyModule); ok {
+		return []string{name}, config.IsProxyKey(name)
+	}
+	keys, ok := integrationKeys[check]
+	return keys, ok
+}
+
+func fieldMeta(key string) (integrationFieldMeta, bool) {
+	if config.IsProxyKey(key) {
+		return integrationFieldMeta{Label: "Адреса проксі", Secret: true, Placeholder: "socks5://логін:пароль@адреса:порт"}, true
+	}
+	meta, ok := integrationFieldSpecs[key]
+	return meta, ok
+}
+
+// integrationKeyState never carries a secret, not even a part of it: only whether it is there.
 type integrationKeyState struct {
-	Key         string `json:"key"`
-	Label       string `json:"label"`
-	Set         bool   `json:"set"`
-	Secret      bool   `json:"secret"`
-	Masked      string `json:"masked"`
-	Placeholder string `json:"placeholder"`
+	Key         string        `json:"key"`
+	Label       string        `json:"label"`
+	Set         bool          `json:"set"`
+	Secret      bool          `json:"secret"`
+	Value       string        `json:"value"`
+	Placeholder string        `json:"placeholder"`
+	Choices     []fieldChoice `json:"choices,omitempty"`
+	Advanced    bool          `json:"advanced,omitempty"`
+	Fixed       bool          `json:"fixed,omitempty"` // a variable of Windows decides, the form cannot change it
 }
 
 func (s *Server) integrationRoutes() {
 	s.mux.HandleFunc("GET /api/integrations", s.handleIntegrationsGet)
 	s.mux.HandleFunc("POST /api/integrations", s.handleIntegrationsSave)
-}
-
-func maskIntegrationValue(val string, secret bool) string {
-	val = strings.TrimSpace(val)
-	if val == "" {
-		return ""
-	}
-	if !secret {
-		return val
-	}
-	runes := []rune(val)
-	if len(runes) <= 6 {
-		return strings.Repeat("*", len(runes))
-	}
-	return string(runes[:3]) + strings.Repeat("*", min(8, len(runes)-5)) + string(runes[len(runes)-2:])
-}
-
-func allowedKeysForCheck(check string) ([]string, bool) {
-	if check != "" {
-		keys, ok := integrationKeys[check]
-		if !ok {
-			return nil, false
-		}
-		return keys, true
-	}
-	seen := map[string]bool{}
-	var all []string
-	for _, list := range integrationKeys {
-		for _, k := range list {
-			if !seen[k] {
-				seen[k] = true
-				all = append(all, k)
-			}
-		}
-	}
-	return all, true
-}
-
-func lookupConfigKey(cfg config.Config, key string) (string, bool) {
-	switch key {
-	case "LLM_API_KEY":
-		v := strings.TrimSpace(cfg.LLMAPIKey)
-		return v, v != ""
-	case "TELEGRAM_BOT_TOKEN":
-		v := strings.TrimSpace(cfg.TelegramBotToken)
-		return v, v != ""
-	case "TELEGRAM_CHAT_ID":
-		v := strings.TrimSpace(cfg.TelegramChatID)
-		return v, v != ""
-	case "HARDWARE_DEVICE":
-		v := strings.TrimSpace(cfg.HardwareDevice)
-		return v, v != ""
-	case "DISK_MIN_FREE_GB":
-		if cfg.DiskMinFreeGB > 0 {
-			return strconv.Itoa(cfg.DiskMinFreeGB), true
-		}
-		return "", false
-	case "TTS_PROVIDER":
-		v := strings.TrimSpace(cfg.TTSProvider)
-		return v, v != ""
-	default:
-		return cfg.LookupSecret(key)
-	}
+	s.mux.HandleFunc("POST /api/integrations/check", s.handleIntegrationsCheck)
+	s.mux.HandleFunc("POST /api/integrations/disconnect", s.handleIntegrationsDisconnect)
+	s.mux.HandleFunc("POST /api/vault", s.handleVault)
 }
 
 func buildIntegrationStates(cfg config.Config, keys []string) []integrationKeyState {
 	out := make([]integrationKeyState, 0, len(keys))
 	for _, key := range keys {
-		meta, ok := integrationFieldSpecs[key]
+		meta, ok := fieldMeta(key)
 		if !ok {
 			continue
 		}
-		val, isSet := lookupConfigKey(cfg, key)
-		out = append(out, integrationKeyState{
-			Key:         key,
-			Label:       meta.Label,
-			Set:         isSet,
-			Secret:      meta.Secret,
-			Masked:      maskIntegrationValue(val, meta.Secret),
-			Placeholder: meta.Placeholder,
-		})
+		value := strings.TrimSpace(cfg.Value(key))
+		row := integrationKeyState{Key: key, Label: meta.Label, Set: value != "", Secret: meta.Secret, Placeholder: meta.Placeholder,
+			Choices: meta.Choices, Advanced: meta.Advanced, Fixed: config.FixedByProcess(key)}
+		if key == "LLM_BASE_URL" && value == config.DefaultLLMBaseURL(cfg.LLMProvider) {
+			value = "" // the default follows the service, it is not a choice
+		}
+		if !meta.Secret {
+			row.Value = value
+		}
+		out = append(out, row)
 	}
 	return out
 }
 
+type vaultView struct {
+	Supported bool   `json:"supported"`
+	Used      bool   `json:"used"`
+	Closed    string `json:"closed,omitempty"` // why the keys cannot be opened
+	Damaged   bool   `json:"damaged,omitempty"`
+	Open      int    `json:"open"`    // secrets that still lie in .env as plain text
+	Service   bool   `json:"service"` // a background service may read the keys
+}
+
+func (s *Server) vaultView(cfg config.Config) vaultView {
+	v := vaultView{Supported: vault.Supported, Used: vault.Exists(s.opts.EnvPath), Open: len(cfg.OpenSecrets()), Service: vault.HasService(s.opts.EnvPath)}
+	if err := cfg.VaultError(); err != nil {
+		v.Closed, v.Damaged = err.Error(), errors.Is(err, vault.ErrDamaged)
+	}
+	return v
+}
+
+// GET without ?check= returns the state of every connection, with it the fields of one form as well.
 func (s *Server) handleIntegrationsGet(w http.ResponseWriter, r *http.Request) {
-	checkName := strings.TrimSpace(r.URL.Query().Get("check"))
-	keys, ok := allowedKeysForCheck(checkName)
-	if !ok {
-		writeErr(w, http.StatusBadRequest, errors.New("невідомий модуль інтеграції"))
+	check := strings.TrimSpace(r.URL.Query().Get("check"))
+	cfg, _ := s.loadConfig()
+	out := map[string]any{"vault": s.vaultView(cfg)}
+	if check != "" {
+		keys, ok := moduleKeys(check)
+		if !ok {
+			writeErr(w, http.StatusBadRequest, errUnknownModule)
+			return
+		}
+		out["check"], out["fields"], out["connection"] = check, buildIntegrationStates(cfg, keys), s.connection(r.Context(), cfg, check)
+		writeJSON(w, http.StatusOK, out)
 		return
 	}
+	all := map[string]connectionView{}
+	for module := range connectable {
+		all[module] = s.connection(r.Context(), cfg, module)
+	}
+	proxies := []string{}
+	for _, key := range s.configuredProxyKeys() {
+		all[proxyModule+key] = s.connection(r.Context(), cfg, proxyModule+key)
+		proxies = append(proxies, key)
+	}
+	slices.Sort(proxies)
+	out["connections"], out["proxies"] = all, proxies
+	writeJSON(w, http.StatusOK, out)
+}
+
+// withConnections puts the last answers of the services into a full Doctor run, which only looks at the form of a key.
+func (s *Server) withConnections(r *http.Request, checks []doctor.Check) []doctor.Check {
 	cfg, err := s.loadConfig()
 	if err != nil {
-		cfg = config.Config{}
+		return checks
 	}
-	writeJSON(w, http.StatusOK, map[string]any{
-		"check":  checkName,
-		"fields": buildIntegrationStates(cfg, keys),
-		"modules": func() map[string][]integrationKeyState {
-			if checkName != "" {
-				return nil
-			}
-			m := make(map[string][]integrationKeyState, len(integrationKeys))
-			for mod, modKeys := range integrationKeys {
-				m[mod] = buildIntegrationStates(cfg, modKeys)
-			}
-			return m
-		}(),
-	})
-}
-
-func (s *Server) handleIntegrationsSave(w http.ResponseWriter, r *http.Request) {
-	var body struct {
-		Check   string            `json:"check"`
-		Values  map[string]string `json:"values"`
-		Recheck bool              `json:"recheck"`
-	}
-	if err := decodeJSON(r, &body); err != nil {
-		writeErr(w, http.StatusBadRequest, err)
-		return
-	}
-	if len(body.Values) == 0 {
-		writeErr(w, http.StatusBadRequest, errors.New("немає параметрів для збереження"))
-		return
-	}
-	checkName := strings.TrimSpace(body.Check)
-	if checkName != "" {
-		if _, ok := integrationKeys[checkName]; !ok {
-			writeErr(w, http.StatusBadRequest, errors.New("невідомий модуль інтеграції"))
-			return
-		}
-	}
-	if strings.TrimSpace(s.opts.EnvPath) == "" {
-		writeErr(w, http.StatusConflict, errors.New("шлях до .env не налаштовано"))
-		return
-	}
-	updates := map[string]string{}
-	allowed := map[string]bool{}
-	if checkName != "" {
-		for _, k := range integrationKeys[checkName] {
-			allowed[k] = true
-		}
-	}
-	var updatedKeys []string
-	for k, v := range body.Values {
-		key := strings.TrimSpace(k)
-		if _, known := integrationFieldSpecs[key]; !known || (checkName != "" && !allowed[key]) {
-			writeErr(w, http.StatusBadRequest, errors.New("недозволений параметр .env: "+key))
-			return
-		}
-		val := strings.TrimSpace(v)
-		if strings.ContainsAny(val, "\r\n\x00\"'") || len(val) > 512 {
-			writeErr(w, http.StatusBadRequest, errors.New("некоректне значення для "+key))
-			return
-		}
-		updates[key] = val
-		updatedKeys = append(updatedKeys, key)
-	}
-	if err := upsertEnvSecretsWithBackup(s.opts.EnvPath, updates); err != nil {
-		writeErr(w, http.StatusInternalServerError, errors.New("не вдалося оновити .env"))
-		return
-	}
-	cfg, _ := s.loadConfig()
-	resp := map[string]any{
-		"ok":     true,
-		"check":  checkName,
-		"fields": buildIntegrationStates(cfg, updatedKeys),
-	}
-	if body.Recheck && checkName != "" {
-		ctx, cancel := context.WithTimeout(r.Context(), 45*time.Second)
-		defer cancel()
-		if chk, err := doctor.Recheck(ctx, doctor.DefaultDepsForRoot(s.opts.Root), s.opts.Root, cfg, checkName); err == nil {
-			resp["result"] = chk
-		} else {
-			resp["recheck_error"] = err.Error()
-		}
-	}
-	s.feed.add("info", "Оновлено параметри інтеграції"+func() string {
-		if checkName != "" {
-			return " (" + checkName + ")"
-		}
-		return ""
-	}())
-	writeJSON(w, http.StatusOK, resp)
-}
-
-func upsertEnvSecretsWithBackup(envPath string, updates map[string]string) error {
-	raw, err := os.ReadFile(envPath)
-	if err != nil && !errors.Is(err, os.ErrNotExist) {
-		return err
-	}
-	if err == nil && len(raw) > 0 {
-		bak := envPath + ".bak"
-		if _, statErr := os.Stat(bak); errors.Is(statErr, os.ErrNotExist) {
-			_ = os.WriteFile(bak, raw, 0o600)
-		}
-	}
-	sep := "\n"
-	if strings.Contains(string(raw), "\r\n") {
-		sep = "\r\n"
-	}
-	lines := []string{}
-	if len(raw) > 0 {
-		lines = strings.Split(strings.ReplaceAll(string(raw), "\r\n", "\n"), "\n")
-		if len(lines) > 0 && lines[len(lines)-1] == "" {
-			lines = lines[:len(lines)-1]
-		}
-	}
-	done := map[string]bool{}
-	for i, line := range lines {
-		trim := strings.TrimSpace(line)
-		if trim == "" || strings.HasPrefix(trim, "#") {
+	for i, c := range checks {
+		if _, ok := connectable[c.Name]; !ok || c.Name == "llm" || c.Status == doctor.StatusSKIP || c.Status == doctor.StatusFAIL {
 			continue
 		}
-		eq := strings.IndexByte(trim, '=')
-		if eq <= 0 {
-			continue
-		}
-		k := strings.TrimSpace(trim[:eq])
-		if val, ok := updates[k]; ok {
-			lines[i] = k + "=" + val
-			done[k] = true
+		if known := s.connection(r.Context(), cfg, c.Name); known.Kind != "" {
+			checks[i] = known.check(c.Name)
 		}
 	}
-	for k, val := range updates {
-		if !done[k] {
-			lines = append(lines, k+"="+val)
-		}
-	}
-	out := strings.Join(lines, sep) + sep
-	if err := os.MkdirAll(filepath.Dir(envPath), 0o755); err != nil {
-		return err
-	}
-	tmp := envPath + ".tmp"
-	if err := os.WriteFile(tmp, []byte(out), 0o600); err != nil {
-		return err
-	}
-	return os.Rename(tmp, envPath)
+	return checks
 }

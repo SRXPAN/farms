@@ -5,14 +5,13 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
-	"strings"
 	"testing"
 	"time"
 
 	"farms/internal/db"
 )
 
-func TestClearRejectedShotsAndStocksKey(t *testing.T) {
+func TestClearRejectedShots(t *testing.T) {
 	s, _, topic, _ := workbench(t)
 	h := s.Handler()
 	ctx := context.Background()
@@ -60,23 +59,5 @@ func TestClearRejectedShotsAndStocksKey(t *testing.T) {
 	remaining, err := s.opts.Store.ListTopicShots(ctx, topic.ID)
 	if err != nil || len(remaining) != 1 || remaining[0].ID != cleanShot.ID {
 		t.Fatalf("remaining shots = %+v err=%v", remaining, err)
-	}
-
-	secret := "pxl_demo_secret_token_value"
-	recKey := do(t, h, "POST", "/api/studio/stocks/key", map[string]string{"provider": "pexels", "key": secret}, nil)
-	if recKey.Code != 200 {
-		t.Fatalf("stocks key save: code=%d body=%s", recKey.Code, recKey.Body.String())
-	}
-	if strings.Contains(recKey.Body.String(), secret) {
-		t.Fatal("secret leaked in HTTP response")
-	}
-	envBytes, err := os.ReadFile(s.opts.EnvPath)
-	if err != nil || !strings.Contains(string(envBytes), "PEXELS_API_KEY="+secret) {
-		t.Fatalf("expected PEXELS_API_KEY in .env, err=%v", err)
-	}
-
-	badRec := do(t, h, "POST", "/api/studio/stocks/key", map[string]string{"provider": "unknown", "key": "abcdef"}, nil)
-	if badRec.Code != 400 {
-		t.Fatalf("expected 400 for invalid provider, got %d", badRec.Code)
 	}
 }

@@ -16,6 +16,7 @@ MODES = {
     "analytics": ["", "money", "health", "reply"],
     "system": ["", "integrations", "components", "storage", "logs", "build"],
 }
+GROUPS = ["models", "stocks", "publish", "copies", "proxies"]  # the parts of «Налаштування → Підключення»
 SCREENS = ((1440, 900), (1280, 800), (768, 1024), (390, 844))
 
 
@@ -51,7 +52,7 @@ def check_side(page) -> None:
     """The rail keeps its width after a reload and every entry keeps a visible name in both widths."""
     root = page.locator("html")
     names = page.locator("#side-brand strong, #nav a:visible span, #side-queue span, #side-update span")
-    for state, width in (("rail", 72), ("wide", 224)):
+    for state, width in (("rail", 88), ("wide", 224)):
         page.locator("#side-toggle").click()
         expect(root).to_have_attribute("data-side", state)
         page.reload()
@@ -121,7 +122,7 @@ def check_theme_toggle(page) -> None:
 
 
 def check_system_tab(page, tab: str) -> None:
-    """Every part of «Система» lives in one tab only."""
+    """Every part of «Налаштування» lives in one tab only."""
     view = page.locator("#view-system")
     expect(view.locator(".core-tile")).to_have_count(4 if tab == "" else 0)
     expect(view.locator("[data-key=disk]")).to_have_count(1 if tab == "storage" else 0)
@@ -131,8 +132,8 @@ def check_system_tab(page, tab: str) -> None:
         expect(view.locator(".sys-health")).to_contain_text(re.compile(r"\d+ з \d+ готові"))
         assert view.locator("[data-fix]").count() == view.locator(".sys-issues .line").count()
     if tab == "integrations":
-        expect(view.locator(".sys-group")).to_have_count(3)
-        expect(view.locator(".check-card")).to_have_count(11)
+        assert view.locator(".sys-group").evaluate_all("list => list.map(e => e.dataset.key)") == GROUPS
+        expect(view.locator(".check-card")).to_have_count(13)
     if tab == "components":
         expect(view.locator(".check-card[data-status='']")).to_have_count(0, timeout=70000)
         expect(view.locator(".voice-matrix tbody tr")).to_have_count(7)
@@ -140,7 +141,7 @@ def check_system_tab(page, tab: str) -> None:
     if tab == "storage":
         expect(view.locator(".storage-bar")).to_be_visible()
         expect(view.get_by_role("switch")).to_have_count(2)
-        expect(view.locator(".check-card")).to_have_count(2)
+        expect(view.locator(".check-card")).to_have_count(0)
     if tab == "build":
         expect(view).to_contain_text(LATEST_MIGRATION)
 
@@ -150,7 +151,7 @@ def check_system_links(page) -> None:
     view = page.locator("#view-system")
     links = (("integrations", "stocks:pexels", "stocks:pexels"), ("integrations", "PEXELS", "stocks:pexels"), ("integrations", "models", "models"),
              ("components", "adb", "adb"), ("components", "tts:local:uk-UA", "tts:local:uk-UA"), ("storage", "singbox", "singbox"),
-             ("storage", "backup:restic", "backup:restic"), ("storage", "disk", "disk"))
+             ("integrations", "backup:restic", "backup:restic"), ("storage", "disk", "disk"))
     for tab, key, found in links:
         page.evaluate("([tab, key]) => FW.openSystemTab(tab, key)", [tab, key])
         lit = view.locator(".is-lit")
@@ -164,19 +165,24 @@ def check_system_links(page) -> None:
     expect(view.locator(".is-lit")).to_have_count(0, timeout=4000)
     page.evaluate("FW.emit('health')")
     expect(view.locator(".is-lit")).to_have_count(0)
-    # The first check of the program takes seconds: the card is on the page before it ends.
-    page.evaluate("() => { FW.data.doctor = null; FW.openSystemTab('integrations', 'stocks:pixabay'); }")
+    # A slow answer about the services: the card is on the page before it comes, and a typed key survives it.
+    held = []
+    page.route(re.compile("/api/integrations$"), lambda route: held.append(route))
+    page.evaluate("() => { FW.data.doctor = FW.data.integrations = null; FW.openSystemTab('integrations', 'stocks:pixabay'); }")
     card = view.locator("[data-key='stocks:pixabay']")
     expect(card).to_have_class(re.compile("is-lit"))
     expect(card).to_contain_text("Перевіряємо")
     card.get_by_role("button").first.click()
     field = page.locator("dialog[open] input[name=PIXABAY_API_KEY]")
     field.fill("draft")
+    for route in held:
+        route.continue_()
+    page.unroute(re.compile("/api/integrations$"))
     expect(card).not_to_contain_text("Перевіряємо", timeout=70000)
     expect(field).to_have_value("draft")
     page.keyboard.press("Escape")
     # Every result of the core has a card or a voice mark in its own tab.
-    names = page.evaluate("FW.data.doctor.checks.map(c => [FW.sys.home(c.name), c.name])")
+    names = page.evaluate("async () => { await FW.load('doctor'); return FW.data.doctor.checks.map(c => [FW.sys.home(c.name), c.name]); }")
     for tab in ("integrations", "components", "storage"):
         page.evaluate("tab => FW.openSystemTab(tab)", tab)
         page.locator("#view-system:not([aria-busy]) .system-page").wait_for()

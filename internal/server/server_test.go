@@ -36,6 +36,18 @@ func newTestServer(t *testing.T) (*Server, *db.Store, string) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	// A question to a real service has no place in a test: only simulators on this computer are reachable.
+	srv.prober.Client.Transport = fakeNet(func(r *http.Request) *http.Response {
+		if host := r.URL.Hostname(); host != "127.0.0.1" && host != "localhost" {
+			t.Errorf("тест звернувся до %s", host)
+			return nil
+		}
+		resp, err := http.DefaultTransport.RoundTrip(r)
+		if err != nil {
+			return nil
+		}
+		return resp
+	})
 	return srv, store, root
 }
 

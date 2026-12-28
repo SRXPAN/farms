@@ -234,6 +234,9 @@ impl Backend {
             .stdin(Stdio::null())
             .stdout(Stdio::from(log))
             .stderr(Stdio::from(err_log));
+        if let Some(program) = &self.layout.package {
+            cmd.arg("--package").arg(program);
+        }
         winproc::hide_console(&mut cmd);
         let mut child = cmd.spawn().map_err(|e| format!("Не вдалося запустити {}: {e}", exe.display()))?;
         if let Err(e) = job.assign(&child) {

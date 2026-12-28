@@ -143,7 +143,7 @@
       return { afterClose: () => FW.openNode(v.target) };
     },
     FW.field('Пристрій або канал', targetSel),
-    FW.field('Ключ проксі (.env)', keyInput, 'Назва змінної PROXY_… у .env'),
+    FW.field('Проксі', keyInput, 'Назва проксі з «Налаштування → Підключення»'),
     FW.fields(FW.field('Wi-Fi Proxy Host', hostInput), FW.field('Wi-Fi Proxy Port', portInput)),
     canStart && FW.check('start_singbox', 'Запустити sing-box шлюз', true));
     d.foot.prepend(btn('Служби', () => { d.close(); FW.openSystemTab('storage', 'singbox'); }, 'settings', 'ghost'));

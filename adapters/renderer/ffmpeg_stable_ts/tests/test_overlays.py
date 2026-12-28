@@ -124,6 +124,14 @@ def test_prepare_overlay_mock_session_and_sha256_cache(monkeypatch, tmp_path: Pa
     assert out2 == out1 and calls == 1
 
 
+def test_an_installed_copy_without_rembg_goes_on_without_a_sticker(monkeypatch, tmp_path: Path):
+    img = tmp_path / "item.png"
+    Image.new("RGB", (64, 64), (20, 180, 220)).save(img)
+    monkeypatch.setitem(sys.modules, "rembg", None)  # import raises ImportError
+    assert overlays.prepare_overlay(img, tmp_path, session_factory=lambda: None) is None
+    assert not list(tmp_path.rglob("*.part.png"))
+
+
 def test_prepare_overlay_real_u2netp_if_present(tmp_path: Path):
     repo_root = Path(__file__).resolve().parents[4]
     real_weights = repo_root / "tools" / "models" / "u2net" / "u2netp.onnx"

@@ -3,8 +3,9 @@
 .SYNOPSIS
     Збирає настільний застосунок Frankenstein (Tauri) та інсталятор NSIS.
 .DESCRIPTION
-    Скрипт збирає ядро bin\factory.exe, готує ресурси в desktop\src-tauri\resources
-    (factory.exe, .env.example і весь config\), записує desktop\src-tauri\target\bundle.override.json
+    Скрипт збирає ядро bin\factory.exe, готує ресурси в desktop\src-tauri\resources командою
+    «go run ./cmd/release pack» (config, код базових адаптерів, шрифти, ліцензії, package.json зі списком
+    файлів версії) і зупиняється, якщо в переліку компонентів бракує залежності чи підпису. Далі записує desktop\src-tauri\target\bundle.override.json
     з bundle.resources та запускає cargo tauri build. Готові файли копіюються в dist\desktop\:
     Frankenstein.exe і Frankenstein-Setup.exe (встановлення для поточного користувача без UAC).
     Cargo та Tauri CLI беруться з %USERPROFILE%\.cargo\bin, навіть якщо його немає в PATH.
@@ -37,8 +38,9 @@ $overridePath = Join-Path $targetDir 'bundle.override.json'
 $nsisDir = Join-Path $targetDir 'release\bundle\nsis'
 $distDir = Join-Path $root 'dist\desktop'
 # Шляхи відносно desktop\src-tauri. Файл стає вказаним ім'ям, тека копіюється рекурсивно зі структурою.
-$overrideJson = '{"bundle":{"resources":{"resources/factory.exe":"factory.exe",' +
-    '"resources/.env.example":".env.example","resources/config":"config"}}}'
+$overrideJson = '{"bundle":{"resources":{"resources/factory.exe":"factory.exe","resources/package.json":"package.json",' +
+    '"resources/.env.example":".env.example","resources/config":"config","resources/adapters":"adapters",' +
+    '"resources/data/assets/fonts":"data/assets/fonts","resources/licenses":"licenses"}}}'
 
 function Write-Step([string]$Text) {
     Write-Host "==> $Text" -ForegroundColor Cyan
@@ -107,16 +109,26 @@ function Show-CoreRevision {
     }
 }
 
+function Add-CargoToPath {
+    $cargoBin = Join-Path $env:USERPROFILE '.cargo\bin'
+    if ((Test-Path -LiteralPath $cargoBin -PathType Container) -and -not $env:Path.StartsWith("$cargoBin;")) {
+        $env:Path = "$cargoBin;$env:Path"
+    }
+}
+
 function Copy-Resources {
     Write-Step "Ресурси: $resourcesDir"
-    $envExample = Join-Path $root '.env.example'
-    $configDir = Join-Path $root 'config'
-    if (-not (Test-Path -LiteralPath $envExample -PathType Leaf)) { throw "Не знайдено $envExample." }
-    if (-not (Test-Path -LiteralPath $configDir -PathType Container)) { throw "Не знайдено $configDir." }
+    Assert-Command 'go' 'Пакет складає cmd\release, для нього потрібен Go 1.23+.'
+    Add-CargoToPath
+    $version = (Get-Content -LiteralPath (Join-Path $tauriDir 'tauri.conf.json') -Raw -Encoding UTF8 | ConvertFrom-Json).version
     Reset-Directory $resourcesDir
+    Push-Location -LiteralPath $root
+    try {
+        Invoke-Native 'Перевірка пакета (go run ./cmd/release pack)' { go run ./cmd/release pack -dir $resourcesDir -version $version }
+    } finally {
+        Pop-Location
+    }
     Copy-Item -LiteralPath $factoryExe -Destination (Join-Path $resourcesDir 'factory.exe')
-    Copy-Item -LiteralPath $envExample -Destination (Join-Path $resourcesDir '.env.example')
-    Copy-Item -LiteralPath $configDir -Destination (Join-Path $resourcesDir 'config') -Recurse
     $count = @(Get-ChildItem -LiteralPath $resourcesDir -Recurse -File -Force).Count
     Write-Host "    Файлів підготовлено: $count"
 }
@@ -130,10 +142,7 @@ function Write-BundleOverride {
 }
 
 function Invoke-TauriBuild {
-    $cargoBin = Join-Path $env:USERPROFILE '.cargo\bin'
-    if (Test-Path -LiteralPath $cargoBin -PathType Container) {
-        $env:Path = "$cargoBin;$env:Path"
-    }
+    Add-CargoToPath
     Assert-Command 'cargo' 'Встановіть Rust stable (MSVC) через rustup.'
     Assert-Command 'cargo-tauri' 'Виконайте: cargo install tauri-cli --version "^2" --locked'
     # Старі інсталятори прибираються, щоб після збірки в теці лишився рівно один *-setup.exe.
@@ -148,6 +157,19 @@ function Invoke-TauriBuild {
         }
     } finally {
         Pop-Location
+    }
+    Assert-Bootstrapper
+}
+
+# Інсталятор несе завантажувач WebView2, отриманий під час збірки: чужий або змінений файл не випускається.
+function Assert-Bootstrapper {
+    $nsi = Join-Path $targetDir 'release\nsis\x64\installer.nsi'
+    $line = Select-String -LiteralPath $nsi -Pattern '^!define WEBVIEW2BOOTSTRAPPERPATH "(.+)"' -Encoding UTF8 | Select-Object -First 1
+    if (-not $line) { throw 'В інсталяторі немає завантажувача WebView2.' }
+    $file = $line.Matches[0].Groups[1].Value
+    $sign = Get-AuthenticodeSignature -LiteralPath $file
+    if ($sign.Status -ne 'Valid' -or $sign.SignerCertificate.Subject -notmatch 'O=Microsoft Corporation') {
+        throw "Підпис завантажувача WebView2 не підтверджено: $($sign.Status)."
     }
 }
 

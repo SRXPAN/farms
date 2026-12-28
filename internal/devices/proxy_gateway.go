@@ -5,15 +5,18 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"net"
 	"net/url"
 	"os"
 	"path/filepath"
 	"strconv"
 	"strings"
+	"time"
 
 	"farms/internal/config"
 	"farms/internal/db"
 	"farms/internal/orchestrator"
+	"farms/internal/vault"
 )
 
 // GatewayRoute describes one local sing-box listener mapped to an Android device without exposing secrets.
@@ -203,10 +206,31 @@ func BuildSingBoxConfig(root string, cfg config.Config, devices []db.AndroidDevi
 	if err := writeFileAtomic(cfgPath, encoded, 0o600); err != nil {
 		return GatewayPlan{}, fmt.Errorf("запис конфіга sing-box: %w", err)
 	}
+	if err := vault.Restrict(cfgPath); err != nil {
+		_ = os.Remove(cfgPath)
+		return GatewayPlan{}, fmt.Errorf("захист конфіга sing-box: %w", err)
+	}
 	return GatewayPlan{
 		ConfigPath: cfgPath,
 		Routes:     routes,
 	}, nil
+}
+
+// Forget deletes the file with the addresses of the proxies. sing-box reads it once at its start, so the file goes as
+// soon as every route listens, or after a while when one of them does not.
+func (p GatewayPlan) Forget(ctx context.Context) {
+	defer os.Remove(p.ConfigPath)
+	until := time.Now().Add(15 * time.Second)
+	for _, route := range p.Routes {
+		for ctx.Err() == nil && time.Now().Before(until) {
+			conn, err := net.DialTimeout("tcp", net.JoinHostPort(route.ListenHost, strconv.Itoa(route.ListenPort)), 200*time.Millisecond)
+			if err == nil {
+				_ = conn.Close()
+				break
+			}
+			time.Sleep(100 * time.Millisecond)
+		}
+	}
 }
 
 func buildSingBoxOutbound(tag, rawProxy string) (singBoxOutbound, error) {
@@ -273,7 +297,7 @@ func (s *Service) SetDeviceWiFiProxy(ctx context.Context, deviceID string, enabl
 	root, pools, execFn, _ := s.initDefaults()
 	adbBin, _ := ToolAvailability(root, s.Config)
 	if adbBin == "" && s.Execute == nil {
-		return db.AndroidDevice{}, errors.New("ADB не встановлено: додайте platform-tools у PATH або ADB_PATH у .env")
+		return db.AndroidDevice{}, errors.New("ADB не встановлено. Вкажіть шлях до нього в «Налаштування → Компоненти і TTS»")
 	}
 	dev, err := s.Store.GetDevice(ctx, deviceID)
 	if err != nil {

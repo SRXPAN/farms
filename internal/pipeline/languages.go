@@ -2,6 +2,7 @@ package pipeline
 
 import (
 	"context"
+	"farms/internal/components"
 	"farms/internal/db"
 	"fmt"
 	"os"
@@ -19,7 +20,11 @@ var piperNames = map[string]string{
 var edgeID = regexp.MustCompile(`^[a-z]{2}-[A-Z]{2}-[A-Za-z0-9]+Neural$`)
 
 // ValidateTopicLanguage is cheap enough for the start of a UI action and an auto slot.
+// An installed copy without its parts is stopped here too, before the first request to a model.
 func ValidateTopicLanguage(ctx context.Context, o PassOptions, t db.Topic) error {
+	if err := components.MissingBase(o.Root); err != nil {
+		return err
+	}
 	brand, err := o.Store.GetBrandByID(ctx, t.BrandID)
 	if err != nil {
 		return err
@@ -52,6 +57,9 @@ func (e *Engine) checkLanguage(language, voice string, spoken bool) error {
 	}
 	for _, ext := range []string{".onnx", ".onnx.json"} {
 		info, err := os.Stat(filepath.Join(e.Root, "tools", "models", "piper", name+ext))
+		if err != nil && components.Managed(e.Root) {
+			return components.MissingVoice(language)
+		}
 		if err != nil || !info.Mode().IsRegular() || info.Size() == 0 {
 			return fmt.Errorf("немає локальної моделі %s%s для %s. Встановіть Piper або явно задайте TTS_PROVIDER=edge без резерву", name, ext, language)
 		}

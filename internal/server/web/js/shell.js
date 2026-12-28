@@ -2,7 +2,7 @@
 // Navigation, modes, brand filter and refresh rules. The bar lives in topbar.js, the rail in sidebar.js.
 (() => {
   const { el, by, icon, data: D, views } = FW;
-  const TITLES = { videos: 'Відео', analytics: 'Аналітика', canvas: 'Схема', system: 'Система' };
+  const TITLES = { videos: 'Відео', analytics: 'Аналітика', canvas: 'Схема', system: 'Налаштування' };
   const OLD = { outbox: 'videos', calendar: 'videos/calendar', 'outbox/calendar': 'videos/calendar',
     topics: 'canvas', registry: 'canvas', pipeline: 'canvas', devices: 'canvas',
     'system/checks': 'system/components', 'system/maintenance': 'system/storage' };
@@ -61,8 +61,9 @@
   FW.editing = host => Boolean(host.querySelector(
     'input:focus, textarea:focus, select:focus, .editing, details[open] .event-list') ||
     [...host.querySelectorAll('video')].some(v => !v.paused));
+  // Nobody waits for it: without the core the next heartbeat shows «offline» and reads everything again.
   FW.backgroundRefresh = () => {
-    if (FW.mode === 'canvas') return FW.canvas.refresh(true, false);
+    if (FW.mode === 'canvas') return FW.canvas.refresh(true, false).catch(() => {});
     if (['system/logs', 'analytics/reply'].includes(FW.route) || FW.editing(by('view-' + FW.mode))) return;
     return FW.refresh();
   };
@@ -72,7 +73,7 @@
     if (route === location.hash.slice(1)) navigate();
     else location.hash = route;
   };
-  // Opens a tab of «Система» and lights up one card there: openSystemTab('integrations', 'stocks:pexels').
+  // Opens a tab of «Налаштування» and lights up one card there: openSystemTab('integrations', 'stocks:pexels').
   FW.openSystemTab = (tab = '', key = '') => FW.go('system' + (tab ? '/' + tab : '') + (tab && key ? '/' + encodeURIComponent(key) : ''));
   // Opens a node of the canvas from any mode.
   FW.openNode = id => {

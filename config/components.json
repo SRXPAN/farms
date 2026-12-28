@@ -1,0 +1,669 @@
+{
+ "schema_version": 1,
+ "release": "2026.12.28",
+ "platform": "windows-x64",
+ "components": [
+  {
+   "id": "python",
+   "title": "Python",
+   "purpose": "Запускає перевірку кадрів, озвучення й монтаж",
+   "version": "3.11.16 з Visual C++ 14.44",
+   "kind": "archive",
+   "target": "tools/python/cpython-3.11.16-windows-x86_64-none",
+   "required": true,
+   "license": "PSF-2.0, умови Microsoft для Visual C++",
+   "license_url": "https://docs.python.org/3.11/license.html",
+   "source_url": "https://github.com/astral-sh/python-build-standalone/releases/tag/20260825",
+   "notice": "Разом ставляться дві бібліотеки Microsoft Visual C++. Без них озвучення не запускається на новій Windows.",
+   "check": [
+    "python.exe",
+    "-I",
+    "-c",
+    "import ctypes, sqlite3, ssl, venv; ctypes.WinDLL('msvcp140_1.dll')"
+   ],
+   "unpacked_bytes": 72842591,
+   "files": [
+    {
+     "url": "https://github.com/astral-sh/python-build-standalone/releases/download/20260825/cpython-3.11.16%2B20260825-x86_64-pc-windows-msvc-install_only_stripped.tar.gz",
+     "sha256": "f91242b07e318d2540f9da71162b92d494c39745abde9b994d7d906756453fc9",
+     "size": 25723669,
+     "strip": "python"
+    },
+    {
+     "url": "https://files.pythonhosted.org/packages/ce/92/5a10262c2a489d5854f96d69e287923d6f720c4935dd26634deb7a5426e9/msvc_runtime-14.44.35112-cp311-cp311-win_amd64.whl",
+     "sha256": "aba7fbe71897d25ed53fbb7f391e9f50289378a8a9ae218ba18530c663448391",
+     "size": 1921911,
+     "pick": {
+      "msvc_runtime-14.44.35112.data/data/msvcp140.dll": "msvcp140.dll",
+      "msvc_runtime-14.44.35112.data/data/msvcp140_1.dll": "msvcp140_1.dll",
+      "msvc_runtime-14.44.35112.dist-info/licenses/LICENSE": "LICENSE-visual-cpp.txt"
+     }
+    }
+   ]
+  },
+  {
+   "id": "ffmpeg",
+   "title": "FFmpeg",
+   "purpose": "Монтує, кодує та перевіряє відео",
+   "version": "9.0.2 essentials, gyan.dev",
+   "kind": "archive",
+   "target": "tools/ffmpeg",
+   "required": true,
+   "license": "GPL-3.0-or-later",
+   "license_url": "https://www.gnu.org/licenses/gpl-3.0.html",
+   "source_url": "https://github.com/FFmpeg/FFmpeg/tree/n9.0.2",
+   "notice": "Ліцензія програми не надає патентних прав на формати H.264, HEVC та AAC. У деяких країнах для комерційного використання потрібен дозвіл власників патентів.",
+   "check": [
+    "ffmpeg.exe",
+    "-hide_banner",
+    "-version"
+   ],
+   "unpacked_bytes": 210721716,
+   "files": [
+    {
+     "url": "https://github.com/GyanD/codexffmpeg/releases/download/9.0.2/ffmpeg-9.0.2-essentials_build.zip",
+     "sha256": "60f467265b1e312373dbcd92200c2618a74850f98d3d078e94296bb3fa2047ba",
+     "size": 114768076,
+     "pick": {
+      "ffmpeg-9.0.2-essentials_build/LICENSE": "LICENSE.txt",
+      "ffmpeg-9.0.2-essentials_build/README.txt": "README.txt",
+      "ffmpeg-9.0.2-essentials_build/bin/ffmpeg.exe": "ffmpeg.exe",
+      "ffmpeg-9.0.2-essentials_build/bin/ffprobe.exe": "ffprobe.exe"
+     }
+    }
+   ]
+  },
+  {
+   "id": "footage",
+   "title": "Перевірка кадрів",
+   "purpose": "Приймає ваші MP4, шукає зміни сцен і повтори",
+   "version": "2026.12.28",
+   "kind": "python_env",
+   "target": "adapters/ingestion/footage_scout/.venv",
+   "required": true,
+   "license": "Apache-2.0, BSD, MIT, MPL-2.0",
+   "license_url": "https://github.com/opencv/opencv-python/blob/4.x/LICENSE-3RD-PARTY.txt",
+   "source_url": "https://pypi.org/project/opencv-python/",
+   "needs": [
+    "python"
+   ],
+   "lock_sha256": "7ad0b89b4fa980cc9dbac6ee8e137fc4bc0e0584fbffc0e7c132a28bc9865948",
+   "check": [
+    "Scripts/python.exe",
+    "-c",
+    "import PIL, cv2, imagehash, numpy, pydantic, scenedetect"
+   ],
+   "unpacked_bytes": 397638968,
+   "files": [
+    {
+     "url": "https://files.pythonhosted.org/packages/99/91/8acff4f5e50511b911bbccb72b8628a49c68ce14148cd9f6431094859a90/annotated_types-0.8.0-py3-none-any.whl",
+     "sha256": "f072f4d804ea359e4eaf198b1af7a8b0943881a87f31bb764f8bf219bb9419e0",
+     "size": 13427
+    },
+    {
+     "url": "https://files.pythonhosted.org/packages/31/7d/164b7ffc8624fe9efb4221bf9af485d5c1e41b9ae118045d2b6dc5457d8b/click-8.5.1-py3-none-any.whl",
+     "sha256": "8bb5376d2006950386f8c6427613334a2acadc5f559cb80e638d00b4df957e37",
+     "size": 126163
+    },
+    {
+     "url": "https://files.pythonhosted.org/packages/d1/d6/3965ed04c63042e047cb6a3e6ed1a63a35087b6a609aa3a15ed8ac56c221/colorama-0.4.6-py2.py3-none-any.whl",
+     "sha256": "4f1d9991f5acc0ca119f9d443620b77f9d6b33703e51011c16baf57afb285fc6",
+     "size": 25335
+    },
+    {
+     "url": "https://files.pythonhosted.org/packages/9a/9d/2adf8289d774cabec50f19994bf5a5662c227c74c6f408176cfd20be94f6/imagehash-5.0.3-py2.py3-none-any.whl",
+     "sha256": "cd6ccb08e7fb16759444ec6071e468028be82e8c50f01d980ccc5f5f6acac568",
+     "size": 298690
+    },
+    {
+     "url": "https://files.pythonhosted.org/packages/c5/31/7fc6239c12bce7e931463251cca4426c465e1876ba3cc785402ef4dd8f4e/numpy-2.4.6-cp311-cp311-win_amd64.whl",
+     "sha256": "1e254a00cdf42b1e4d5b3d68d33af63268d41340d8885df2ab6470f2e1500147",
+     "size": 12608406
+    },
+    {
+     "url": "https://files.pythonhosted.org/packages/b2/40/e8c3938d34f22e629a7c599482360b1cadebc22b3c5b25bbbdccded52624/opencv_python-5.1.0.95-cp37-abi3-win_amd64.whl",
+     "sha256": "ab505983b1c1e21e89b5c43bf59cccc805b8aa7981f4385a17812efa63ceccb9",
+     "size": 47965460
+    },
+    {
+     "url": "https://files.pythonhosted.org/packages/7d/f6/6e2d96413e4c9dbec12ea584d9e646d602877d4cce3ea669099f959deac6/pillow-13.0.0-cp311-cp311-win_amd64.whl",
+     "sha256": "d7710eb676e9bb68965cb045be0d333b4c0d7f9dfbaa7fbf121385b1588683d3",
+     "size": 7278471
+    },
+    {
+     "url": "https://files.pythonhosted.org/packages/30/d1/e53f93d1c9aa896c5ac3519fe96f159a04b7f2c141ffe44c5791014ea0ac/platformdirs-4.14.10-py3-none-any.whl",
+     "sha256": "07e98f10d92bf06a67da3ed7c0ddaf972b44d2325294e42e63bf7ac56eb98207",
+     "size": 94491
+    },
+    {
+     "url": "https://files.pythonhosted.org/packages/8a/8c/824a686c4ba815ddb0722f9e66272088bccd4e1ae1d2f7015375e4a4fc7f/pydantic-2.14.4-py3-none-any.whl",
+     "sha256": "653a2ad9f6d8858529c77c72717d0ea991d6c6837fe683246b2f4b2bbfc3fadc",
+     "size": 494865
+    },
+    {
+     "url": "https://files.pythonhosted.org/packages/ac/61/5948dca31a355a03bbc4284cfb6f93e9d8add875ebcb38c90b848c28b522/pydantic_core-2.50.5-cp311-cp311-win_amd64.whl",
+     "sha256": "d4ebf349b1b60049e80df5d9ea6725b1b7e434a7d006474b0f664fa72a6b3c75",
+     "size": 2271411
+    },
+    {
+     "url": "https://files.pythonhosted.org/packages/fd/33/62dbb4aea86ec9d79b283127c42cc896f4d4ff265a9aeb1337a7836dd550/pywavelets-1.9.0-cp311-cp311-win_amd64.whl",
+     "sha256": "ed10959a17df294ef55948dcc76367d59ec7b6aad67e38dd4e313d2fe3ad47b2",
+     "size": 4228321
+    },
+    {
+     "url": "https://files.pythonhosted.org/packages/d3/65/53da82475d37e93224b161054d71260b7e91514cffe21b65b5a9e16400e2/scenedetect-0.7.4-py3-none-any.whl",
+     "sha256": "c3e8dc4ec2d5e85f3431469cc3a2f389ae24f098c19bd3e345336a8c1b56f6ad",
+     "size": 163878
+    },
+    {
+     "url": "https://files.pythonhosted.org/packages/95/da/0d1df507cf574b3f224ccc3d45244c9a1d732c81dcb26b1e8a766ae271a8/scipy-1.17.1-cp311-cp311-win_amd64.whl",
+     "sha256": "d30e57c72013c2a4fe441c2fcb8e77b14e152ad48b5464858e07e2ad9fbfceff",
+     "size": 36607512
+    },
+    {
+     "url": "https://files.pythonhosted.org/packages/a7/03/921a3d3c75785aca9ebfbfcabfbc3a1be12e2ab5265deb026d55a5a3f83e/tqdm-4.70.1-py3-none-any.whl",
+     "sha256": "c293e525e6fef9c20e8728fd4612df02a0aa31bb5fe91ecd93e123b1b7bffa73",
+     "size": 80199
+    },
+    {
+     "url": "https://files.pythonhosted.org/packages/49/d3/b8441a820a491ddfc024b0b0cf0393375b75ea13866d9c66727e54c2fc80/typing_extensions-4.16.0-py3-none-any.whl",
+     "sha256": "481caa481374e813c1b176ada14e97f1f67a4539ce9cfeb3f350d78d6370c2e8",
+     "size": 45571
+    },
+    {
+     "url": "https://files.pythonhosted.org/packages/de/0c/ea2544850a7c135e15033a5c7a8e7211136184b7ae63e2239d557c2b3019/typing_inspection-0.4.5-py3-none-any.whl",
+     "sha256": "bc210535442b39e1bf2805e0c7a17dfd6a4ace760c84c7f7d16245d23a6b1c39",
+     "size": 14874
+    }
+   ]
+  },
+  {
+   "id": "speech",
+   "title": "Озвучення",
+   "purpose": "Читає текст голосом на процесорі, без інтернету",
+   "version": "2026.12.28",
+   "kind": "python_env",
+   "target": "adapters/mutator/tts/.venv",
+   "required": true,
+   "license": "GPL-3.0-or-later, LGPL-3.0, Apache-2.0, BSD, MIT",
+   "license_url": "https://github.com/OHF-Voice/piper1-gpl/blob/main/COPYING",
+   "source_url": "https://github.com/OHF-Voice/piper1-gpl",
+   "needs": [
+    "python"
+   ],
+   "lock_sha256": "08aaf2897be6b4f05fafba02ee667876f937f2bcd76b498a4346be467d3d207e",
+   "check": [
+    "Scripts/python.exe",
+    "-c",
+    "import edge_tts, kokoro_onnx, numpy, onnx, onnxruntime, piper_tts, pydantic"
+   ],
+   "unpacked_bytes": 237092165,
+   "files": [
+    {
+     "url": "https://files.pythonhosted.org/packages/71/43/1947f06babed6b3f1d7f38b0c767f52df66bfb2bc10b468c4a7de9eceff2/aiohappyeyeballs-2.7.1-py3-none-any.whl",
+     "sha256": "9243213661e29250eb41368e5daa826fc017156c3b8a11440826b2e3ed376472",
+     "size": 15038
+    },
+    {
+     "url": "https://files.pythonhosted.org/packages/0f/15/52b5e65f02b33686ae49f1518548ae4f5a7adaf31d9d3c54fa12a143137b/aiohttp-3.14.5-cp311-cp311-win_amd64.whl",
+     "sha256": "6f275c11d1aa6d4c458e05a68be084efe3c55a113d99e3f46a318098e52948fc",
+     "size": 512575
+    },
+    {
+     "url": "https://files.pythonhosted.org/packages/fb/76/641ae371508676492379f16e2fa48f4e2c11741bd63c48be4b12a6b09cba/aiosignal-1.4.0-py3-none-any.whl",
+     "sha256": "053243f8b92b990551949e63930a839ff0cf0b0ebbe0597b0f3fb19e1a0fe82e",
+     "size": 7490
+    },
+    {
+     "url": "https://files.pythonhosted.org/packages/99/91/8acff4f5e50511b911bbccb72b8628a49c68ce14148cd9f6431094859a90/annotated_types-0.8.0-py3-none-any.whl",
+     "sha256": "f072f4d804ea359e4eaf198b1af7a8b0943881a87f31bb764f8bf219bb9419e0",
+     "size": 13427
+    },
+    {
+     "url": "https://files.pythonhosted.org/packages/64/b4/17d4b0b2a2dc85a6df63d1157e028ed19f90d4cd97c36717afef2bc2f395/attrs-26.1.0-py3-none-any.whl",
+     "sha256": "c647aa4a12dfbad9333ca4e71fe62ddc36f4e63b2d260a37a8b83d2f043ac309",
+     "size": 67548
+    },
+    {
+     "url": "https://files.pythonhosted.org/packages/6d/39/5eec3296860b94ac20bb8ed807725b88f6adfab3f343df592afd975f5f86/certifi-2026.11.20-py3-none-any.whl",
+     "sha256": "7422df25243767b9877031a2248cb14d09ddac9beee846f4cef3d5c9191d488f",
+     "size": 127913
+    },
+    {
+     "url": "https://files.pythonhosted.org/packages/a4/42/3b121b42b114919ffc6195a81c1c7065a465f62f46477fbdb87a07699e51/cloudpickle-3.1.3-py3-none-any.whl",
+     "sha256": "1654f4f18e416447210a63c5c25a135d65a292156aa5fa519dfa4baf7726dddb",
+     "size": 22399
+    },
+    {
+     "url": "https://files.pythonhosted.org/packages/da/90/022c79d6e5e6f843268c10b84d4a021ee3afba0621d3c176d3ff2024bfc8/dlinfo-2.0.0-py3-none-any.whl",
+     "sha256": "b32cc18e3ea67c0ca9ca409e5b41eed863bd1363dbc9dd3de90fedf11b61e7bc",
+     "size": 3654
+    },
+    {
+     "url": "https://files.pythonhosted.org/packages/99/9c/bb606289e957c132413eaa14e4b35f8a1525c57b9a690abe6c4d871c09c7/edge_tts-7.4.2-py3-none-any.whl",
+     "sha256": "af0a696013273e8637d44fa3fc7b261d6a3f00f1a28de6994e053a34037b2953",
+     "size": 51420
+    },
+    {
+     "url": "https://files.pythonhosted.org/packages/9d/ed/a3d872fbad4f3a3f3db0e8c31768ab14e77cd77306de16b8b20b1e1df7ea/espeakng_loader-0.2.4-py3-none-win_amd64.whl",
+     "sha256": "41f1e08ac9deda2efd1ea9de0b81dab9f5ae3c4b24284f76533d0a7b1dd7abd7",
+     "size": 9437292
+    },
+    {
+     "url": "https://files.pythonhosted.org/packages/e8/2d/d2a548598be01649e2d46231d151a6c56d10b964d94043a335ae56ea2d92/flatbuffers-25.12.19-py2.py3-none-any.whl",
+     "sha256": "7634f50c427838bb021c2d66a3d1168e9d199b0607e6329399f04846d42e20b4",
+     "size": 26661
+    },
+    {
+     "url": "https://files.pythonhosted.org/packages/0a/f5/603d0d6a02cfd4c8f2a095a54672b3cf967ad688a60fb9faf04fc4887f65/frozenlist-1.8.0-cp311-cp311-win_amd64.whl",
+     "sha256": "ac913f8403b36a2c8610bbfd25b8013488533e71e62b4b4adce9c86c8cea905b",
+     "size": 44064
+    },
+    {
+     "url": "https://files.pythonhosted.org/packages/1a/b2/3b613e8a32f9de30d202ae40031f4946248eb716797a3ecb4fc9d9610ef5/idna-3.21-py3-none-any.whl",
+     "sha256": "387ab0bbea1ee7a196ea5b24eb007bad0242cc3127fe96713939942bc9e720d7",
+     "size": 69750
+    },
+    {
+     "url": "https://files.pythonhosted.org/packages/18/53/84099323c2ec4be98d935f63c033ac4151ee83836ca1050ede3b3aadf155/joblib-1.6.0-py3-none-any.whl",
+     "sha256": "3dbbf9f6e4b592a2357b854608e980fe6390d131d7a82f011a377ef2ebef7aba",
+     "size": 306115
+    },
+    {
+     "url": "https://files.pythonhosted.org/packages/60/e1/a27e5a70a525a5ee1fd5357596f07b724d02ff317f134e86cb6e3d9db968/kokoro_onnx-0.6.1-py3-none-any.whl",
+     "sha256": "50c8de4950d601df41428ee5462a48c8a78bef441bf671f2492e070ef44d8a32",
+     "size": 26084
+    },
+    {
+     "url": "https://files.pythonhosted.org/packages/16/e0/b8749babde8d45345cd9a7147f7445794958f9b4a39c9020e0695af76d4f/ml_dtypes-0.7.0-cp311-cp311-win_amd64.whl",
+     "sha256": "15fa56d3b2b31fce16c13935ff8693f95c42620fe0f81e93d1f2cdee19425540",
+     "size": 462925
+    },
+    {
+     "url": "https://files.pythonhosted.org/packages/1f/02/41d769148f32c9bd535fd0ddd946c4e42f38acaddf7899f3bf49d9e67703/multidict-7.2.1-cp311-cp311-win_amd64.whl",
+     "sha256": "a789e3d27fc5665cc0477f10a35a89383313e4c9cf8b5e6af7ea71f039cdcc0e",
+     "size": 94895
+    },
+    {
+     "url": "https://files.pythonhosted.org/packages/c5/31/7fc6239c12bce7e931463251cca4426c465e1876ba3cc785402ef4dd8f4e/numpy-2.4.6-cp311-cp311-win_amd64.whl",
+     "sha256": "1e254a00cdf42b1e4d5b3d68d33af63268d41340d8885df2ab6470f2e1500147",
+     "size": 12608406
+    },
+    {
+     "url": "https://files.pythonhosted.org/packages/1d/96/3115e499b0570ad101dfaf1bc0f70a0f1e906968cfa66eee6bc0a4e051a9/onnx-1.24.0-cp311-cp311-win_amd64.whl",
+     "sha256": "0601720a2bc010885f2cf375478fd0f249fa1c8f27e4d8b826da26cc3e5f6d12",
+     "size": 3148312
+    },
+    {
+     "url": "https://files.pythonhosted.org/packages/07/ff/c797464da311c580ec477077a5c65d7841599a46c35392b5978c0a5ae9a4/onnxruntime-1.32.0-cp311-cp311-win_amd64.whl",
+     "sha256": "d7e0c45cc5f456ad7805e6dd256a7662736cda9c2fd17becae194eb3c2f6df72",
+     "size": 16695880
+    },
+    {
+     "url": "https://files.pythonhosted.org/packages/ba/7b/5504f91c9c2733f693d7759e50ede5d27119d4da7e5836c46d3b5ff81d56/packaging-26.4-py3-none-any.whl",
+     "sha256": "81383611a09c1bc0b08b76e0fd5829d7c6824c65b27a6aee339da133f4233ea2",
+     "size": 140049
+    },
+    {
+     "url": "https://files.pythonhosted.org/packages/9a/70/875f4a23bfc4731703a5835487d0d2fb999031bd415e7d17c0ae615c18b7/pathvalidate-3.3.1-py3-none-any.whl",
+     "sha256": "5263baab691f8e1af96092fa5137ee17df5bdfbd6cff1fcac4d6ef4bc2e1735f",
+     "size": 24305
+    },
+    {
+     "url": "https://files.pythonhosted.org/packages/9b/70/681cea1684270c8d70b4e0fd7f17aaeb4e97fa9fc17b7bc2a6dee6a74e96/phonemizer-3.6.0-py3-none-any.whl",
+     "sha256": "efb0703d3204f334756cafc9c97390c588446469c69214af4092836ca128cbab",
+     "size": 125087
+    },
+    {
+     "url": "https://files.pythonhosted.org/packages/6a/49/c4a5386fabe03fb47f7cd27adada5f1446a152debc435d38684f4b6a2101/piper_tts-1.9.0-cp39-abi3-win_amd64.whl",
+     "sha256": "58f34a4fb6e95f9a114edde28c3bce238e241e867ccebae0ac56f760f2e6d0f8",
+     "size": 34797469
+    },
+    {
+     "url": "https://files.pythonhosted.org/packages/0a/8a/3db6a3543d8101263b4c52978b6276a04ead2caff2c5ab880d934f47bd89/propcache-0.5.4-cp311-cp311-win_amd64.whl",
+     "sha256": "e904d4d01f36bd6e197590be1533c44e06058771e0746dd073a8ebb3ef880858",
+     "size": 46268
+    },
+    {
+     "url": "https://files.pythonhosted.org/packages/2d/4f/8f5e5c666de369b3eb8d4db6419425c7bbc7dd1ff8cddad21b0030960772/protobuf-7.37.0-cp310-abi3-win_amd64.whl",
+     "sha256": "ede61b5c93df06bbb412067ea5b07cd150e1eddafe368a4434186947a4ae4522",
+     "size": 473735
+    },
+    {
+     "url": "https://files.pythonhosted.org/packages/8a/8c/824a686c4ba815ddb0722f9e66272088bccd4e1ae1d2f7015375e4a4fc7f/pydantic-2.14.4-py3-none-any.whl",
+     "sha256": "653a2ad9f6d8858529c77c72717d0ea991d6c6837fe683246b2f4b2bbfc3fadc",
+     "size": 494865
+    },
+    {
+     "url": "https://files.pythonhosted.org/packages/ac/61/5948dca31a355a03bbc4284cfb6f93e9d8add875ebcb38c90b848c28b522/pydantic_core-2.50.5-cp311-cp311-win_amd64.whl",
+     "sha256": "d4ebf349b1b60049e80df5d9ea6725b1b7e434a7d006474b0f664fa72a6b3c75",
+     "size": 2271411
+    },
+    {
+     "url": "https://files.pythonhosted.org/packages/99/55/db07de81b5c630da5cbf5c7df646580ca26dfaefa593667fc6f2fe016d2e/tabulate-0.10.0-py3-none-any.whl",
+     "sha256": "f0b0622e567335c8fabaaa659f1b33bcb6ddfe2e496071b743aa113f8774f2d3",
+     "size": 39814
+    },
+    {
+     "url": "https://files.pythonhosted.org/packages/49/d3/b8441a820a491ddfc024b0b0cf0393375b75ea13866d9c66727e54c2fc80/typing_extensions-4.16.0-py3-none-any.whl",
+     "sha256": "481caa481374e813c1b176ada14e97f1f67a4539ce9cfeb3f350d78d6370c2e8",
+     "size": 45571
+    },
+    {
+     "url": "https://files.pythonhosted.org/packages/de/0c/ea2544850a7c135e15033a5c7a8e7211136184b7ae63e2239d557c2b3019/typing_inspection-0.4.5-py3-none-any.whl",
+     "sha256": "bc210535442b39e1bf2805e0c7a17dfd6a4ace760c84c7f7d16245d23a6b1c39",
+     "size": 14874
+    },
+    {
+     "url": "https://files.pythonhosted.org/packages/aa/9d/8cdceec66a9b940700cb45931741403f045b162afd79bcb93c41cadd0972/yarl-1.25.1-cp311-cp311-win_amd64.whl",
+     "sha256": "d7306dee25b8a0e737363f347362b875094b4dc4e367311470656ae420fdbf8e",
+     "size": 102894
+    }
+   ]
+  },
+  {
+   "id": "montage",
+   "title": "Монтаж",
+   "purpose": "Збирає сцени, титри, графіку й перевіряє готовий файл",
+   "version": "2026.12.28",
+   "kind": "python_env",
+   "target": "adapters/renderer/ffmpeg_stable_ts/.venv",
+   "required": true,
+   "license": "Apache-2.0, BSD, MIT, HPND",
+   "license_url": "https://github.com/opencv/opencv-python/blob/4.x/LICENSE-3RD-PARTY.txt",
+   "source_url": "https://pypi.org/project/opencv-python-headless/",
+   "needs": [
+    "python"
+   ],
+   "lock_sha256": "b4ff6774b20e0886ebe33805278e3b3c732cf5ab1301f614579b2cfcd1ff7412",
+   "check": [
+    "Scripts/python.exe",
+    "-c",
+    "import PIL, cv2, numpy, pydantic, pysubs2"
+   ],
+   "unpacked_bytes": 246681591,
+   "files": [
+    {
+     "url": "https://files.pythonhosted.org/packages/99/91/8acff4f5e50511b911bbccb72b8628a49c68ce14148cd9f6431094859a90/annotated_types-0.8.0-py3-none-any.whl",
+     "sha256": "f072f4d804ea359e4eaf198b1af7a8b0943881a87f31bb764f8bf219bb9419e0",
+     "size": 13427
+    },
+    {
+     "url": "https://files.pythonhosted.org/packages/c5/31/7fc6239c12bce7e931463251cca4426c465e1876ba3cc785402ef4dd8f4e/numpy-2.4.6-cp311-cp311-win_amd64.whl",
+     "sha256": "1e254a00cdf42b1e4d5b3d68d33af63268d41340d8885df2ab6470f2e1500147",
+     "size": 12608406
+    },
+    {
+     "url": "https://files.pythonhosted.org/packages/26/d1/a52c8d8e1cecf86725930170dfba1c7c1f59674ac8f131e96583aa41433d/opencv_python_headless-5.1.0.95-cp37-abi3-win_amd64.whl",
+     "sha256": "2fd11ce2e88feb28869ad5762a31546ce0062e7c55c130c425ccd3918a19e4fa",
+     "size": 47789463
+    },
+    {
+     "url": "https://files.pythonhosted.org/packages/7d/f6/6e2d96413e4c9dbec12ea584d9e646d602877d4cce3ea669099f959deac6/pillow-13.0.0-cp311-cp311-win_amd64.whl",
+     "sha256": "d7710eb676e9bb68965cb045be0d333b4c0d7f9dfbaa7fbf121385b1588683d3",
+     "size": 7278471
+    },
+    {
+     "url": "https://files.pythonhosted.org/packages/8a/8c/824a686c4ba815ddb0722f9e66272088bccd4e1ae1d2f7015375e4a4fc7f/pydantic-2.14.4-py3-none-any.whl",
+     "sha256": "653a2ad9f6d8858529c77c72717d0ea991d6c6837fe683246b2f4b2bbfc3fadc",
+     "size": 494865
+    },
+    {
+     "url": "https://files.pythonhosted.org/packages/ac/61/5948dca31a355a03bbc4284cfb6f93e9d8add875ebcb38c90b848c28b522/pydantic_core-2.50.5-cp311-cp311-win_amd64.whl",
+     "sha256": "d4ebf349b1b60049e80df5d9ea6725b1b7e434a7d006474b0f664fa72a6b3c75",
+     "size": 2271411
+    },
+    {
+     "url": "https://files.pythonhosted.org/packages/0b/bb/0dc8b9a38609701ca3f107dc516300b317641bed9b2ef1c964a9ad37ae9e/pysubs2-1.8.1-py3-none-any.whl",
+     "sha256": "eb5d8872b7f87208070dd6f0d85fc110b7ad6cc2a7ec422f5b12363e9194e4e4",
+     "size": 44269
+    },
+    {
+     "url": "https://files.pythonhosted.org/packages/49/d3/b8441a820a491ddfc024b0b0cf0393375b75ea13866d9c66727e54c2fc80/typing_extensions-4.16.0-py3-none-any.whl",
+     "sha256": "481caa481374e813c1b176ada14e97f1f67a4539ce9cfeb3f350d78d6370c2e8",
+     "size": 45571
+    },
+    {
+     "url": "https://files.pythonhosted.org/packages/de/0c/ea2544850a7c135e15033a5c7a8e7211136184b7ae63e2239d557c2b3019/typing_inspection-0.4.5-py3-none-any.whl",
+     "sha256": "bc210535442b39e1bf2805e0c7a17dfd6a4ace760c84c7f7d16245d23a6b1c39",
+     "size": 14874
+    }
+   ]
+  },
+  {
+   "id": "voice-uk",
+   "title": "Голос · українська",
+   "purpose": "Piper ukrainian_tts",
+   "version": "medium",
+   "kind": "files",
+   "target": "tools/models/piper",
+   "required": false,
+   "language": "uk-UA",
+   "license": "CC0-1.0",
+   "license_url": "https://creativecommons.org/publicdomain/zero/1.0/",
+   "source_url": "https://huggingface.co/rhasspy/piper-voices/tree/main/uk/uk_UA/ukrainian_tts/medium",
+   "unpacked_bytes": 76737932,
+   "files": [
+    {
+     "url": "https://huggingface.co/rhasspy/piper-voices/resolve/97f2183611472245675bc257b5849a85ad0e853e/uk/uk_UA/ukrainian_tts/medium/MODEL_CARD",
+     "sha256": "ce09d0c9d1d90cdc98d1ea8a4ecbdeb5e937d44593876e4194302c5eabbaad9d",
+     "size": 267,
+     "name": "uk_UA-ukrainian_tts-medium.MODEL_CARD"
+    },
+    {
+     "url": "https://huggingface.co/rhasspy/piper-voices/resolve/97f2183611472245675bc257b5849a85ad0e853e/uk/uk_UA/ukrainian_tts/medium/uk_UA-ukrainian_tts-medium.onnx.json",
+     "sha256": "4e96e72917ca9b94edc77d6ccfee03a73f450ba2fc1ca93c2e562bc014e5aa55",
+     "size": 2002,
+     "name": "uk_UA-ukrainian_tts-medium.onnx.json"
+    },
+    {
+     "url": "https://huggingface.co/rhasspy/piper-voices/resolve/97f2183611472245675bc257b5849a85ad0e853e/uk/uk_UA/ukrainian_tts/medium/uk_UA-ukrainian_tts-medium.onnx",
+     "sha256": "7920419ac5f6fd8b6450520f24b52ed5a319cb53dd018fbcd71c9e079cbac84f",
+     "size": 76735663,
+     "name": "uk_UA-ukrainian_tts-medium.onnx"
+    }
+   ]
+  },
+  {
+   "id": "voice-en-us",
+   "title": "Голос · англійська (США)",
+   "purpose": "Kokoro",
+   "version": "1.0",
+   "kind": "files",
+   "target": "tools/models/kokoro",
+   "required": false,
+   "language": "en-US",
+   "license": "Apache-2.0",
+   "license_url": "https://www.apache.org/licenses/LICENSE-2.0",
+   "source_url": "https://huggingface.co/hexgrad/Kokoro-82M",
+   "unpacked_bytes": 353746785,
+   "files": [
+    {
+     "url": "https://github.com/thewh1teagle/kokoro-onnx/releases/download/model-files-v1.0/kokoro-v1.0.onnx",
+     "sha256": "7d5df8ecf7d4b1878015a32686053fd0eebe2bc377234608764cc0ef3636a6c5",
+     "size": 325532387,
+     "name": "kokoro-v1.0.onnx"
+    },
+    {
+     "url": "https://github.com/thewh1teagle/kokoro-onnx/releases/download/model-files-v1.0/voices-v1.0.bin",
+     "sha256": "bca610b8308e8d99f32e6fe4197e7ec01679264efed0cac9140fe9c29f1fbf7d",
+     "size": 28214398,
+     "name": "voices-v1.0.bin"
+    }
+   ]
+  },
+  {
+   "id": "voice-en-gb",
+   "title": "Голос · англійська (Британія)",
+   "purpose": "Piper cori",
+   "version": "medium",
+   "kind": "files",
+   "target": "tools/models/piper",
+   "required": false,
+   "language": "en-GB",
+   "license": "CC-BY-4.0",
+   "license_url": "https://creativecommons.org/licenses/by/4.0/",
+   "source_url": "https://www.openslr.org/109/",
+   "notice": "Вкажіть авторство в описі відео: Hi-Fi Multi-Speaker English TTS Dataset, NVIDIA, CC BY 4.0.",
+   "unpacked_bytes": 63229509,
+   "files": [
+    {
+     "url": "https://huggingface.co/rhasspy/piper-voices/resolve/97f2183611472245675bc257b5849a85ad0e853e/en/en_GB/cori/medium/MODEL_CARD",
+     "sha256": "b1cdf93d1b0586941518677eb69c4ebd2db65573c57daeb7e45d3a658aae6cb8",
+     "size": 1171,
+     "name": "en_GB-cori-medium.MODEL_CARD"
+    },
+    {
+     "url": "https://huggingface.co/rhasspy/piper-voices/resolve/97f2183611472245675bc257b5849a85ad0e853e/en/en_GB/cori/medium/en_GB-cori-medium.onnx.json",
+     "sha256": "7204f5ead17759278419129290e51ebb414f09f7ac6cd0e567532592956bbbac",
+     "size": 6354,
+     "name": "en_GB-cori-medium.onnx.json"
+    },
+    {
+     "url": "https://huggingface.co/rhasspy/piper-voices/resolve/97f2183611472245675bc257b5849a85ad0e853e/en/en_GB/cori/medium/en_GB-cori-medium.onnx",
+     "sha256": "2e0a55e140de672aa19b182602b407607bd2e6c35fc6020c0b1516053c02e995",
+     "size": 63221984,
+     "name": "en_GB-cori-medium.onnx"
+    }
+   ]
+  },
+  {
+   "id": "voice-pl",
+   "title": "Голос · польська",
+   "purpose": "Piper darkman",
+   "version": "medium",
+   "kind": "files",
+   "target": "tools/models/piper",
+   "required": false,
+   "language": "pl-PL",
+   "license": "CC0-1.0",
+   "license_url": "https://creativecommons.org/publicdomain/zero/1.0/",
+   "source_url": "https://huggingface.co/rhasspy/piper-voices/tree/main/pl/pl_PL/darkman/medium",
+   "unpacked_bytes": 63228536,
+   "files": [
+    {
+     "url": "https://huggingface.co/rhasspy/piper-voices/resolve/97f2183611472245675bc257b5849a85ad0e853e/pl/pl_PL/darkman/medium/MODEL_CARD",
+     "sha256": "a2c89d3059a830d47fb0159973088c02ae3a4c7e56235a3abe63b9507340bdab",
+     "size": 419,
+     "name": "pl_PL-darkman-medium.MODEL_CARD"
+    },
+    {
+     "url": "https://huggingface.co/rhasspy/piper-voices/resolve/97f2183611472245675bc257b5849a85ad0e853e/pl/pl_PL/darkman/medium/pl_PL-darkman-medium.onnx.json",
+     "sha256": "1208a7d257daba8d0a421e9f55ec8210db009d785cd4f7e0b0c9936b3168f1a0",
+     "size": 6133,
+     "name": "pl_PL-darkman-medium.onnx.json"
+    },
+    {
+     "url": "https://huggingface.co/rhasspy/piper-voices/resolve/97f2183611472245675bc257b5849a85ad0e853e/pl/pl_PL/darkman/medium/pl_PL-darkman-medium.onnx",
+     "sha256": "cf757ee307e3a7c23d5d8f69934deab51683d01c1c6be376d3e13146020f1530",
+     "size": 63221984,
+     "name": "pl_PL-darkman-medium.onnx"
+    }
+   ]
+  },
+  {
+   "id": "voice-de",
+   "title": "Голос · німецька",
+   "purpose": "Piper thorsten",
+   "version": "medium",
+   "kind": "files",
+   "target": "tools/models/piper",
+   "required": false,
+   "language": "de-DE",
+   "license": "CC0-1.0",
+   "license_url": "https://creativecommons.org/publicdomain/zero/1.0/",
+   "source_url": "https://github.com/thorstenMueller/Thorsten-Voice",
+   "unpacked_bytes": 63228866,
+   "files": [
+    {
+     "url": "https://huggingface.co/rhasspy/piper-voices/resolve/97f2183611472245675bc257b5849a85ad0e853e/de/de_DE/thorsten/medium/MODEL_CARD",
+     "sha256": "c638118fb06eb07d59e60270097c250cf2de81a037320a8a6306fec652ad13b0",
+     "size": 427,
+     "name": "de_DE-thorsten-medium.MODEL_CARD"
+    },
+    {
+     "url": "https://huggingface.co/rhasspy/piper-voices/resolve/97f2183611472245675bc257b5849a85ad0e853e/de/de_DE/thorsten/medium/de_DE-thorsten-medium.onnx.json",
+     "sha256": "e5bb7410dcbbcc0be6f4544f6bc66612b315ab5cb3099ec44bb46d860bc7cca9",
+     "size": 6455,
+     "name": "de_DE-thorsten-medium.onnx.json"
+    },
+    {
+     "url": "https://huggingface.co/rhasspy/piper-voices/resolve/97f2183611472245675bc257b5849a85ad0e853e/de/de_DE/thorsten/medium/de_DE-thorsten-medium.onnx",
+     "sha256": "fd270eb3d1ebf91d763f8a0f949b1b1bebdfefaea18c3aaf8577dd34536e064f",
+     "size": 63221984,
+     "name": "de_DE-thorsten-medium.onnx"
+    }
+   ]
+  },
+  {
+   "id": "voice-es",
+   "title": "Голос · іспанська",
+   "purpose": "Piper sharvard",
+   "version": "medium",
+   "kind": "files",
+   "target": "tools/models/piper",
+   "required": false,
+   "language": "es-ES",
+   "license": "CC-BY-3.0",
+   "license_url": "https://creativecommons.org/licenses/by/3.0/",
+   "source_url": "https://huggingface.co/rhasspy/piper-voices/tree/main/es/es_ES/sharvard/medium",
+   "notice": "Вкажіть авторство в описі відео: Sharvard Corpus, CC BY 3.0.",
+   "unpacked_bytes": 76760883,
+   "files": [
+    {
+     "url": "https://huggingface.co/rhasspy/piper-voices/resolve/97f2183611472245675bc257b5849a85ad0e853e/es/es_ES/sharvard/medium/MODEL_CARD",
+     "sha256": "05d80690fb21967f301e69a86c61b3c2320002f941a0d7f9423c805ae653b59f",
+     "size": 882,
+     "name": "es_ES-sharvard-medium.MODEL_CARD"
+    },
+    {
+     "url": "https://huggingface.co/rhasspy/piper-voices/resolve/97f2183611472245675bc257b5849a85ad0e853e/es/es_ES/sharvard/medium/es_ES-sharvard-medium.onnx.json",
+     "sha256": "c3d92a576c2fb5ac5120c9feeb6dd09e6577a564e20c75b91981ee1ceb441a90",
+     "size": 6160,
+     "name": "es_ES-sharvard-medium.onnx.json"
+    },
+    {
+     "url": "https://huggingface.co/rhasspy/piper-voices/resolve/97f2183611472245675bc257b5849a85ad0e853e/es/es_ES/sharvard/medium/es_ES-sharvard-medium.onnx",
+     "sha256": "234dc4cf0fdb53ccb76b9b2c4d7ef1330364762674c1b78c1b62d8608c528a54",
+     "size": 76753841,
+     "name": "es_ES-sharvard-medium.onnx"
+    }
+   ]
+  },
+  {
+   "id": "voice-fr",
+   "title": "Голос · французька",
+   "purpose": "Piper siwis",
+   "version": "medium",
+   "kind": "files",
+   "target": "tools/models/piper",
+   "required": false,
+   "language": "fr-FR",
+   "license": "CC-BY-4.0",
+   "license_url": "https://creativecommons.org/licenses/by/4.0/",
+   "source_url": "https://huggingface.co/rhasspy/piper-voices/tree/main/fr/fr_FR/siwis/medium",
+   "notice": "Вкажіть авторство в описі відео: SIWIS French Speech Synthesis Database, CC BY 4.0.",
+   "unpacked_bytes": 63228855,
+   "files": [
+    {
+     "url": "https://huggingface.co/rhasspy/piper-voices/resolve/97f2183611472245675bc257b5849a85ad0e853e/fr/fr_FR/siwis/medium/MODEL_CARD",
+     "sha256": "f75d76ec577b5e7a49a7462883d31ef65383022387818a9a0b75bdaf90b9010c",
+     "size": 502,
+     "name": "fr_FR-siwis-medium.MODEL_CARD"
+    },
+    {
+     "url": "https://huggingface.co/rhasspy/piper-voices/resolve/97f2183611472245675bc257b5849a85ad0e853e/fr/fr_FR/siwis/medium/fr_FR-siwis-medium.onnx.json",
+     "sha256": "3b3efdbcdcae930c40d8255527170ec5c87bf05e510b67f53d75fd028df40f43",
+     "size": 6369,
+     "name": "fr_FR-siwis-medium.onnx.json"
+    },
+    {
+     "url": "https://huggingface.co/rhasspy/piper-voices/resolve/97f2183611472245675bc257b5849a85ad0e853e/fr/fr_FR/siwis/medium/fr_FR-siwis-medium.onnx",
+     "sha256": "b1d946fd68d0347155fa59bce0a018924abbef3c1561181db45ca463d83963ef",
+     "size": 63221984,
+     "name": "fr_FR-siwis-medium.onnx"
+    }
+   ]
+  }
+ ]
+}

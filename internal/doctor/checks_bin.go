@@ -41,6 +41,9 @@ func checkBinaries(ctx context.Context, deps Deps, layout toolchain.Layout) []Ch
 	)
 	if deps.ProbeBrowser != nil {
 		tasks = append(tasks, func() []Check {
+			if deps.Installed && !hasAdapter(layout.Root, "publisher", "camoufox_browser") {
+				return []Check{{Name: "camoufox", Status: StatusSKIP, Detail: extraHint}}
+			}
 			detail, err := deps.ProbeBrowser(ctx)
 			c := Check{Name: "camoufox", Status: StatusOK, Required: true, Detail: detail}
 			if err != nil {
@@ -65,7 +68,16 @@ func checkPPOCR(root string) Check {
 }
 
 func probeBinary(ctx context.Context, deps Deps, layout toolchain.Layout, spec binSpec) Check {
+	if deps.Installed && notShipped[spec.name] {
+		spec.required = false
+	}
 	path, err := deps.LookPath(spec.name)
+	if err != nil && deps.Installed {
+		if notShipped[spec.name] {
+			return Check{Name: spec.name, Status: StatusSKIP, Detail: extraHint}
+		}
+		return Check{Name: spec.name, Status: StatusFAIL, Detail: installHint, Required: true}
+	}
 	if err != nil {
 		st := StatusWARN
 		if spec.required {
@@ -79,10 +91,10 @@ func probeBinary(ctx context.Context, deps Deps, layout toolchain.Layout, spec b
 		}
 	}
 
-	runCtx, cancel := context.WithTimeout(ctx, 10*time.Second)
-	defer cancel()
-
-	out, err := deps.Run(runCtx, spec.name, spec.args...)
+	out, slow, err := runPatiently(ctx, deps, spec.name, spec.args...)
+	if slow {
+		return Check{Name: spec.name, Status: StatusWARN, Detail: path + " · " + slowHint, Required: spec.required}
+	}
 	ver := firstLine(out)
 	if err != nil {
 		st := StatusWARN

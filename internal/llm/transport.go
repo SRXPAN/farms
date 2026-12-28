@@ -131,7 +131,11 @@ func (c *Client) request(ctx context.Context, ep config.LLMEndpoint, task TaskCl
 			return "", err
 		}
 		req.Header.Set("Content-Type", "application/json")
-		if ep.APIKey != "" {
+		live, err := c.cfg.LiveLLM(ep)
+		if err != nil {
+			return "", err
+		}
+		if ep = live; ep.APIKey != "" {
 			req.Header.Set("Authorization", "Bearer "+ep.APIKey)
 		}
 

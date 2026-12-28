@@ -71,6 +71,7 @@ func (s *Server) handleDoctor(w http.ResponseWriter, r *http.Request) {
 	ctx, cancel := context.WithTimeout(r.Context(), 60*time.Second)
 	defer cancel()
 	checks := doctor.Run(ctx, doctor.DefaultDepsForRoot(s.opts.Root), s.opts.Root, s.opts.EnvPath)
+	checks = s.withConnections(r, checks)
 	writeJSON(w, http.StatusOK, map[string]any{"checks": checks, "has_failures": doctor.HasFailures(checks),
 		"env_hints": configurableIntegrationKeys, "tts": voiceMatrix(checks)})
 }

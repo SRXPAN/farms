@@ -77,7 +77,7 @@
       const missing = info && !info.configured && chosen, shared = same ? [] : others(info).map(u => u.label).filter(Boolean);
       hint.className = 'br-hint' + (state.proxyBlocked ? ' bad' : missing || shared.length ? ' warn' : '');
       hint.textContent = state.proxyBlocked ? 'Оберіть активний проксі або поверніть цей у роботу'
-        : missing ? 'Цього ключа немає в .env: додайте значення перед публікацією'
+        : missing ? 'Адресу цього проксі ще не введено: додайте її в «Налаштування → Підключення»'
           : shared.length ? 'Ключ уже використовує ' + shared.join(', ') + ': акаунти буде пов’язано однією IP'
             : info?.last_ip ? 'Остання IP-адреса ' + info.last_ip : '';
       hint.hidden = !hint.textContent;
@@ -95,7 +95,7 @@
     const phone = p.device_id && box('br-note', icon('phone', 16), el('span', {}, 'Проксі належить телефону «' + (p.device_label || 'Телефон') + '»' +
       (p.phone_channels?.length ? ' і зміниться також для ' + p.phone_channels.map(id => at(handleOf(id))).join(', ') : '') + '.'));
     return section('Новий проксі (sing-box)',
-      proxies.length || current ? box('br-proxy', node, marker) : FW.callout('Немає жодного ключа PROXY_… у .env', 'warn'),
+      proxies.length || current ? box('br-proxy', node, marker) : box('row', FW.callout('Ще немає жодного проксі', 'warn'), FW.btn('Додати проксі', FW.integrationsForm.addProxy, 'plus', 'small')),
       hint, phone,
       box('br-burn', burnBox, current && el('small', { class: 'br-key', title: current }, current)));
   }

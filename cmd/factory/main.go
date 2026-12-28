@@ -68,6 +68,10 @@ func run(args []string, stdout, stderr io.Writer, logger *slog.Logger) int {
 		return runStatus(args[1:], stdout, stderr, logger)
 	case "retry":
 		return runRetry(args[1:], stdout, stderr, logger)
+	case "setup":
+		return runSetup(args[1:], stdout, stderr)
+	case "secrets":
+		return runSecrets(args[1:], stdout, stderr)
 	case "ui":
 		return runUI(args[1:], stdout, stderr, logger)
 	case "version", "--version", "-v":
@@ -229,6 +233,9 @@ func printUsage(w io.Writer) {
   run       Запустити одноразовий конвеєр обробки (--dry-run)
   status    Показати стан демона, лічильники статусів та проблемні задачі (--json)
   retry     Повторити збійну задачу: retry [--force-reupload] <source|clip|variant|publication> <id>
+  setup     Перевірити ПК, встановити або полагодити компоненти встановленої ферми
+            Прапорці: --root . --package ТЕКА --install base,voice-uk --repair ID --verify --accept-licenses --json
+  secrets   Ключі сервісів: status | find --dir ТЕКА | protect | unprotect | service-on | service-off | start-over
   ui        Workbench 2.0 у браузері (HTTP_ADDR, стандартно 127.0.0.1:8080)
             Прапорці: --root . --env .env --addr <host:port> --no-browser
   version   Показати версію програми

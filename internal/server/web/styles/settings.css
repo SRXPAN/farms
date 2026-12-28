@@ -26,11 +26,16 @@
 .module-detail p { overflow-wrap: anywhere; }
 .module-detail .drawer-footer { flex-wrap: wrap; }
 .int-form { gap: 16px; }
-.int-sub, .int-hint { color: var(--muted); font-size: var(--text-sm); }
-.int-field-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; }
-.int-key { height: 24px; color: var(--muted); font: 13px/16px "Cascadia Mono", Consolas, monospace; overflow-wrap: anywhere; }
-.int-key:hover { color: var(--ink); }
+.int-names { color: var(--muted); overflow-wrap: anywhere; user-select: text; }
+.int-way { display: grid; justify-items: start; gap: 12px; }
+.int-trouble { display: grid; justify-items: start; gap: 12px; }
+.int-trouble:empty, .int-failed:empty { display: none; }
+.int-trouble > .callout { width: 100%; }
+.int-off { margin-right: auto; }
+.int-field > small { color: var(--muted); }
+.vault-panel p { max-width: 72ch; }
 .int-secret-wrap { display: flex; align-items: center; gap: 8px; min-width: 0; }
 .int-secret-wrap input { flex: 1; min-width: 0; }
 .int-secret-wrap input::-ms-reveal { display: none; } /* Edge adds a second eye */
 .int-eye { flex: none; }
+.backup-list + .split > .btn { flex: none; }

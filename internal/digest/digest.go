@@ -64,9 +64,11 @@ type Loop struct {
 	Store    *db.Store
 	Root     string
 	Settings config.Digest
-	Send     func(context.Context, string) error
-	Alert    func(context.Context, string)
-	Now      func() time.Time
+	// Live returns the present settings and whether the report is wanted at all. Without it Settings are used.
+	Live  func() (config.Digest, bool)
+	Send  func(context.Context, string) error
+	Alert func(context.Context, string)
+	Now   func() time.Time
 }
 
 func (l Loop) now() time.Time {
@@ -94,6 +96,13 @@ func (l Loop) Run(ctx context.Context) {
 // Telegram accepted the message.
 func (l Loop) Tick(ctx context.Context) error {
 	now := l.now()
+	if l.Live != nil {
+		settings, wanted := l.Live()
+		if !wanted {
+			return nil
+		}
+		l.Settings = settings
+	}
 	if now.Hour() < l.Settings.Hour {
 		return nil
 	}
@@ -117,6 +126,9 @@ func (l Loop) Tick(ctx context.Context) error {
 // Next returns the time of the next report. An overdue report is due now.
 func (l Loop) Next(ctx context.Context) (time.Time, error) {
 	now := l.now()
+	if l.Live != nil {
+		l.Settings, _ = l.Live()
+	}
 	due := time.Date(now.Year(), now.Month(), now.Day(), l.Settings.Hour, 0, 0, 0, now.Location())
 	if now.Before(due) {
 		return due, nil

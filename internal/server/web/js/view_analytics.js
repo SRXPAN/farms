@@ -120,6 +120,7 @@
     if (sub === 'health') return { nav, tools, body: shield(data.accounts) };
     const measured = data.videos.some(v => v.views != null);
     return { nav, tools, body: box('pg-stack', ...[measured ? box('pg-pair wide', overview(data), FW.compare(data.videos)) : overview(data),
+      FW.brand && await FW.producerReview(FW.brand).catch(() => FW.callout('Огляд продюсера зараз недоступний', 'warn')),
       videosTable(data.videos), await FW.formatResults().catch(() => FW.callout('Порівняння відео зараз недоступне', 'warn')), angles(data)].filter(Boolean)) };
   };
 })();

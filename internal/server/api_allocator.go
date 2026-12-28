@@ -30,7 +30,7 @@ type allocationView struct {
 func (s *Server) allocatorService() (allocator.Service, error) {
 	cfg, err := s.loadConfig()
 	if err != nil {
-		return allocator.Service{}, errors.New("перевірте налаштування .env")
+		return allocator.Service{}, errors.New("файл налаштувань не читається")
 	}
 	return allocator.Service{Store: s.opts.Store, DefaultMode: cfg.AllocatorMode}, nil
 }
@@ -164,7 +164,7 @@ func (s *Server) allocationChannel(w http.ResponseWriter, r *http.Request) {
 	}
 	cfg, err := s.loadConfig()
 	if err != nil {
-		writeErr(w, 400, errors.New("перевірте налаштування .env"))
+		writeErr(w, 400, errors.New("файл налаштувань не читається"))
 		return
 	}
 	_, err = s.opts.Store.EditChannelAllocation(r.Context(), r.PathValue("id"), time.Now(), func(a *db.ChannelAllocation) error {

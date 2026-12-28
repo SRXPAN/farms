@@ -2,9 +2,11 @@ package db
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"slices"
 	"strings"
+	"time"
 
 	"farms/internal/ab"
 )
@@ -46,14 +48,54 @@ var noSource = []string{"утримання на початку", "додивл�
 
 // FormatResults reads every brand, or one.
 func (s *Store) FormatResults(ctx context.Context, brand string) (FormatResults, error) {
+	return s.formatResults(ctx, `WITH eligible AS (
+ SELECT p.id,p.variant_id,p.platform,p.published_at,v.brand_id FROM publications p JOIN variants v ON v.id=p.variant_id
+ WHERE p.status='PUBLISHED' AND p.studio_visibility='public' AND (?1='' OR v.brand_id=?1)
+), samples AS (SELECT * FROM cohort_samples)`, brand)
+}
+
+// FormatResultsAt reconstructs a brand or channel report by observation time.
+// The current cohort_samples winner may have superseded a measurement available
+// at the cutoff. Replay metric_cohort (0010) before deduplicating channel copies.
+// Historical visibility and import time are not recorded by the schema.
+func (s *Store) FormatResultsAt(ctx context.Context, brand, account string, at time.Time) (FormatResults, error) {
+	if strings.TrimSpace(brand) == "" || at.IsZero() {
+		return FormatResults{}, errors.New("brand and observation cutoff required")
+	}
+	return s.formatResults(ctx, historicalSamples, brand, account, FormatTime(at))
+}
+
+const historicalSamples = `WITH eligible AS (
+ SELECT p.id,p.variant_id,p.platform,p.published_at,v.brand_id,p.account_id FROM publications p JOIN variants v ON v.id=p.variant_id
+ WHERE v.brand_id=?1 AND (?2='' OR p.account_id=?2)
+ AND p.status='PUBLISHED' AND p.studio_visibility='public' AND p.published_at<=?3
+), samples AS (
+ SELECT publication_id,hours,metric_id FROM (
+  SELECT s.publication_id,s.hours,s.metric_id,
+   row_number() OVER(PARTITION BY s.publication_id,s.hours ORDER BY
+    (s.origin='owner') DESC, CASE WHEN s.origin='owner' THEN s.metric_id END DESC,
+    s.drift,s.metric_id) AS priority
+  FROM possible_samples s JOIN eligible e ON e.id=s.publication_id
+  WHERE s.hours IN (24,72,168) AND s.collected_at<=?3
+ ) WHERE priority=1
+)`
+
+func (s *Store) formatResults(ctx context.Context, scope string, args ...any) (FormatResults, error) {
 	out := FormatResults{MinSample: ab.MinSample, Ages: []FormatAge{}, NoSource: noSource}
-	rows, err := s.reader.QueryContext(ctx, `SELECT hours,platform,brand_id,genre,show_style,mascot,voice,preset,cta,hook,cuts,duration,views,retention_bp,subscribers_delta FROM (
- SELECT c.hours,p.platform,v.brand_id,k.genre,k.show_style,k.mascot,ps.voice,ps.preset,ps.cta,ps.hook,k.cuts,coalesce(ps.duration_sec,0) duration,
+	// Both the group statistics and the missing count must see the same snapshot.
+	tx, err := s.reader.BeginTx(ctx, nil)
+	if err != nil {
+		return out, err
+	}
+	defer tx.Rollback()
+	rows, err := tx.QueryContext(ctx, scope+`
+ SELECT hours,platform,brand_id,genre,show_style,mascot,voice,preset,cta,hook,cuts,duration,views,retention_bp,subscribers_delta FROM (
+ SELECT c.hours,p.platform,p.brand_id,k.genre,k.show_style,k.mascot,ps.voice,ps.preset,ps.cta,ps.hook,k.cuts,coalesce(ps.duration_sec,0) duration,
   m.views,m.retention_bp,m.subscribers_delta,row_number() OVER(PARTITION BY p.variant_id,p.platform,c.hours ORDER BY p.published_at,p.id) copy
- FROM cohort_samples c JOIN publication_metrics m ON m.id=c.metric_id JOIN publications p ON p.id=c.publication_id
- JOIN publication_make k ON k.publication_id=p.id JOIN publication_snapshot ps ON ps.publication_id=p.id JOIN variants v ON v.id=p.variant_id
- WHERE c.hours IN (24,72,168) AND m.views IS NOT NULL AND p.status='PUBLISHED' AND p.studio_visibility='public' AND (?1='' OR v.brand_id=?1))
- WHERE copy=1 ORDER BY hours,platform,brand_id,genre`, brand)
+ FROM samples c JOIN publication_metrics m ON m.id=c.metric_id JOIN eligible p ON p.id=c.publication_id
+ JOIN publication_make k ON k.publication_id=p.id JOIN publication_snapshot ps ON ps.publication_id=p.id
+ WHERE c.hours IN (24,72,168) AND m.views IS NOT NULL)
+ WHERE copy=1 ORDER BY hours,platform,brand_id,genre`, args...)
 	if err != nil {
 		return out, err
 	}
@@ -106,8 +148,9 @@ func (s *Store) FormatResults(ctx context.Context, brand string) (FormatResults,
 		})
 		out.Ages = append(out.Ages, age)
 	}
-	err = s.reader.QueryRowContext(ctx, `SELECT count(*) FROM publications p JOIN variants v ON v.id=p.variant_id WHERE p.status='PUBLISHED' AND p.studio_visibility='public' AND (?1='' OR v.brand_id=?1)
- AND (NOT EXISTS(SELECT 1 FROM publication_make WHERE publication_id=p.id) OR NOT EXISTS(SELECT 1 FROM cohort_samples WHERE publication_id=p.id AND hours IN (24,72,168)))`, brand).Scan(&out.Skipped)
+	err = tx.QueryRowContext(ctx, scope+`
+ SELECT count(*) FROM eligible p WHERE NOT EXISTS(SELECT 1 FROM publication_make WHERE publication_id=p.id)
+ OR NOT EXISTS(SELECT 1 FROM samples WHERE publication_id=p.id AND hours IN (24,72,168))`, args...).Scan(&out.Skipped)
 	return out, err
 }
 

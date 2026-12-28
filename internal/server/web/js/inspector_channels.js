@@ -71,6 +71,88 @@
   };
 
   // ---------- brands ----------
+  async function producerGoals(brand) {
+    const path = 'brands/' + encodeURIComponent(brand.id) + '/producer-goal';
+    const view = await FW.get(path), g = view.goal;
+    const d = FW.drawer('Цілі продюсера · ' + brand.name);
+    const version = view.revision ? 'Версія ' + view.revision : 'Початкові правила';
+    const enabled = FW.check('enabled', 'Враховувати цілі під час планування', g.enabled);
+    const metric = FW.select('metric', [
+      ['views', 'Перегляди'], ['retention', 'Середня частка перегляду'],
+      ['subscribers', 'Приріст підписників'], ['profit', 'Прибуток']
+    ], g.metric);
+    const daily = FW.number('daily', g.daily, 1, 1000);
+    const summary = el('p', { role: 'status' });
+    const channels = view.channels.map(ch => {
+      const label = FW.check(null, FW.label(ch.platform) + ' · ' + ch.handle, g.channels?.includes(ch.id));
+      const note = [ch.mission, ch.reason, ch.limit + ' на день'].join(' · ');
+      return { ch, control: label.querySelector('input'), node: box('stack-tight', label, FW.small(note)) };
+    });
+    const selected = () => channels.filter(item => item.control.checked).map(item => item.ch);
+    const update = () => {
+      const active = selected().filter(c => c.limit > 0);
+      const limit = Math.min(Number(daily.value), active.reduce((sum, c) => sum + c.limit, 0));
+      let text = 'До ' + Math.max(0, limit) + ' відео на день до врахування зайнятих місць.';
+      if (!limit) text = 'Оберіть активний канал із доступною квотою.';
+      const missing = active.filter(c => !c[metric.value]);
+      if (metric.value === 'profit') text = 'Ще немає доходу й витрат за роликом. Оберіть інший показник.';
+      else if (metric.value !== 'views' && missing.length) {
+        text = 'Бракує виміру за 24 год для ' + missing.map(c => c.handle).join(', ') + '. Додайте дані або оберіть перегляди.';
+      }
+      if (!enabled.querySelector('input').checked) text = 'Планування вимкнено. ' + text;
+      summary.textContent = text;
+    };
+    const save = async payload => {
+      try {
+        const result = await FW.send(path, { revision: view.revision, ...payload }, null, 'PUT');
+        FW.toast('Цілі збережено · версія ' + result.revision, 'ok');
+      } catch (e) {
+        summary.textContent = e.message;
+        summary.scrollIntoView({ block: 'nearest' });
+        throw e;
+      }
+    };
+    const reload = btn('Оновити дані', async () => {
+      if (await FW.confirm('Відкрити актуальні цілі?', 'Незбережені зміни буде втрачено.', 'Відкрити')) {
+        d.close();
+        await producerGoals(brand);
+      }
+    }, 'refresh', 'small');
+    const restore = view.revision > 1 && btn('Повернути версію ' + (view.revision - 1), async () => {
+      if (!await FW.confirm('Відновити попередні цілі?', 'Попередні правила буде збережено як нову версію.', 'Відновити')) return;
+      await save({ restore: view.revision - 1 });
+      d.close();
+      await producerGoals(brand);
+    }, null, 'small');
+    const list = value => value.split('\n').map(s => s.trim()).filter(Boolean);
+    const form = FW.form(d, 'Зберегти цілі', async v => {
+      await save({ goal: {
+        enabled: !!v.enabled, metric: v.metric, days: Number(v.days), timezone: v.timezone,
+        channels: selected().map(ch => ch.id), daily: Number(v.daily),
+        topics: list(v.topics), exclude: list(v.exclude), experiment_pct: Number(v.experiment_pct),
+        budget_cents: Math.round(Number(v.budget) * 100)
+      } });
+      return { refresh: false };
+    },
+    row(el('strong', {}, version), reload, restore),
+    FW.small('Цілі не запускають виробництво, публікації чи витрати.'), enabled,
+    FW.field('Основний показник за 24 години', metric),
+    FW.fields(FW.field('Днів у плані', FW.number('days', g.days, 1, 31)),
+      FW.field('Часовий пояс', FW.input('timezone', g.timezone, { required: true, placeholder: 'Europe/Kyiv' }))),
+    el('strong', {}, 'Канали бренду'),
+    channels.length ? channels.map(item => item.node) : FW.small('Додайте канал бренду, щоб увімкнути планування.'),
+    FW.fields(FW.field('Відео на день', daily), FW.field('Експерименти, %', FW.number('experiment_pct', g.experiment_pct, 0, 100))),
+    summary, view.blocked && FW.small(view.blocked),
+    FW.field('Бюджет на весь план, USD', FW.number('budget', g.budget_cents / 100, 0, 1000000, { step: '0.01' })),
+    FW.small('Нуль дозволяє лише безкоштовні дії. Платні дії з невідомою ціною заблоковано. Ліміти сервісів діють окремо.'),
+    FW.field('Бажані теми', FW.area('topics', g.topics?.join('\n'), 2, { placeholder: 'По одній темі на рядок' })),
+    FW.field('Що виключити', FW.area('exclude', g.exclude?.join('\n'), 2, { placeholder: 'По одному виключенню на рядок' })));
+    form.addEventListener('change', update);
+    daily.addEventListener('input', update);
+    FW.enhanceSelects?.(d.body);
+    update();
+  }
+
   FW.inspectors.brand = {
     actions: ({ data: b }) => {
       const on = b.status === 'ACTIVE';
@@ -91,6 +173,7 @@
         }, 'small'));
       return [
         section('Нові відео', FW.policyEditor('brands', b)),
+        section('AI-продюсер', row(btn('Цілі продюсера', () => producerGoals(b), 'settings', 'small'))),
         section('Посилання для глядачів', offers.length ? lines(offers.map(offerLine)) : FW.small('Новий офер: «Створити» → «Офер»'),
           row(btn('Оновити сторінку', () => FW.act('brands/' + encodeURIComponent(b.id) + '/biopage/build', {}, 'Bio-сторінку зібрано'), 'refresh', 'small'))),
         section('Параметри', FW.values({ Країна: b.market_country, 'Часовий пояс': b.target_timezone, Стиль: b.persona_prompt, Заклик: b.cta_text,

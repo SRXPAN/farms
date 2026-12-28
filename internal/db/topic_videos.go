@@ -28,6 +28,7 @@ func (s *Store) CreateTopicVideo(ctx context.Context, t Topic, voiceID, storyboa
 
 // Storyboard is a finished script with the length and CTA decision it was written for.
 type Storyboard struct {
+	ProducerOrder           string
 	Research                *ResearchSnapshot
 	Text                    *ScriptText // set for a script written before its footage
 	Route                   GeoRoute
@@ -84,6 +85,9 @@ VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, 'MUTATED', ?, ?, ?, ?)`,
 			return err
 		}
 		if err := bindCampaign(ctx, conn, v, b.CampaignID, now); err != nil {
+			return err
+		}
+		if err := bindProducerOrder(ctx, conn, t, b, v, now); err != nil {
 			return err
 		}
 		if err := reserveShots(ctx, conn, t.ID, v.ID, b.ShotIDs); err != nil {

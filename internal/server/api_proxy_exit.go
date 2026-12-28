@@ -76,7 +76,7 @@ func (s *Server) handleChannelTestProxy(w http.ResponseWriter, r *http.Request) 
 	cfg, _ := s.loadConfig()
 	raw, ok := cfg.LookupSecret(p.ProxyKey)
 	if !ok {
-		writeJSON(w, http.StatusOK, map[string]any{"ok": false, "detail": "Ключ " + p.ProxyKey + " порожній у .env"})
+		writeJSON(w, http.StatusOK, map[string]any{"ok": false, "detail": "Адресу " + p.ProxyKey + " не введено. Додайте її в «Налаштування → Підключення»"})
 		return
 	}
 	start := time.Now()

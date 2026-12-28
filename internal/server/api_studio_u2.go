@@ -24,7 +24,6 @@ func (s *Server) studioU2Routes() {
 	s.mux.HandleFunc("POST /api/topics/{id}/shots/clear-rejected", s.handleShotsClearRejected)
 	s.mux.HandleFunc("POST /api/topics/{id}/shots/bulk", s.handleShotsBulk)
 	s.mux.HandleFunc("POST /api/topics/{id}/text-scan", s.handleScanText)
-	s.mux.HandleFunc("POST /api/studio/stocks/key", s.handleStocksKeySave)
 	s.mux.HandleFunc("GET /api/studio/blacklist", s.handleStudioBlacklist)
 	s.mux.HandleFunc("GET /api/studio/script/nearest", s.handleStudioScriptNearest)
 	s.mux.HandleFunc("PUT /api/studio/script/scene", s.handleScriptSceneEdit)
@@ -188,6 +187,9 @@ func (s *Server) handleShotUpload(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusInternalServerError, err)
 		return
 	}
+	if s.partsMissing(w, nil) { // the clip would be rejected as a damaged one
+		return
+	}
 	stem := "up_" + hex.EncodeToString(buf)
 	shotsDir := filepath.Join(s.opts.Root, "data", "assets", "topics", topicID, "shots")
 	if err := os.MkdirAll(shotsDir, 0o755); err != nil {
@@ -238,7 +240,7 @@ func (s *Server) handleShotUpload(w http.ResponseWriter, r *http.Request) {
 		}
 		if errors.Is(err, errInvalidShot) {
 			writeErr(w, http.StatusUnprocessableEntity, err)
-		} else {
+		} else if !s.partsMissing(w, err) {
 			writeErr(w, http.StatusInternalServerError, errors.New("не вдалося перевірити MP4 у Scout"))
 		}
 		return

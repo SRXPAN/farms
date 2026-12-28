@@ -10,18 +10,16 @@
   // A titled group inside a column. title may be a string or a node.
   K.group = (title, ...kids) => box('ns-group', title && el('h4', { class: 'ns-group-title' }, title), kids);
   K.empty = (text, action) => box('ns-empty', el('span', {}, text), action);
-  // State of something set up in «Система», with the way there. Unsaved changes are asked about first.
-  K.systemLine = (ctx, text, tone, tab, key) => box('ns-system-line', el('i', { class: ('dot ' + tone).trim(), 'aria-hidden': 'true' }),
-    el('span', {}, text), el('button', { type: 'button', class: 'btn link small', title: 'Відкрити «Система → Інтеграції та ключі»', onclick: async () => {
-      await ctx.close();
-      if (!ctx.panel.dialog.open) FW.openSystemTab(tab, key);
-    } }, 'Налаштувати', icon('right', 16)));
+  // State of a connection. Its window opens over the studio, so unsaved settings stay where they are.
+  K.systemLine = (ctx, text, tone, key) => box('ns-system-line', el('i', { class: ('dot ' + tone).trim(), 'aria-hidden': 'true' }),
+    el('span', {}, text), el('button', { type: 'button', class: 'btn link small', title: 'Відкрити «Налаштування → Підключення»', 'data-connection': key,
+      onclick: () => FW.connections.open(key) }, 'Налаштувати', icon('right', 16)));
   // keys: { pexels, pixabay }, or null when a library is connected but its name is not known yet.
   K.stocksLine = (ctx, keys) => {
     const { pexels, pixabay } = keys || {}, all = pexels && pixabay;
     const text = !keys ? 'Pexels / Pixabay: підключено' : all ? 'Pexels і Pixabay: підключено'
       : pexels ? 'Pexels: підключено, Pixabay: ні' : pixabay ? 'Pixabay: підключено, Pexels: ні' : 'Pexels / Pixabay: не підключено';
-    return K.systemLine(ctx, text, !keys || pexels || pixabay ? 'ok' : 'warn', 'integrations', pexels && !pixabay ? 'stocks:pixabay' : 'stocks:pexels');
+    return K.systemLine(ctx, text, !keys || pexels || pixabay ? 'ok' : 'warn', pexels && !pixabay ? 'stocks:pixabay' : 'stocks:pexels');
   };
   K.note = (text, tone = '') => el('small', { class: ('ns-note ' + tone).trim() }, text);
 
@@ -130,7 +128,7 @@
 
   // Test result lines: [{ label, ok, detail }].
   K.checks = list => el('ul', { class: 'ns-checks' }, (list || []).map(c =>
-    el('li', { class: c.ok ? 'ok' : 'bad' }, icon(c.ok ? 'check' : 'alert', 16), el('span', { class: 'ellipsis' }, c.label), c.detail && el('small', { class: 'ellipsis', title: c.detail }, c.detail))));
+    el('li', { class: c.ok ? 'ok' : 'bad' }, icon(c.ok ? 'check' : 'alert', 16), el('span', { class: 'ellipsis' }, c.label), c.detail && el('small', { class: 'ellipsis', title: c.detail }, c.detail), !c.ok && FW.connections.fixButton(c.detail, 'link small'))));
 
   // The standard result area of a node test, shown above the live preview.
   K.testResult = ctx => {

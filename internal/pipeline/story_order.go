@@ -12,12 +12,14 @@ const MaxOrderVideos = 10
 
 // StoryOrder is what the author asks of one launch. The zero value is the usual automatic choice.
 type StoryOrder struct {
-	Angle  string // the idea of these very videos; it outranks the standing focus of the topic
-	Preset string // length for this launch, empty keeps the rule of the topic and the brand
-	Genre  string // empty keeps the old route: the text is written for shots that were already found
-	Style  string // how it is shown; empty follows the brand and the genre
-	Count  int
-	Hold   bool // scripts wait for their author instead of the render
+	producerID, destination string
+	trialArm string
+	Angle                   string // the idea of these very videos; it outranks the standing focus of the topic
+	Preset                  string // length for this launch, empty keeps the rule of the topic and the brand
+	Genre                   string // empty keeps the old route: the text is written for shots that were already found
+	Style                   string // how it is shown; empty follows the brand and the genre
+	Count                   int
+	Hold                    bool // scripts wait for their author instead of the render
 }
 
 // briefVar fills {{angle_brief}}. Without an angle the prompt stays byte for byte as before.
@@ -32,6 +34,10 @@ func (o StoryOrder) briefVar(topicBrief string) string {
 		"If a used angle is close, keep this direction and take another side of it.", angle)
 	if focus != "none" {
 		out += "\n" + focus
+	}
+	switch o.trialArm{
+	case "A":out+="\nWrite hook_text as a declarative statement ending in a period (.)."
+	case "B":out+="\nWrite hook_text as a direct question ending in a question mark (?)."
 	}
 	return out
 }

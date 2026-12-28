@@ -19,6 +19,18 @@ import (
 var studioTypes = []string{"sources", "scout", "script", "voice", "render", "qc", "channel", "phone", "analytics"}
 
 func (s *Server) studioRoutes() {
+	s.mux.HandleFunc("GET /api/brands/{id}/producer-trials", s.producerTrials)
+	s.mux.HandleFunc("POST /api/brands/{id}/producer-trials", s.producerTrials)
+	s.mux.HandleFunc("POST /api/brands/{id}/producer-orders", s.producerOrders)
+	s.mux.HandleFunc("POST /api/brands/{id}/producer-orders/{order}/write", s.producerOrders)
+	s.mux.HandleFunc("DELETE /api/brands/{id}/producer-orders/{order}", s.producerOrders)
+	s.mux.HandleFunc("GET /api/brands/{id}/producer-plan", s.producerPlan)
+	s.mux.HandleFunc("PUT /api/brands/{id}/producer-plan", s.producerPlan)
+	s.mux.HandleFunc("GET /api/brands/{id}/producer-review", s.producerReview)
+	s.mux.HandleFunc("GET /api/brands/{id}/producer-memory", s.producerMemory)
+	s.mux.HandleFunc("PUT /api/brands/{id}/producer-memory", s.producerMemory)
+	s.mux.HandleFunc("GET /api/brands/{id}/producer-goal", s.producerGoal)
+	s.mux.HandleFunc("PUT /api/brands/{id}/producer-goal", s.producerGoal)
 	s.mux.HandleFunc("GET /api/studio/node", s.handleStudioNode)
 	s.mux.HandleFunc("PUT /api/studio/node/settings", s.handleStudioSettings)
 	s.mux.HandleFunc("POST /api/studio/tts-preview", s.handleTTSPreview)

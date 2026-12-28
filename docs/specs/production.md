@@ -35,7 +35,7 @@
 - У `adapters/publisher/camoufox_browser/` виконайте один раз `uv sync --locked --python 3.11` та `uv run --locked python -m camoufox fetch`. Перевірте `factory doctor`. Команда `factory account login <account_id>` відкриє Studio. Увійдіть у потрібний канал вручну, пройдіть 2FA та перевірте вибраний акаунт.
 - Run / Export створює SCHEDULED. `factory publish --due --dry-run` показує кількість, `factory publish --due [--account ID] [--visibility private]` і Telegram `/publish` запускають чергу одноразово під `factory.lock`. EXPORTED можна відправити тільки явно з таблиці Outbox. Вікно у часовому поясі бренду, денний ліміт включає чернетки.
 - Перед фінальним кліком Go повторно перевіряє допуск і фіксує commit point. Успіх — PUBLISHED з URL або DRAFT_UPLOADED для TikTok. ACTION_REQUIRED зупиняє автоматичні повтори. Спершу перевірте результат у Studio, потім відновіть сесію через Login. Нова сесія не перевідправляє проблемний ролик.
-- Спосіб «Meta API» (`official_api`) доступний для Instagram і Threads, публікує лише публічно й потребує `META_*` та `META_MEDIA_BASE_URL` у `.env`. Маршрут зберігається в `execution_mode`, окремої сесії немає.
+- Спосіб «Meta API» (`official_api`) доступний для Instagram і Threads, публікує лише публічно й потребує підключення Meta з адресою власного сховища відео ([§5.17](settings.md)). Один акаунт Meta обслуговує один канал кожної платформи. Маршрут зберігається в `execution_mode`, окремої сесії немає.
 - Після очищення `temp/` галерея і студія показують відео та обкладинку з пакета `outbox/` (`internal/server/media_fallback.go`).
 - Інші драйвери, CTA-стратегія й аналітика — `docs/future_phases.md`.
 

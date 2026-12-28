@@ -43,7 +43,7 @@ pub fn workbench(base: &str) -> Option<Url> {
     Some(url)
 }
 
-/// Workbench URL targeting the embedded «Система -> Збірка та оновлення» view.
+/// Workbench URL targeting the embedded «Налаштування -> Збірка та оновлення» view.
 pub fn workbench_build_url(base: &str) -> Option<Url> {
     let mut url = workbench(base)?;
     url.set_fragment(Some("system/build"));

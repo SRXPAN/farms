@@ -71,7 +71,7 @@
     const many = last?.order.count > 1;
     if (mine && run.running) return frame(1, topic.query, working(many ? 'Готуємо тексти: ' + last.order.count : 'Готуємо текст', [['script', many ? 'Пишемо тексти' : 'Пишемо текст'], ['review', 'Редактор перечитує']]));
     if (mine && run.error) {
-      return frame(1, topic.query, message('alert', fresh.length ? 'Вийшли не всі тексти' : 'Текст не вийшов', FW.errorText(run.error), primary('Спробувати ще раз', again, 'refresh')),
+      return frame(1, topic.query, message('alert', fresh.length ? 'Вийшли не всі тексти' : 'Текст не вийшов', FW.connections.reason(run.error), primary('Спробувати ще раз', again, 'refresh'), FW.connections.fixButton(run.error, '')),
         fresh.length > 0 && textList(fresh));
     }
     if (fresh.length > 1) return frame(1, topic.query, textList(fresh));

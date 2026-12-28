@@ -35,6 +35,9 @@ func (s *Server) inspectShots(ctx context.Context, topic string, payload map[str
 		if out.CoreErr == models.CoreErrInvalidMedia {
 			return result, errInvalidShot
 		}
+		if missing := runner.IsMissingPart(err); missing != nil {
+			return result, missing
+		}
 		return result, errors.New("не вдалося запустити перевірку кадрів")
 	}
 	raw, err := json.Marshal(out.Result.Data)
@@ -116,6 +119,9 @@ func (s *Server) handleScanText(w http.ResponseWriter, r *http.Request) {
 	saved := 0
 	if len(files) > 0 {
 		batch, err := s.inspectShots(ctx, topic, map[string]any{"action": "inspect_text", "files": files})
+		if err != nil && s.partsMissing(w, err) {
+			return
+		}
 		if err != nil || len(batch.Hints) == 0 {
 			writeErr(w, http.StatusUnprocessableEntity, errors.New("не вдалося перевірити прев’ю"))
 			return

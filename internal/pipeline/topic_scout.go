@@ -3,11 +3,13 @@ package pipeline
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"maps"
 	"path/filepath"
 	"strings"
 
+	"farms/internal/config"
 	"farms/internal/db"
 	"farms/internal/models"
 	"farms/internal/runner"
@@ -119,17 +121,26 @@ func (e *Engine) scout(ctx context.Context, t db.Topic, plan scoutPlan) (ScoutRe
 	if potURL, potErr := e.Config.PotProviderURL(); potErr == nil && potURL != "" {
 		payload["pot_provider_url"] = potURL
 	}
-	for _, stock := range []string{"PEXELS_API_KEY", "PIXABAY_API_KEY"} {
+	stocks := []string{"PEXELS_API_KEY", "PIXABAY_API_KEY"}
+	for _, stock := range stocks {
 		if key, ok := e.Config.LookupSecret(stock); ok && strings.TrimSpace(key) != "" && studio.StockSearch {
 			payload[strings.ToLower(stock)] = strings.TrimSpace(key)
 		}
 	}
-	out, execErr := e.Runner.Execute(ctx, runner.Call{Manifest: manifest, AdapterDir: dir, Request: models.AdapterRequest{
+	search, release := ctx, func() {}
+	if studio.StockSearch {
+		search, release = e.Config.WhileConnected(ctx, stocks...)
+	}
+	defer release()
+	out, execErr := e.Runner.Execute(search, runner.Call{Manifest: manifest, AdapterDir: dir, Request: models.AdapterRequest{
 		JobID: t.ID, Stage: models.StageIngestion, SchemaVersion: "1.1", Workdir: filepath.Join(e.Root, "temp", t.ID, "scout"),
 		Payload: payload,
 	}})
 	if execErr != nil {
 		reason := strings.TrimSpace(out.ErrorReason)
+		if errors.Is(context.Cause(search), config.ErrDisconnected) {
+			reason = "Стоки від’єднано під час пошуку. Запустіть пошук ще раз"
+		}
 		if reason == "" {
 			reason = execErr.Error()
 		}
