@@ -29,7 +29,7 @@ def check_verdict(page, root: Path) -> None:
     studio = open_studio(page, brand)
     expect(studio.get_by_text("Перевірено не все")).to_be_visible()
     expect(studio.locator(".fv-marks li")).to_have_count(9)
-    expect(studio.locator(".fv-unknown")).to_contain_text("Не перевірено")
+    expect(studio.locator(".fv-unknown")).to_contain_text("Не перевірялось автоматично")
     reasons = studio.locator(".fv-unknown strong").all_inner_texts()
     assert len(reasons) == len(set(reasons)), reasons
     # The owner's permission is off, and its explanation stands under the name and not on it.

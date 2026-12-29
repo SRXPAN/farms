@@ -165,7 +165,8 @@
       M.foot('', btn(hasFailedSidecar ? 'Дозберегти файли' : 'Зберегти ще раз', store, 'download', 'ghost'), btn('Ще одне відео', more, 'bolt'), primary('Показати в папці', () => FW.send('first-run/show', {}), 'folder'))),
     box('cr-card', intro('Що ще вміє програма', 'Це не обов’язково і нічого не змінить у вашому відео.'), FW.lines(
       FW.line('script', 'Писати тексти й шукати кадри', 'Потрібна модель тексту: безкоштовна на цьому ПК або хмарна', btn('Підключення', () => FW.openSystemTab('integrations', 'llm'), null, 'small')),
-      FW.line('send', 'Публікувати за розкладом', 'Додайте канал і схваліть відео', btn('Відкрити відео', () => FW.go('videos/' + v.variant), null, 'small')))));
+      FW.absent('camoufox') ? FW.line('send', 'Готувати дописи за розкладом', 'Програма складе відео й підпис у папку, а в канал ви завантажите їх самі', btn('Відкрити відео', () => FW.go('videos/' + v.variant), null, 'small'))
+        : FW.line('send', 'Публікувати за розкладом', 'Додайте канал і схваліть відео', btn('Відкрити відео', () => FW.go('videos/' + v.variant), null, 'small')))));
   }
 
   const PAGES = { pc: pcStep, parts: partsStep, brand: brandStep, material: () => FW.firstRunMaterial.step(), result: resultStep, save: saveStep };

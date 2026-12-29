@@ -84,13 +84,16 @@
   // Checks every active feed and donor and runs the overdue retries.
   FW.refreshSources = () => FW.act('sources/refresh', {}, 'Оновлення джерел запущено');
 
+  FW.NO_DOWNLOADER = 'Завантаження за посиланням не входить до цієї програми. Додайте власне відео або почніть із тексту чи теми';
   // Link to one video. now: starts the queue at once, asked through the checkbox when «choice» is given.
   FW.sourceLinkForm = ({ done, now = false, choice = null } = {}) => {
     const field = el('input', { type: 'url', name: 'source_url', required: true, placeholder: 'Посилання YouTube', 'aria-label': 'Посилання YouTube', 'data-key': 'source-url' });
     const add = el('button', { type: 'submit', class: 'btn' + (choice ? '' : ' icon-only'), title: 'Додати відео', 'aria-label': 'Додати відео' }, choice ? 'Додати' : icon('plus', 16));
     const check = choice && el('input', { type: 'checkbox', checked: now || null, onchange: () => choice(check.checked) });
-    const form = el('form', { class: 'source-link-form' }, box('source-link-row', field, add),
-      check && el('label', { class: 'check' }, check, el('span', {}, 'Одразу обробити')));
+    const closed = FW.absent('source_link');
+    field.disabled = add.disabled = closed;
+    const form = el('form', { class: 'source-link-form' }, box('source-link-row', field, add), closed && FW.small(FW.NO_DOWNLOADER),
+      check && !closed && el('label', { class: 'check' }, check, el('span', {}, 'Одразу обробити')));
     form.addEventListener('submit', e => {
       e.preventDefault();
       FW.busy(add, async () => {

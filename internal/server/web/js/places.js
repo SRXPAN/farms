@@ -7,10 +7,11 @@
   // Keep existing #add-menu entries compatible with operator workflow and existing Playwright specs.
   FW.createItems = () => [
     ['videos', 'Відео', () => FW.videoForm()], ['script', 'Відео з мого тексту', () => FW.go('videos/start')], ['channels', 'Канал', () => FW.accountForm()],
-    ['globe', 'Офер', () => FW.offerQuickForm()], ['chain', 'Проксі', () => FW.proxyQuickForm()]
+    ['globe', 'Офер', () => FW.offerQuickForm()], ...(FW.absent('camoufox') ? [] : [['chain', 'Проксі', () => FW.proxyQuickForm()]])
   ];
   // The palette finds every kind by name and opens the same forms.
-  FW.creations = () => [...FW.createItems(), ['bulb', 'Тема', () => FW.topicForm()], ['layers', 'Бренд', () => FW.brandForm()], ['phone', 'Телефон', () => FW.scanForm()]];
+  FW.creations = () => [...FW.createItems(), ['bulb', 'Тема', () => FW.topicForm()], ['layers', 'Бренд', () => FW.brandForm()],
+    ...(FW.absent('adb_android') ? [] : [['phone', 'Телефон', () => FW.scanForm()]])];
 
   // Visual two-route chooser for buyers and empty libraries (UX2/F07).
   FW.creationChooser = () => {

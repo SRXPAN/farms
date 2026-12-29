@@ -20,6 +20,7 @@
   };
   const META = { data: 'Ваші відео й підписи до них. Відео Meta завантажує сама з вашого сховища в інтернеті.', pay: 'Безкоштовно. Сховище для відео ваше.',
     key: ['https://developers.facebook.com/apps/', 'Відкрити кабінет Meta'], need: 'Не обов’язковий. Публікувати можна й через браузер або телефон. Працює для одного акаунта.',
+    without: ['camoufox', 'Не обов’язковий. Готове відео можна опублікувати самостійно. Працює для одного акаунта.'],
     off: 'Ключ зникне з цього комп’ютера, а черга цього акаунта зупиниться. Доступ застосунку видаліть і в налаштуваннях акаунта на самій платформі.' };
   const SERVICES = {
     llm: { note: 'Пише сценарії, підписи й відповіді', gives: 'Сценарії, перевірку фактів і описи кадрів. Підписи теж пише вона, якщо немає локальної моделі.', need: 'Потрібна. Без неї програма не напише нового сценарію.', by: 'LLM_PROVIDER', kinds: MODELS },
@@ -28,6 +29,7 @@
     'stocks:commons': { builtin: true, note: 'Архівні відео й фото без ключа', gives: 'Відео й фотографії з відкритого архіву для окремих сцен.', need: 'Працює саме. Вимкнути пошук у бібліотеках можна в студії «Пошук кадрів» кожного бренду.',
       data: 'Лише слова для пошуку і вашу пошту, якщо вона є в «Дослідженні тем».', pay: 'Безкоштовно. Автора й ліцензію кожного файла програма зберігає разом із кадром.', key: ['https://commons.wikimedia.org/wiki/Commons:Reusing_content_outside_Wikimedia', 'Умови використання'], how: 'Ключ не потрібен.' },
     'stocks:pexels': { note: 'Безкоштовні відео для ваших тем', gives: 'Пошук і завантаження безкоштовних відео за темою.', need: 'Не обов’язковий. Без нього кадри дають Wikimedia Commons, Pixabay, YouTube і ваші файли.',
+      without: ['source_link', 'Не обов’язковий. Без нього кадри дають Wikimedia Commons, Pixabay і ваші файли.'],
       data: 'Лише слова для пошуку відео.', pay: 'Безкоштовно: до 200 запитів на годину і 20 000 на місяць.',
       key: ['https://www.pexels.com/api/', 'Де отримати ключ'], how: 'Увійдіть або створіть обліковий запис Pexels, попросіть ключ і скопіюйте його.' },
     'stocks:pixabay': { note: 'Ще одне джерело безкоштовних відео', gives: 'Пошук і завантаження безкоштовних відео за темою.', need: 'Не обов’язковий. Дає більше кадрів для рідкісних тем.',
@@ -69,7 +71,9 @@
   const known = name => isProxy(name) || Object.hasOwn(SERVICES, name);
   const info = (name, values = {}) => {
     if (isProxy(name)) return PROXY;
-    const found = SERVICES[name];
+    let found = SERVICES[name];
+    // The installed program lacks some ways of work, and its words must not promise them.
+    if (found?.without && FW.absent(found.without[0])) found = { ...found, need: found.without[1] };
     return found?.kinds ? { ...found, ...(found.kinds[values[found.by]] || found.kinds.gemini) } : found;
   };
 

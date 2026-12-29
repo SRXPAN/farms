@@ -17,6 +17,8 @@
   function groups() {
     const mainTest = btn('Пробний запит', sys.testModel('primary'), 'bolt', 'small');
     const localTest = btn('Пробний запит', sys.testModel('local'), 'bolt', 'small');
+    // It helps the downloader alone, so without one there is nothing to connect.
+    const helper = card('bgutil:pot', 'chain');
     const cards = [
       ['models', 'Моделі ШІ та голос', 'Пишуть сценарії й підписи, озвучують відео.', [
         card('llm', 'script', { extra: () => sys.model(D.info?.llm_provider, D.info?.llm_model), action: mainTest }),
@@ -24,7 +26,7 @@
         sys.ownCard('llm:limits', 'chart'), sys.ownCard('voice', 'mic')
       ]],
       ['stocks', 'Кадри й факти', 'Звідки програма бере відео та перевіряє сказане.', [
-        card('stocks:pexels', 'film'), card('stocks:pixabay', 'film'), card('stocks:commons', 'film'), card('art:fal', 'user'), card('research', 'search'), card('bgutil:pot', 'chain')
+        card('stocks:pexels', 'film'), card('stocks:pixabay', 'film'), card('stocks:commons', 'film'), card('art:fal', 'user'), card('research', 'search'), helper
       ]],
       ['publish', 'Публікація і сповіщення', 'Офіційні сервіси платформ, переходи й новини про ферму.', [
         card('telegram', 'send', { extra: digest }), card('tracker', 'target'), card('meta:instagram', 'instagram'), card('meta:threads', 'threads'), card('healthchecks', 'bolt')
@@ -33,6 +35,7 @@
     ];
     const paint = () => {
       cards.flatMap(group => group[3]).forEach(c => c.paint());
+      helper.hidden = FW.absent('source_link');
       for (const [button, name] of [[mainTest, 'llm'], [localTest, 'llm:local']]) button.parentElement.hidden = !isOn(name);
     };
     return { cards, paint };
@@ -46,6 +49,7 @@
         btn('Додати проксі', FW.integrationsForm.addProxy, 'plus')), grid);
     node.paint = () => {
       const names = D.integrations?.proxies || [];
+      node.hidden = !names.length && FW.absent('camoufox'); // only a browser or a phone goes through one
       sys.keep(grid, [names, Boolean(D.integrations)], () => names.length ? names.map(key => card('proxy:' + key, 'globe'))
         : FW.small(D.integrations ? 'Ще немає жодного. Каналам без проксі вистачить вашого інтернету.' : 'Перевіряємо'));
       [...grid.children].forEach(c => c.paint?.());

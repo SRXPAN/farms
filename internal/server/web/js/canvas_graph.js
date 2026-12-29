@@ -255,7 +255,7 @@
         preview: { kind: 'outbox', ready, snippet: nextVar ? FW.videoName(nextVar) : '' }
       });
     }
-    out.push(ghost('add:phone', 'channel', 'Підключити телефон', scanPhones));
+    if (!FW.absent('adb_android')) out.push(ghost('add:phone', 'channel', 'Підключити телефон', scanPhones));
     return out;
   }
 

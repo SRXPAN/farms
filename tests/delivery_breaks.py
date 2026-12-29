@@ -133,7 +133,7 @@ class Farm:
     def channel(self, brand: str, name: str) -> str:
         made = self.api.call("POST", "/api/accounts", {"brand_id": brand, "platform": "youtube", "handle": "@" + name})
         with database(self.root) as db:
-            db.execute("UPDATE platform_accounts SET posting_window_start='00:00',posting_window_end='23:59',max_posts_per_day=200,account_status='ACTIVE' WHERE id=?", (made["id"],))
+            db.execute("UPDATE platform_accounts SET posting_window_start='00:00',posting_window_end='24:00',max_posts_per_day=200,account_status='ACTIVE' WHERE id=?", (made["id"],))
         self.connect(made["id"])
         return made["id"]
 
@@ -305,8 +305,8 @@ def restored(f: Farm, brand: str, account: str) -> None:
     made = f.api.call("POST", "/api/backup")
     assert not (made or {}).get("error"), made
     f.api.idle()
-    f.due()
-    assert f.receiver.sent(gone) == 1
+    said = f.due()
+    assert f.receiver.sent(gone) == 1, (said, f.post(gone))
     names = sorted(p.name for p in (f.root / "backups").glob("factory_*.db"))
     back = f.api.call("POST", "/api/maintenance/backup/restore", {"name": names[-1]})
     assert back.get("ok"), back

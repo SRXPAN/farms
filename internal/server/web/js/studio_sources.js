@@ -128,8 +128,8 @@
     return [
       K.group('Відео за посиланням', FW.sourceLinkForm({ now: ctx.importNow ?? ctx.draft.auto_process_new !== false,
         choice: on => { ctx.importNow = on; }, done: () => refreshVideos(ctx) })),
-      K.group('Донорські канали · ' + donors.length,
-        box('row', FW.btn('Додати донора', () => FW.studioAdd(ctx, 'donor'), 'plus', 'small')),
+      (donors.length > 0 || !FW.absent('source_link')) && K.group('Донорські канали · ' + donors.length,
+        !FW.absent('source_link') && box('row', FW.btn('Додати донора', () => FW.studioAdd(ctx, 'donor'), 'plus', 'small')),
         donors.length > 0 && box('st-list', donors.map(c => donorRow(ctx, c)))),
       K.group('Стрічки · ' + feeds.length,
         box('row st-presets', Object.keys(SHORT).map(p => FW.btn(SHORT[p], () => FW.studioAdd(ctx, 'feed', p), 'plus', 'small', { title: 'Додати стрічку · ' + name(p) }))),
@@ -154,10 +154,10 @@
     const connected = Boolean(ctx.caps.stocks?.bgutil);
     return [
       choice(ctx, 'poll_every_min', 'Перевірка стрічок і донорів', EVERY, v => 'Кожні ' + (v % 60 ? v + ' хв' : v / 60 + ' год')),
-      box('st-setting', choice(ctx, 'max_donor_min', 'Макс. тривалість відео-донора', LIMIT, v => 'До ' + v + ' хв'),
+      !FW.absent('source_link') && box('st-setting', choice(ctx, 'max_donor_min', 'Макс. тривалість відео-донора', LIMIT, v => 'До ' + v + ' хв'),
         K.note('Довші стрими пропускаються, щоб не перевантажувати транскрипцію')),
-      K.toggle('Автоматично обробляти нові відео', ctx.draft.auto_process_new, next => ctx.set('auto_process_new', next)),
-      K.group('Підключення', K.systemLine(ctx, 'Помічник YouTube: ' + (connected ? 'підключено' : 'не підключено'), connected ? 'ok' : '', 'bgutil:pot'))
+      !FW.absent('source_link') && K.toggle('Автоматично обробляти нові відео', ctx.draft.auto_process_new, next => ctx.set('auto_process_new', next)),
+      !FW.absent('source_link') && K.group('Підключення', K.systemLine(ctx, 'Помічник YouTube: ' + (connected ? 'підключено' : 'не підключено'), connected ? 'ok' : '', 'bgutil:pot'))
     ];
   };
 

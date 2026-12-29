@@ -48,11 +48,13 @@
   const auto = () => (D.accounts || []).filter(a => a.publish_mode !== 'manual_outbox' && a.account_status !== 'BANNED');
   const session = a => a.publish_mode === 'official_api' ? null : FW.needsLogin(a) ? ['WARN', 'Потрібен вхід'] : ['OK', 'Вхід виконано'];
   FW.channelsPanel = () => {
-    const list = box('lines');
+    const list = box('lines'), about = FW.small('');
     const node = el('section', { class: 'sys-group', 'data-key': 'channels', tabindex: -1 },
-      el('header', {}, el('h2', {}, 'Канали'), FW.small('Ваші акаунти, куди програма публікує сама. Паролі лишаються у вікні браузера, програма їх не бачить.')), list);
+      el('header', {}, el('h2', {}, 'Канали'), about), list);
     node.paint = () => {
       const all = auto();
+      about.textContent = FW.absent('camoufox') ? 'Акаунти, куди програма публікує через офіційні сервіси платформ. В інші канали ви публікуєте самі з готової папки.'
+        : 'Ваші акаунти, куди програма публікує сама. Паролі лишаються у вікні браузера, програма їх не бачить.';
       FW.sys.keep(list, [Boolean(D.accounts), D.brands?.length, all.map(a => [a.id, a.handle, a.publish_mode, a.session_status, a.default_visibility])], () => all.length ? all.map(a => {
         const state = session(a), brand = (D.brands || []).find(b => b.id === a.brand_id)?.name;
         return FW.line(a.platform, a.handle, [brand, FW.label(a.publish_mode), FW.label(a.default_visibility)].filter(Boolean).join(' · '),

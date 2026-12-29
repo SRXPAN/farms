@@ -27,20 +27,23 @@ def memory(pid: int) -> int:
 
 def waiting(f: Farm) -> list:
     with database(f.root) as db:
-        return db.execute("SELECT id,account_id FROM publications WHERE status IN ('ACTION_REQUIRED','NEEDS_HUMAN')").fetchall()
+        return db.execute("SELECT id FROM publications WHERE status IN ('ACTION_REQUIRED','NEEDS_HUMAN')").fetchall()
 
 
 def owner(f: Farm, seen: Counter) -> None:
     """What a careful person does with every question of the farm."""
-    accounts = set()
-    for pub, account in waiting(f):
+    for (pub,) in waiting(f):
         there = f.receiver.sent(pub) > 0
         f.behave(**{pub: "ok"})
         more = {"url": f.receiver.link(pub), "visibility": "private"} if there else {}
         if f.resolve(pub, "confirm" if there else "retry", **more).get("ok"):
             seen["confirmed" if there else "sent again after a look"] += 1
-            accounts.add(account)
-    for account in accounts:
+
+    # A channel waits for its sign-in even after the last question is answered, and a busy farm may refuse the first try.
+    with database(f.root) as db:
+        closed = [r[0] for r in db.execute("SELECT id FROM platform_accounts WHERE session_status='ACTION_REQUIRED'")]
+    for account in closed:
+        seen["sign-ins"] += 1
         if not (f.api.call("POST", f"/api/accounts/{account}/login") or {}).get("error"):
             f.api.idle()
 

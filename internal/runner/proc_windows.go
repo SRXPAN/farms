@@ -104,17 +104,29 @@ func spawnManaged(argv []string, workdir string, env []string) (*managedProc, er
 		}
 	}
 
-	si := windows.StartupInfo{
-		Cb:        uint32(unsafe.Sizeof(windows.StartupInfo{})),
+	// Name the three handles: without the list the child also takes the pipe of any program that os/exec starts right now.
+	own := []windows.Handle{stdinR, stdoutW, stderrW}
+	attrs, err := windows.NewProcThreadAttributeList(1)
+	if err == nil {
+		defer attrs.Delete()
+		err = attrs.Update(windows.PROC_THREAD_ATTRIBUTE_HANDLE_LIST, unsafe.Pointer(&own[0]), uintptr(len(own))*unsafe.Sizeof(own[0]))
+	}
+	if err != nil {
+		closeChildEnds()
+		closeParentEnds()
+		return nil, fmt.Errorf("список дескрипторів: %w", err)
+	}
+	si := windows.StartupInfoEx{ProcThreadAttributeList: attrs.List(), StartupInfo: windows.StartupInfo{
+		Cb:        uint32(unsafe.Sizeof(windows.StartupInfoEx{})),
 		Flags:     windows.STARTF_USESTDHANDLES,
 		StdInput:  stdinR,
 		StdOutput: stdoutW,
 		StdErr:    stderrW,
-	}
+	}}
 	var pi windows.ProcessInformation
-	flags := uint32(windows.CREATE_SUSPENDED | windows.CREATE_UNICODE_ENVIRONMENT | windows.CREATE_NO_WINDOW)
+	flags := uint32(windows.CREATE_SUSPENDED | windows.CREATE_UNICODE_ENVIRONMENT | windows.CREATE_NO_WINDOW | windows.EXTENDED_STARTUPINFO_PRESENT)
 
-	err = windows.CreateProcess(appPtr, cmdLinePtr, nil, nil, true, flags, &envBlock[0], dirPtr, &si, &pi)
+	err = windows.CreateProcess(appPtr, cmdLinePtr, nil, nil, true, flags, &envBlock[0], dirPtr, &si.StartupInfo, &pi)
 	// Close child-side pipe handles in the parent immediately after CreateProcess,
 	// regardless of success or failure, so stdout/stderr readers see EOF when children die.
 	closeChildEnds()

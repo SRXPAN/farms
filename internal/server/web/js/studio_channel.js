@@ -70,8 +70,8 @@
       FW.load('devices').then(() => { ctx._devsLoading = false; if (ctx.panel.dialog.open) ctx.redraw('input'); }).catch(() => { ctx._devsLoading = false; });
     }
     const full = (D.accounts || []).find(x => x.id === a.id) || {}, devs = D.devices?.devices || [], plat = a.platform || 'youtube';
-    const allowed = ['manual_outbox', ...(['youtube', 'tiktok'].includes(plat) ? ['camoufox'] : []),
-      ...(['youtube', 'tiktok', 'instagram'].includes(plat) && (devs.length || a.publish_mode === 'adb_android') ? ['adb_android'] : []),
+    const allowed = ['manual_outbox', ...(['youtube', 'tiktok'].includes(plat) && !FW.absent('camoufox') ? ['camoufox'] : []),
+      ...(['youtube', 'tiktok', 'instagram'].includes(plat) && !FW.absent('adb_android') && (devs.length || a.publish_mode === 'adb_android') ? ['adb_android'] : []),
       ...(['instagram', 'threads'].includes(plat) ? ['official_api'] : [])];
     const visList = ['tiktok', 'instagram'].includes(plat) ? ['private', 'draft', 'public'] : ['private', 'unlisted', 'public'];
     const init = {

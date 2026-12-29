@@ -17,6 +17,9 @@ func (s *Server) handlePublisher(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, 400, err)
 		return
 	}
+	if s.notHere(w, strings.TrimSpace(body.Mode)) {
+		return
+	}
 	lock, err := db.AcquireDaemonLock(s.opts.LockPath)
 	if err != nil {
 		writeErr(w, 409, err)
@@ -54,6 +57,9 @@ func (s *Server) browserJob(login string, o publisher.Options) (runSnapshot, err
 }
 
 func (s *Server) handleBrowser(w http.ResponseWriter, r *http.Request) {
+	if s.notHere(w, "camoufox") {
+		return
+	}
 	id := r.PathValue("id")
 	login := id
 	var opts publisher.Options

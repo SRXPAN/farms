@@ -30,6 +30,9 @@ func (s *Server) handleSourceAdd(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusBadRequest, err)
 		return
 	}
+	if s.notHere(w, "source_link") {
+		return
+	}
 	src, existed, err := s.opts.Store.AddOrGetSource(r.Context(), body.URL, time.Now())
 	if err != nil {
 		writeErr(w, http.StatusBadRequest, err)

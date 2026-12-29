@@ -33,11 +33,12 @@ type infoResponse struct {
 	FFMPEGEncoder  string   `json:"ffmpeg_encoder"`
 	Voice          string   `json:"tts_provider"`
 	Providers      []string `json:"providers"`
+	Absent         []string `json:"absent"` // ways of work this copy of the program does not have
 }
 
 // handleInfo reports the active configuration (never the API key itself).
 func (s *Server) handleInfo(w http.ResponseWriter, r *http.Request) {
-	resp := infoResponse{Version: s.opts.Version, Instance: s.opts.Instance, Root: s.opts.Root, EnvPath: s.opts.EnvPath, Providers: config.LLMProviders}
+	resp := infoResponse{Version: s.opts.Version, Instance: s.opts.Instance, Root: s.opts.Root, EnvPath: s.opts.EnvPath, Providers: config.LLMProviders, Absent: s.absent()}
 	resp.BuildInfo = Build()
 	migration, err := s.opts.Store.LatestMigration(r.Context())
 	if err != nil {

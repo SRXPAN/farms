@@ -103,6 +103,9 @@ func (s *Server) channels(w http.ResponseWriter, r *http.Request) {
 			invalid(w)
 			return
 		}
+		if s.notHere(w, "source_link") {
+			return
+		}
 		id, err := s.opts.Store.AddChannel(r.Context(), b.Brand, b.URL, b.Minutes)
 		if err != nil {
 			writeErr(w, 400, errors.New("перевірте бренд та HTTPS-адресу каналу YouTube або TikTok"))

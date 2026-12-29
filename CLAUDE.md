@@ -96,7 +96,7 @@ powershell -ExecutionPolicy Bypass -File scripts/build_desktop.ps1   # dist/desk
 
 ### 2.1. Протокол адаптерів (`internal/runner/`)
 - **Маніфест `adapter.json`:** `name`, `stage`, `runtime`, `gpu_required`, `entry_command`, `schema_version`, `min_tool_version`, `timeout_sec`, `idle_timeout_sec`, `supports_batch` (схема — `contracts/adapter_manifest.schema.json`).
-- **Job Objects (`proc_windows.go`):** `CreateProcess` з `CREATE_SUSPENDED | CREATE_UNICODE_ENVIRONMENT` -> Job Object `KILL_ON_JOB_CLOSE` -> `ResumeThread`; батьківські копії pipe-хендлів закриваються одразу. `cmd.Process.Kill()` для адаптерів заборонено.
+- **Job Objects (`proc_windows.go`):** `CreateProcess` з `CREATE_SUSPENDED | CREATE_UNICODE_ENVIRONMENT` -> Job Object `KILL_ON_JOB_CLOSE` -> `ResumeThread`; батьківські копії pipe-хендлів закриваються одразу. Адаптер успадковує лише власні три хендли (`PROC_THREAD_ATTRIBUTE_HANDLE_LIST`), інакше він тримає відкритим вивід програми, запущеної тієї ж миті. `cmd.Process.Kill()` для адаптерів заборонено.
 - **Watchdog і буфер:** JSONL-рідер `>= 16 MB`; кілл Job Object при тиші довше `idle_timeout_sec` або перевищенні `timeout_sec` (`TIMEOUT`). Семафори звільняються через `defer`.
 - **Шляхи:** адаптер працює з `cwd = AdapterDir`, тому **всі шляхи в запиті абсолютні**: `pipeline.BuildEngine` робить корінь абсолютним, раннер додатково абсолютизує `workdir`.
 - **Атомарність:** артефакти пишуться в `*.part` -> `fsync` -> `rename`; `recover_stuck_jobs()` видаляє сироти `*.part`.

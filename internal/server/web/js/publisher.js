@@ -10,6 +10,9 @@
     instagram: 'com.instagram.android'
   };
 
+  // Ways the installed program does not have: no list offers them, the server refuses them as well.
+  FW.absent = way => (D.info?.absent || []).includes(way);
+
   FW.needsLogin = a => Boolean(
     a && ['camoufox', 'adb_android'].includes(a.publish_mode) &&
     a.session_status && !['ACTIVE', 'VALID', 'PAUSED'].includes(a.session_status)
@@ -25,7 +28,7 @@
 
   FW.publisherFields = (values = {}, getPlatform = () => 'youtube') => {
     const devices = D.devices?.devices || [];
-    const modeSel = FW.select('publish_mode', MODES.map(m => [m, FW.label(m)]), values.publish_mode || 'manual_outbox');
+    const modeSel = FW.select('publish_mode', MODES.filter(m => !FW.absent(m)).map(m => [m, FW.label(m)]), values.publish_mode || 'manual_outbox');
     const visSel = FW.select('default_visibility', VISIBILITIES.map(v => [v, FW.label(v)]), values.default_visibility || 'private');
     const proxyKeys = [...new Set([
       ...(D.accounts || []).map(a => a.proxy_env_key),
