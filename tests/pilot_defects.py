@@ -209,7 +209,7 @@ def series(case: Case, faults: list, work: Path, out: Path, name: str) -> dict:
 
 def one(name: str, faults: list, out: Path) -> None:
     topic = pilot.topics(name)[0]
-    model = Model([topic])
+    model = Model([topic], vouch=True)
     with tempfile.TemporaryDirectory(prefix="faults_", ignore_cleanup_errors=True) as tmp:
         root, work = Path(tmp).resolve() / "farm", Path(tmp).resolve() / "work"
         root.mkdir()

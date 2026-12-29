@@ -41,8 +41,8 @@
     let busy = false;
     const sync = () => {
       out.textContent = String(val);
-      dec.disabled = busy || val <= min;
-      inc.disabled = busy || val >= max;
+      FW.off(dec, busy ? 'Зберігаємо' : val <= min && 'Менше не можна: найменше ' + min);
+      FW.off(inc, busy ? 'Зберігаємо' : val >= max && 'Більше не можна: найбільше ' + max);
     };
     const step = async delta => {
       const next = clamp(val + delta, min, max);
@@ -79,7 +79,7 @@
     const createBtn = primary('Створити відео', () => FW.generate(t, qty.get()), 'play');
     const scoutBtn = btn('Шукати кадри', () => FW.scout(t), 'search', '', {
       title: 'Знайти нові кадри',
-      disabled: t.status === 'SCOUTING'
+      why: t.status === 'SCOUTING' && 'Пошук кадрів цієї теми вже триває'
     });
     const draftBtn = btn('Чернетка сценарію', () => FW.generate(t, 1, true), 'script', '', {
       title: 'Змінити кадри й текст до монтажу'

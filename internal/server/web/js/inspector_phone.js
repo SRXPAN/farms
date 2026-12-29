@@ -11,7 +11,7 @@
     }, 'Збережено', 'PUT'),
     FW.field('Назва', FW.input('label', d.label || '', { placeholder: 'Pixel-US-1' })),
     FW.field('Регіон', FW.input('geo_tag', d.geo_tag || '', { placeholder: 'US-NY' })),
-    FW.field('Стан', FW.select('status', ['ONLINE', 'OFFLINE', 'PAUSED'], d.status, { disabled: d.status === 'BUSY' })),
+    FW.field('Стан', FW.select('status', ['ONLINE', 'OFFLINE', 'PAUSED'], d.status, { why: d.status === 'BUSY' && 'Телефон зараз публікує. Стан можна змінити після завершення' })),
     FW.advanced(
       FW.field('Профіль кроків', FW.input('profile_override', d.profile_override || '', { placeholder: 'tiktok_default.json' }), 'Файл із config/android_profiles'),
       FW.field('Назва ключа PROXY_…', FW.input('proxy_env_key', d.proxy_env_key || '', { placeholder: 'PROXY_US_1' })),
@@ -36,24 +36,26 @@
       d.close();
       if (id) FW.openNode('dev:' + id);
     }, 'refresh');
-    go.disabled = !ready;
+    FW.off(go, noADB());
     d.foot.append(btn('Скасувати', d.close), go);
   };
+
+  const noADB = () => meta().adb_available ? '' : 'ADB не знайдено. Вкажіть його в «Налаштування → Компоненти»';
 
   FW.inspectors.phone = {
     actions: ({ data: d }) => [
       btn('Екран', () => FW.act('devices/' + d.id + '/screen', {}, 'Екран відкрито'), 'phone', 'primary', {
-        disabled: !meta().scrcpy_available || d.status === 'OFFLINE', title: meta().scrcpy_available ? 'scrcpy' : 'scrcpy не знайдено' }),
+        why: !meta().scrcpy_available ? 'scrcpy не знайдено. Вкажіть його в «Налаштування → Компоненти»' : d.status === 'OFFLINE' && 'Телефон не на зв’язку. Підключіть кабель', title: 'scrcpy' }),
       btn('UI Dump', () => FW.act('devices/' + d.id + '/dump', {}, 'Знімок збережено'), 'image', '', {
-        disabled: !meta().adb_available || d.status === 'BUSY', title: meta().adb_available ? 'Знімок екрана та XML' : 'ADB не знайдено' }),
-      btn('Сканувати', scan, 'refresh', '', { disabled: !meta().adb_available, title: meta().adb_available ? 'Оновити стан' : 'ADB не знайдено' }),
+        why: noADB() || d.status === 'BUSY' && 'Телефон зараз виконує завдання', title: 'Знімок екрана та XML' }),
+      btn('Сканувати', scan, 'refresh', '', { why: noADB(), title: 'Оновити стан' }),
       FW.ib('Змінити', 'edit', () => editForm(d))],
     ids: ({ data: d }) => [d.serial, d.id],
     body({ data: d, accounts }) {
       const missing = !meta().adb_available ? 'ADB' : !meta().scrcpy_available && 'scrcpy';
       const src = '/media/devices/' + encodeURIComponent(d.id) + '?t=' + encodeURIComponent(d.updated_at || '');
       const hasProxy = Boolean(d.wifi_proxy_host && d.wifi_proxy_port > 0);
-      const proxyDisabled = !meta().adb_available || d.status === 'BUSY';
+      const proxyWhy = noADB() || d.status === 'BUSY' && 'Телефон зараз виконує завдання';
       const minBat = 15, maxTemp = 43;
       const lowBat = d.battery_pct != null && d.battery_pct < minBat;
       const hot = d.temperature_c != null && d.temperature_c >= maxTemp;
@@ -87,9 +89,9 @@
           'Wi-Fi Proxy': hasProxy ? d.wifi_proxy_host + ':' + d.wifi_proxy_port : 'Не задано',
           'Проксі ключ': d.proxy_env_key || null
         }), routeHost, hasProxy && row(
-          btn('Проксі ON', () => FW.act('devices/' + d.id + '/proxy', { action: 'apply' }, 'Проксі увімкнено'), null, 'small', { disabled: proxyDisabled }),
-          btn('Проксі OFF', () => FW.act('devices/' + d.id + '/proxy', { action: 'clear' }, 'Проксі вимкнено'), null, 'small', { disabled: proxyDisabled }))),
-        section('Канали', accounts.length ? lines(accounts.map(a => line(a.platform, a.handle, FW.nextPost([a.id]) && FW.when(FW.nextPost([a.id]).scheduled_at),
+          btn('Проксі ON', () => FW.act('devices/' + d.id + '/proxy', { action: 'apply' }, 'Проксі увімкнено'), null, 'small', { why: proxyWhy }),
+          btn('Проксі OFF', () => FW.act('devices/' + d.id + '/proxy', { action: 'clear' }, 'Проксі вимкнено'), null, 'small', { why: proxyWhy }))),
+        section('Канали', accounts.length ? lines(accounts.map(a => line(a.platform, a.handle, FW.nextPost([a.id]) && FW.postTime(FW.nextPost([a.id])),
           FW.missionNodes?.lineBadge(a.id), btn('Відкрити', () => FW.openNode('acc:' + a.id), null, 'small')))) : FW.none()),
         d.has_screenshot && section('Екран', el('a', { class: 'phone-shot', href: src, target: '_blank', rel: 'noopener noreferrer' }, el('img', { src, loading: 'lazy', alt: 'Знімок екрана' })))];
     }

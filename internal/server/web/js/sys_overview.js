@@ -61,7 +61,7 @@
       if (title.textContent !== head) title.textContent = head;
       note.textContent = checks.length ? `${num(ready)} з ${num(wanted.length)} готові` + (off ? ` · ще ${num(off)} необов’язкових вимкнено` : '')
         : busy ? 'Це триває кілька секунд' : 'Спробуйте ще раз';
-      run.disabled = busy;
+      FW.off(run, busy ? 'Перевірка вже триває' : '');
       list.hidden = !blocking.length;
       sys.keep(list, blocking, () => blocking.map(i => box('line', el('i', { class: 'dot ' + i.tone }), box('grow', el('strong', {}, i.title), i.note && small(i.note)),
         btn(i.action, () => FW.openSystemTab(i.tab, i.key), null, 'small', { 'aria-label': i.action + ': ' + i.title, 'data-fix': i.key }))));

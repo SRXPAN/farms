@@ -22,7 +22,7 @@ type variantExportSummary struct {
 	SavedPath  string              `json:"saved_path"`
 	FolderPath string              `json:"folder_path"`
 	FileName   string              `json:"file_name"`
-	State      string              `json:"state"` // saved | moved | unsaved
+	State      string              `json:"state"` // see exportState
 	MP4SHA256  string              `json:"mp4_sha256,omitempty"`
 	Files      []firstRunSavedFile `json:"files"`
 	ExportedAt string              `json:"exported_at"`
@@ -32,12 +32,11 @@ func (s *Server) videoReviewRoutes() {
 	s.mux.HandleFunc("GET /api/exports", s.handleListExports)
 	s.mux.HandleFunc("POST /api/variants/{id}/export-local", s.handleVariantExportLocal)
 	s.mux.HandleFunc("POST /api/variants/{id}/show-export", s.handleVariantShowExport)
-	s.mux.HandleFunc("GET /api/variants/{id}/notes", s.handleGetReviewNotes)
-	s.mux.HandleFunc("PUT /api/variants/{id}/notes", s.handleSaveReviewNotes)
+	s.reviewNotesRoutes()
 	s.mux.HandleFunc("POST /api/variants/{id}/subs-export", s.handleSubsExport)
 }
 
-func buildExportSummary(rec db.VariantExport) variantExportSummary {
+func (s *Server) buildExportSummary(ctx context.Context, rec db.VariantExport, deadline time.Time) variantExportSummary {
 	out := variantExportSummary{
 		VariantID:  rec.VariantID,
 		BrandID:    rec.BrandID,
@@ -45,19 +44,12 @@ func buildExportSummary(rec db.VariantExport) variantExportSummary {
 		SavedPath:  rec.SavedPath,
 		FolderPath: rec.FolderPath,
 		FileName:   filepath.Base(rec.SavedPath),
-		State:      "saved",
+		State:      s.exportState(ctx, rec, deadline),
 		MP4SHA256:  rec.MP4SHA256,
 		ExportedAt: rec.ExportedAt,
 		Files:      []firstRunSavedFile{},
 	}
 	_ = json.Unmarshal([]byte(rec.FilesJSON), &out.Files)
-	if rec.SavedPath == "" {
-		out.State = "unsaved"
-		return out
-	}
-	if _, err := os.Stat(rec.SavedPath); err != nil {
-		out.State = "moved"
-	}
 	return out
 }
 
@@ -73,8 +65,9 @@ func (s *Server) handleListExports(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	out := make([]variantExportSummary, 0, len(rows))
+	deadline := time.Now().Add(exportBudget)
 	for _, rec := range rows {
-		out = append(out, buildExportSummary(rec))
+		out = append(out, s.buildExportSummary(r.Context(), rec, deadline))
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"exports": out})
 }
@@ -168,7 +161,7 @@ func (s *Server) handleVariantExportLocal(w http.ResponseWriter, r *http.Request
 	}
 	s.persistVariantExport(r.Context(), id, v.BrandID, rev, saved, files)
 	rec, _, _ := s.opts.Store.LatestVariantExport(r.Context(), id)
-	writeJSON(w, http.StatusOK, buildExportSummary(rec))
+	writeJSON(w, http.StatusOK, s.buildExportSummary(r.Context(), rec, time.Time{}))
 }
 
 func (s *Server) handleVariantShowExport(w http.ResponseWriter, r *http.Request) {
@@ -188,80 +181,6 @@ func (s *Server) handleVariantShowExport(w http.ResponseWriter, r *http.Request)
 	}
 	s.desk.reveal(rec.SavedPath)
 	writeJSON(w, http.StatusOK, map[string]bool{"ok": true})
-}
-
-func (s *Server) handleGetReviewNotes(w http.ResponseWriter, r *http.Request) {
-	id := r.PathValue("id")
-	if !models.IsValidSafeID(id) {
-		invalid(w)
-		return
-	}
-	v, err := s.opts.Store.GetVariantView(r.Context(), id)
-	if err != nil {
-		writeErr(w, http.StatusNotFound, errors.New("відео не знайдено"))
-		return
-	}
-	rev := r.URL.Query().Get("revision")
-	if rev == "" {
-		rev = v.UpdatedAt
-	}
-	note, ok, err := s.opts.Store.GetVariantReviewNote(r.Context(), v.BrandID, id, rev)
-	if err != nil {
-		writeErr(w, http.StatusInternalServerError, errors.New("не вдалося прочитати позначки"))
-		return
-	}
-	if !ok {
-		note = db.VariantReviewNote{BrandID: v.BrandID, VariantID: id, Revision: rev, CuesJSON: "[]", BookmarksJSON: "[]", ChecksJSON: "[]"}
-	}
-	writeJSON(w, http.StatusOK, note)
-}
-
-func (s *Server) handleSaveReviewNotes(w http.ResponseWriter, r *http.Request) {
-	id := r.PathValue("id")
-	if !models.IsValidSafeID(id) {
-		invalid(w)
-		return
-	}
-	var body struct {
-		Revision  string          `json:"revision"`
-		Cues      json.RawMessage `json:"cues"`
-		Bookmarks json.RawMessage `json:"bookmarks"`
-		Checks    json.RawMessage `json:"checks"`
-	}
-	if decodeJSON(r, &body) != nil {
-		invalid(w)
-		return
-	}
-	v, err := s.opts.Store.GetVariantView(r.Context(), id)
-	if err != nil {
-		writeErr(w, http.StatusNotFound, errors.New("відео не знайдено"))
-		return
-	}
-	rev := body.Revision
-	if rev == "" {
-		rev = v.UpdatedAt
-	}
-	note := db.VariantReviewNote{
-		BrandID:       v.BrandID,
-		VariantID:     id,
-		Revision:      rev,
-		CuesJSON:      rawOrEmptyArray(body.Cues),
-		BookmarksJSON: rawOrEmptyArray(body.Bookmarks),
-		ChecksJSON:    rawOrEmptyArray(body.Checks),
-		UpdatedAt:     db.FormatTime(time.Now()),
-	}
-	if err := s.opts.Store.SaveVariantReviewNote(r.Context(), note); err != nil {
-		writeErr(w, http.StatusInternalServerError, errors.New("не вдалося зберегти позначки"))
-		return
-	}
-	writeJSON(w, http.StatusOK, note)
-}
-
-func rawOrEmptyArray(raw json.RawMessage) string {
-	if len(raw) == 0 || string(raw) == "null" {
-		return "[]"
-	}
-	return string(raw)
 }
 
 // handleSubsExport formats edited phrases into SRT or VTT without touching the MP4 file.

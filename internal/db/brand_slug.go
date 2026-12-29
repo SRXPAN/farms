@@ -3,10 +3,12 @@ package db
 import (
 	"context"
 	"database/sql"
+	"errors"
 	"fmt"
 	"strings"
 	"time"
 	"unicode"
+	"unicode/utf8"
 )
 
 // Official Ukrainian transliteration. The letters of the second table sound different at the start of a word.
@@ -65,6 +67,23 @@ func SlugFromName(name string) string {
 		return "brand"
 	}
 	return slug
+}
+
+// MaxBrandName is how much of a name still fits the menus, the captions of files and the messages.
+const MaxBrandName = 80
+
+// CheckBrandName refuses a name nobody could read on a screen.
+func CheckBrandName(name string) error {
+	name = strings.TrimSpace(name)
+	if name == "" || utf8.RuneCountInString(name) > MaxBrandName {
+		return fmt.Errorf("напишіть назву бренду, до %d символів", MaxBrandName)
+	}
+	if !utf8.ValidString(name) || strings.ContainsFunc(name, func(r rune) bool {
+		return !unicode.IsPrint(r) && r != 0x200c && r != 0x200d // the two joiners belong to Persian, Hindi and emoji
+	}) {
+		return errors.New("у назві бренду є невидимі символи, напишіть її одним рядком звичайного тексту")
+	}
+	return nil
 }
 
 // CreateNamedBrand adds a brand that has no code of its own: it is made of the name, with _2, _3…

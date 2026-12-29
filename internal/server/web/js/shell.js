@@ -3,6 +3,14 @@
 (() => {
   const { el, by, icon, data: D, views } = FW;
   const TITLES = { videos: 'Відео', analytics: 'Аналітика', canvas: 'Схема', system: 'Налаштування' };
+  const SIMPLE = { ...TITLES, videos: 'Мої відео', analytics: 'Огляд тижня', canvas: 'Персонажі' };
+  // The menu, the heading and the window say one name, which follows the mode.
+  FW.placeNames = () => FW.uxMode?.isSimple() ? SIMPLE : TITLES;
+  FW.nameView = () => {
+    const name = FW.placeNames()[FW.mode], heading = by('view-' + FW.mode)?.querySelector(':scope > .masthead > h1');
+    document.title = name + ' · Frankenstein';
+    if (heading) heading.textContent = name;
+  };
   const OLD = { outbox: 'videos', calendar: 'videos/calendar', 'outbox/calendar': 'videos/calendar',
     topics: 'canvas', registry: 'canvas', pipeline: 'canvas', devices: 'canvas',
     'system/checks': 'system/components', 'system/maintenance': 'system/storage' };
@@ -17,12 +25,15 @@
     filter.value = FW.brand;
     FW.drawBar();
   };
-  // The same path as the select: the palette and chart rows narrow the screen to one brand.
+  // The menu, the palette and chart rows narrow the screen to one brand. The menu may list a brand
+  // before the select has it, so the choice does not go through the select.
   FW.setBrand = id => {
-    const filter = by('brand-filter');
-    if (filter.value === (id || '')) return;
-    filter.value = id || '';
-    filter.dispatchEvent(new Event('change'));
+    if (FW.brand === (id || '')) return;
+    FW.brand = id || '';
+    by('brand-filter').value = FW.brand;
+    FW.store.write('fastcore.brand', FW.brand || null);
+    FW.canvas.filter();
+    FW.refresh();
   };
   FW.inBrand = id => !FW.brand || id === FW.brand;
   // Publications carry an account, not a brand.
@@ -34,25 +45,26 @@
 
   // ---------- refresh ----------
   let revision = 0;
-  async function renderPage(start) {
+  async function renderPage(start, quiet) {
     const key = ++revision;
     const host = by('view-' + FW.mode);
     if (start) host.replaceChildren(FW.skeleton(3));
     host.setAttribute('aria-busy', 'true');
     try {
       const page = await views[FW.mode](FW.sub);
-      if (revision !== key) return;
+      if (revision !== key || quiet && FW.editing(host)) return; // somebody has begun to type while the data was on its way
       const top = by('main').scrollTop;
-      host.replaceChildren(FW.box('masthead', el('h1', {}, TITLES[FW.mode]), page.nav, FW.box('tools', page.tools || [])), page.body);
+      host.replaceChildren(FW.box('masthead', el('h1', {}, FW.placeNames()[FW.mode]), page.nav, FW.box('tools', page.tools || [])), page.body);
       host.classList.toggle('entering', Boolean(start));
       if (!start) by('main').scrollTop = top;
     } catch (error) {
-      if (revision === key) host.replaceChildren(FW.failure(error, () => renderPage(true)));
+      if (revision === key && !(quiet && FW.editing(host))) host.replaceChildren(FW.failure(error, () => renderPage(true)));
     } finally {
       if (revision === key) host.removeAttribute('aria-busy');
     }
   }
   FW.refresh = async () => {
+    FW.changed();
     if (FW.mode === 'canvas') await FW.canvas.refresh(true);
     else await renderPage();
     FW.drawBar();
@@ -63,9 +75,10 @@
     [...host.querySelectorAll('video')].some(v => !v.paused));
   // Nobody waits for it: without the core the next heartbeat shows «offline» and reads everything again.
   FW.backgroundRefresh = () => {
+    FW.changed(); // the core has finished something: an answer that is still on its way tells about the time before
     if (FW.mode === 'canvas') return FW.canvas.refresh(true, false).catch(() => {});
     if (['system/logs', 'analytics/reply'].includes(FW.route) || FW.editing(by('view-' + FW.mode))) return;
-    return FW.refresh();
+    return renderPage(false, true).then(FW.drawBar);
   };
 
   // ---------- modes ----------
@@ -103,7 +116,7 @@
         host.replaceChildren();
       }
     }
-    document.title = TITLES[FW.mode] + ' · Frankenstein';
+    FW.nameView();
     by('main').scrollTop = 0;
     FW.renderTask();
     if (FW.mode === 'canvas') { revision++; FW.canvas.show(); } else { FW.stopMiniPlayer(); renderPage(true); }
@@ -127,12 +140,7 @@
     // The wordmark is the way home: the whole schema, with nothing open over it.
     document.querySelector('.logo').onclick = event => { event.preventDefault(); FW.closeInspector(); FW.go('canvas'); };
     FW.brand = FW.store.read('fastcore.brand', '');
-    by('brand-filter').onchange = e => {
-      FW.brand = e.target.value;
-      FW.store.write('fastcore.brand', FW.brand || null);
-      FW.canvas.filter();
-      FW.refresh();
-    };
+    by('brand-filter').onchange = e => FW.setBrand(e.target.value);
     FW.drawBar();
     window.addEventListener('hashchange', navigate);
     FW.load('brands').then(FW.syncBrands).catch(() => {});

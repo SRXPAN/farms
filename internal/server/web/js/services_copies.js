@@ -11,6 +11,7 @@
         const t = await FW.send('maintenance/copies/try', { place });
         out.replaceChildren(FW.callout('Копія від ' + FW.when(t.at) + ' справна. З неї можна відновитися.', 'ok', 'check'),
           FW.values({ 'Бренди': num(t.brands), 'Теми': num(t.topics), 'Відео': num(t.videos), 'Публікації': num(t.posts), 'Розмір': FW.sys.bytes(t.bytes) }),
+          ...(t.gone > 0 ? [FW.callout('Готових відео без файла на цьому ПК: ' + num(t.gone) + '. Копія зберігає базу, а не самі файли відео.', 'warn')] : []),
           small('Програма відкрила копію в окремій папці й прибрала її. Робоча база не змінилася.'));
       } catch (error) {
         out.replaceChildren(FW.callout(FW.errorText(error), 'bad'));

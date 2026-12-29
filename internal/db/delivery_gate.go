@@ -22,8 +22,9 @@ type Delivery struct {
 }
 
 // CheckDelivery repeats, right before every export and every upload, what an approval cannot promise for later:
-// the rights of the pictures, the age of the evidence and that the file is the one that was approved. A video made
-// before the check of the finished file has no decision and keeps its old route.
+// the rights of the pictures, the age of the evidence and that the file is the one that was approved. A video without
+// a genre has no decision, its file is compared with the technical check. A check made before the fingerprint was kept
+// stops nothing.
 func (s *Store) CheckDelivery(ctx context.Context, d Delivery, now time.Time) error {
 	if err := s.CheckFootage(ctx, d.VariantID, d.Platform); err != nil {
 		return err
@@ -45,8 +46,16 @@ func (s *Store) CheckDelivery(ctx context.Context, d Delivery, now time.Time) er
 		}
 	}
 	last, err := s.VideoDecision(ctx, d.VariantID)
-	if err != nil || last == nil {
+	if err != nil {
 		return err
+	}
+	if last == nil {
+		var sum string
+		if err := s.reader.QueryRowContext(ctx, `SELECT coalesce(iif(json_valid(qc_report),json_extract(qc_report,'$.video_sha256'),''),'')
+ FROM variants WHERE id=?`, d.VariantID).Scan(&sum); err != nil {
+			return err
+		}
+		return sameFile(d.VideoPath, sum)
 	}
 	script, evidence, err := s.VideoTexts(ctx, d.VariantID)
 	if err != nil {
@@ -55,12 +64,18 @@ func (s *Store) CheckDelivery(ctx context.Context, d Delivery, now time.Time) er
 	if last.Approval == "" || last.Script != script || last.Evidence != evidence {
 		return ErrNotApproved
 	}
-	if last.Video == "" { // the file could not be read during the check and a person took the responsibility
+	return sameFile(d.VideoPath, last.Video)
+}
+
+// sameFile compares a file with the checked one. Nothing to compare with means that the check could not read the file
+// and a person took the responsibility, or that it is older than this comparison.
+func sameFile(path, checked string) error {
+	if checked == "" {
 		return nil
 	}
-	if sum := FileSHA256(d.VideoPath); sum == "" {
-		return fmt.Errorf("не вдалося прочитати файл ролика")
-	} else if sum != last.Video {
+	if sum := FileSHA256(path); sum == "" {
+		return errors.New("не вдалося прочитати файл ролика")
+	} else if sum != checked {
 		return ErrNotApproved
 	}
 	return nil

@@ -39,7 +39,7 @@ def draw(api: pilot.Client, key: str, **wish) -> dict:
 def film(name: str) -> None:
     began = time.monotonic()
     topic = pilot.topics(name)[0]
-    model = Model([topic], OUT / f"model_{name}.jsonl")
+    model = Model([topic], OUT / f"model_{name}.jsonl", vouch=True)
 
     def say(*text) -> None:
         print(f"{name} {time.monotonic() - began:4.0f}s", *text, flush=True)

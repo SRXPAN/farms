@@ -105,7 +105,7 @@ func checkSoakOutbox(t *testing.T, store *db.Store, root, variant string) {
 			p.LLMUsage.Calls != 1 || p.Shots[0].Author != "Orbit Archive" || len(p.FactDetails) != 1 || p.FactDetails[0].Author != "Jane Roe" || p.FactDetails[0].HeadlineOnly {
 			t.Fatalf("passport: %s", raw)
 		}
-		if strings.Contains(string(raw), filepath.Base(root)) || strings.Contains(string(raw), `:\\`) || strings.Contains(string(raw), soakSecret) {
+		if strings.Contains(string(raw), filepath.Base(filepath.Dir(root))) || strings.Contains(string(raw), `:\\`) || strings.Contains(string(raw), soakSecret) {
 			t.Fatalf("the passport leaks local data: %s", raw)
 		}
 	}

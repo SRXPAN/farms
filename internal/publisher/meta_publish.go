@@ -83,7 +83,7 @@ func (s Service) publishMeta(ctx context.Context, a db.PublisherAccount, p db.Pu
 		if err != nil {
 			return "", s.hold(ctx, a, p, err)
 		}
-		if err := s.Store.SaveMetaContainer(ctx, p.ID, containerID, "IN_PROGRESS", now.Add(2*time.Minute), now); err != nil {
+		if err := s.Store.StartMetaContainer(ctx, p.Publication, containerID, now.Add(2*time.Minute), now); err != nil {
 			return "", err
 		}
 		// Check status once immediately in case Meta already finished fast; otherwise poll next tick.

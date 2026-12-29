@@ -17,7 +17,7 @@
     const paint = () => {
       const typed = entries.filter(e => e.changed());
       save.textContent = !service ? 'Зберегти' : !connection.on ? 'Підключити' : typed.some(e => e.f.secret) ? 'Замінити' : 'Зберегти';
-      save.disabled = !typed.length && !(service && !connection.on && about().on);
+      FW.off(save, typed.length || service && !connection.on && about().on ? '' : service && !connection.on ? 'Спершу заповніть поля вище' : 'Змін немає. Спершу змініть хоча б одне поле');
     };
     const values = () => Object.fromEntries(entries.map(e => [e.f.key, e.value()]));
     const changed = () => { force = false; trouble.replaceChildren(); service && providerChoice(); paint(); };
@@ -31,6 +31,7 @@
       const same = provider === (by.f.value || by.f.choices[0].value), local = ['lmstudio', 'ollama'].includes(provider);
       for (const e of entries) {
         if (e.f.key === 'LLM_API_KEY') {
+          if (e.forget()) FW.toast('Введений ключ стерто: він був для іншого сервісу', 'warn');
           e.node.hidden = local;
           e.input.placeholder = same ? hint(e.f) : 'Вставте ключ цього сервісу';
         } else if (['LLM_MODEL', 'LLM_BASE_URL'].includes(e.f.key)) {
@@ -110,6 +111,7 @@
     form.append(host, trouble);
     save.setAttribute('form', form.id);
     draw(data.fields);
+    FW.unsaved(panel, () => entries.some(e => e.changed() && !e.node.hidden));
     const typed = () => Object.fromEntries(entries.filter(e => e.changed() && !e.node.hidden).map(e => [e.f.key, e.value()]));
     const set = (key, value) => {
       const entry = entries.find(e => e.f.key === key);

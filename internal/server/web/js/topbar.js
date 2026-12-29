@@ -41,11 +41,11 @@
     switcher.setAttribute('aria-checked', String(on));
     switcher.className = on ? (a.running ? 'on running' : 'on') : '';
     switcher.title = ['Сам робить і публікує відео за розкладом', FW.pilotNote(), z && `Тем: ${z.topics}, без схвалення: ${z.hands_off}`].filter(Boolean).join(' · ');
-    if (!switcher.hasAttribute('aria-busy')) switcher.disabled = !a?.online;
+    if (!switcher.hasAttribute('aria-busy')) FW.off(switcher, a?.online ? '' : 'Автопілот зараз недоступний. Перезапустіть програму');
     switcher.setAttribute('aria-label', 'Автопілот');
     switcher.replaceChildren(icon(on ? 'pause' : 'play', 16), el('span', {}, on ? 'Пауза' : 'Пуск автопілоту'));
     const tick = by('tick'), ready = on && Boolean(a?.next_tick) && !a.running;
-    if (!tick.hasAttribute('aria-busy')) tick.disabled = !ready;
+    if (!tick.hasAttribute('aria-busy')) FW.off(tick, ready ? '' : !on ? 'Спершу увімкніть автопілот' : a?.running ? 'Цикл уже триває' : 'Автопілот ще не призначив наступний цикл');
     tick.classList.toggle('is-ready', ready);
   }
 

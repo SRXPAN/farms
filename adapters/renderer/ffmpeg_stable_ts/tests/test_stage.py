@@ -80,7 +80,8 @@ def test_nothing_shares_a_place(pos, size):
             assert y >= (layout.UNDER_HOOK if hook else layout.TOP)
             for show in ("host", "reaction"):
                 big = layout.spots(show, "left", pct, top, hook)[0]
-                assert big.feet - (layout.H - layout.CHIN) * big.scale <= top  # the face stays above the words
+                assert big.feet <= top, "the words never lie on the character"
+                assert big.box()[1] >= (layout.UNDER_HOOK if hook else layout.TOP) - 1
             a, b = layout.spots("dialogue", "left", pct, top, hook)
             assert layout.covered(a.box(), b.box()) < 0.05
 
@@ -212,6 +213,7 @@ def test_host_leaves_a_face_free(tmp_path, photo, monkeypatch):
     left, right = (110.0, 800.0, 260.0, 260.0), (640.0, 800.0, 260.0, 260.0)
     seen = []
     monkeypatch.setattr(stage, "faces_of", lambda *a: seen)
+    monkeypatch.setattr(stage.gaze, "map_of", lambda *a: None)  # only faces here: the main thing of a shot is in test_gaze.py
     req = request(tmp_path, [scene(1, "corner", shot_path=str(photo), source_ms=2000)], [{"scene": 1, "show": "corner"}])
     for faces, side, on in (([left], "right", True), ([left, right], "", False)):
         seen[:] = faces

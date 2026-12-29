@@ -20,12 +20,12 @@
     FW.enhanceSelects?.(d.body);
   });
 
-  FW.topicForm = (onDone = FW.placed('topic')) => FW.withBrand(async () => {
+  FW.topicForm = (onDone = FW.placed('topic'), name = '', brand = '') => FW.withBrand(async () => {
     FW.form(FW.drawer('Нова тема'), 'Створити', async v => {
       const created = await FW.send('topics', { brand_id: v.brand_id, query: v.query, modifiers: v.modifiers.split('\n').map(s => s.trim()).filter(Boolean) }, 'Тему створено');
       return { afterClose: () => onDone(created) };
     },
-    FW.field('Тема', FW.input('query', '', { required: true, maxlength: 120, placeholder: 'Чому потонув «Титанік»' })), FW.field('Бренд', FW.brandSelect()),
+    FW.field('Тема', FW.input('query', name, { required: true, maxlength: 120, placeholder: 'Чому потонув «Титанік»' })), FW.field('Бренд', FW.brandSelect(brand)),
     FW.advanced(FW.field('Пошукові фрази', FW.area('modifiers', '', 4), 'По одній у рядку. Без них слова пошуку підбираються до жанру')));
   });
 
@@ -39,7 +39,7 @@
       const own = provider.value === 'custom_rss';
       targetField.querySelector('label').textContent = own ? 'Адреса' : 'Фільтр';
       target.maxLength = own ? 500 : 64;
-      target.disabled = provider.value === 'google_trends_rss';
+      FW.off(target, provider.value === 'google_trends_rss' ? 'Google Trends не має фільтра' : '');
       target.required = own || ['steam_news', 'reddit_json'].includes(provider.value);
       if (target.disabled) target.value = '';
       target.placeholder = TARGETS[provider.value] || '';
@@ -106,7 +106,7 @@
     const sync = () => {
       const [kind, id] = targetSel.value.split(':');
       const isDev = kind === 'dev';
-      hostInput.disabled = portInput.disabled = !isDev;
+      for (const input of [hostInput, portInput]) FW.off(input, isDev ? '' : 'Адресу вказують лише для телефона');
       if (isDev) {
         const dev = devices.find(x => x.id === id);
         keyInput.value = dev?.proxy_env_key || '';

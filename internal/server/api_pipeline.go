@@ -2,6 +2,7 @@ package server
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"net/http"
 	"strings"
@@ -92,20 +93,48 @@ func (s *Server) handleRunState(w http.ResponseWriter, _ *http.Request) {
 	writeJSON(w, http.StatusOK, s.run.snapshot())
 }
 
-// handleRunStart launches one pipeline pass ({"dry_run": bool}) in the background. The pass takes
+// handleRunPreview tells what a pass would take into work, so a person decides with the numbers in sight.
+func (s *Server) handleRunPreview(w http.ResponseWriter, r *http.Request) {
+	brand := r.URL.Query().Get("brand_id")
+	if brand != "" && !models.IsValidSafeID(brand) {
+		invalid(w)
+		return
+	}
+	view, err := pipeline.PreviewQueue(r.Context(), s.opts.Store, brand, time.Now())
+	if err != nil {
+		writeErr(w, http.StatusInternalServerError, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, view)
+}
+
+// handleRunStart launches one pipeline pass in the background: of one brand, of one donor video, or of the whole farm.
+// It makes videos and folders for the posts of the plan, and never adds posts to the plan. The pass takes
 // data/factory.lock, so a concurrent `factory run` in a terminal is rejected instead of racing.
 func (s *Server) handleRunStart(w http.ResponseWriter, r *http.Request) {
 	var body struct {
-		DryRun bool `json:"dry_run"`
+		DryRun   bool   `json:"dry_run"`
+		BrandID  string `json:"brand_id"`
+		SourceID string `json:"source_id"`
 	}
 	if err := decodeJSON(r, &body); err != nil {
 		writeErr(w, http.StatusBadRequest, err)
 		return
 	}
+	if body.BrandID != "" {
+		if _, err := s.opts.Store.GetBrandByID(r.Context(), body.BrandID); err != nil {
+			writeErr(w, http.StatusBadRequest, errors.New("бренд не знайдено, оновіть сторінку"))
+			return
+		}
+	}
 	opts, err := s.passOptions(!body.DryRun, body.DryRun)
 	if err != nil {
 		writeErr(w, http.StatusBadRequest, err)
 		return
+	}
+	opts.NoPlan, opts.Brand = true, body.BrandID
+	if body.SourceID != "" {
+		opts.Sources = map[string]bool{body.SourceID: true}
 	}
 	kind := "Run"
 	if body.DryRun {

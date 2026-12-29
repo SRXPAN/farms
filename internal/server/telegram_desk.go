@@ -11,6 +11,7 @@ import (
 	"farms/internal/db"
 	"farms/internal/monetize"
 	"farms/internal/telegram"
+	"farms/internal/verdict"
 )
 
 // The commands of the bot. A look needs a permission to look, a change needs a permission to control and a button under the
@@ -21,7 +22,26 @@ var (
 )
 
 func (s *Server) telegramDesk() telegram.Desk {
-	return telegram.Desk{Views: telegramViews, Changes: telegramChanges, Run: s.command, Ask: s.telegramAsk}
+	return telegram.Desk{Views: telegramViews, Changes: telegramChanges, Run: s.command, Ask: s.telegramBind}
+}
+
+// telegramBind adds the check of the video to an approval, so a video assembled after the question is not approved by it.
+func (s *Server) telegramBind(ctx context.Context, cmd string, args []string) (question string, bound []string, problem string) {
+	var check *db.Decision
+	if cmd == "/approve" && len(args) == 1 {
+		var err error
+		if check, err = s.opts.Store.VideoDecision(ctx, args[0]); err != nil {
+			return "", nil, "БД недоступна"
+		}
+	}
+	question, problem = s.telegramAsk(ctx, cmd, args)
+	if check == nil || question == "" {
+		return question, args, problem
+	}
+	if check.State == verdict.Stop {
+		return "", nil, "Контроль зупинив це відео. Перегляньте причини у програмі."
+	}
+	return fmt.Sprintf("%s Оцінка перевірки: %d зі 100.", question, check.Score), []string{args[0], strconv.FormatInt(check.ID, 10)}, ""
 }
 
 // telegramAsk says what exactly will change. A command that cannot be carried out gets its reason and no button.

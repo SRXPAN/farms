@@ -57,7 +57,7 @@
       if (mine !== ticket) later(0);
     }
     const later = (ms = 500) => { clearTimeout(timer); timer = setTimeout(paint, ms); };
-    const touched = () => { ticket++; save.disabled = !dirty(); later(); };
+    const touched = () => { ticket++; FW.off(save, dirty() ? '' : 'Змін немає'); later(); };
     const set = (values, redraw) => {
       Object.assign(show, values);
       if (redraw) draw();
@@ -88,11 +88,12 @@
     const dialogue = () => K.group('Хто говорить', show.turns.length < 2 ? K.note('Для діалогу потрібно щонайменше два речення', 'warn')
       : el('ol', { class: 'sg-turns' }, show.turns.map((t, n) => el('li', {}, el('p', {}, t.text),
         K.segmented('Хто каже репліку ' + (n + 1), [['a', view.host || 'Ведучий'], ['b', 'Гість']], t.who, v => { t.who = v; touched(); })))),
-    K.note('Гість говорить іншим голосом. Другого голосу поки немає, тому відео чекатиме, доки ви не повернете монолог', 'warn'));
+    K.segmented('Гість', [['', 'Інший персонаж'], ['twin', 'Такий самий, іншого кольору']], show.guest || '', v => set({ guest: v })),
+    view.talks ? K.note('Гість говорить іншим голосом') : K.note('Для мови бренду немає другого голосу, тому відео чекатиме, доки ви не повернете монолог', 'warn'));
 
     function draw() {
       const host = show.type !== 'shot', off = host && !view.host, corner = show.type === 'corner';
-      const cards = K.choices('Вигляд', TYPES.map(([value, title, text]) => ({ value, title, note: text, disabled: !view.host && !['shot', 'scheme'].includes(value) && value !== show.type })),
+      const cards = K.choices('Вигляд', TYPES.map(([value, title, text]) => ({ value, title, note: text, why: !view.host && !['shot', 'scheme'].includes(value) && value !== show.type && 'Спершу увімкніть ведучого в студії «Монтаж»' })),
         show.type, choose, { columns: 3 });
       const facts = Object.values(row.facts || {});
       form.replaceChildren(...[
@@ -165,8 +166,8 @@
         el('ol', { class: 'fr-list' }, view.scenes.map(s => el('li', {}, el('button', { type: 'button', class: 'fr-scene', title: 'Змінити вигляд сцени', 'data-stage-scene': s.scene,
           onclick: () => FW.stageEditor({ variant: pick.id, scene: s.scene, changed: load }) }, el('strong', {}, s.scene),
         box('fr-text', el('span', { class: 'ellipsis', title: s.text }, s.text), el('small', {}, FW.stageLine(s.show))))))),
-        pick.held && box('u2-actions', FW.btn('Змонтувати', run, 'film', 'tonal', { disabled: running || !view.revision,
-          title: running ? 'Ферма зайнята: ' + FW.job(FW.run) : 'Повторити графіку, монтаж і перевірку' }))].filter(Boolean));
+        pick.held && box('u2-actions', FW.btn('Змонтувати', run, 'film', 'tonal', { why: running ? FW.whyBusy() : !view.revision && 'Цей ролик уже не можна перемонтувати',
+          title: 'Повторити графіку, монтаж і перевірку' }))].filter(Boolean));
     };
     const fail = e => { if (alive) host.replaceChildren(K.note(FW.errorText(e), 'bad')); };
     ctx.cleanup(FW.on('run', r => { if (!r.running) load().catch(fail); }));

@@ -34,6 +34,14 @@ func signalWords(s string) string {
 }
 
 func groupSignals(items []signalItem, labels, existing, excluded []string, at time.Time) []ProducerSignal {
+	// A topic of the goal is often in the catalogue too: one name counts a mention once.
+	named := map[string]bool{}
+	labels = slices.DeleteFunc(slices.Clone(labels), func(label string) bool {
+		term := signalWords(label)
+		twice := named[term]
+		named[term] = true
+		return twice
+	})
 	groups := map[string]*ProducerSignal{}
 	seen := map[string]bool{}
 	days := map[string]map[string]bool{}

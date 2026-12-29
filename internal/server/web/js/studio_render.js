@@ -17,6 +17,8 @@
     return node;
   };
 
+  const characters = ctx => ctx.target.part === 'characters';
+
   function input(ctx) {
     const last = ctx.data.last, m = last?.manifest || {}, cuts = m.cuts || [];
     const a = ctx.caps.assets || {};
@@ -39,6 +41,7 @@
       FW.renderAssetsManager && K.group('Додати файли', FW.renderAssetsManager({
         cleanup: ctx.cleanup,
         ctx,
+        kind: characters(ctx) ? 'mascots' : 'music',
         onChange: (kind, files, mutated) => {
           if (kind === 'mascots') { if (mutated) ctx.reloadHost?.(); return; }
           const assets = ctx.caps.assets || (ctx.caps.assets = {});
@@ -70,12 +73,14 @@
     return button;
   }
 
+  const noMusic = on => on ? '' : 'Спершу додайте й увімкніть музику';
+
   function settings(ctx) {
     const d = ctx.draft, a = ctx.caps.assets || {};
     const refs = ctx.smRefs = {};
-    const row = (key, label, count, title, disabled = false) => {
+    const row = (key, label, count, title, why = '') => {
       const empty = count === 0;
-      const t = K.toggle(label, empty ? false : d[key], on => apply(ctx, { [key]: on }), { disabled: disabled || empty });
+      const t = K.toggle(label, empty ? false : d[key], on => apply(ctx, { [key]: on }), { why: empty ? 'Файлів ще немає. Додайте їх кнопкою поруч' : why });
       if (title) t.title = title;
       refs[key] = t;
       if (!empty) return t;
@@ -83,12 +88,15 @@
       return box('u3-toggle-row', t, addLink);
     };
     const musicOn = Boolean(d.music) && a.music !== 0;
-    refs.volume = K.slider({ label: 'Гучність музики', value: d.music_volume_pct, min: 0, max: 60, format: v => v + '%', disabled: !musicOn,
+    refs.volume = K.slider({ label: 'Гучність музики', value: d.music_volume_pct, min: 0, max: 60, format: v => v + '%', why: noMusic(musicOn),
       onInput: v => ctx.set('music_volume_pct', v), marks: ['0', '30%', '60%'] });
+    const host = FW.renderHostControls(ctx), first = characters(ctx);
+    host.dataset.part = 'characters';
     const out = [
+      first && host,
       K.group('Музика', row('music', 'Музика', a.music), refs.volume,
-        row('ducking', 'Тихіше під голосом', null, 'Автоматичне приглушення музики', !musicOn)),
-      FW.renderHostControls(ctx),
+        row('ducking', 'Тихіше під голосом', null, 'Автоматичне приглушення музики', noMusic(musicOn))),
+      !first && host,
       K.group('Поверх відео', row('memes', 'Меми', a.memes), row('overlays', 'Накладки', a.overlays, 'Зображення без фону')),
       ...(FW.renderU3Controls ? FW.renderU3Controls(ctx) : [])
     ];
@@ -112,16 +120,16 @@
       const on = key === 'ducking' ? (musicOn && Boolean(d[key])) : (!empty && Boolean(d[key]));
       sw.setAttribute('aria-checked', String(on));
       if (empty) {
-        sw.disabled = true;
+        FW.off(sw, 'Файлів ще немає. Додайте їх кнопкою поруч');
         r[key].classList.add('off');
       }
     }
     if (r.ducking) {
       r.ducking.classList.toggle('off', !musicOn);
-      r.ducking.querySelector('.switch').disabled = !musicOn;
+      FW.off(r.ducking.querySelector('.switch'), noMusic(musicOn));
     }
     if (r.volume) {
-      r.volume.querySelector('input').disabled = !musicOn;
+      FW.off(r.volume.querySelector('input'), noMusic(musicOn));
       r.volume.classList.toggle('sm-off', !musicOn);
     }
   }
@@ -275,5 +283,8 @@
     }), layer);
   }
 
-  FW.registerNodeStudio('render', { title: 'Монтаж', icon: 'film', input, settings, output, update });
+  // «Персонажі» of the simple mode is this studio with the host on top: the same settings live in one place.
+  FW.registerNodeStudio('render', { title: 'Монтаж', icon: 'film', input, settings, output, update,
+    name: ctx => characters(ctx) && 'Персонажі',
+    drawn: (ctx, grid) => { if (characters(ctx) && getComputedStyle(grid).display === 'block') grid.querySelector('.ns-settings').scrollIntoView(); } });
 })();

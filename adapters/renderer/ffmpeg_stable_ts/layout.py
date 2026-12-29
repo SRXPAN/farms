@@ -12,7 +12,6 @@ from mascot import HOOK_SCALE, PAD, H, W
 
 LEFT, RIGHT = 72, 918  # the right column is covered by the buttons of the app
 TOP, UNDER_HOOK = 290, 540
-CHIN, EARS = 494, 60  # rows of the drawing that bound the head
 CARD = 380  # height every kind of graphic can be read at
 BARE = ("host", "scheme", "reaction", "dialogue")
 Box = tuple[int, int, int, int]
@@ -60,9 +59,10 @@ def spots(show: str, side: str, size_pct: Any, words: int, hook: bool, greet: bo
     if show == "dialogue":
         width = max(320, min(440, round(1080 * pct / 100 * 1.08)))
         return [Spot("a", width, LEFT + width / 2 - 20, words), Spot("b", width, RIGHT - width / 2 + 20, words, True)]
-    wide, chin = (1.5 if show == "reaction" else 1.2) * pct / 38, words - 60
-    scale = min(wide, (chin - (UNDER_HOOK if hook else TOP)) / (CHIN - EARS))
-    return [Spot("a", round(W * scale), (LEFT + RIGHT) / 2, chin + (H - CHIN) * scale, flip)]
+    # The whole figure stands on the subtitles. Words on a bright chest could not be read.
+    wide = (1.5 if show == "reaction" else 1.2) * pct / 38
+    scale = min(wide, (words - (UNDER_HOOK if hook else TOP)) / (H - 40))
+    return [Spot("a", int(W * scale), (LEFT + RIGHT) / 2, words, flip)]
 
 
 def card(words: int, hook: bool, host: Spot | None) -> Box:

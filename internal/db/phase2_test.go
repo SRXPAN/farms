@@ -80,7 +80,7 @@ func TestPhase2PipelineAndOutboxLifecycle(t *testing.T) {
 	if err != nil || st != "REVIEW_BUFFER" {
 		t.Fatalf("expected REVIEW_BUFFER, got %s err=%v", st, err)
 	}
-	if err := store.ApproveVariant(ctx, v.ID, now); err != nil {
+	if err := store.ApproveReviewed(ctx, v.ID, now, false, 0); err != nil {
 		t.Fatal(err)
 	}
 
@@ -96,7 +96,7 @@ func TestPhase2PipelineAndOutboxLifecycle(t *testing.T) {
 		t.Fatalf("unexpected local day counts: %+v err=%v", counts, err)
 	}
 
-	if err := store.MarkPublicationExported(ctx, pub.ID, now); err != nil {
+	if err := store.MarkPublicationExported(ctx, pub, now); err != nil {
 		t.Fatal(err)
 	}
 	list, err := store.ListOutboxPublications(ctx, "EXPORTED")

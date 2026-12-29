@@ -100,6 +100,12 @@ func TestRestoreReturnsTheWholeFarm(t *testing.T) {
 		t.Fatal(err)
 	}
 	got := content(t, s)
+	// One thing is new on purpose: the farm waits for a person, see TestRestoreSwitchesTheAutopilotOff.
+	var state string
+	if err := s.Reader().QueryRow(`SELECT group_concat(key||'='||value,' ') FROM (SELECT * FROM runtime_state ORDER BY key)`).Scan(&state); err != nil || state != "autopilot_enabled=false restored_queue=true" {
+		t.Errorf("state after the restore: %q %v", state, err)
+	}
+	delete(want, "runtime_state")
 	for name := range want {
 		if got[name] != want[name] {
 			t.Errorf("%s:\n got %s\nwant %s", name, got[name], want[name])

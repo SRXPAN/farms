@@ -71,7 +71,7 @@
     function render() {
       const pub = posts.find(p => p.id === picker.value) || posts[0];
       state.pubId = pub.id;
-      content.replaceChildren(...[FW.lines(FW.line(pub.platform, pub.handle, [FW.when(pub.scheduled_at), FW.label(pub.studio_visibility || pub.default_visibility, '')].filter(Boolean).join(' · '),
+      content.replaceChildren(...[FW.lines(FW.line(pub.platform, pub.handle, [FW.postTime(pub), FW.label(pub.studio_visibility || pub.default_visibility, '')].filter(Boolean).join(' · '),
         badge(pub.status), FW.pubControl(pub, FW.refreshStudio))),
       (pub.error_code || pub.error_reason) && callout(FW.label(pub.error_code, FW.errorText(pub.error_reason)), 'bad')].filter(Boolean));
     }
@@ -134,10 +134,11 @@
       const d = FW.drawer('Перегляд відео', 'wide vr-drawer');
       let cleanup = null;
       d.cleanup(() => cleanup?.());
-      await FW.readDrawer(d, () => FW.videoReview(v, {
-        exportInfo: FW.exportOf?.(v.id), posts, hostCleanup: fn => { cleanup = fn; },
+      const draw = () => FW.readDrawer(d, () => FW.videoReview(v, {
+        exportInfo: FW.exportOf?.(v.id), posts, hostCleanup: fn => { cleanup = fn; }, onReload: () => { cleanup?.(); return draw(); },
         onAnother: () => { d.close(); FW.go('videos/start'); }
       }));
+      await draw();
     }, 'script', 'small');
     const uxTools = v.has_video ? [openReview, btn('Обкладинка', () => FW.coverStudio?.(v), 'image', 'small'),
       btn('Вигляд 9:16', () => FW.publishPreview?.(v), 'eye', 'small'), btn('Версії', () => FW.videoVersionsDrawer?.(v), 'layers', 'small')].filter(Boolean) : [];

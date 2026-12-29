@@ -29,6 +29,7 @@
 .sc-source:disabled > .sc-radio { opacity: .4; }
 .sc-order { position: sticky; z-index: 1; bottom: -24px; display: grid; gap: 8px; margin-inline: -20px; padding: 4px 20px 8px; background: var(--dialog); }
 .sc-order > .btn { width: 100%; }
+@media (max-width: 1180px) { .sc-order { margin-inline: -16px; padding-inline: 16px; } }
 .sc-fold > summary { height: 32px; margin-left: -4px; }
 .sc-fold > .detail-body { gap: 8px; }
 .sc-angles { display: grid; gap: 16px; list-style: none; }

@@ -59,6 +59,7 @@
     const mode = manual => save({ allocation_mode: manual ? 'manual' : 'auto',
       lock_daily_limit: manual ? ctx.draft[key] : 0, lock_format_sec: manual ? q.format_sec : 0 });
 
+    const region = () => !q.region_code && 'Спершу виберіть регіон каналу';
     function lockButton(field, label, value, locked) {
       // Releasing just one value on a manual channel keeps the other one fixed.
       const toggle = () => {
@@ -71,7 +72,7 @@
         return save(patch);
       };
       return btn(locked ? 'Вручну' : 'Авто', toggle, locked ? 'lock' : 'unlock', 'small geo-lock', {
-        'aria-label': label, 'aria-pressed': String(locked), disabled: !q.region_code,
+        'aria-label': label, 'aria-pressed': String(locked), why: region(),
         'data-geo-lock': field, title: locked ? 'Зняти замок' : 'Зафіксувати значення' });
     }
 
@@ -82,7 +83,7 @@
       const market = FW.select('region_code', opts, q.region_code, { 'aria-label': 'Регіон каналу',
         onchange: e => save({ region_code: e.target.value }) });
       const modeButton = (label, active, next, glyph) => btn(label, () => mode(next), glyph, 'small', {
-        'data-quota-mode': next ? 'manual' : 'auto', 'aria-pressed': String(active), disabled: !q.region_code });
+        'data-quota-mode': next ? 'manual' : 'auto', 'aria-pressed': String(active), why: region() });
       top.replaceChildren(market, box('geo-switch',
         modeButton('Авто (ROI)', !manual && !fixed, false), modeButton('Вручну', manual, true, 'lock')));
       hint.textContent = inherited(q);
@@ -90,7 +91,7 @@
       bar.replaceChildren(el('strong', {}, 'Ліміт'),
         lockButton('lock_daily_limit', 'Фіксація ліміту', () => ctx.draft[key], manual || q.lock_daily_limit > 0));
       const seconds = [40, 70].map(n => btn(n + ' с', () => save({ lock_format_sec: n }), null, 'small', {
-        'data-format-sec': n, disabled: !q.region_code, 'aria-pressed': String(q.format_sec === n),
+        'data-format-sec': n, why: region(), 'aria-pressed': String(q.format_sec === n),
         title: 'Зафіксувати ' + n + ' с' }));
       formats.replaceChildren(el('strong', {}, 'Формат'), box('geo-switch', seconds),
         lockButton('lock_format_sec', 'Фіксація формату', () => q.format_sec, manual || q.lock_format_sec > 0));

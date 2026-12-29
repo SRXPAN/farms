@@ -8,13 +8,14 @@ const FW = (window.FW = { data: Object.create(null), live: [], views: {}, inspec
   const el = FW.el = (tag, attrs, ...children) => {
     const node = document.createElement(tag);
     for (const [k, v] of Object.entries(attrs || {})) {
-      if (v === null || v === undefined || v === false) continue;
+      if (v === null || v === undefined || v === false || k === 'why') continue;
       if (k.startsWith('on')) node.addEventListener(k.slice(2), v);
       else node.setAttribute(k, v === true ? '' : String(v));
     }
     for (const child of children.flat(Infinity)) {
       if (child != null && typeof child !== 'boolean') node.append(child);
     }
+    if (attrs?.why) FW.off(node, attrs.why);
     return node;
   };
   FW.box = (cls, ...kids) => el('div', { class: cls }, kids);
@@ -61,7 +62,7 @@ const FW = (window.FW = { data: Object.create(null), live: [], views: {}, inspec
     const text = await response.text();
     let result;
     try { result = text ? JSON.parse(text) : null; } catch { throw Error('Сервер повернув неочікувану відповідь.'); }
-    if (!response.ok || (result?.ok === false && path !== 'studio/test-node')) throw Object.assign(Error(result?.error || 'Сервер не зміг виконати дію.'), { reply: result });
+    if (!response.ok || (result?.ok === false && path !== 'studio/test-node')) throw Object.assign(Error(result?.error || 'Сервер не зміг виконати дію.'), { reply: result, status: response.status });
     return result;
   }
   FW.get = path => {
@@ -74,17 +75,23 @@ const FW = (window.FW = { data: Object.create(null), live: [], views: {}, inspec
     return reads.get(path);
   };
   const tickets = new Map();
-  FW.load = async keys => {
-    await Promise.all(keys.split(' ').map(async key => {
+  let writes = 0;
+  // Something has been written: every answer that was asked for before it is old.
+  FW.changed = () => { writes++; reads.clear(); };
+  async function read(key) {
+    for (let asked = -1; asked !== writes;) { // an old answer does not come back over what has just been saved
+      asked = writes;
       const reading = FW.get(key);
       tickets.set(key, reading);
       const value = await reading;
-      if (tickets.get(key) === reading) D[key] = value ?? [];
-    }));
-  };
+      if (tickets.get(key) !== reading) return;
+      if (asked === writes) D[key] = value ?? [];
+    }
+  }
+  FW.load = async keys => { await Promise.all(keys.split(' ').map(read)); };
   FW.send = async (path, body = {}, message, method = 'POST') => {
     const reply = await request(method, path, method === 'DELETE' ? undefined : body);
-    reads.clear();
+    FW.changed();
     if (message) FW.toast(typeof message === 'function' ? message(reply) : message);
     const snapshot = reply?.run || reply;
     if (snapshot?.started_at && snapshot.running !== undefined) FW.track(snapshot, !message);

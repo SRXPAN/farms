@@ -63,7 +63,7 @@ func (s *Server) deleteItem(what string, remove func(context.Context, string) (d
 func (s *Server) removeFiles(ctx context.Context, gone db.DeletedItems) error {
 	var problems []error
 	for _, v := range gone.Videos {
-		problems = append(problems, s.removeDir("temp", v.SourceID, v.ID))
+		problems = append(problems, s.removeDir("temp", v.SourceID, v.ID), s.removeDir("data", "revisions", v.ID))
 		for _, p := range v.Packages {
 			dir, day, _, err := outbox.PackageDir(s.opts.Root, p)
 			if err == nil && filepath.Base(dir) == p.ID {

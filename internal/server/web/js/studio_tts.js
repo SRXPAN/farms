@@ -122,28 +122,30 @@
     }));
   }
 
+  const TRIM = 'Спершу увімкніть обрізання тиші';
+
   function settings(ctx) {
     const d = ctx.draft, eng = ctx.caps.engines || {}, voices = ctx.caps.voices || [];
     const cards = [{ value: '', title: 'Типовий', note: PROVIDER[ctx.caps.provider] || 'Авто', glyph: 'settings' },
-      ...ENGINES.map(([value, title, glyph]) => ({ value, title, glyph, note: eng[value]?.note || '—', disabled: !eng[value]?.ok, hint: eng[value]?.ok ? null : eng[value]?.note || null }))];
+      ...ENGINES.map(([value, title, glyph]) => ({ value, title, glyph, note: eng[value]?.note || '—', why: !eng[value]?.ok && (eng[value]?.note || 'Цей голос недоступний') }))];
     for (const c of cards) {
-      c.badge = el('button', { type: 'button', class: 'btn small', disabled: Boolean(c.disabled), 'aria-label': 'Прослухати · ' + c.title,
+      c.badge = el('button', { type: 'button', class: 'btn small', why: c.why, 'aria-label': 'Прослухати · ' + c.title,
         onclick: e => { e.preventDefault(); return FW.busy(e.currentTarget, () => listen(ctx, c.value, '')); } }, icon('play', 14), 'Прослухати');
     }
     const onEngine = v => {
       ctx.set('tts_engine', v);
       if (v && d.voice_id && !voices.some(x => x.id === d.voice_id && x.engine === v)) ctx.set('voice_id', '');
     };
-    const pause = K.slider({ label: 'Поріг тиші', value: d.vad_pause_ms, min: 200, max: 500, step: 10, format: v => v + ' мс', disabled: !d.vad_trim,
+    const pause = K.slider({ label: 'Поріг тиші', value: d.vad_pause_ms, min: 200, max: 500, step: 10, format: v => v + ' мс', why: !d.vad_trim && TRIM,
       onInput: v => ctx.set('vad_pause_ms', v), marks: ['200', '350', '500 мс'] });
-    const keepPause = K.slider({ label: 'Залишати паузу', value: d.vad_keep_pause_ms || 120, min: 80, max: 200, step: 10, format: v => v + ' мс', disabled: !d.vad_trim,
+    const keepPause = K.slider({ label: 'Залишати паузу', value: d.vad_keep_pause_ms || 120, min: 80, max: 200, step: 10, format: v => v + ' мс', why: !d.vad_trim && TRIM,
       onInput: v => ctx.set('vad_keep_pause_ms', v), marks: ['80', '140', '200 мс'] });
     pause.classList.toggle('sm-off', !d.vad_trim);
     keepPause.classList.toggle('sm-off', !d.vad_trim);
     const trim = on => {
       ctx.set('vad_trim', on);
       for (const node of [pause, keepPause]) {
-        node.querySelector('input').disabled = !on;
+        FW.off(node.querySelector('input'), on ? '' : TRIM);
         node.classList.toggle('sm-off', !on);
       }
     };

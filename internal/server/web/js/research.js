@@ -72,14 +72,16 @@
     };
     const blank = () => {
       revision = 0;
-      check.checked = check.disabled = false;
+      check.checked = false;
+      FW.off(check, '');
       fields.hidden = !studio;
       status.replaceChildren();
       title.textContent = 'Дослідження теми';
       show(null);
     };
     const display = report => {
-      check.checked = check.disabled = true;
+      check.checked = true;
+      FW.off(check, 'Дослідження цієї теми вже є. Прибрати його можна кнопкою «Вимкнути для теми» нижче');
       fields.hidden = false;
       run.textContent = 'Повторити';
       off.hidden = false;

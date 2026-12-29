@@ -49,6 +49,16 @@
    await load();
  };
  const usd = n => n == null ? 'невідомо' : n.toLocaleString('uk-UA', {style:'currency',currency:'USD',maximumFractionDigits:6});
+ // A signal only offers a topic. The person names and saves it, then the next count of the plan may choose it.
+ const candidate = (base, name, added = () => {}) => {
+   const note = small('');
+   const add = btn('Додати в каталог тем', () => FW.topicForm(() => {
+     add.remove();
+     added();
+     note.textContent = 'Тему додано. Зберіть для неї кадри й перерахуйте план, щоб вона могла туди потрапити.';
+   }, name, decodeURIComponent(base.split('/')[1])), 'plus', 'small');
+   return row(add, note);
+ };
  FW.producerSignals = async base => {
    const list = await FW.get(base + 'signals');
    const d = FW.drawer('Сигнали тем');
@@ -67,13 +77,12 @@
      dialog.foot.append(btn('Зіставити з темами',()=>{
        const unique=(s,questions)=>[...new Set(s.split('\n').filter(l=>!questions||/[?？]/.test(l)).map(normalize))];
        const q=unique(comments.value,true), h=unique(titles.value,false);
-       comments.value=titles.value='';
        result.replaceChildren();
        for(const label of labels){
          if(!normalize(label)||(goal.goal.exclude||[]).some(x=>has(label,x)))continue;
          const count=q.filter(x=>has(x,label)).length;
          const gap=!notes.some(n=>has(n.query,label))&&h.some(x=>has(x,label));
-         if(count>=2||gap)result.append(stack(el('strong',{},label),small([count>=2?'Повторні питання · '+count:'',gap?'Є у конкурентів, немає в каталозі':''].filter(Boolean).join(' · '))));
+         if(count>=2||gap)result.append(stack(el('strong',{},label),small([count>=2?'Повторні питання · '+count:'',gap?'Є у конкурентів, немає в каталозі':''].filter(Boolean).join(' · ')), !notes.some(n=>has(n.query,label)) && candidate(base,label,()=>notes.push({query:label}))));
        }
        if(!result.children.length)result.append(small('Немає збігів із темами мети чи каталогу.'));
      },null,'primary'));
@@ -83,7 +92,8 @@
      el('span', {}, 'Згадки ' + s.base + ' → ' + s.recent + ' · зміна ' + (s.recent-s.base)),
      small('Остання згадка ' + date(s.last) + ' · актуально до ' + date(s.expires)),
      s.questions >= 2 && small('Питання в публічних матеріалах · ' + s.questions),
-     small(s.gap ? 'Теми ще немає в каталозі. Перевірте джерела перед додаванням.' : 'Тема вже є в каталозі. Перевірте новий ракурс.')));
+     small(s.gap ? 'Теми ще немає в каталозі. Перевірте джерела перед додаванням.' : 'Тема вже є в каталозі. Перевірте новий ракурс.'),
+     s.gap && candidate(base, s.topic)));
  };
  FW.producerMoney = async base => {
    const d = FW.drawer('Економіка');

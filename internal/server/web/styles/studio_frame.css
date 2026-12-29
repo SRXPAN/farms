@@ -98,6 +98,6 @@
   .ns-state span, .node-studio .node-icon { display: none; }
   .node-studio > .drawer-body .ns-grid { display: block; overflow: auto; }
   .ns-col { border-right: 0; border-bottom: 1px solid var(--line); }
-  .ns-col-body { overflow: visible; }
+  .ns-col-body { flex: none; overflow: visible; }
 }
 @media (max-width: 560px) { .ns-title, .ns-reset { display: none; } }

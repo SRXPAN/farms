@@ -11,7 +11,7 @@
     sun: 'M12 2v2m0 16v2M2 12h2m16 0h2M5 5l1.5 1.5m11 11L19 19M5 19l1.5-1.5m11-11L19 5M16.5 12a4.5 4.5 0 1 0-9 0 4.5 4.5 0 0 0 9 0Z',
     moon: 'M21 13A9 9 0 1 1 11 3a8 8 0 0 0 10 10Z',
     left: 'm15 6-6 6 6 6', right: 'm9 6 6 6-6 6',
-    down: 'm6 9 6 6 6-6', external: 'M14 4h6v6m0-6L10 14m9 0v5a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2h5',
+    up: 'm6 15 6-6 6 6', down: 'm6 9 6 6 6-6', external: 'M14 4h6v6m0-6L10 14m9 0v5a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2h5',
     lock: 'M5 10h14v11H5ZM8 10V7a4 4 0 0 1 8 0v3M12 14v3',
     unlock: 'M5 10h14v11H5ZM8 10V7a4 4 0 0 1 8 0M12 14v3',
     play: 'M7 4v16l13-8Z', pause: 'M8 5v14m8-14v14',
@@ -47,6 +47,8 @@
     eye: 'M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12Zm10 3a3 3 0 1 0 0-6 3 3 0 0 0 0 6Z',
     eyeOff: 'M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12Zm10 3a3 3 0 1 0 0-6 3 3 0 0 0 0 6ZM4 4l16 16',
     music: 'M9 18V5l11-2v13M9 18a3 3 0 1 1-6 0 3 3 0 0 1 6 0Zm11-2a3 3 0 1 1-6 0 3 3 0 0 1 6 0Z',
+    star: 'm12 3 2.8 5.7 6.2.9-4.5 4.4 1.1 6.2-5.6-2.9-5.6 2.9 1.1-6.2L3 9.6l6.2-.9Z',
+    volume: 'M4 9.5v5h3.5L12 19V5L7.5 9.5ZM15.5 9a4.2 4.2 0 0 1 0 6m2.5-8.5a7.8 7.8 0 0 1 0 11',
     pin: 'M12 17v5M9 10.76a2 2 0 0 1-1.11 1.79l-1.78.9A2 2 0 0 0 5 15.24V16h14v-.76a2 2 0 0 0-1.11-1.79l-1.78-.9A2 2 0 0 1 15 10.76V7a1 1 0 0 1 1-1 2 2 0 0 0 0-4H8a2 2 0 0 0 0 4 1 1 0 0 1 1 1Z',
     heart: 'M12 20s-7-4.4-7-10a4 4 0 0 1 7-2.6A4 4 0 0 1 19 10c0 5.6-7 10-7 10Z',
     comment: 'M4 5h16v11H9l-5 4Z',
@@ -73,6 +75,8 @@
   };
   FW.icon = (name, size = 18) => {
     const brand = Object.hasOwn(platforms, name);
+    // Every browser check refuses console errors, so a name without a picture does not reach the person as «i».
+    if (!brand && name && !Object.hasOwn(paths, name)) console.error('Немає піктограми ' + name);
     const props = brand ? { fill: 'currentColor', 'fill-rule': 'evenodd' }
       : { fill: 'none', stroke: 'currentColor', 'stroke-width': 1.75, 'stroke-linecap': 'round', 'stroke-linejoin': 'round' };
     return FW.svg('svg', { viewBox: '0 0 24 24', width: size, height: size, 'aria-hidden': 'true',

@@ -19,11 +19,11 @@
 .sd-next li + li { border-top: 1px solid var(--line); }
 .sd-next li.live b { color: var(--accent); }
 
-/* weekly hour grid: 7 rows × 24 cells, Monday 00h first */
-.sd-week { display: grid; grid-template-columns: 28px repeat(24, minmax(0, 1fr)); gap: 2px; max-width: 412px; user-select: none; touch-action: none; }
-.sd-hour { grid-column: span 6; color: var(--muted); font-size: var(--text-xs); line-height: 16px; }
-.sd-day { align-self: center; color: var(--muted); font-size: var(--text-xs); line-height: 12px; }
-.sd-cell { min-width: 0; aspect-ratio: 1; border-radius: 3px; background: var(--hover); transition: background-color var(--ease); }
+/* weekly hour grid: 24 rows of hours × 7 days, a cell is at least 24 px high */
+.sd-week { display: grid; grid-template-columns: 40px repeat(7, minmax(0, 1fr)); gap: 2px; width: 100%; user-select: none; touch-action: pan-y; }
+.sd-hour { align-self: center; color: var(--muted); font-size: var(--text-xs); line-height: 16px; }
+.sd-day { color: var(--muted); font-size: var(--text-xs); line-height: 20px; text-align: center; }
+.sd-cell { min-width: 0; height: 24px; border-radius: 3px; background: var(--hover); transition: background-color var(--ease); }
 .sd-cell[aria-pressed="true"] { background: var(--accent); }
 .sd-cell:hover { outline: 1px solid var(--muted); outline-offset: 0; }
 .sd-cell:focus-visible { position: relative; z-index: 1; outline: 2px solid var(--focus); outline-offset: 1px; }
@@ -92,7 +92,6 @@
 /* proxy route: Телефон → ПК → upstream → geo */
 .sd-route { display: grid; grid-template-columns: minmax(0, 1fr); justify-items: start; gap: 8px; min-width: 0; }
 .sd-bio { justify-self: center; max-height: 336px; overflow-y: auto; }
-.sd-week { width: 100%; max-width: none; }
 .sd-screen img { object-fit: contain; }
 @media (max-height: 850px) {
   .sd-phone { height: 300px; }

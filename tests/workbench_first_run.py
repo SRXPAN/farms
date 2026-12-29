@@ -72,6 +72,7 @@ def beginning(p: Newcomer) -> None:
         p.page.locator("#add-menu").get_by_text("Відео з мого тексту").click()
         p.step("Комп’ютер")
         expect(p.view).to_contain_text("Ключі, канали й платні сервіси не потрібні")
+        p.view.locator(".details summary", has_text="Технічні деталі").click()
         expect(p.view.locator(".setup-page .line").first).to_be_visible()
         p.shot("computer")
         p.click("Далі")
@@ -102,6 +103,8 @@ def material(p: Newcomer, clip: Path) -> None:
         expect(p.view.locator("[name=title]")).to_have_value("Мій ранок")
         expect(p.view.locator("[name=text]")).to_have_value("Замало слів.")
         p.click("Взяти готовий приклад")
+        p.page.evaluate("async () => { document.querySelector('#view-videos [name=text]').dataset.old = '1'; await FW.refresh(); }")
+        expect(p.view.locator("[name=text][data-old]")).to_have_count(0)  # the step was drawn anew under the open question
         p.page.locator("dialog[open]").get_by_role("button", name="Замінити").click()
         expect(p.view.locator("footer .btn.primary")).to_be_enabled()
         # Rights come first, then a wrong file is refused in plain words.
@@ -269,7 +272,7 @@ PARTS = {"path": path_part, "support": support_part}
 
 def run_part(name: str, out: Path | None) -> None:
     began = time.time()
-    with tempfile.TemporaryDirectory(prefix="first-run-") as tmp, sync_playwright() as pw:
+    with tempfile.TemporaryDirectory(prefix="first-run-", ignore_cleanup_errors=True) as tmp, sync_playwright() as pw:
         root, home, errors = Path(tmp) / "farm", Path(tmp) / "home", []
         root.mkdir()
         home.mkdir()

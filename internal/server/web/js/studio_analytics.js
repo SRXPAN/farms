@@ -274,7 +274,7 @@
       const title = v.angle || v.topic || v.handle || 'Відео';
       const variantId = posts.get(v.id);
       const metrics = [v.views != null ? fmtInt(v.views) + ' пер.' : '0 пер.', v.clicks_known ? fmtInt(v.clicks) + ' кл.' : ''].filter(Boolean).join(' · ');
-      return el('button', { type: 'button', class: 'u3-top-row', disabled: !variantId, title: title + ' · ' + metrics,
+      return el('button', { type: 'button', class: 'u3-top-row', why: !variantId && 'Файла цього відео у програмі немає', title: title + ' · ' + metrics,
         onclick: () => variantId && FW.studio(variantId, v.id) },
       icon(v.platform || 'videos', 14),
       el('span', { class: 'ellipsis' }, title),

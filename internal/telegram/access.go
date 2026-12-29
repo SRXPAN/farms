@@ -53,7 +53,8 @@ type Desk struct {
 	Changes []string
 	Run     func(ctx context.Context, cmd string, args []string) string
 	// Ask describes a change in words before it happens. A problem is shown instead when there is nothing to confirm.
-	Ask func(ctx context.Context, cmd string, args []string) (question, problem string)
+	// What the confirmation carries out is bound by the question, so the tap applies to what was described.
+	Ask func(ctx context.Context, cmd string, args []string) (question string, bound []string, problem string)
 }
 
 func (d Desk) help(role Role) string {
@@ -189,12 +190,12 @@ func (b *Bot) ask(ctx context.Context, at access, role Role, chat, sender int64,
 	case role != Control:
 		_ = b.sendTo(ctx, at, chat, "Ви можете лише переглядати. Дозвіл на керування дає власник ферми на комп’ютері.")
 	default:
-		question, problem := desk.Ask(ctx, cmd, args)
+		question, bound, problem := desk.Ask(ctx, cmd, args)
 		if question == "" {
 			_ = b.sendTo(ctx, at, chat, problem)
 			return
 		}
-		code := b.plan(action{sender: sender, chat: chat, token: at.token, cmd: cmd, args: args, question: question})
+		code := b.plan(action{sender: sender, chat: chat, token: at.token, cmd: cmd, args: bound, question: question})
 		_ = b.sendTo(ctx, at, chat, question, button{"Підтвердити", "do " + code}, button{"Скасувати", "no " + code})
 	}
 }

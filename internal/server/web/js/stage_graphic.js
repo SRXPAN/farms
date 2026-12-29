@@ -6,7 +6,7 @@
   const KINDS = { title: 'Думка', fact: 'Картка факту', number: 'Велике число', compare: 'Порівняння двох', bars: 'Діаграма', timeline: 'Події за часом',
     quote: 'Цитата', object: 'Предмет', route: 'Маршрут' };
   const SHAPES = { bus: 'Автобус', car: 'Авто', house: 'Будинок', person: 'Людина', phone: 'Телефон', book: 'Книга', clock: 'Годинник', coin: 'Монета',
-    tree: 'Дерево', bridge: 'Міст', document: 'Документ', bulb: 'Лампа' };
+    tree: 'Дерево', bridge: 'Міст', document: 'Документ', bulb: 'Лампа', lever: 'Важіль', drop: 'Промінь у краплі' };
   const TINTS = { blue: 'Синій', teal: 'Бірюзовий', green: 'Зелений', amber: 'Бурштиновий', red: 'Червоний', violet: 'Фіолетовий' };
   const ROWS = { compare: [2, 2], bars: [2, 6], timeline: [2, 5], route: [2, 5] };
   const VALUE = { timeline: 'Час', route: 'Час, якщо є' };

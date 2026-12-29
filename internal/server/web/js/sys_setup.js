@@ -66,7 +66,7 @@
       if (running()) { bar.max = v.job.total; bar.value = v.job.done; }
       sys.keep(actions, [running(), v.error, v.verifying, ids.length, v.parts.length], () => v.error ? [] : running()
         ? [btn('Зупинити', () => order('cancel', {}), 'pause')]
-        : [btn(v.verifying ? 'Звіряємо файли' : 'Звірити файли', () => order('verify', { id: '' }), 'refresh', '', { disabled: Boolean(v.verifying) || v.parts.every(p => p.condition === 'absent') })]);
+        : [btn(v.verifying ? 'Звіряємо файли' : 'Звірити файли', () => order('verify', { id: '' }), 'refresh', '', { why: v.verifying ? 'Звіряння вже триває' : v.parts.every(p => p.condition === 'absent') && 'Ще нічого не встановлено' })]);
       more.hidden = running() || Boolean(v.error) || !ids.length;
       sys.keep(more, [more.hidden, ids, plan, kept], () => more.hidden ? [] : choice(ids, kept));
     };
@@ -80,7 +80,7 @@
     const go = FW.primary((all('broken') ? 'Полагодити' : all('outdated') ? 'Оновити' : kept ? 'Продовжити' : 'Встановити') + (plan ? ' · ' + sys.bytes(plan.download) : ''), () => install(ids), 'download');
     const box_ = FW.check('agree', `Погоджуюся з умовами компонентів (ліцензій: ${num(terms)}), їх показано нижче`, agreed);
     const input = box_.querySelector('input');
-    const allow = () => { agreed = input.checked; go.disabled = !agreed || !plan?.fits; };
+    const allow = () => { agreed = input.checked; FW.off(go, !plan ? 'Рахуємо розмір' : !plan.fits ? 'На диску мало місця' : agreed ? '' : 'Спершу погодьтеся з умовами компонентів'); };
     input.onchange = allow;
     allow();
     const lacks = !v.parts.some(p => p.language && (p.condition === 'ready' || picked.has(p.id)));
@@ -98,7 +98,7 @@
     panel.paint = () => {
       const v = view();
       test.hidden = !v.managed; // a checkout keeps the programs of its developer
-      test.disabled = Boolean(v.testing) || running();
+      FW.off(test, v.testing ? 'Кодування вже перевіряється' : running() ? 'Зачекайте, доки встановляться компоненти' : '');
       const text = v.testing ? 'Кодуємо пробне відео' : 'Перевірити кодування';
       if (test.lastChild.textContent !== text) test.lastChild.textContent = text;
       sys.keep(lines, [v.pc, v.encoders, v.recommended], () => [

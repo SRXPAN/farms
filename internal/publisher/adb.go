@@ -40,20 +40,14 @@ func (s Service) publishADB(ctx context.Context, a db.PublisherAccount, p db.Pub
 	}
 
 	claimed, err := s.Store.ClaimDelivery(ctx, p.Publication, vis, "adb-"+p.ID, s.now())
-	if err != nil || !claimed {
-		return "", errors.New("публікація вже зайнята або чекає повтору")
+	if err != nil {
+		return "", err
+	}
+	if !claimed {
+		return "", db.ErrPlanChanged
 	}
 
-	commit := func(ctx context.Context) error {
-		current, err := s.Store.PublisherAccount(ctx, a.ID)
-		if err != nil {
-			return err
-		}
-		if err = s.allowed(ctx, current, p.Publication, 0); err != nil {
-			return err
-		}
-		return s.Store.MarkPublicationCommitPoint(ctx, p.ID, s.now())
-	}
+	commit := func(ctx context.Context) error { return s.lastLook(ctx, a.ID, p, content.video) }
 
 	svc := devices.Service{
 		Root:    s.Root,

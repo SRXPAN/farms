@@ -95,7 +95,10 @@ def part_model(root: Path, scene: Scene, service: Service, texts: list) -> None:
         expect(window.locator(".int-trouble")).to_contain_text("вкажіть обидві ціни")
         for name, value in (("LLM_INPUT_USD_PER_MILLION", "0.3"), ("LLM_OUTPUT_USD_PER_MILLION", "2.5"), ("LLM_DAILY_TOKEN_LIMIT", "3000")):
             window.locator(f"[name={name}]").fill(value)
-        window.locator("button[type=submit]").click()
+        # The badge says the same before the save. The file is written when the answer is here.
+        with page.expect_response(lambda r: r.url.endswith("/api/integrations") and r.request.method == "POST") as saved:
+            window.locator("button[type=submit]").click()
+        assert saved.value.ok, saved.value.text()
         expect(window.locator(".badge").first).to_have_text("Діють")
         scene.shot("33-limits")
         page.keyboard.press("Escape")
@@ -200,7 +203,9 @@ def part_media(root: Path, scene: Scene, service: Service, texts: list) -> None:
         window.locator("[name=RESEARCH_NEWS]").fill("https://news.example.com/world")
         window.locator("button[type=submit]").click()
         expect(window.locator(".int-trouble")).to_contain_text("не схоже на адресу сайту")
-        page.keyboard.press("Escape")
+        page.keyboard.press("Escape")  # the refused address is still typed, so the window asks
+        page.get_by_role("dialog", name="Закрити без збереження?").locator("footer").get_by_role("button", name="Закрити", exact=True).click()
+        expect(window).to_have_count(0)
         themes(scene, "44", "stocks:pexels", "research")
     texts.append("".join(lines))
     nowhere(root, texts, FIRST)

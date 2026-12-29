@@ -166,7 +166,7 @@ func TestRewardsVideoIsLongerThanAMinute(t *testing.T) {
 
 func TestVoiceTempoKeepsThePreset(t *testing.T) {
 	p := monetize.PresetFor(monetize.Rewards70)
-	for sec, want := range map[float64]int{61: -5, 56: -13, 40: 0, 120: 3, 150: 0} {
+	for sec, want := range map[float64]int{61: -5, 56: -13, 54: -15, 53: 0, 40: 0, 120: 3, 150: 0} {
 		if got := fitRate(sec, p); got != want {
 			t.Errorf("%.0f s: %d%%, expected %d%%", sec, got, want)
 		}

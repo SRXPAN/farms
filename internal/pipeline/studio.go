@@ -181,10 +181,13 @@ func SpeakSample(ctx context.Context, root string, cfg config.Config, store *db.
 	plan := e.planVoice(o.Brand, phrase(text, o.Guest), o.Studio, o.Speech, o.VADTrim)
 	plan.Mode, plan.Lines[0].role = voiceLines, o.RatePct
 	out.Tokens = plan.Lines[0].Tokens
-	brandID := o.Brand.ID
+	var brandID *string // a sample for a brand that is not made yet has no owner
+	if o.Brand.ID != "" {
+		brandID = &o.Brand.ID
+	}
 	res, err := e.Runner.Execute(ctx, runner.Call{Manifest: manifest, AdapterDir: dir, Request: models.AdapterRequest{
 		JobID: out.ID, Stage: models.StageMutator, SchemaVersion: "1.1", Workdir: filepath.Join(e.Root, "temp", "studio", out.ID),
-		BrandID: &brandID, Payload: plan.payload(o.Studio.VoiceRatePct)}})
+		BrandID: brandID, Payload: plan.payload(o.Studio.VoiceRatePct)}})
 	if err != nil {
 		reason := strings.TrimSpace(res.ErrorReason)
 		if reason == "" {

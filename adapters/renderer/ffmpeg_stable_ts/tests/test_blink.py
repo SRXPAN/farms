@@ -25,7 +25,7 @@ def talk(tmp_path_factory):
 def test_host_never_blinks_between_scenes(talk):
     folder, video, cuts = talk
     tiny = finalcheck.film(video, folder)
-    assert len(tiny) == sum(LENGTHS) and finalcheck.blinks(tiny, cuts) == []
+    assert len(tiny) == sum(LENGTHS) and finalcheck.blinks(tiny, cuts) == [] and finalcheck.covered(tiny, cuts) == []
 
 
 @pytest.mark.parametrize("frame, number", [(30, 1), (31, 2), (71, 2), (72, 3), (137, 4)])
@@ -36,3 +36,13 @@ def test_one_lost_frame_of_the_host_is_found(talk, frame, number):
     subprocess.run(["ffmpeg", "-v", "error", "-y", "-i", video, "-vf", f"drawbox=x={x}:y={y}:w={w}:h={h}:c=0x141c28:t=fill:enable='eq(n,{frame})'", "-an", str(out)], check=True)
     found = finalcheck.blinks(finalcheck.film(str(out), folder), cuts)
     assert [(f["scene"], f["what"], f["state"]) for f in found] == [(number, "blink", "bad")]
+
+
+def test_a_foreign_picture_over_the_host_is_found(talk):
+    folder, video, cuts = talk
+    x, y, w, h = cuts[1]["boxes"][0]
+    out = folder / "covered.mp4"
+    subprocess.run(["ffmpeg", "-v", "error", "-y", "-i", video, "-f", "lavfi", "-t", "5", "-i", f"testsrc2=size={w // 2 * 2}x{h * 2 // 6 * 2}:rate=30", "-filter_complex",
+                    f"[0:v][1:v]overlay={x}:{y}:enable='between(n,50,60)'[v]", "-map", "[v]", str(out)], check=True)
+    found = finalcheck.covered(finalcheck.film(str(out), folder), cuts)
+    assert [(f["scene"], f["what"], f["state"]) for f in found] == [(2, "scene", "bad")]

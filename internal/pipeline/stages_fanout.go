@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"path/filepath"
+	"slices"
 	"strings"
 
 	"farms/internal/db"
@@ -94,6 +95,9 @@ func (e *Engine) fanoutSourceClips(
 			}
 		}
 		brands = filtered
+	}
+	if e.brand != "" { // the other brands get theirs in their own pass
+		brands = slices.DeleteFunc(brands, func(b db.Brand) bool { return b.ID != e.brand })
 	}
 	matched, skipped := matchingBrands(brands, passport.Language)
 	if len(skipped) > 0 {
@@ -214,6 +218,7 @@ func (e *Engine) fanoutSourceClips(
 }
 
 func (e *Engine) processPendingClips(ctx context.Context, bootID string, sum *RunSummary) error {
+	ctx = db.Leased(ctx, bootID)
 	clips, err := e.Store.ListClipsByStatus(ctx, string(models.ClipPending), e.now())
 	if err != nil || len(clips) == 0 {
 		return err

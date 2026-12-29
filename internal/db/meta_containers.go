@@ -32,6 +32,16 @@ func (s *Store) GetMetaContainer(ctx context.Context, publicationID string) (Met
 
 // SaveMetaContainer stores a newly created container and schedules polling via next_retry_at.
 func (s *Store) SaveMetaContainer(ctx context.Context, pubID, containerID, status string, pollAt, now time.Time) error {
+	return s.saveMetaContainer(ctx, pubID, containerID, status, pollAt, now, "")
+}
+
+// StartMetaContainer claims a planned post for the container that was just made. The upload takes minutes: a post that was
+// moved, taken out or given another text meanwhile keeps the new plan, and its container is never published.
+func (s *Store) StartMetaContainer(ctx context.Context, p Publication, containerID string, pollAt, now time.Time) error {
+	return s.saveMetaContainer(ctx, p.ID, containerID, "IN_PROGRESS", pollAt, now, " AND status='SCHEDULED' AND scheduled_at=? AND caption_text=?", p.ScheduledAt, p.CaptionText)
+}
+
+func (s *Store) saveMetaContainer(ctx context.Context, pubID, containerID, status string, pollAt, now time.Time, plan string, args ...any) error {
 	ts := FormatTime(now)
 	next := FormatTime(pollAt)
 	return s.WithWriteTx(ctx, func(c *sql.Conn) error {
@@ -52,8 +62,14 @@ UPDATE publications
 SET status='PUBLISHING', commit_point_reached=1, studio_visibility='public',
     next_retry_at=?, error_code=NULL, error_reason=NULL, updated_at=?
 WHERE id=? AND status IN ('SCHEDULED','PUBLISHING')
- AND (studio_visibility IS NULL OR studio_visibility='public')`, next, ts, pubID)
-		return affected(res, err, "слот Meta вже недоступний")
+ AND (studio_visibility IS NULL OR studio_visibility='public')`+plan, append([]any{next, ts, pubID}, args...)...)
+		if err != nil {
+			return err
+		}
+		if n, err := res.RowsAffected(); err != nil || n != 1 {
+			return errors.Join(err, ErrPlanChanged)
+		}
+		return nil
 	})
 }
 

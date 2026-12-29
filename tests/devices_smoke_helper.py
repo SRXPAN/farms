@@ -104,8 +104,8 @@ def check_donor_channel(page) -> None:
     names = [t.strip() for t in page.locator("#add-menu [role=menuitem]").all_inner_texts()]
     assert names == ["Відео", "Відео з мого тексту", "Канал", "Офер", "Проксі"], names
     page.keyboard.press("Escape")
-    page.locator(".node[data-node='import']").hover()
-    page.locator(".node[data-node='import'] .node-gear").click()
+    # The whole farm is on the screen, so the cards are small: a double click opens the studio at any scale.
+    page.locator(".node[data-node='import'] .node-text").dblclick(delay=45)
     page.locator("dialog.node-studio[open]").get_by_role("button", name="Додати донора").click()
     dialog = page.locator("dialog.drawer[open]:not(.node-studio)")
     dialog.locator("input[name=url]").fill("https://youtube.com/@sample")

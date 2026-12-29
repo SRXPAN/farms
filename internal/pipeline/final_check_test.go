@@ -3,6 +3,7 @@ package pipeline
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"os"
 	"path/filepath"
 	"slices"
@@ -140,7 +141,7 @@ func TestRepairStopsWithoutProgress(t *testing.T) {
 	if v.Status != "REVIEW_BUFFER" || d.State != verdict.Stop || r.Fixes != 1 || !slices.Contains(codes(r, verdict.Block), "card") {
 		t.Fatalf("%s %+v", v.Status, r)
 	}
-	if err := f.Store.ApproveVariant(context.Background(), id, regressNow); err == nil {
+	if err := f.Store.ApproveReviewed(context.Background(), id, regressNow, false, d.ID); !errors.Is(err, db.ErrDecisionStop) {
 		t.Fatal("a stopped video needs an explicit decision")
 	}
 }

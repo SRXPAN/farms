@@ -1,0 +1,9 @@
+/* Planning of chosen videos: one block per video, one row per channel. */
+.plan-video { display: grid; gap: 8px; padding-bottom: 12px; border-bottom: 1px solid var(--line); }
+.plan-video h3 { overflow-wrap: anywhere; }
+.plan-channel { display: grid; gap: 6px; }
+.plan-fields { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.plan-fields input { flex: 0 1 220px; }
+.plan-status { color: var(--red); }
+.plan-status:empty { display: none; }
+.plan-total { font-weight: 600; }

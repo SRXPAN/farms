@@ -11,6 +11,7 @@ from pathlib import Path
 
 BASE = Path(__file__).resolve().parents[1]
 FFMPEG = BASE / "tools/ffmpeg/ffmpeg.exe"
+EXE = Path(os.environ.get("FACTORY_TEST_EXE") or BASE / "bin/factory.exe")  # another build of the same tree
 HEADERS = {"X-Factory-UI": "1"}
 
 
@@ -48,7 +49,9 @@ def environment() -> dict:
         LLM_API_KEY="",
         LLM_MODEL="offline",
         UV_OFFLINE="1",
+        USERPROFILE=str(BASE / ".cache/test-home"),  # films are never saved to the real «Videos» of this person
     )
+    env.pop("FRANKENSTEIN_ROOT", None)  # otherwise the tested program opens the working farm
     env["PATH"] = str(BASE / "tools/ffmpeg") + os.pathsep + env["PATH"]
     return env
 
@@ -62,9 +65,9 @@ def running(root: Path, prepare=None, **extra):
     if prepare:
         prepare(root)
     proc = subprocess.Popen(
-        [BASE / "bin/factory.exe", "ui", "--addr", "127.0.0.1:0", "--no-browser"],
+        [EXE, "ui", "--addr", "127.0.0.1:0", "--no-browser"],
         cwd=root,
-        env=environment() | extra,
+        env=environment() | {"USERPROFILE": str(root / "home")} | extra,
         stdout=subprocess.PIPE,
         encoding="utf8",
     )

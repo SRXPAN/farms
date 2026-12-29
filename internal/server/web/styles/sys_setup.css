@@ -8,7 +8,8 @@
 .setup-part .bad-text { color: var(--bad-text); }
 .setup-terms { flex-wrap: wrap; gap: 4px 16px; font-size: var(--text-sm); }
 .setup-terms .text-link { overflow-wrap: anywhere; }
-.setup-fact { color: var(--body); font-size: var(--text-sm); text-align: right; overflow-wrap: anywhere; }
+.line > .row:has(> .setup-fact) { flex: 0 1 auto; max-width: 64%; }
+.setup-fact { min-width: 0; color: var(--body); font-size: var(--text-sm); text-align: right; overflow-wrap: anywhere; }
 .setup-page .line .ellipsis:is(small) { white-space: normal; }
 @media (max-width: 720px) {
   .setup-part { flex-wrap: wrap; }

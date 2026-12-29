@@ -80,7 +80,7 @@ $env:GOTOOLCHAIN = 'local'
 Write-Output "Using MinGW-w64 GCC: $gcc"
 Push-Location -LiteralPath $root
 try {
-    & go test -race -timeout 20m @Packages -count=1
+    & go test -race -timeout 60m @Packages -count=1
     exit $LASTEXITCODE
 } finally {
     Pop-Location

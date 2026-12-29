@@ -1,5 +1,5 @@
 'use strict';
-// Cover Studio (UX8): frame picker, crop/position, Cyrillic-safe local font text, contrast check, 3-size preview, non-overwriting JPG export & revert.
+// Cover Studio (UX8): frame picker, crop/position, Cyrillic-safe local font text, contrast check, 3-size preview, separate apply, JPG export & revert.
 (() => {
   const { el, box, btn, small } = FW;
   const enc = encodeURIComponent;
@@ -81,14 +81,23 @@
     for (const inp of [titleInput, posSelect, colorInput, bgInput, zoomInput]) inp.addEventListener('input', draw);
     draw();
 
-    const save = async apply => {
-      const dataUrl = canvas.toDataURL('image/jpeg', 0.9);
-      const out = await FW.send('variants/' + enc(v.id) + '/cover-export', {
-        data_url: dataUrl, title: FW.videoName(v), apply
-      }, apply ? 'Обкладинку застосовано й збережено' : 'Обкладинку збережено окремим JPG');
-      if (out?.saved) FW.toast('Файл: ' + out.saved.split(/[\\/]/).pop());
+    // Two separate actions: the cover of this video, or a picture on the side that changes nothing here.
+    const picture = () => ({ data_url: canvas.toDataURL('image/jpeg', 0.9), title: FW.videoName(v) });
+    const note = out => out?.note && FW.toast(out.note, 'warn');
+    const apply = async () => {
+      const out = await FW.send('variants/' + enc(v.id) + '/cover-export', { ...picture(), apply: true }, 'Обкладинку застосовано до цього відео');
+      note(out);
+      await FW.refresh();
     };
-    const revert = () => FW.send('variants/' + enc(v.id) + '/cover-revert', {}, 'Попередню обкладинку повернуто');
+    const exportJpg = async () => {
+      const out = await FW.send('variants/' + enc(v.id) + '/cover-export', picture());
+      FW.toast('Окремий JPG збережено: ' + out.saved.split(/[\\/]/).pop() + '. Обкладинка відео не змінилася');
+    };
+    const revert = async () => {
+      const out = await FW.send('variants/' + enc(v.id) + '/cover-revert', {}, reply => reply.has_cover ? 'Попередню обкладинку повернуто' : 'Обкладинку прибрано: раніше її не було');
+      note(out);
+      await FW.refresh();
+    };
 
     d.body.append(box('cs-grid',
       box('stack', canvas, box('row', thumbGrid, thumbSmall)),
@@ -99,11 +108,11 @@
         FW.field('Позиція напису', posSelect),
         FW.fields(FW.field('Колір тексту', colorInput), FW.field('Колір підкладки', bgInput)),
         contrastNote,
-        small('Експорт створює окремий JPG без перезапису попередніх файлів. Шрифт Onest має вільну ліцензію OFL.'),
+        small('«Застосувати» змінює обкладинку лише цього відео, попередню можна повернути. Окремий JPG нічого не замінює. Шрифт Onest має вільну ліцензію OFL.'),
         box('row',
           btn('Повернути попередню', revert, 'refresh', 'small ghost'),
-          btn('Зберегти окремий JPG', () => save(false), 'download', 'small'),
-          FW.primary('Застосувати', () => save(true), 'check')))),
+          btn('Зберегти окремий JPG', exportJpg, 'download', 'small'),
+          FW.primary('Застосувати', apply, 'check')))),
       video);
   };
 })();

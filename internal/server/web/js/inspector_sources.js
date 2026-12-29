@@ -10,8 +10,9 @@
   const every = minutes => !minutes ? 'Вручну' : minutes % 60 ? minutes + ' хв' : minutes / 60 + ' год';
 
   // ---------- news feed ----------
-  const pollFeeds = async f => {
-    const rep = await FW.act('feeds/poll', { auto_draft: Boolean(f.auto_draft) });
+  FW.pollFeed = async f => {
+    const rep = await FW.act('feeds/poll', { feed_id: f.id });
+    if (rep.errors?.length) throw Error('Стрічка не відповіла: ' + rep.errors[0]);
     const added = rep.added ?? 0;
     FW.toast(rep.promoted > 0 ? `Нових ідей: ${added} · тем: ${rep.promoted}` : `Нових ідей: ${added}`);
   };
@@ -28,7 +29,7 @@
     return button;
   };
   FW.inspectors.feed = {
-    actions: ({ data: f }) => [primary('Опитати фід', () => pollFeeds(f), 'refresh'), pause('feeds/' + f.id, f.status === 'ACTIVE'), remove('Видалити стрічку?', 'feeds/' + f.id, 'Стрічку видалено')],
+    actions: ({ data: f }) => [primary('Опитати фід', () => FW.pollFeed(f), 'refresh'), pause('feeds/' + f.id, f.status === 'ACTIVE'), remove('Видалити стрічку?', 'feeds/' + f.id, 'Стрічку видалено')],
     ids: ({ data: f }) => [f.id],
     body({ data: f }) {
       const items = (D.feeds?.items || []).filter(i => i.feed_id === f.id && i.status !== 'DISMISSED').slice(0, 15);
@@ -124,7 +125,7 @@
       FW.donorClips().map(c => [c.id, c.status, c.error_code])],
     editable: false,
     // «Обробити чергу» lives in the strip under the schema, the dry run in the palette.
-    actions: () => [btn('Оновити джерела', FW.refreshSources, 'play', 'primary', { 'data-key': 'refresh', disabled: Boolean(FW.run?.running),
+    actions: () => [btn('Оновити джерела', FW.refreshSources, 'play', 'primary', { 'data-key': 'refresh', why: FW.whyBusy(),
       title: 'Перевірити стрічки й донорів, повторити прострочені збої' })],
     async body() {
       await FW.load('run');

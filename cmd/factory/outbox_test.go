@@ -3,9 +3,11 @@ package main
 import (
 	"bytes"
 	"context"
+	"database/sql"
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -68,13 +70,33 @@ func TestCLIOutboxConfirmApproveAndRunDryRun(t *testing.T) {
 	_ = store.SaveVariantRender(ctx, v.ID, vidFile, "", 25.0, now)
 	_, _ = store.ClaimJob(ctx, db.TableVariants, v.ID, "RENDERED", "VALIDATING", "b1", now)
 	_, _ = store.CompleteVariantQC(ctx, v.ID, db.QCPassed, false, "{}", 25, now) // REVIEW_BUFFER
+	script, evidence, _ := store.VideoTexts(ctx, v.ID)
+	if err := store.WithWriteTx(ctx, func(c *sql.Conn) error {
+		_, err := c.ExecContext(ctx, `INSERT INTO video_decisions(variant_id,video_sha256,script_sha256,evidence_sha256,rules,state,score,checked,report,approval,created_at)
+VALUES(?,?,?,?,'r','ready',91,100,'{}','',?)`, v.ID, db.TextHash("mp4-bytes"), script, evidence, db.FormatTime(now))
+		return err
+	}); err != nil {
+		t.Fatal(err)
+	}
+	seen, err := store.VideoDecision(ctx, v.ID)
+	if err != nil || seen == nil {
+		t.Fatal(seen, err)
+	}
 	_ = store.Close()
 
 	var out, errBuf bytes.Buffer
 	log := testLogger()
 
-	// 1. Approve variant via CLI
-	if code := run([]string{"approve", "--root", root, v.ID}, &out, &errBuf, log); code != 0 {
+	// 1. Approve variant via CLI. The command names the check, and only that check is approved.
+	check := strconv.FormatInt(seen.ID, 10)
+	if code := run([]string{"approve", "--root", root, v.ID}, &out, &errBuf, log); code == 0 || !strings.Contains(errBuf.String(), "--check "+check) {
+		t.Fatalf("approved without a check (%d): %s", code, errBuf.String())
+	}
+	if code := run([]string{"approve", "--root", root, "--check", "999", v.ID}, &out, &errBuf, log); code == 0 {
+		t.Fatal("approved with a foreign check")
+	}
+	errBuf.Reset()
+	if code := run([]string{"approve", "--root", root, "--check", check, v.ID}, &out, &errBuf, log); code != 0 {
 		t.Fatalf("approve failed (%d): %s", code, errBuf.String())
 	}
 

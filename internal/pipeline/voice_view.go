@@ -169,7 +169,7 @@ func CaptionOrder(ctx context.Context, s *db.Store, root, id, font string, size 
 
 // RemountRevision is empty when a video cannot be made again: it is planned, published or still in work.
 func RemountRevision(v db.VariantView) string {
-	if v.PubID != "" || v.Status != "REVIEW_BUFFER" && v.Status != "READY" {
+	if v.PostHeld || v.Status != "REVIEW_BUFFER" && v.Status != "READY" {
 		return ""
 	}
 	return fmt.Sprintf("%x", sha256.Sum256([]byte("remount"+v.ID+v.UpdatedAt+v.Status+v.ScriptJSON)))
@@ -183,8 +183,8 @@ func Remount(ctx context.Context, o PassOptions, id, revision string) (RunSummar
 	if err != nil {
 		return sum, err
 	}
-	if revision == "" || RemountRevision(v) != revision {
-		return sum, ErrScriptChanged
+	if err = CanRemake(v, revision); err != nil {
+		return sum, err
 	}
 	err = withLockedEngine(ctx, o, func(e *Engine, boot string) error {
 		var err error

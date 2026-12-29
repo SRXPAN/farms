@@ -131,6 +131,9 @@ WHERE id = ? AND status = ?
 RETURNING id`, string(table))
 
 	return s.WithWriteTx(ctx, func(conn *sql.Conn) error {
+		if err := stillMine(ctx, conn, table, id); err != nil {
+			return err
+		}
 		var returnedID string
 		err := conn.QueryRowContext(ctx, query, toStatus, nowStr, id, fromStatus).Scan(&returnedID)
 		if errors.Is(err, sql.ErrNoRows) {
@@ -171,6 +174,9 @@ func (s *Store) RecordFailure(
 	var nextStatus string
 
 	err := s.WithWriteTx(ctx, func(conn *sql.Conn) error {
+		if err := stillMine(ctx, conn, table, id); err != nil {
+			return err
+		}
 		var curStatus string
 		var retryCount int
 		var commitPoint int

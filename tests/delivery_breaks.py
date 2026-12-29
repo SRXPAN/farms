@@ -24,7 +24,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
 import editorial_pilot as pilot
-from workbench_farm import BASE, database, environment, insert, stamp
+from workbench_farm import BASE, EXE, database, environment, insert, stamp
 
 CLOSED = "http://127.0.0.1:9"
 ENV = {"HTTP_PROXY": CLOSED, "HTTPS_PROXY": CLOSED, "NO_PROXY": "127.0.0.1,localhost", "DISK_MIN_FREE_GB": "1"}
@@ -116,7 +116,7 @@ class Farm:
         (self.stand / "plan.json").write_text(json.dumps(self.plan))
 
     def start(self) -> None:
-        self.proc = subprocess.Popen([BASE / "bin/factory.exe", "ui", "--addr", "127.0.0.1:0", "--no-browser"], cwd=self.root, env=environment() | ENV | self.extra,
+        self.proc = subprocess.Popen([EXE, "ui", "--addr", "127.0.0.1:0", "--no-browser"], cwd=self.root, env=environment() | ENV | self.extra,
                                      stdout=subprocess.PIPE, encoding="utf8")
         self.api = pilot.Client(self.proc.stdout.readline().split()[2])
 
@@ -177,7 +177,7 @@ class Farm:
 
     def due(self) -> str:
         """The same pass the timetable makes, from a second process."""
-        done = subprocess.run([BASE / "bin/factory.exe", "publish", "--due"], cwd=self.root, env=environment() | ENV, capture_output=True, encoding="utf8", timeout=120, check=False)
+        done = subprocess.run([EXE, "publish", "--due"], cwd=self.root, env=environment() | ENV, capture_output=True, encoding="utf8", timeout=120, check=False)
         return (done.stdout + done.stderr).strip()
 
     def resolve(self, pub: str, action: str, verified: bool = True, **more) -> dict:
@@ -293,6 +293,7 @@ def breaks(f: Farm, brand: str) -> None:
     f.login(b)
     print("ok      зупинка бренду під час завантаження: надіслано 0", flush=True)
 
+    moved(f, brand, a, b)
     restored(f, brand, b)
     twice = {k: n for k, n in Counter(p["id"] for p in hub.posts).items() if n > 1}
     assert not twice, twice
@@ -300,20 +301,52 @@ def breaks(f: Farm, brand: str) -> None:
 
 
 def restored(f: Farm, brand: str, account: str) -> None:
-    """A copy of the database is older than the last post. The queue of the copy still holds that post."""
+    """A copy is older than the last posts. Its queue still holds one of them, another had only lost its sign-in."""
+    hub = f.receiver
+    again = f.slot(brand, account)
+    f.behave(**{again: "expired"})
+    f.due()
+    assert (f.post(again)["code"], hub.sent(again)) == ("AUTH_EXPIRED", 0), f.post(again)
+    f.login(account)
     gone, later = f.slot(brand, account), f.slot(brand, account, minutes=600)
     made = f.api.call("POST", "/api/backup")
     assert not (made or {}).get("error"), made
     f.api.idle()
+    f.behave(**{again: "ok"})
+    assert f.resolve(again, "retry").get("ok")
     said = f.due()
-    assert f.receiver.sent(gone) == 1, (said, f.post(gone))
+    links = {p: f.post(p)["url"] for p in (gone, again)}
+    assert hub.sent(gone) == hub.sent(again) == 1 and all(links.values()), (said, links)
     names = sorted(p.name for p in (f.root / "backups").glob("factory_*.db"))
     back = f.api.call("POST", "/api/maintenance/backup/restore", {"name": names[-1]})
     assert back.get("ok"), back
+    f.login(account)
+    for p, link in links.items():
+        assert f.post(p) == {"status": "PUBLISHED", "commit": 1, "code": None, "url": link}, f.post(p)
+        assert f.resolve(p, "retry").get("error"), "повтор уже надісланого відео"
     f.due()
-    assert f.receiver.sent(gone) == 1, "після відновлення з копії відео надіслано вдруге"
-    assert f.post(gone)["status"] == "ACTION_REQUIRED" and f.post(later)["status"] == "SCHEDULED", (f.post(gone), f.post(later))
-    print("ok      відновлення з копії: надісланий пост чекає звірки, повторів 0", flush=True)
+    assert hub.sent(gone) == hub.sent(again) == 1, "після відновлення з копії відео надіслано вдруге"
+    assert f.post(later)["status"] == "SCHEDULED", f.post(later)
+    print("ok      відновлення з копії: надіслане лишилося надісланим, повторів 0", flush=True)
+
+
+def moved(f: Farm, brand: str, a: str, b: str) -> None:
+    """A person moves a post to another day while the running pass uploads the one before it."""
+    first, second = f.slot(brand, a, minutes=-5), f.slot(brand, b)
+    f.behave(**{first: "wait_before"})
+    run = subprocess.Popen([EXE, "publish", "--due"], cwd=f.root, env=environment() | ENV, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, encoding="utf8")
+    until(lambda: any(w["id"] == first for w in f.receiver.waiting))
+    with database(f.root) as db:
+        at = db.execute("SELECT scheduled_at FROM publications WHERE id=?", (second,)).fetchone()[0]
+    day = (datetime.now(UTC) + timedelta(days=3)).strftime("%Y-%m-%dT12:00")
+    new = f.api.call("POST", f"/api/publications/{second}/reschedule", {"local": day, "expected_at": at})
+    assert new.get("scheduled_at"), new
+    said = run.communicate(timeout=120)[0]
+    f.due()
+    with database(f.root) as db:
+        got = db.execute("SELECT status,scheduled_at FROM publications WHERE id=?", (second,)).fetchone()
+    assert f.receiver.sent(first) == 1 and f.receiver.sent(second) == 0 and got == ("SCHEDULED", new["scheduled_at"]), (said, got)
+    print("ok      перенесення під час чужого завантаження: за старим часом надіслано 0", flush=True)
 
 
 def main() -> None:

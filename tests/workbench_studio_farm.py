@@ -12,6 +12,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import time
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
@@ -162,7 +163,14 @@ def serve(exe: Path, port: str, *, empty: bool = False, stop: Path | None = None
             else:
                 link.unlink()
         if root.parent == Path(tempfile.gettempdir()).resolve() and root.name.startswith("studio_farm_"):
-            shutil.rmtree(root)
+            for left in range(20, -1, -1):  # a child of the stopped program may hold the folder a moment longer
+                try:
+                    shutil.rmtree(root)
+                    break
+                except PermissionError:
+                    if not left:
+                        raise
+                    time.sleep(0.25)
 
 
 def main() -> None:

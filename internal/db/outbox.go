@@ -103,6 +103,18 @@ WHERE variant_id = ? AND account_id = ? AND status != 'SUPERSEDED'`
 			if !ok || expected.ID != p.VariantID {
 				return errVariantState
 			}
+			// Another process may have taken the time between the choice of it and this write.
+			slots, err := ReadChannelSlots(ctx, conn, p.AccountID)
+			if err != nil {
+				return err
+			}
+			at, err := ParseTime(p.ScheduledAt)
+			if err == nil {
+				err = slots.Problem(at, now, "")
+			}
+			if err != nil {
+				return err
+			}
 		}
 
 		const insQ = `
@@ -157,9 +169,21 @@ WHERE account_id = ? AND status NOT IN ('SUPERSEDED', 'FAILED', 'CANCELLED')`, a
 	return counts, rows.Err()
 }
 
-// MarkPublicationExported moves a manual_outbox publication SCHEDULED -> EXPORTED.
-func (s *Store) MarkPublicationExported(ctx context.Context, pubID string, now time.Time) error {
-	return s.AdvanceStatus(ctx, TablePublications, pubID, string(models.PubScheduled), string(models.PubExported), now)
+// MarkPublicationExported moves a manual_outbox publication SCHEDULED -> EXPORTED. The folder holds the time and the text
+// that the pass has read: a post that a person changed meanwhile is ErrPlanChanged and waits for a new folder.
+func (s *Store) MarkPublicationExported(ctx context.Context, p Publication, now time.Time) error {
+	return s.WithWriteTx(ctx, func(c *sql.Conn) error {
+		res, err := c.ExecContext(ctx, `UPDATE publications SET status='EXPORTED',worker_boot_id=NULL,locked_at=NULL,next_retry_at=NULL,
+ error_code=NULL,error_reason=NULL,updated_at=? WHERE id=? AND status='SCHEDULED' AND scheduled_at=? AND caption_text=?`,
+			FormatTime(now), p.ID, p.ScheduledAt, p.CaptionText)
+		if err != nil {
+			return err
+		}
+		if n, err := res.RowsAffected(); err != nil || n != 1 {
+			return errors.Join(ErrPlanChanged, err)
+		}
+		return nil
+	})
 }
 
 // ConfirmPublication marks an EXPORTED publication as PUBLISHED and records post_url and published_at.

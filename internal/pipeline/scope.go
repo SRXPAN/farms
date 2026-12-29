@@ -77,7 +77,14 @@ func (e *Engine) retryJob(ctx context.Context, bootID, entity, id string) (RunSu
 	if entity == "variant" {
 		return e.runScoped(ctx, bootID, []string{id}, status == "PENDING")
 	}
-	return e.RunOnce(ctx, bootID, false)
+	source, err := e.Store.SourceOf(ctx, entity, id)
+	if err != nil {
+		return RunSummary{}, err
+	}
+	// The press is about this donor video: neither the rest of the queue nor the plan of posts belongs to it.
+	only := *e
+	only.sourceScope, only.sourcesOnly, only.noPlan = map[string]bool{source: true}, true, true
+	return only.RunOnce(ctx, bootID, false)
 }
 
 // Use a value receiver so the ID filter cannot leak into subsequent passes.
@@ -108,7 +115,8 @@ func (e *Engine) sourceInScope(id string) bool {
 	if e.sourceScope != nil && !e.sourceScope[id] {
 		return false
 	}
-	return e.subscriptions[id] == nil || len(e.subscriptions[id]) > 0
+	brands := e.subscriptions[id]
+	return brands == nil || len(brands) > 0 && (e.brand == "" || brands[e.brand])
 }
 
 // Pass by value so neither source nor variant filters leak into the topic pass.
@@ -136,6 +144,6 @@ func RunSources(ctx context.Context, o PassOptions, ids map[string]bool) (RunSum
 }
 
 // inScope reports whether a variant belongs to the current targeted run (always true for a full pass).
-func (e *Engine) inScope(variantID string) bool {
-	return e.scope == nil || e.scope[variantID]
+func (e *Engine) inScope(variantID, brandID string) bool {
+	return (e.scope == nil || e.scope[variantID]) && (e.brand == "" || e.brand == brandID)
 }

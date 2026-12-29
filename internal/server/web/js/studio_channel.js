@@ -100,7 +100,7 @@
     const sync = (fromUser = false) => {
       const m = modeSel.value;
       proxyWrap.hidden = m !== 'camoufox'; keyInput.hidden = proxySel.value !== '__custom__'; adbWrap.hidden = m !== 'adb_android';
-      visSel.disabled = m === 'manual_outbox' || m === 'official_api';
+      FW.off(visSel, m === 'manual_outbox' ? 'Ви публікуєте самі, видимість обираєте на платформі' : m === 'official_api' ? 'Через офіційний API пост завжди публічний' : '');
       if (m === 'manual_outbox') visSel.value = 'private'; else if (m === 'official_api') visSel.value = 'public';
       const cur = readDeliv();
       const err = m === 'camoufox' && cur.proxy_env_key && !KEY_RE.test(cur.proxy_env_key) ? 'Ключ має бути у форматі PROXY_…'
@@ -169,15 +169,37 @@
   }
 
   // ---------- Налаштування: the weekly grid & Ramp-Up stairs ----------
+  // «Пн–Пт 09:00–21:00, Сб 12:00–18:00»: the chosen hours in words, equal days together.
+  FW.weekText = cells => {
+    const hours = DAY.map((_, day) => {
+      const out = [];
+      for (let h = 0; h < 24; h++) {
+        if (cells[day * 24 + h] !== '1') continue;
+        const from = h;
+        while (h < 23 && cells[day * 24 + h + 1] === '1') h++;
+        out.push(pad(from) + ':00–' + pad(h + 1) + ':00');
+      }
+      return out.join(' і ');
+    });
+    const parts = [];
+    for (let day = 0; day < 7; day++) {
+      if (!hours[day]) continue;
+      const from = day;
+      while (day < 6 && hours[day + 1] === hours[from]) day++;
+      parts.push((from === 0 && day === 6 ? 'Щодня' : DAY[from] + (day > from ? '–' + DAY[day] : '')) + ' ' + hours[from]);
+    }
+    return parts.join(', ');
+  };
   function weekGrid(ctx) {
     let cells = [...String(ctx.draft.week_mask || '').padEnd(168, '0').slice(0, 168)], brush = null, focus = 0;
     const note = el('div', { class: 'sd-week-note', role: 'status' }), buttons = [];
+    // Days are columns and hours are rows: a cell is as wide as a seventh of the column in every window.
     const grid = el('div', { class: 'sd-week', role: 'group', 'aria-label': 'Години публікації' }, el('span'),
-      [0, 6, 12, 18].map(h => el('span', { class: 'sd-hour' }, pad(h))),
-      DAY.map((d, day) => [el('span', { class: 'sd-day' }, d), Array.from({ length: 24 }, (_, h) => {
-        const b = el('button', { type: 'button', class: 'sd-cell', 'data-i': day * 24 + h, tabindex: day + h ? -1 : 0,
+      DAY.map(d => el('span', { class: 'sd-day' }, d)),
+      Array.from({ length: 24 }, (_, h) => [el('span', { class: 'sd-hour' }, pad(h) + ':00'), DAY.map((d, day) => {
+        const i = day * 24 + h;
+        return buttons[i] = el('button', { type: 'button', class: 'sd-cell', 'data-i': i, tabindex: i ? -1 : 0,
           'aria-label': d + ' ' + pad(h) + ':00', title: d + ' ' + pad(h) + ':00–' + pad(h + 1) + ':00' });
-        buttons.push(b); return b;
       })]));
     const paint = () => {
       buttons.forEach((b, i) => b.setAttribute('aria-pressed', String(cells[i] === '1')));
@@ -185,7 +207,7 @@
       const classic = !ctx.data.custom_hours && mask === ctx.saved.week_mask && ctx.saved.posting_window_start && ctx.saved.posting_window_end;
       grid.setAttribute('aria-invalid', String(!count));
       note.replaceChildren(!count ? K.note('Оберіть хоча б одну годину', 'warn')
-        : K.note(classic ? 'Щодня ' + ctx.saved.posting_window_start + '–' + ctx.saved.posting_window_end : count + ' год на тиждень'));
+        : K.note(classic ? 'Щодня ' + ctx.saved.posting_window_start + '–' + ctx.saved.posting_window_end : FW.weekText(cells) + ' · ' + count + ' год на тиждень'));
     };
     const commit = () => { paint(); const mask = cells.join(''); if (mask !== ctx.draft.week_mask) ctx.set('week_mask', mask); };
     const rove = (i, move) => { buttons[focus].tabIndex = -1; focus = i; buttons[i].tabIndex = 0; if (move) buttons[i].focus(); };
@@ -197,8 +219,8 @@
       if (grid.isConnected) commit();
     };
     grid.addEventListener('pointerdown', e => {
-      const b = brush === null && e.button === 0 && e.isPrimary !== false && e.target.closest('.sd-cell');
-      if (!b) return;
+      const b = brush === null && e.button === 0 && e.isPrimary !== false && e.pointerType !== 'touch' && e.target.closest('.sd-cell');
+      if (!b) return; // a finger scrolls the page and presses one cell, see the click below
       if (b.hasPointerCapture?.(e.pointerId)) b.releasePointerCapture(e.pointerId);
       brush = cells[Number(b.dataset.i)] === '1' ? '0' : '1'; rove(Number(b.dataset.i)); put(b);
       window.addEventListener('pointerup', stop); window.addEventListener('pointercancel', stop); window.addEventListener('blur', stop);
@@ -206,22 +228,22 @@
     grid.addEventListener('pointerover', e => { const b = brush !== null && e.isPrimary !== false && e.target.closest('.sd-cell'); if (b) put(b); });
     grid.addEventListener('click', e => {
       const b = e.target.closest('.sd-cell');
-      if (!b || e.detail !== 0) return;
+      if (!b || e.detail !== 0 && e.pointerType !== 'touch') return;
       const i = Number(b.dataset.i); cells[i] = cells[i] === '1' ? '0' : '1'; commit();
     });
     grid.addEventListener('keydown', e => {
       const b = e.target.closest('.sd-cell'); if (!b) return;
-      const i = Number(b.dataset.i), row = i - i % 24;
-      const to = { ArrowLeft: Math.max(row, i - 1), ArrowRight: Math.min(row + 23, i + 1), ArrowUp: i >= 24 ? i - 24 : i,
-        ArrowDown: i < 144 ? i + 24 : i, Home: row, End: row + 23 }[e.key];
+      const i = Number(b.dataset.i), day = i - i % 24;
+      const to = { ArrowUp: Math.max(day, i - 1), ArrowDown: Math.min(day + 23, i + 1), ArrowLeft: i >= 24 ? i - 24 : i,
+        ArrowRight: i < 144 ? i + 24 : i, Home: day, End: day + 23 }[e.key];
       if (to === undefined) return;
       e.preventDefault(); rove(to, true);
     });
     ctx.cleanup(stop);
     const fill = (days, from, to) => { cells = Array.from({ length: 168 }, (_, i) => i < days * 24 && i % 24 >= from && i % 24 < to ? '1' : '0'); commit(); };
     paint();
-    return [grid, box('sd-presets', PRESETS.map(([title, days, from, to]) => FW.btn(title, () => fill(days, from, to), null, 'ghost small')),
-      FW.btn('Очистити', () => fill(0, 0, 0), null, 'ghost small')), note];
+    return [note, grid, box('sd-presets', PRESETS.map(([title, days, from, to]) => FW.btn(title, () => fill(days, from, to), null, 'ghost small')),
+      FW.btn('Очистити', () => fill(0, 0, 0), null, 'ghost small'))];
   }
 
   function steps(days, max) {

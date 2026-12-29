@@ -13,10 +13,8 @@ import (
 	"time"
 
 	"farms/internal/db"
-	"farms/internal/diskguard"
 	"farms/internal/models"
 	"farms/internal/outbox"
-	"farms/internal/pipeline"
 )
 
 func (s *Server) handlePublications(w http.ResponseWriter, r *http.Request) {
@@ -107,41 +105,6 @@ func (s *Server) handleApprove(w http.ResponseWriter, r *http.Request) {
 	}
 	s.feed.add("info", "Варіант "+id+" схвалено -> READY")
 	writeJSON(w, http.StatusOK, map[string]string{"status": "READY"})
-}
-
-// handleExport schedules READY variants and exports due packages (isolated per package).
-func (s *Server) handleExport(w http.ResponseWriter, r *http.Request) {
-	if s.run.isRunning() {
-		writeErr(w, http.StatusConflict, errors.New("дочекайтеся завершення прогону конвеєра"))
-		return
-	}
-	cfg, err := s.loadConfig()
-	if err != nil {
-		writeErr(w, http.StatusBadRequest, err)
-		return
-	}
-	lock, err := db.AcquireDaemonLock(s.opts.LockPath)
-	if err != nil {
-		writeErr(w, 409, err)
-		return
-	}
-	defer lock.Release()
-	if err = diskguard.EnsureLocked(r.Context(), s.opts.Store, s.opts.Root, cfg); err != nil {
-		s.bot.Notify(r.Context(), "disk", "Disk Guard: старт заблоковано", "")
-		writeErr(w, 409, err)
-		return
-	}
-	defer s.bot.Changes(r.Context(), s.opts.Store, time.Now())
-	sum, err := pipeline.ScheduleAndExport(r.Context(), s.opts.Root, cfg, s.opts.Store, s.opts.Logger)
-	if err != nil {
-		writeErr(w, http.StatusInternalServerError, err)
-		return
-	}
-	s.feed.add("info", fmt.Sprintf("Export to Outbox: експортовано %d, з помилкою %d", sum.PublicationsExported, sum.PublicationsFailed))
-	for _, warn := range sum.Warnings {
-		s.feed.add("warn", warn)
-	}
-	writeJSON(w, http.StatusOK, sum)
 }
 
 // handleConfirm mirrors `factory publish confirm <id> --url <post_url>`.

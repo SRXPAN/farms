@@ -25,6 +25,7 @@ type VariantView struct {
 	ClipStartMs    int64  `json:"clip_start_ms"`
 	ClipEndMs      int64  `json:"clip_end_ms"`
 	PubID          string `json:"publication_id"`
+	PostHeld       bool   `json:"post_held"` // a post waits, is out or may be out: the film and its text do not change
 	PubStatus      string `json:"publication_status"`
 	PubURL         string `json:"post_url"`
 	PubScheduledAt string `json:"scheduled_at"`
@@ -33,6 +34,7 @@ type VariantView struct {
 	DurationPreset string `json:"duration_preset"`
 	QCStatus       string `json:"qc_status"`
 	QCReport       string `json:"qc_report"` // JSON written by internal/qc
+	CheckID        int64  `json:"check_id"`  // the last check of the file: an approval names the one that was on the screen
 	CTAApplied     bool   `json:"cta_applied"`
 	OfferURL       string `json:"resolved_offer_url"`
 }
@@ -81,7 +83,9 @@ SELECT v.id, v.clip_id, v.brand_id, v.recipe_id, v.language, v.hook_type, v.voic
        b.name, c.source_id, c.start_ms, c.end_ms,
        COALESCE(p.id, ''), COALESCE(p.status, ''), COALESCE(p.post_url, ''), COALESCE(p.scheduled_at, ''),
        COALESCE(v.next_retry_at, ''), v.storyboard_hold,
-       v.duration_preset, v.qc_status, v.qc_report, v.cta_applied, v.resolved_offer_url,v.render_manifest
+       v.duration_preset, v.qc_status, v.qc_report, v.cta_applied, v.resolved_offer_url,v.render_manifest,
+       EXISTS(SELECT 1 FROM publications WHERE variant_id=v.id AND ` + takenPost + `),
+       COALESCE((SELECT max(id) FROM video_decisions WHERE variant_id=v.id), 0)
 FROM variants v
 JOIN brands b ON b.id = v.brand_id
 JOIN source_clips c ON c.id = v.clip_id
@@ -123,7 +127,7 @@ func scanVariantView(r rowScanner) (VariantView, error) {
 		&v.RetryCount, &v.CreatedAt, &v.UpdatedAt, &v.ErrorCode, &v.ErrorReason,
 		&v.BrandName, &v.SourceID, &v.ClipStartMs, &v.ClipEndMs,
 		&v.PubID, &v.PubStatus, &v.PubURL, &v.PubScheduledAt, &v.NextRetryAt, &v.StoryboardHold,
-		&v.DurationPreset, &v.QCStatus, &v.QCReport, &v.CTAApplied, &v.OfferURL, &v.RenderManifest)
+		&v.DurationPreset, &v.QCStatus, &v.QCReport, &v.CTAApplied, &v.OfferURL, &v.RenderManifest, &v.PostHeld, &v.CheckID)
 	return v, err
 }
 

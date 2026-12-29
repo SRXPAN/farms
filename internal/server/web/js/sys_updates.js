@@ -53,7 +53,7 @@
     if (await FW.confirm((p.kind === 'back' ? 'Повернути версію ' : 'Встановити версію ') + p.version + '?', text, p.kind === 'back' ? 'Повернути' : 'Встановити')) await post('pause');
   }
   async function back() {
-    const text = 'Проєкти, канали й розклад залишаться такими, як зараз. Програма спершу перевірить попередню версію на копії ферми.';
+    const text = 'Бренди, канали й розклад залишаться такими, як зараз. Програма спершу перевірить попередню версію на копії ферми.';
     if (await FW.confirm('Повернути версію ' + view().previous + '?', text, 'Перевірити')) await post('back');
   }
 
@@ -65,7 +65,7 @@
     if (v.pause?.armed || leaving) return ['blue', 'Встановлюємо', 'Програма зараз закриється', 'Вона відкриється сама, це триває кілька хвилин'];
     if (v.pause?.on) return ['blue', 'Чекаємо', 'Ферма завершує розпочате', v.pause.waits ? 'Зараз триває: ' + v.pause.waits : 'Нові роботи не починаються'];
     if (s.step) return ['blue', 'Триває', STEP[s.step], s.step === 'download' && s.total ? sys.bytes(s.done) + ' з ' + sys.bytes(s.total) : 'Ферма працює як завжди'];
-    if (p) return ['ok', 'Готово', (p.kind === 'back' ? 'Можна повернути версію ' : 'Можна встановити версію ') + p.version, 'Вона вже відкрила копію вашої ферми й прочитала всі проєкти'];
+    if (p) return ['ok', 'Готово', (p.kind === 'back' ? 'Можна повернути версію ' : 'Можна встановити версію ') + p.version, 'Вона вже відкрила копію вашої ферми й прочитала всі бренди'];
     if (v.offer) return ['warn', 'Є оновлення', 'Доступна версія ' + v.offer.version, 'Випущено ' + v.offer.released];
     if (!v.online) return ['', '', 'Версія ' + (v.installed || '—'), 'Оновлення встановлюються з файла, який дає продавець'];
     return ['ok', 'Актуально', 'Версія ' + (v.installed || '—'), s.checked_at ? 'Перевірено ' + FW.when(s.checked_at) : 'Нову версію програма шукає раз на добу'];
@@ -85,7 +85,7 @@
     const go = FW.primary(o.cost.download ? 'Завантажити й перевірити · ' + sys.bytes(o.cost.download) : 'Перевірити на копії ферми', () => post('prepare', { version: o.version }), 'download');
     const allow = parts.length > 0 && FW.check('agree', 'Погоджуюся з умовами компонентів, які зміняться', agreed);
     const input = allow && allow.querySelector('input');
-    const set = () => { if (input) agreed = input.checked; go.disabled = !o.cost.fits || Boolean(input && !agreed); };
+    const set = () => { if (input) agreed = input.checked; FW.off(go, !o.cost.fits ? 'На диску мало місця' : input && !agreed ? 'Спершу погодьтеся з умовами компонентів' : ''); };
     if (input) input.onchange = set;
     set();
     return [list(o.changes),
@@ -121,7 +121,7 @@
           !desk() && small('Встановлення доступне у вікні Frankenstein.exe')].filter(Boolean)
         : v.offer ? offer(v.offer).filter(Boolean) : []);
       const go = what.querySelector('.btn.primary');
-      if (v.prepared && go) go.disabled = !desk();
+      if (v.prepared && go) FW.off(go, desk() ? '' : 'Доступно у вікні Frankenstein.exe, а не в браузері');
       what.hidden = !what.children.length;
       sys.keep(actions, [busy(), s.step, v.pause, leaving, v.online, v.previous, Boolean(v.prepared)], () => {
         if (leaving || v.pause?.armed) return [];

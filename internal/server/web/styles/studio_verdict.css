@@ -12,7 +12,7 @@
 .fv-text small { color: var(--muted); }
 .fv-acts { grid-column: 2; display: flex; flex-wrap: wrap; gap: 8px; }
 .fv-acts:empty { display: none; }
-.fv-unknown { display: grid; gap: 4px; padding-top: 12px; border-top: 1px solid var(--line); }
+.fv-unknown, .fv-series { display: grid; gap: 4px; padding-top: 12px; border-top: 1px solid var(--line); }
 .fv-marks { gap: 8px; }
 .fv-marks li { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 2px 12px; font-size: 13px; line-height: 20px; font-variant-numeric: tabular-nums; }
 .fv-marks b { font-weight: 500; }

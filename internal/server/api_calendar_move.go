@@ -8,13 +8,83 @@ import (
 
 	"farms/internal/db"
 	"farms/internal/models"
+	"farms/internal/outbox"
 )
 
 func (s *Server) calendarMoveRoutes() {
 	s.mux.HandleFunc("POST /api/publications/{id}/reschedule", s.handleReschedulePublication)
+	s.mux.HandleFunc("POST /api/publications/{id}/cancel", s.handleCancelPublication)
 }
 
-// handleReschedulePublication atomically moves an eligible scheduled/exported publication slot after server-side validation (UX7).
+// calendarSlot carries its time as the channel sees it: a browser in another country must not move it to another day.
+type calendarSlot struct {
+	db.Slot
+	Timezone string `json:"timezone"`
+	Local    string `json:"local"`
+}
+
+// calendarWeek returns seven days from the given date, each post on the date of its own channel.
+func (s *Server) calendarWeek(w http.ResponseWriter, r *http.Request, from string) {
+	day, err := time.Parse(time.DateOnly, from)
+	if err != nil {
+		invalid(w)
+		return
+	}
+	brands, err := s.opts.Store.ListBrands(r.Context())
+	if err != nil {
+		writeErr(w, http.StatusInternalServerError, errors.New("календар недоступний"))
+		return
+	}
+	zone := map[string]*time.Location{}
+	for _, b := range brands {
+		zone[b.ID] = channelZone(b.TargetTimezone)
+	}
+	// No zone is further than fourteen hours from UTC.
+	slots, err := s.opts.Store.Calendar(r.Context(), day.Add(-14*time.Hour), day.AddDate(0, 0, 7).Add(14*time.Hour))
+	if err != nil {
+		writeErr(w, http.StatusInternalServerError, errors.New("календар недоступний"))
+		return
+	}
+	last, out := day.AddDate(0, 0, 7).Format(time.DateOnly), []calendarSlot{}
+	for _, p := range slots {
+		at, err := db.ParseTime(p.Scheduled)
+		loc := zone[p.BrandID]
+		if err != nil || loc == nil {
+			continue
+		}
+		local := at.In(loc)
+		if date := local.Format(time.DateOnly); date >= from && date < last {
+			out = append(out, calendarSlot{p, loc.String(), local.Format(wallLayout)})
+		}
+	}
+	writeJSON(w, http.StatusOK, out)
+}
+
+// handleCancelPublication takes one waiting post out of the plan. The video and a ready folder stay where they are.
+func (s *Server) handleCancelPublication(w http.ResponseWriter, r *http.Request) {
+	id := r.PathValue("id")
+	var body struct {
+		ExpectedAt string `json:"expected_at"` // the time the person has seen
+	}
+	if !models.IsValidSafeID(id) || decodeJSON(r, &body) != nil || body.ExpectedAt == "" {
+		invalid(w)
+		return
+	}
+	err := s.opts.Store.CancelPost(r.Context(), id, body.ExpectedAt, time.Now())
+	if errors.Is(err, db.ErrPostGone) {
+		writeErr(w, http.StatusConflict, err)
+		return
+	}
+	if err != nil {
+		s.opts.Logger.Warn("зняття публікації з розкладу", "pub_id", id, "err", err)
+		writeErr(w, http.StatusInternalServerError, errors.New("не вдалося зняти публікацію з розкладу, вона лишилася на місці"))
+		return
+	}
+	s.feed.add("info", "Публікацію знято з розкладу")
+	writeJSON(w, http.StatusOK, map[string]string{"id": id, "status": "CANCELLED"})
+}
+
+// handleReschedulePublication moves one post that has not gone out yet to another time of the same channel (UX7).
 func (s *Server) handleReschedulePublication(w http.ResponseWriter, r *http.Request) {
 	id := r.PathValue("id")
 	if !models.IsValidSafeID(id) {
@@ -22,62 +92,71 @@ func (s *Server) handleReschedulePublication(w http.ResponseWriter, r *http.Requ
 		return
 	}
 	var body struct {
-		ScheduledAt string `json:"scheduled_at"`
+		Local       string `json:"local"`        // the new time in the zone of the channel
+		ScheduledAt string `json:"scheduled_at"` // the same as an exact moment
 		ExpectedAt  string `json:"expected_at"`
 		AccountID   string `json:"account_id"`
 	}
-	if decodeJSON(r, &body) != nil || body.ScheduledAt == "" {
+	if decodeJSON(r, &body) != nil || body.Local == "" && body.ScheduledAt == "" {
 		invalid(w)
 		return
 	}
-	nextTime, err := time.Parse(time.RFC3339, body.ScheduledAt)
-	if err != nil {
+	next, err := time.Parse(time.RFC3339, body.ScheduledAt)
+	if body.Local == "" && err != nil {
 		writeErr(w, http.StatusBadRequest, errors.New("некоректний формат дати"))
 		return
 	}
 	now := time.Now().UTC()
-	if nextTime.Before(now.Add(-2 * time.Minute)) {
-		writeErr(w, http.StatusConflict, errors.New("не можна перенести публікацію в минуле"))
-		return
-	}
-
-	var updatedAt string
+	var refused error // what the person can fix; everything else is a failure of the farm
+	no := func(err error) error { refused = err; return err }
 	err = s.opts.Store.WithWriteTx(r.Context(), func(c *sql.Conn) error {
 		var status, currentAt, accountID string
-		qErr := c.QueryRowContext(r.Context(), `SELECT status, scheduled_at, account_id FROM publications WHERE id=?`, id).
+		err := c.QueryRowContext(r.Context(), `SELECT status, scheduled_at, account_id FROM publications WHERE id=?`, id).
 			Scan(&status, &currentAt, &accountID)
-		if errors.Is(qErr, sql.ErrNoRows) {
-			return errors.New("публікацію не знайдено")
+		if errors.Is(err, sql.ErrNoRows) {
+			return no(errors.New("публікацію не знайдено"))
 		}
-		if qErr != nil {
-			return qErr
-		}
-		if status != "SCHEDULED" && status != "EXPORTED" {
-			return errors.New("можна перенести лише заплановані або підготовлені пакети")
-		}
-		if body.AccountID != "" && body.AccountID != accountID {
-			return errors.New("зміна каналу потребує окремого дозволу")
-		}
-		if body.ExpectedAt != "" && currentAt != body.ExpectedAt {
-			return errors.New("слот уже змінено, оновіть календар")
-		}
-		var conflict int
-		if err := c.QueryRowContext(r.Context(), `SELECT count(*) FROM publications
- WHERE account_id=? AND id<>? AND status IN ('SCHEDULED','EXPORTED','PUBLISHING')
- AND abs(unixepoch(scheduled_at)-unixepoch(?))<1800`, accountID, id, db.FormatTime(nextTime)).Scan(&conflict); err != nil {
+		if err != nil {
 			return err
 		}
-		if conflict > 0 {
-			return errors.New("у цьому каналі вже є публікація поруч (менше 30 хв)")
+		if status != "SCHEDULED" && status != "EXPORTED" {
+			return no(errors.New("можна перенести лише те, що ще чекає на вихід"))
 		}
-		updatedAt = db.FormatTime(nextTime)
-		_, err := c.ExecContext(r.Context(), `UPDATE publications SET scheduled_at=?, updated_at=? WHERE id=? AND status IN ('SCHEDULED','EXPORTED')`,
-			updatedAt, db.FormatTime(now), id)
-		return err
+		if body.AccountID != "" && body.AccountID != accountID {
+			return no(errors.New("зміна каналу потребує окремого дозволу"))
+		}
+		if body.ExpectedAt != "" && currentAt != body.ExpectedAt {
+			return no(errors.New("час уже змінили в іншому місці, оновіть календар"))
+		}
+		slots, err := db.ReadChannelSlots(r.Context(), c, accountID)
+		if err != nil {
+			return err
+		}
+		if body.Local != "" {
+			if next, err = channelTime(body.Local, slots.Timezone); err != nil {
+				return no(err)
+			}
+		}
+		if err := slots.Problem(next, now, id); err != nil {
+			return no(err)
+		}
+		_, err = c.ExecContext(r.Context(), `UPDATE publications SET scheduled_at=?, updated_at=? WHERE id=? AND status IN ('SCHEDULED','EXPORTED')`,
+			db.FormatTime(next), db.FormatTime(now), id)
+		if err != nil {
+			return err
+		}
+		// The folder of a post that still waits may stay after an export that was cut off.
+		return outbox.Move(s.opts.Root, db.PublicationDetail{Publication: db.Publication{ID: id, AccountID: accountID, ScheduledAt: currentAt},
+			TargetTimezone: slots.Timezone}, db.FormatTime(next))
 	})
-	if err != nil {
-		writeErr(w, http.StatusConflict, err)
+	if refused != nil {
+		writeErr(w, http.StatusConflict, refused)
 		return
 	}
-	writeJSON(w, http.StatusOK, map[string]string{"id": id, "scheduled_at": updatedAt})
+	if err != nil {
+		s.opts.Logger.Warn("перенесення публікації", "pub_id", id, "err", err)
+		writeErr(w, http.StatusInternalServerError, errors.New("не вдалося перенести публікацію, її час не змінився"))
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]string{"id": id, "scheduled_at": db.FormatTime(next)})
 }

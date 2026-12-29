@@ -28,9 +28,9 @@
   }
   function actions() {
     const list = [
-      ['act:run', 'Обробити чергу', 'play', () => FW.send('run', { dry_run: false }, 'Обробку запущено')],
+      ['act:run', 'Обробити чергу', 'play', () => FW.runQueue()],
       ['act:dry', 'Пробний запуск', 'play', () => FW.send('run', { dry_run: true }, 'Пробний запуск'), 'Без змін у файлах і базі'],
-      ['act:export', 'Запланувати готові відео', 'calendar', () => FW.exportAll()],
+      ['act:export', 'Запланувати обрані відео', 'calendar', () => FW.planReady()],
       ['act:metrics', 'Зібрати метрики', 'refresh', () => FW.send('metrics/collect', {}, 'Збір метрик запущено')],
       ['act:backup', 'Створити бекап', 'download', () => FW.backup()],
       ['act:sources', 'Джерела: стрічки, донори, імпорт', 'rss', () => FW.studioNode({ type: 'sources', brand: FW.brand || '', donor: true })],

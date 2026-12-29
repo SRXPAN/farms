@@ -17,6 +17,7 @@ import (
 // processRenderedVariants checks finished files. Videos that pass and belong to a brand or topic
 // with auto_approve_policy=qc_pass become READY, everything else waits in REVIEW_BUFFER.
 func (e Engine) processRenderedVariants(ctx context.Context, bootID string) error {
+	ctx = db.Leased(ctx, bootID)
 	// A scoped or manual pass may have no future tick. Re-render only the variants we just queued,
 	// at most MaxQCRepairs times, then give the final verdict.
 	for range db.MaxQCRepairs {
@@ -38,7 +39,7 @@ func (e *Engine) validateRenderedPass(ctx context.Context, bootID string, rebuil
 		return err
 	}
 	for _, v := range vars {
-		if !e.inScope(v.ID) {
+		if !e.inScope(v.ID, v.BrandID) {
 			continue
 		}
 		if err := e.checkSpace(ctx); err != nil {
@@ -69,6 +70,7 @@ func (e *Engine) checkQuality(ctx context.Context, v db.Variant, bootID string, 
 	if json.Unmarshal([]byte(v.RenderManifest), &manifest) == nil {
 		limits.ExpectedSec, limits.HostSide = float64(manifest.ExpectedMs)/1000, manifest.MascotSide
 	}
+	sum := db.FileSHA256(video) // before the look: a file that changes during it does not match later
 	rep, err := qc.Inspect(ctx, e.runCmd, video, subs, limits, e.now())
 	if ctx.Err() != nil {
 		return ctx.Err() // interrupted, recovery repeats the check
@@ -77,6 +79,7 @@ func (e *Engine) checkQuality(ctx context.Context, v db.Variant, bootID string, 
 		_, err = e.Store.RecordFailure(ctx, db.TableVariants, v.ID, "VALIDATING", models.CoreErrTransient, err.Error(), e.now())
 		return err
 	}
+	rep.Video = sum
 	// Advisory hints (blurry opening, narration dropouts) never change the verdict.
 	if video != "" {
 		qc.AddHints(ctx, e.runCmd, &rep, video, voiceFile(video), e.studioOf(ctx, v.BrandID).VADPauseMs)

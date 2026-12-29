@@ -3,6 +3,7 @@ package staging
 import (
 	"regexp"
 	"strings"
+	"unicode"
 	"unicode/utf8"
 )
 
@@ -12,6 +13,12 @@ var (
 	valued = regexp.MustCompile(`([№#]\s?)?` + amount + `(?:\s?[–—-]\s?` + amount + `|\s(?:до|to|bis|do|a|à)\s` + amount + `)?`)
 	clause = regexp.MustCompile(`[.!?;,:]\s`)
 	joints = strings.Fields("з із від о об у в на до за по at from in of to on by and is the a а і та")
+	// A phrase before one of these is not finished: «Довга пауза означає, що…».
+	unfinished = strings.Fields("що щоб чи як хто that whether dass ob że que")
+	// A phrase that opens with one of these leans on another: «Коли ці функції будуть на планшетах», «Хоч і звучить».
+	dependent = strings.Fields("коли якщо якби поки доки хоч хоча бо адже тому тож інакше де куди звідки скільки який яка яке які а але і й та " +
+		"when if while until although though because where which why otherwise but and wenn falls weil während obwohl wo welche sonst aber und " +
+		"cuando si aunque porque donde cual pero y")
 	// These words lean on the number. Without it they hang in the air.
 	leaning = strings.Fields("вже уже лише тільки аж майже рівно щойно приблизно only already just almost nearly about")
 	// A lone unit under a year says nothing about it.
@@ -41,6 +48,31 @@ func Derive(line, need string, ev Evidence) *Graphic {
 		return nil
 	}
 	return out
+}
+
+// Thought puts the first full phrase of a line on a card. Nothing is added to the words of the scene. Once a sentence
+// has begun with a phrase that cannot stand alone, the rest of it is an answer to that phrase and cannot either.
+func Thought(line, need string, ev Evidence) *Graphic {
+	from, broken := 0, false
+	for _, end := range clause.FindAllStringIndex(line+" . ", -1) {
+		text := strings.Trim((line + " . ")[from:end[1]], " ,.;:!–—-")
+		from = end[1]
+		words, next, leans := strings.Fields(text), strings.Fields((line + " . ")[from:]), broken
+		if len(words) > 1 && (oneOf(unfinished, words[0]) || oneOf(dependent, words[0])) || len(next) > 0 && oneOf(unfinished, next[0]) {
+			leans, broken = true, true
+		}
+		if strings.ContainsRune(".!?", rune((line + " . ")[end[0]])) { // the next sentence stands alone again
+			broken = false
+		}
+		if n := utf8.RuneCountInString(text); leans || len(words) < 3 || n < 12 || n > 60 {
+			continue
+		}
+		first, size := utf8.DecodeRuneInString(text)
+		if g, err := (Graphic{Kind: Title, Text: string(unicode.ToUpper(first)) + text[size:]}).Prove(line, need, ev); err == nil {
+			return g
+		}
+	}
+	return nil
 }
 
 // around returns the words next to a number, without the number itself: a big value needs a name.

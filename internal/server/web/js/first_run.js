@@ -63,7 +63,7 @@
     paint = () => {
       cards.forEach(c => c.paint());
       const voice = (D.setup.parts || []).some(p => p.language && p.condition === 'ready');
-      go.disabled = !D.setup.complete || !voice;
+      FW.off(go, !D.setup.complete || !voice ? 'Спершу встановіть основу й один голос' : '');
       foot.firstElementChild.textContent = go.disabled ? 'Далі можна йти, щойно буде готова основа й один голос' : 'Усе готово';
       foot.dataset.tone = go.disabled ? '' : 'ok';
     };
@@ -84,12 +84,10 @@
     const note = el('p', { class: 'fr-note', role: 'status' }), fresh = box('stack', FW.field('Назва проєкту', name, 'Наприклад, Моя кухня. У професійному режимі називається брендом'), FW.field('Мова озвучки', lang));
     const sampleAudio = el('audio', { hidden: true });
     const listen = btn('Слухати голос', async () => {
-      const targetLang = brands.find(b => b.id === pick.value)?.language || lang.value;
-      const sampleText = v.voices.find(x => x.language === targetLang)?.sample_text?.slice(0, 140) || 'Привіт, так звучить обраний голос.';
-      try {
-        const res = await FW.send('studio/tts-preview', { brand_id: pick.value || '', tts_engine: 'piper', sample_text: sampleText });
-        if (res?.audio) { sampleAudio.src = res.audio; await sampleAudio.play().catch(() => {}); }
-      } catch (e) { FW.toast(FW.errorText(e), 'warn'); }
+      // The voice this very video will have: of the chosen project, or the usual one of the language of a new project.
+      const res = await FW.send('studio/tts-preview', pick.value ? { brand_id: pick.value, saved: true } : { language: lang.value });
+      sampleAudio.src = res.audio;
+      await sampleAudio.play();
     }, 'play', 'small ghost');
     const sync = () => {
       const own = brands.find(b => b.id === pick.value);
@@ -117,11 +115,11 @@
     if (!film) return FW.firstRunMaterial.step();
     const id = v.variant, again = primary('Повторити', make, 'refresh');
     if (film.state === 'working') {
-      const stop = btn('Зупинити', () => FW.stopRun(), 'pause', '', { disabled: !FW.run?.can_stop });
+      const stop = btn('Зупинити', () => FW.stopRun(), 'pause', '', { why: !FW.run?.can_stop && 'Цей крок не можна перервати. Зачекайте, доки він закінчиться' });
       return frame('result', M.working('Робимо відео', [['voice', 'Озвучуємо текст'], ['render', 'Монтуємо відео'], ['qc', 'Перевіряємо якість']], 'Зазвичай це одна-дві хвилини. Вікно можна закрити: програма продовжить із готової частини.', stop));
     }
     if (film.state === 'failed') {
-      return frame('result', box('cr-card', FW.uxErrorCard ? FW.uxErrorCard(film.reason, { language: v.language, onRetry: make, extraActions: [edit()] })
+      return frame('result', box('cr-card', FW.uxErrorCard ? FW.uxErrorCard(film.reason, { language: v.language, title: 'Відео не вийшло', onRetry: make, extraActions: [edit()] })
         : M.message('alert', 'Відео не вийшло', FW.connections.reason(film.reason), again, FW.connections.fixButton(film.reason, ''), edit())));
     }
     if (film.state !== 'ready') return frame('result', M.message('pause', 'Роботу зупинено', 'Готові частини збережено. Можна продовжити з того самого місця.', primary('Продовжити', make, 'play'), edit()));
@@ -130,14 +128,17 @@
       const d = FW.drawer('Перегляд відео', 'wide vr-drawer');
       let cleanup = null;
       d.cleanup(() => cleanup?.());
-      await FW.readDrawer(d, () => FW.videoReview(row, {
-        hostCleanup: fn => { cleanup = fn; },
+      const draw = () => FW.readDrawer(d, () => FW.videoReview(row, {
+        hostCleanup: fn => { cleanup = fn; }, onReload: () => { cleanup?.(); return draw(); },
         onAnother: () => { d.close(); put('', { restart: true }, 'PUT').then(() => { shown = null; FW.refresh(); }); }
       }));
+      await draw();
     }, 'script', 'small');
-    return frame('result', box('cr-split', box('cr-card cr-form', intro('Подивіться своє відео', [film.sec && num(Math.round(film.sec)) + ' с', '1080 × 1920', FW.sys.bytes(film.bytes)].filter(Boolean).join(' · ')),
+    const player = M.player(row), size = el('small', { class: 'muted' });
+    player.addEventListener('loadedmetadata', e => { size.textContent = 'Кадр ' + FW.frameSize(e.target); }, true);
+    return frame('result', box('cr-split', box('cr-card cr-form', intro('Подивіться своє відео', [film.sec && num(Math.round(film.sec)) + ' с', FW.sys.bytes(film.bytes)].filter(Boolean).join(' · ')), size,
       el('p', {}, 'Якщо щось не так, змініть текст або кліпи: відео зробиться знову, другого не з’явиться.'),
-      M.foot('', edit(), openReview, primary('Далі: зберегти', () => open('save'), 'right'))), M.player(row)));
+      M.foot('', edit(), openReview, primary('Далі: зберегти', () => open('save'), 'right'))), player));
   }
   async function make() {
     await put('/make', {});

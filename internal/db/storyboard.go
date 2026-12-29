@@ -19,9 +19,12 @@ func (s *Store) SaveStoryboard(ctx context.Context, before Variant, topic string
  next_retry_at=NULL,retry_count=0,error_code=NULL,error_reason=NULL,updated_at=?
  WHERE id=? AND status=? AND status IN ('MUTATED','REVIEW_BUFFER','READY')
  AND recipe_id='topic_autopilot' AND updated_at=? AND script_json=?
- AND NOT EXISTS(SELECT 1 FROM publications WHERE variant_id=variants.id AND status!='SUPERSEDED')
+ AND NOT EXISTS(SELECT 1 FROM publications WHERE variant_id=variants.id AND `+takenPost+`)
  RETURNING id`, script, hold, FormatTime(now), before.ID, before.Status, before.UpdatedAt, before.ScriptJSON).Scan(&updated)
 		if err != nil {
+			return err
+		}
+		if err = dropFailed(ctx, c, updated, now); err != nil {
 			return err
 		}
 		// An explicit edit can replace a revoked character. Ordinary retries keep the pinned edition.

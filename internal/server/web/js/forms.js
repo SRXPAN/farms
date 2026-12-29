@@ -54,8 +54,26 @@
       });
     });
     d.body.replaceChildren(form);
+    // What a person typed is not lost by Escape or a click past the window. The fields are remembered at the first touch:
+    // some of them are filled after the window opens.
+    const now = () => JSON.stringify([...new FormData(form)].map(([key, value]) => [key, value.name ?? value]));
+    let opened = null;
+    for (const touch of ['pointerdown', 'keydown', 'paste', 'drop']) form.addEventListener(touch, () => { opened ??= now(); }, true);
+    FW.unsaved(d, () => opened !== null && now() !== opened);
     d.foot.replaceChildren(btn('Скасувати', d.close), primary);
     return form;
+  };
+  // «Перевірити» without a chosen video measures the newest one on the screen, whichever brand it belongs to.
+  FW.checkNewest = async () => {
+    // The canvas can be interactive before the initial list arrives.
+    if (!Array.isArray(FW.data.variants)) {
+      const brand = FW.brand, route = FW.route;
+      await FW.load('variants');
+      if (brand !== FW.brand || route !== FW.route) return;
+    }
+    const v = (FW.data.variants || []).find(x => FW.inBrand(x.brand_id) && x.has_video);
+    if (!v) return FW.toast('Ще немає змонтованого відео', 'warn');
+    return FW.act('studio/qc-check', { variant_id: v.id, brand_id: v.brand_id }, 'Перевірено: ' + FW.videoName(v));
   };
   FW.withBrand = async fn => {
     await FW.load('brands');

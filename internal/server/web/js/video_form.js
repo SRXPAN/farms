@@ -22,8 +22,8 @@
     const less = step('Менше відео', 'minus', -1), more = step('Більше відео', 'plus', 1);
     const sync = () => {
       shown.textContent = String(n);
-      less.disabled = n === 1;
-      more.disabled = n === MAX;
+      FW.off(less, n === 1 && 'Найменше одне відео');
+      FW.off(more, n === MAX && 'За один раз не більше ' + MAX);
     };
     sync();
     return { node: el('div', { class: 'stepper', role: 'group' }, less, shown, more), get value() { return n; } };
@@ -104,7 +104,7 @@
       if (sent) return;
       const running = Boolean(FW.run?.running);
       busy.replaceChildren(...(running ? [FW.callout('Програма зараз працює: ' + FW.job(FW.run) + '. Наступне відео можна запустити, щойно вона закінчить.', 'warn', 'info')] : []));
-      start.disabled = running;
+      FW.off(start, FW.whyBusy());
     };
     d.cleanup(FW.on('run', free));
     d.cleanup(topic.close);

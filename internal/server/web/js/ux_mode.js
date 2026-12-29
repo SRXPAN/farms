@@ -20,14 +20,22 @@
     return 'pro';
   }
 
+  // Phones and a 200 % zoom have no foot of the side panel: there the switch lives in the menu of the brand.
+  const narrow = matchMedia('(max-width: 720px)');
+  function placeSwitch() {
+    const sw = document.getElementById('ux-mode-switch'), home = document.getElementById(narrow.matches ? 'brand-menu' : 'side-foot');
+    if (!sw || !home || sw.parentElement === home) return;
+    if (narrow.matches) sw.setAttribute('role', 'menuitem');
+    else sw.removeAttribute('role');
+    home.append(sw);
+  }
+
   function apply(mode, persist = false) {
     if (persist) FW.store.write(KEY, mode);
     document.body.dataset.uxMode = mode;
     const nav = document.getElementById('nav');
     if (nav) {
-      const labels = mode === 'simple'
-        ? { canvas: 'Персонажі', videos: 'Мої відео', analytics: 'Огляд тижня', system: 'Налаштування' }
-        : { canvas: 'Схема', videos: 'Відео', analytics: 'Аналітика', system: 'Налаштування' };
+      const labels = FW.placeNames();
       for (const a of nav.querySelectorAll('a[data-view]')) {
         const text = labels[a.dataset.view];
         const span = a.querySelector('span');
@@ -46,12 +54,14 @@
       sw.title = label;
       sw.setAttribute('aria-label', label);
       sw.onclick = () => {
+        if (narrow.matches) FW.brandMenu?.close(true);
         apply(next, true);
         if (next === 'simple' && FW.mode === 'canvas') FW.go('videos');
         else FW.refresh();
       };
     }
     syncSimpleLinks(mode);
+    if (FW.mode) FW.nameView();
   }
 
   function syncSimpleLinks(mode) {
@@ -60,14 +70,14 @@
     let quick = document.getElementById('ux-simple-create');
     if (mode === 'simple') {
       if (!quick) {
-        quick = el('button', { id: 'ux-simple-create', type: 'button', class: 'ux-simple-nav-cta', onclick: () => FW.openCreationChooser?.() || FW.go('videos/start') },
+        quick = el('button', { id: 'ux-simple-create', type: 'button', class: 'ux-simple-nav-cta', title: 'Створити відео', 'aria-label': 'Створити відео', onclick: () => FW.openCreationChooser() },
           icon('plus', 18), el('span', {}, 'Створити відео'));
         foot.prepend(quick);
       }
       quick.hidden = false;
       let cal = document.getElementById('ux-simple-cal');
       if (!cal) {
-        cal = el('button', { id: 'ux-simple-cal', type: 'button', class: 'ux-simple-nav-link', onclick: () => FW.go('videos/calendar') },
+        cal = el('button', { id: 'ux-simple-cal', type: 'button', class: 'ux-simple-nav-link', title: 'Календар', 'aria-label': 'Календар', onclick: () => FW.go('videos/calendar') },
           icon('calendar', 18), el('span', {}, 'Календар'));
         quick.after(cal);
       }
@@ -91,14 +101,15 @@
     if (foot && !document.getElementById('ux-mode-switch')) {
       foot.append(el('button', { id: 'ux-mode-switch', type: 'button', class: 'ux-mode-switch' }));
     }
+    placeSwitch();
+    narrow.addEventListener('change', placeSwitch);
     apply(currentMode(), false);
     const canvasLink = document.querySelector('#nav a[data-view="canvas"]');
     canvasLink?.addEventListener('click', e => {
       if (!FW.uxMode.isSimple()) return;
       e.preventDefault();
-      const brand = FW.brand || (D.brands || [])[0]?.id || '';
-      if (brand) FW.openNodeStudio({ type: 'render', brand });
-      else FW.go('videos/start');
+      // The header of the window names the brand and changes it, also when the page shows the whole farm.
+      FW.withBrand(() => FW.openNodeStudio({ type: 'render', brand: FW.brand || D.brands[0].id, part: 'characters' }));
     });
   });
   FW.on('health', () => apply(currentMode(), false));

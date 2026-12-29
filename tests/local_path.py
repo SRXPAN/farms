@@ -198,7 +198,7 @@ def main() -> None:
         shown = [line[4].split("|", 1) for line in topic["lines"] if len(line) > 4 and line[4]]
         with ThreadPoolExecutor(3) as pool:
             files = list(pool.map(lambda p: Path(pilot_clips.clip(material, f"own_{p[0]}", p[1][0], p[0])["file_path"]), enumerate(shown)))
-        model = Model([topic])
+        model = Model([topic], vouch=True)
         sizes = {"installed": weight(root)} if a.installed else stage(root, without)
         exe = a.exe.resolve() if a.exe else root / "factory.exe"
         out["parts_mb"] = {k: round(v / 1e6, 1) for k, v in sizes.items()} | {"total": round(sum(sizes.values()) / 1e6)}

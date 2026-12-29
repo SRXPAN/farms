@@ -2,8 +2,10 @@ package server
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 
@@ -66,12 +68,20 @@ func (s *Server) command(ctx context.Context, cmd string, args []string) string 
 		}
 		return "Запит прийнято · " + target.Query
 	case "/approve", "/reject":
-		if len(args) != 1 {
+		if len(args) != 1 && (cmd != "/approve" || len(args) != 2) {
 			return cmd + " <variant_id>"
 		}
 		id := args[0]
 		if cmd == "/approve" {
-			if err := s.opts.Store.ApproveVariant(ctx, id, time.Now()); err != nil {
+			var seen int64 // the check of the question, see telegramBind
+			if len(args) == 2 {
+				seen, _ = strconv.ParseInt(args[1], 10, 64)
+			}
+			err := s.opts.Store.ApproveReviewed(ctx, id, time.Now(), false, seen)
+			if errors.Is(err, db.ErrDecisionStale) {
+				return "Відео змінилося після запитання. Перегляньте його й надішліть команду ще раз"
+			}
+			if err != nil {
 				v, e := s.opts.Store.GetVariantView(ctx, id)
 				if e != nil || v.Status != "READY" {
 					return "Не вдалося схвалити варіант"

@@ -71,6 +71,11 @@ func (s *Store) recoverTopics(ctx context.Context, now time.Time) (int, error) {
 		}
 		n, err := res.RowsAffected()
 		count = int(n)
+		if err != nil {
+			return err
+		}
+		// No writer is alive here. The order waits again, so it can be cancelled even when the producer is off.
+		_, err = c.ExecContext(ctx, `UPDATE producer_orders SET state='queued' WHERE state='writing'`)
 		return err
 	})
 	return count, err

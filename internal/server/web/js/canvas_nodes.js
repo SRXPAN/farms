@@ -40,19 +40,19 @@
         ? ['Шукати кадри', 'play', () => FW.scout(d)]
         : ['Створити відео', 'play', () => FW.generate(d, 1, false)];
     }
-    if (node.type === 'feed') return ['Опитати фід', 'refresh', () => FW.act('feeds/poll', { auto_draft: Boolean(d.auto_draft) }, 'Фіди опитано')];
+    if (node.type === 'feed') return ['Опитати фід', 'refresh', () => FW.pollFeed(d)];
     if (node.type === 'donor') return ['Перевірити', 'refresh', () => FW.act('channels/poll', {}, 'Перевірку запущено')];
     if (node.id === 'scout') return ['Шукати кадри', 'play', () => {
       const t = (FW.data.topics?.topics || []).filter(x => FW.inBrand(x.brand_id)).sort((a, b) => a.shots_clean - b.shots_clean)[0];
       return t ? FW.scout(t) : FW.openNodeStudio(node);
     }];
-    if (node.id === 'import') return ['Обробити чергу', 'play', () => FW.act('run', { dry_run: false }, 'Обробку запущено')];
+    if (node.id === 'import') return ['Обробити чергу', 'play', () => FW.runQueue()];
     if (node.id === 'script') return ['Нова чернетка', 'play', () => {
       const t = (FW.data.topics?.topics || []).find(x => FW.inBrand(x.brand_id));
       return t ? FW.generate(t, 1, true) : FW.openNodeStudio(node);
     }];
-    if (node.id === 'voice' || node.id === 'render') return ['Запустити етап', 'play', () => FW.act('run', { dry_run: false }, 'Обробку запущено')];
-    if (node.id === 'qc') return ['Перевірити ролик', 'play', () => FW.act('studio/qc-check', { variant_id: '', brand_id: FW.brand || '' }, 'Замір QC оновлено')];
+    if (node.id === 'voice' || node.id === 'render') return ['Запустити етап', 'play', () => FW.runQueue()];
+    if (node.id === 'qc') return ['Перевірити ролик', 'play', FW.checkNewest];
     if (node.type === 'phone') return ['Сканувати', 'refresh', () => FW.act('devices/scan', {}, r => 'Телефонів: ' + (r.devices?.length ?? 0))];
     if (node.type === 'channel') {
       if (FW.missionNodes?.banned(node)) return null; // the card body has the way out of the ban
@@ -61,7 +61,7 @@
       const next = FW.nextPost([d.id]);
       return next ? ['Опублікувати', 'play', () => FW.publishDrawer(next)] : null; // the settings button is next to it
     }
-    if (node.id === 'outbox') return ['Експорт', 'play', () => FW.exportAll()];
+    if (node.id === 'outbox') return ['Експорт', 'play', () => FW.planReady()];
     if (node.id === 'analytics') return ['Оновити метрики', 'refresh', () => FW.act('metrics/collect', {}, 'Збір метрик запущено')];
     return null;
   }

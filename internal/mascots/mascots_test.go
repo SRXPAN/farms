@@ -45,6 +45,24 @@ func TestAutoGivesEveryBrandItsOwnLook(t *testing.T) {
 	}
 }
 
+// Two robots are two robots, everybody else talks to another character.
+func TestTheGuestOfATalk(t *testing.T) {
+	host := Choice{ID: "bolt", Hue: 300}
+	if got, ok := Partner(repo, host, false); !ok || got.ID == "bolt" {
+		t.Errorf("another character was wanted: %+v", got)
+	}
+	got, ok := Partner(repo, host, true)
+	if !ok || got.ID != "bolt" || got.Hue == host.Hue || got.Hue < 0 || got.Hue >= 360 {
+		t.Errorf("the same character in another colour was wanted: %+v", got)
+	}
+	if got, ok := Partner(repo, Choice{ID: "file:me.png"}, true); !ok || got.ID == "file:me.png" || got.ID == "" {
+		t.Errorf("an own picture has no twin: %+v", got)
+	}
+	if _, ok := Partner(t.TempDir(), host, true); ok {
+		t.Error("nobody can be a guest without the built-in characters")
+	}
+}
+
 func TestResolveRejectsForeignPathsAndMissingFiles(t *testing.T) {
 	root := t.TempDir()
 	folder := filepath.Join(root, "data", "assets", "mascots")

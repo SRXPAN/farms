@@ -42,11 +42,11 @@
   function missionGroup(p, st, save) {
     const m = p.mission || {}, base = m.base_mission || 'growth', own = m.base_priority || M.defaultPriority(base);
     const cards = box('pp-missions', M.ids.map(id => el('button', { type: 'button', class: 'pp-mission', 'aria-pressed': String(id === base),
-      disabled: st.busy, title: M.label(id) + ' · типово P' + M.defaultPriority(id),
+      why: st.busy && 'Зберігаємо попередній вибір', title: M.label(id) + ' · типово P' + M.defaultPriority(id),
       onclick: () => id !== base && save({ base_mission: id, base_priority: 0 }) },
     el('strong', {}, M.label(id)), el('small', {}, M.note(id)), id === m.mission && id !== base && el('em', { class: 'pp-now' }, 'Зараз'))));
     const seg = el('div', { class: 'pp-seg', role: 'group', 'aria-label': 'Пріоритет у черзі' }, [1, 2, 3, 4].map(n =>
-      el('button', { type: 'button', 'aria-pressed': String(n === own), disabled: st.busy, title: 'P' + n + (n === 1 ? ': обслуговується першим' : ''),
+      el('button', { type: 'button', 'aria-pressed': String(n === own), why: st.busy && 'Зберігаємо попередній вибір', title: 'P' + n + (n === 1 ? ': обслуговується першим' : ''),
         onclick: () => n !== own && save({ base_mission: base, base_priority: n }) }, 'P' + n)));
     const def = M.defaultPriority(base);
     // The effective mission decides the text: recovery can restart warmup while a campaign is still open.
@@ -136,7 +136,7 @@
         : p.state === 'warmup' || p.mission?.mission === 'warmup' ? 'Канал прогрівається: кампанію можна почати після прогріву' : '';
       return group('Кампанія клієнта',
         el('small', { class: 'pp-hint' }, 'Тимчасова інтеграція поверх місії: P1, доки не вийде ліміт або дата.'),
-        FW.btn('Тимчасова кампанія клієнта', () => edit(null), 'plus', 'pp-start', { disabled: Boolean(why), title: why || null }),
+        FW.btn('Тимчасова кампанія клієнта', () => edit(null), 'plus', 'pp-start', { why }),
         why && el('small', { class: 'pp-hint warn' }, why));
     }
     const end = async () => {
@@ -224,7 +224,7 @@
         return box('pp-bound' + (banned ? ' banned' : ''), chip(a),
           box('pp-bound-meta', m && M.badge(m.priority, m.mission), m && (banned ? M.bannedBadge() : M.stateBadge(m.state)),
             m?.campaign && M.campaignBar(m.campaign, true),
-            FW.btn('Змінити / Після бану', () => M.openRecovery(a.account_id), 'edit', banned ? 'small tonal' : 'small ghost', { disabled: !a.account_id })));
+            FW.btn('Змінити / Після бану', () => M.openRecovery(a.account_id), 'edit', banned ? 'small tonal' : 'small ghost', { why: !a.account_id && 'Спершу підключіть канал' })));
       });
       host.replaceChildren(
         group(lockTitle('Паспорт телефона'), rows([['Проксі', proxyLine(key, status, '')], ['ГЕО', d.geo_tag || '—']]),

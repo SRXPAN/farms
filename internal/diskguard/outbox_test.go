@@ -78,7 +78,7 @@ func TestPublishedRetention(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err = s.MarkPublicationExported(ctx, pub.ID, old); err != nil {
+	if err = s.MarkPublicationExported(ctx, pub, old); err != nil {
 		t.Fatal(err)
 	}
 	dir := filepath.Join(root, "outbox", old.Format("2006-01-02"), a.ID, pub.ID)

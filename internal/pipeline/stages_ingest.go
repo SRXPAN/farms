@@ -14,6 +14,7 @@ import (
 )
 
 func (e *Engine) processPendingSources(ctx context.Context, bootID string, sum *RunSummary) error {
+	ctx = db.Leased(ctx, bootID)
 	sources, err := e.Store.ListReadySourcesByStatus(ctx, string(models.SourcePending), e.now())
 	if err != nil || len(sources) == 0 {
 		return err
@@ -104,6 +105,7 @@ func (e *Engine) processPendingSources(ctx context.Context, bootID string, sum *
 }
 
 func (e *Engine) processTriagedSources(ctx context.Context, bootID string, sum *RunSummary) error {
+	ctx = db.Leased(ctx, bootID)
 	sources, err := e.Store.ListReadySourcesByStatus(ctx, string(models.SourceTriaged), e.now())
 	if err != nil || len(sources) == 0 {
 		return err

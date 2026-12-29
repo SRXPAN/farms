@@ -49,7 +49,7 @@
 .pp-group > .mission-progress { display: flex; width: 100%; }
 .pp-return { color: var(--body); }
 .pp-actions { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 8px; padding-top: 4px; }
-.pp-start { justify-self: start; }
+.pp-start { justify-self: start; max-width: 100%; height: auto; min-height: var(--control); white-space: normal; }
 .pp-form { display: grid; grid-template-columns: minmax(0, 1fr); gap: 12px; }
 .pp-pair { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
 .pp-form textarea { min-height: 56px; }

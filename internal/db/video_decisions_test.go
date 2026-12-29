@@ -151,7 +151,12 @@ func TestAPersonApprovesTheVersionTheyHaveSeen(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := f.ApproveVariant(ctx, "v1", decided); !errors.Is(err, ErrDecisionStop) || !strings.Contains(err.Error(), "80") {
+	for _, force := range []bool{false, true} {
+		if err := f.ApproveReviewed(ctx, "v1", decided, force, 0); !errors.Is(err, ErrDecisionStale) {
+			t.Fatal("an approval that names no check passed", err)
+		}
+	}
+	if err := f.ApproveReviewed(ctx, "v1", decided, false, d.ID); !errors.Is(err, ErrDecisionStop) || !strings.Contains(err.Error(), "80") {
 		t.Fatal(err)
 	}
 	if err := f.ApproveReviewed(ctx, "v1", decided, true, d.ID+1); !errors.Is(err, ErrDecisionStale) {
@@ -186,7 +191,7 @@ func TestDeliveryLooksAtTheFileAndItsSources(t *testing.T) {
 	if err := f.CheckDelivery(ctx, send, decided); !errors.Is(err, ErrNotApproved) {
 		t.Fatal(err)
 	}
-	if err := f.ApproveVariant(ctx, "v1", decided); err != nil {
+	if err := f.ApproveReviewed(ctx, "v1", decided, false, f.seen()); err != nil {
 		t.Fatal(err)
 	}
 	if err := f.CheckDelivery(ctx, send, decided); err != nil {
@@ -226,11 +231,20 @@ func TestDeliveryLooksAtTheFileAndItsSources(t *testing.T) {
 	}
 }
 
+// seen is the check a person looks at now.
+func (f *decisionFarm) seen() int64 {
+	d, err := f.VideoDecision(context.Background(), "v1")
+	if err != nil || d == nil {
+		f.t.Fatal(d, err)
+	}
+	return d.ID
+}
+
 func TestPublicationKeepsWhatItWasMadeOf(t *testing.T) {
 	ctx := context.Background()
 	f := newDecisionFarm(t)
 	f.finish(Completion{QC: QCPassed, Decision: f.decision("fix", 78, 100)})
-	if err := f.ApproveVariant(ctx, "v1", decided); err != nil {
+	if err := f.ApproveReviewed(ctx, "v1", decided, false, f.seen()); err != nil {
 		t.Fatal(err)
 	}
 	ts := FormatTime(decided)

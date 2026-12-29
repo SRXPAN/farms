@@ -33,7 +33,7 @@ STROKE = 40  # pixels of one changed stroke; the noise of the encoder never hold
 ALIEN = 26  # a foreign picture over the dark room is brighter by more
 PATCH = 9000  # pixels, about 95 x 95: the smallest foreign picture worth a stop
 JUMP = 24.0  # mean brightness change of a hard cut
-BLINK = 45.0  # the same inside the place of the host: gestures give up to 29, a lost host 65 and more
+BLINK = 45.0  # the same inside the place of the host: gestures give up to 29, a lost or covered host 60 and more
 Text = tuple[np.ndarray, np.ndarray]
 
 
@@ -207,6 +207,17 @@ def blinks(tiny: np.ndarray, cuts: list[dict[str, Any]]) -> list[dict[str, Any]]
     return out
 
 
+def covered(tiny: np.ndarray, cuts: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """Something that appears over the host inside a scene. The drawn plan leaves his place out, so only the change tells."""
+    out = []
+    for c in cuts:
+        inside = range(int(c["first"]) + EDGE + 2, min(int(c["end"]) - EDGE, len(tiny)))
+        hit = next(((f, d) for f in inside for box in c.get("boxes") or [] if (d := moved(tiny[f - 1], tiny[f], box)) > BLINK), None)
+        if hit:
+            out.append(note(int(c["scene"]), hit[0], "scene", "bad", hit[1]))
+    return out
+
+
 def scene_at(cuts: list[dict[str, Any]], frame: int) -> dict[str, Any]:
     return next((c for c in cuts if int(c["first"]) <= frame < int(c["end"])), cuts[-1])
 
@@ -219,7 +230,7 @@ def inspect(p: dict[str, Any], workdir: Path, root: Path, job: str, tick: Any = 
         tiny = film(video, root)
         planned = int(cuts[-1]["end"])
         found = [note(int(cuts[-1]["scene"]), planned, "end", "bad" if len(tiny) > planned + EDGE else "ok", len(tiny) - planned)]
-        found += blinks(tiny, cuts)
+        found += blinks(tiny, cuts) + covered(tiny, cuts)
         extra = jumps(tiny, cuts)[:12]
         frames = {f: c for i, c in enumerate(cuts) for f in samples(c, i == len(cuts) - 1)} | {min(f + 1, len(tiny) - 1): scene_at(cuts, f + 1) for f in extra}
         frames = {f: c for f, c in frames.items() if f < len(tiny)}

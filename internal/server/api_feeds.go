@@ -2,9 +2,12 @@ package server
 
 import (
 	"context"
+	"errors"
 	"net/http"
+	"slices"
 	"time"
 
+	"farms/internal/db"
 	"farms/internal/feeds"
 	"farms/internal/models"
 	"farms/internal/pipeline"
@@ -115,7 +118,8 @@ func (s *Server) updateFeed(w http.ResponseWriter, r *http.Request) {
 
 func (s *Server) pollFeeds(w http.ResponseWriter, r *http.Request) {
 	var body struct {
-		AutoDraft bool `json:"auto_draft"`
+		FeedID    string `json:"feed_id"`    // the feed whose button was pressed, empty for every active feed
+		AutoDraft bool   `json:"auto_draft"` // each feed makes topics only when its own switch is on
 	}
 	if r.ContentLength != 0 {
 		if err := decodeJSON(r, &body); err != nil {
@@ -123,8 +127,24 @@ func (s *Server) pollFeeds(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
-	p := &feeds.Poller{Extract: s.articleExtractor()}
-	rep, err := p.PollAll(r.Context(), s.opts.Store, true, body.AutoDraft)
+	if body.FeedID != "" {
+		list, err := s.opts.Store.ListBrandFeeds(r.Context())
+		if err != nil {
+			writeErr(w, 500, err)
+			return
+		}
+		i := slices.IndexFunc(list, func(f db.BrandFeed) bool { return f.ID == body.FeedID })
+		if i < 0 {
+			writeErr(w, http.StatusNotFound, errors.New("стрічку не знайдено"))
+			return
+		}
+		if list[i].Status != "ACTIVE" || !list[i].BrandActive {
+			writeErr(w, http.StatusConflict, errors.New("стрічка або її бренд на паузі. Увімкніть, щоб опитати"))
+			return
+		}
+	}
+	p := &feeds.Poller{Extract: s.articleExtractor(), PerFeed: true, Only: body.FeedID}
+	rep, err := p.PollAll(r.Context(), s.opts.Store, true, true)
 	if err != nil {
 		writeErr(w, 500, err)
 		return

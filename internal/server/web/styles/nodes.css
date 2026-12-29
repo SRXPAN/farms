@@ -31,7 +31,7 @@
 #view-canvas .world .node.dragging { border-color: var(--stroke); background: color-mix(in srgb, var(--hover) 55%, var(--surface)); box-shadow: var(--popup); z-index: 4; cursor: grabbing; will-change: transform; }
 
 /* Head: picture, name and state, then settings and run. */
-.node-head { position: relative; display: flex; flex: none; align-items: center; gap: 10px; min-width: 0; height: 36px; }
+.node-head { display: flex; flex: none; align-items: center; gap: 10px; min-width: 0; height: 36px; }
 #view-canvas .world .node-icon { display: grid; flex: none; place-items: center; width: 24px; height: 32px; color: var(--ink); }
 #view-canvas .world .node-icon .platform { color: inherit; }
 #view-canvas .world .node-text { display: grid; flex: 1; min-width: 0; grid-template-columns: minmax(0, 1fr); }
@@ -44,15 +44,27 @@
 .node-line b { flex: none; color: var(--ink); font-size: var(--text-xs); }
 #view-canvas .world .node.working progress { --tone: var(--flow); }
 
-.node-actions { display: flex; flex: none; align-items: center; }
+.node-actions { --hit: calc(32px / min(1, var(--k, 1))); display: flex; flex: none; align-items: center; justify-content: flex-end; width: calc(var(--hit) - 6px); height: 36px; }
+.node-actions:empty { width: 0; }
+/* 32 px on the screen at any scale. The button grows from the corner of its card, which holds it: the head is not wider for it. */
+#view-canvas .node-actions .node-run.btn { position: absolute; z-index: 1; top: 3px; right: 3px; width: var(--hit); height: var(--hit); min-height: 0; }
+#view-canvas .node-actions .node-run .icon { width: calc(var(--hit) / 2); height: calc(var(--hit) / 2); }
+.world.far .node-run.btn.icon-only.small:not(:hover) { background: var(--surface); box-shadow: 0 0 0 1px var(--line); }
+/* From afar the settings stand beside the run button on the card in use, narrow enough to leave the name to a press.
+   Smaller still there is no room for both: a double click and the panel of the card open the same window. */
+#view-canvas .world.far .node-gear.btn:not(:only-child) { top: 3px; width: calc(var(--hit) * .75); height: var(--hit); border-radius: 8px; }
+.world.tiny .node-gear.btn:not(:only-child) { display: none; }
+.world.far .node:not(:hover, :focus-within, .is-hovered, .is-active, .selected) .node-gear.btn:not(:only-child) { visibility: hidden; }
+.node-gear .icon { width: calc(var(--hit) / 2); height: calc(var(--hit) / 2); }
 .node-actions .btn.icon-only.small { width: 28px; border-color: transparent; border-radius: 50%; background: none; color: var(--ink); }
 .node-actions .btn.icon-only.small .icon { color: inherit; }
 .node-actions .btn.icon-only.small:hover:not(:disabled) { background: var(--hover); }
 .node-run.btn[aria-busy] .icon { animation: spin 1s linear infinite; }
 @keyframes spin { to { transform: rotate(360deg); } }
 /* The settings button lies over the end of the name, so the name keeps its room at rest. */
-.node-gear.btn { position: absolute; top: 4px; right: 28px; opacity: 0; }
-.node-gear.btn:only-child { right: 0; }
+.node-gear.btn { position: absolute; top: 15px; right: calc(var(--hit) + 3px); opacity: 0; }
+#view-canvas .node-gear.btn:not(:only-child) { width: calc(var(--hit) * .875); height: calc(var(--hit) * .875); min-height: 0; }
+#view-canvas .node-gear.btn:only-child { top: 3px; right: 3px; width: var(--hit); height: var(--hit); min-height: 0; }
 .node-actions .node-gear.btn.icon-only.small { background: var(--surface); box-shadow: -8px 0 8px var(--surface); }
 .node-actions .node-gear.btn.icon-only.small:hover:not(:disabled) { background: var(--hover); }
 .node:is(:hover, :focus-within, .is-hovered, .is-active, .selected):not(.dragging) .node-gear.btn { opacity: 1; }

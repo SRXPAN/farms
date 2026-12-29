@@ -12,7 +12,7 @@
     // The next post of a channel has the main button of the panel, see actions below.
     const next = accounts.length === 1 && FW.nextPost([...own]);
     const item = p => line(accounts.length > 1 ? p.platform : null, el('button', { type: 'button', class: 'line-open ellipsis', onclick: () => FW.studio(p.variant_id, p.id) }, names.get(p.variant_id) || 'Відео'),
-      [accounts.length > 1 && p.handle, FW.when(p.scheduled_at)].filter(Boolean).join(' · '),
+      [accounts.length > 1 && p.handle, FW.postTime(p)].filter(Boolean).join(' · '),
       p.status !== 'SCHEDULED' && badge(p.status, null, { title: FW.label(p.error_code, '') }), p !== next && FW.pubControl(p));
     return section('Черга', list.length ? lines(list.slice(0, 20).map(item)) : FW.none());
   }
@@ -36,9 +36,10 @@
       // A banned channel leaves only through «Замінити проксі →» in the mission block.
       const banned = a.account_status === 'BANNED';
       return [
-        auto && !banned && btn('Опублікувати', () => FW.publishDrawer(next), 'send', login ? '' : 'primary', { title: 'Найближчий пост зараз', disabled: login || FW.shielded(a) || !next }),
+        auto && !banned && btn('Опублікувати', () => FW.publishDrawer(next), 'send', login ? '' : 'primary', { title: 'Найближчий пост зараз',
+          why: login ? 'Спершу увійдіть у канал' : FW.shielded(a) ? 'Канал на паузі захисту. Її знімають кнопкою «Зняти захист»' : !next && 'У каналу немає запланованого поста' }),
         a.publish_mode === 'camoufox' && !banned && btn('Увійти', () => FW.login(a), 'signIn', login ? 'primary' : ''),
-        (a.publish_mode === 'camoufox' || a.proxy_env_key) && btn('Тест проксі', () => testProxy(a), 'chain', '', { disabled: !a.proxy_env_key, title: a.proxy_env_key ? 'Перевірити з’єднання з проксі' : 'Ключ проксі не задано' }),
+        (a.publish_mode === 'camoufox' || a.proxy_env_key) && btn('Тест проксі', () => testProxy(a), 'chain', '', { why: !a.proxy_env_key && 'Ключ проксі не задано. Його вибирають у студії каналу', title: 'Перевірити з’єднання з проксі' }),
         FW.ib('Змінити', 'edit', () => FW.publisherForm(a))
       ];
     },
@@ -198,7 +199,7 @@
           await FW.act('brands/' + encodeURIComponent(b.id) + '/status', { status: next ? 'ACTIVE' : 'PAUSED' }, next ? 'Бренд увімкнено' : 'Бренд на паузі');
         });
         const edit = FW.btn(null, () => FW.openNode('brand:' + b.id), 'edit', 'icon-only ghost small', { title: 'Редагувати', 'aria-label': 'Редагувати' });
-        const del = FW.btn(null, () => {}, 'trash', 'icon-only ghost small danger', { title: 'Видалення бренду недоступне — використайте паузу', 'aria-label': 'Видалити', disabled: true });
+        const del = FW.btn(null, () => {}, 'trash', 'icon-only ghost small danger', { 'aria-label': 'Видалити', why: 'Бренд не видаляється, щоб не загубити його відео й цифри. Поставте його на паузу' });
         return box('line brand-row',
           box('grow',
             box('brand-meta', el('strong', { class: 'ellipsis' }, b.name), geo && FW.pill(geo), pilotTopics > 0 && FW.pill('Автопілот', 'ok')),

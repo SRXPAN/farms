@@ -149,20 +149,17 @@
   function quickTrigger(node, existing) {
     if (existing.some(a => a?.classList?.contains('primary'))) return null;
     const key = node.type === 'stage' ? node.id : node.type;
-    const busy = Boolean(FW.run?.running);
     if (key === 'voice' || key === 'render' || key === 'outbox') {
-      const runBtn = FW.primary('Запустити зараз', () => FW.act('run', { dry_run: false }, 'Обробку запущено'), 'play');
-      runBtn.disabled = busy;
-      return runBtn;
+      const runBtn = FW.primary('Запустити зараз', () => FW.runQueue(), 'play');
+      return FW.off(runBtn, FW.whyBusy());
     }
     if (key === 'qc') {
       const own = (FW.data.variants || []).filter(v => FW.inBrand(v.brand_id));
       const hasVideo = own.some(v => v.has_video);
       // While videos wait for review, «Схвалити» is the one main action of the panel.
       const waiting = own.some(v => v.status === 'REVIEW_BUFFER' && v.has_video);
-      const qcBtn = btn('Запустити зараз', () => FW.act('studio/qc-check', { variant_id: '', brand_id: FW.brand || '' }, 'Замір QC оновлено'), 'play', waiting ? '' : 'primary');
-      qcBtn.disabled = !hasVideo;
-      return qcBtn;
+      const qcBtn = btn('Запустити зараз', FW.checkNewest, 'play', waiting ? '' : 'primary');
+      return FW.off(qcBtn, hasVideo ? '' : 'Ще немає змонтованого відео');
     }
     return null;
   }

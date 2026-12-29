@@ -82,6 +82,7 @@ type Server struct {
 	connectMu   sync.Mutex // one change of the connections at a time
 	telegramMu  sync.Mutex // one message of the window at a time
 	prober      connect.Prober
+	sums        sumCache
 	searches    searches
 
 	stopMu sync.Mutex
@@ -143,6 +144,7 @@ func (s *Server) routes() error {
 	s.mux.HandleFunc("GET /api/clips", s.handleClips)
 	s.mux.HandleFunc("GET /api/variants", s.handleVariants)
 	s.mux.HandleFunc("GET /api/run", s.handleRunState)
+	s.mux.HandleFunc("GET /api/run/preview", s.handleRunPreview)
 	s.mux.HandleFunc("POST /api/run", s.handleRunStart)
 	s.mux.HandleFunc("POST /api/run/stop", s.handleRunStop)
 	s.mux.HandleFunc("POST /api/retry", s.handleRetry)
@@ -151,7 +153,6 @@ func (s *Server) routes() error {
 
 	s.mux.HandleFunc("GET /api/publications", s.handlePublications)
 	s.mux.HandleFunc("POST /api/variants/{id}/approve", s.handleApprove)
-	s.mux.HandleFunc("POST /api/outbox/export", s.handleExport)
 	s.mux.HandleFunc("POST /api/publications/{id}/confirm", s.handleConfirm)
 	s.mux.HandleFunc("POST /api/publications/{id}/resolve", s.handleResolve)
 	s.mux.HandleFunc("POST /api/publications/{id}/open-folder", s.handleOpenFolder)
@@ -177,6 +178,7 @@ func (s *Server) routes() error {
 	s.readinessRoutes()
 	s.videoReviewRoutes()
 	s.calendarMoveRoutes()
+	s.scheduleRoutes()
 	s.coverRoutes()
 	s.revisionRoutes()
 	s.supportRoutes()

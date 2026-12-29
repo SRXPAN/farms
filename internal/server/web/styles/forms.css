@@ -15,7 +15,7 @@ textarea { height: auto; min-height: 64px; padding-block: 8px; resize: vertical;
 input:not([type="checkbox"]):hover:not(:disabled):not(:focus),
 select:hover:not(:disabled):not(:focus),
 textarea:hover:not(:disabled):not(:focus) { border-color: var(--muted); }
-input:focus, select:focus, textarea:focus { outline: 2px solid var(--focus); outline-offset: -1px; border-color: var(--focus); }
+input:is(:focus, :focus-within), select:focus, textarea:focus { outline: 2px solid var(--focus); outline-offset: -1px; border-color: var(--focus); }
 input:disabled, select:disabled, textarea:disabled { background: var(--soft); color: var(--muted); }
 .row > select, .row > input:not([type="checkbox"]), :is(.tools, .split) > select { width: auto; }
 .search { position: relative; width: 240px; }
@@ -40,6 +40,7 @@ input:disabled, select:disabled, textarea:disabled { background: var(--soft); co
   box-shadow: none;
   transition: background-color var(--ease);
 }
+.btn.switch::before { content: ""; position: absolute; inset: -4px 0; } /* a finger needs more than the picture shows */
 .btn.switch:hover:not(:disabled) { background: var(--muted); border-color: transparent; }
 .btn.switch[aria-checked="true"] { background: var(--accent); }
 .btn.switch[aria-checked="true"]::after { background: var(--on-accent); }

@@ -24,9 +24,16 @@
 
   FW.producerPlan = async path => {
     const orders = path.replace(/producer-plan$/, 'producer-orders');
-    const statuses = { queued: 'У черзі', writing: 'Запис сценарію', draft: 'Створено сценарій', cancelled: 'Скасовано', failed: 'Помилка, потрібен новий план' };
+    const statuses = { queued: 'У черзі', writing: 'Запис сценарію', draft: 'Створено сценарій', cancelled: 'Скасовано', failed: 'Не вдалося написати' };
+    const WRITE = { queued: 'Написати сценарій', writing: 'Відновити після переривання', failed: 'Спробувати ще раз' };
     const first = await FW.get(path);
     const d = FW.drawer('План на тиждень');
+    // The writing goes on in the background: its end shows by itself, unless a choice is being made here.
+    d.cleanup(FW.on('run', async run => {
+      if (run.running || d.body.querySelector('input:checked')) return;
+      const view = await FW.get(path).catch(() => null);
+      if (view && d.dialog?.open !== false) show(view);
+    }));
     function show(view) {
       const p = view.current;
       const save = async (action, key, reason) => {
@@ -77,14 +84,15 @@
             el('details', {}, el('summary', {}, 'Дані завдання'), small(o.topic_id + ' → ' + o.id)));
           if (o.variant) card.append(small(o.variant + ' · QC ' + (o.qc || 'очікується')),
             small(o.publications.length ? o.publications.join(', ') : 'Публікацію не створено'));
-          if (o.state === 'queued' || o.state === 'writing') {
-            const actions = row();
-            if (o.goal_revision === view.goal_revision || o.state === 'writing') actions.append(btn(o.state === 'queued' ? 'Написати сценарій' : 'Відновити після переривання', async () => {
+          if (WRITE[o.state]) {
+            const actions = row(), stale = o.goal_revision !== view.goal_revision || o.state === 'failed' && o.revision !== p.revision;
+            if (!stale || o.state === 'writing') actions.append(btn(WRITE[o.state], async () => {
               await FW.send(target + '/write');
               await refresh();
             }, null, 'small'));
-            else card.append(small('Мету змінено. Скасуйте завдання й перерахуйте план.'));
-            if (o.state === 'queued') actions.append(btn('Скасувати завдання', async () => {
+            else card.append(small('План або мету змінено. Скасуйте завдання й перерахуйте план.'));
+            if (o.state === 'failed') card.append(small('Причина в розділі «Підтримка». Якщо модель не відповіла, увімкніть її та спробуйте ще раз.'));
+            if (o.state !== 'writing') actions.append(btn('Скасувати завдання', async () => {
               await FW.send(target, {}, 'Резерв звільнено', 'DELETE');
               await refresh();
             }, null, 'small'));
@@ -93,12 +101,13 @@
           d.body.append(card);
         }
       }
+      const PICK = 'Спершу позначте «До виробництва» біля потрібних тем';
       const selected = new Set();
       const approve = btn('Схвалити обрані', async () => {
         await FW.send(orders, { revision: p.revision, goal_revision: p.goal_revision, keys: [...selected] }, 'Завдання збережено');
         await refresh();
       }, null, 'primary');
-      approve.disabled = true;
+      FW.off(approve, PICK);
       if (p.goal_revision === view.goal_revision && p.rows.some(r => r.topic_id && !current.has(r.key))) d.foot.prepend(approve);
       for (const r of p.rows) {
         const card = stack(small(r.day + ' · ' + r.channel), el('strong', {}, caption(r)));
@@ -118,7 +127,7 @@
               choose.addEventListener('change', e => {
                 if (e.target.checked) selected.add(r.key);
                 else selected.delete(r.key);
-                approve.disabled = !selected.size;
+                FW.off(approve, selected.size ? '' : PICK);
                 approve.textContent = 'Схвалити обрані' + (selected.size ? ' · ' + selected.size : '');
               });
               card.append(choose);

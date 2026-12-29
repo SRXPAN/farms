@@ -95,7 +95,7 @@
       shot.is_clean !== false && btn('У брак', () => markShot(false), 'close', 'danger'),
       btn(shot.pin_hook ? 'Зняти зі старту' : 'На старт', () => pin(d.close), 'pin', '', {
         'aria-pressed': String(Boolean(shot.pin_hook)),
-        disabled: !shot.pin_hook && (shot.is_clean !== true || shot.usage_count >= 3)
+        why: shot.pin_hook ? '' : shot.is_clean !== true ? 'Спершу прийміть кадр' : shot.usage_count >= 3 && 'Кадр уже використано тричі'
       }),
       topic && btn('Відкрити галерею', () => { d.close(); FW.openGallery(topic, shot.id); }, 'external', 'ghost')
     ].filter(Boolean));

@@ -42,6 +42,7 @@ type segment struct {
 // renderTopicVariant voices a MUTATED topic storyboard with the configured TTS provider, cuts scenes on spoken word
 // boundaries and renders the multi_scene montage. Failures follow the normal variant state machine.
 func (e *Engine) renderTopicVariant(ctx context.Context, bootID string, v db.Variant, sum *RunSummary) {
+	ctx = db.Leased(ctx, bootID)
 	claimed, err := e.Store.ClaimJob(ctx, db.TableVariants, v.ID, "MUTATED", "RENDERING", bootID, e.now())
 	if err != nil || !claimed {
 		return

@@ -30,7 +30,8 @@ type stageSet struct {
 func (e *Engine) stageFor(ctx context.Context, brandID, style, genre string, report *research.Report, given []string, text string) stageSet {
 	host, who, hosted := e.hostOf(ctx, brandID)
 	return stageSet{
-		order:  staging.Order{Style: staging.Style(style, host.ShowStyle, genre), Host: hosted && drawable(who), Sober: staging.Sober(genre, text)},
+		order: staging.Order{Style: staging.Style(style, host.ShowStyle, genre), Host: hosted && drawable(who),
+			Talk: hosted && e.canTalk(ctx, brandID), Sober: staging.Sober(genre, text)},
 		proofs: proofsOf(report, given),
 	}
 }
@@ -102,6 +103,25 @@ func (s *topicStoryboard) cover(set stageSet) {
 			sc.Pick.Reason = "замість кадру " + sc.Pick.Reason
 			if why != "" {
 				sc.Pick.Reason += ": " + why
+			}
+		}
+	}
+	// Scenes without footage may now stand in a row.
+	shows, lines := make([]*staging.Show, len(s.Scenes)), make([]staging.Line, len(s.Scenes))
+	for i := range s.Scenes {
+		shows[i], lines[i] = s.Scenes[i].Show, s.line(i)
+	}
+	staging.Vary(shows, lines, set.order, set.proofs)
+	for i := range s.Scenes {
+		if sc := &s.Scenes[i]; shows[i] != sc.Show {
+			why := ""
+			if sc.Pick != nil {
+				_, why, _ = strings.Cut(sc.Pick.Reason, ": ")
+			}
+			sc.Show = shows[i]
+			sc.Pick = sc.drawn()
+			if why != "" {
+				sc.Pick.Reason = "замість кадру " + sc.Pick.Reason + ": " + why
 			}
 		}
 	}

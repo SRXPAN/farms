@@ -56,6 +56,9 @@ func TestGeoCatalogQueuesAndLateOperatorChanges(t *testing.T) {
 	claim := func(want bool) {
 		t.Helper()
 		p := Publication{ID: "pub_uk", AccountID: "acct_uk", Platform: "youtube", Status: "SCHEDULED"}
+		if err := s.Reader().QueryRowContext(ctx, "SELECT scheduled_at,caption_text FROM publications WHERE id=?", p.ID).Scan(&p.ScheduledAt, &p.CaptionText); err != nil {
+			t.Fatal(err)
+		}
 		ok, err := s.ClaimDelivery(ctx, p, "public", "worker", now)
 		if err != nil || ok != want {
 			t.Fatal(ok, err)

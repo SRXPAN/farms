@@ -11,18 +11,19 @@ import (
 func (s *Store) SetOwnPreset(ctx context.Context, variant, preset string) error {
 	return s.WithWriteTx(ctx, func(c *sql.Conn) error {
 		_, err := c.ExecContext(ctx, `UPDATE variants SET duration_preset=? WHERE id=? AND recipe_id=? AND status='MUTATED'
- AND NOT EXISTS(SELECT 1 FROM publications WHERE variant_id=variants.id AND status!='SUPERSEDED')`, preset, variant, TopicRecipeID)
+ AND NOT EXISTS(SELECT 1 FROM publications WHERE variant_id=variants.id AND `+takenPost+`)`, preset, variant, TopicRecipeID)
 		return err
 	})
 }
 
 // ReopenOwn makes a stopped video of an author editable. Only a new text calls it: the old picture is worth nothing.
 func (s *Store) ReopenOwn(ctx context.Context, variant string, now time.Time) error {
-	return s.WithWriteTx(ctx, func(c *sql.Conn) error {
-		_, err := c.ExecContext(ctx, `UPDATE variants SET status='MUTATED',updated_at=? WHERE id=? AND recipe_id=? AND status IN ('RENDERED','FAILED','QUARANTINE')
- AND NOT EXISTS(SELECT 1 FROM publications WHERE variant_id=variants.id AND status!='SUPERSEDED')`, FormatTime(now), variant, TopicRecipeID)
-		return err
-	})
+	err := s.reopen(ctx, variant, now, `UPDATE variants SET status='MUTATED',updated_at=? WHERE id=? AND recipe_id=? AND status IN ('RENDERED','FAILED','QUARANTINE')
+ AND NOT EXISTS(SELECT 1 FROM publications WHERE variant_id=variants.id AND `+takenPost+`)`, FormatTime(now), variant, TopicRecipeID)
+	if errors.Is(err, errVariantState) {
+		return nil // it is not stopped, or its post keeps it
+	}
+	return err
 }
 
 // ReleaseBackoff lets the next pass take a video at once: a person has asked for it, so there is nothing to wait for.

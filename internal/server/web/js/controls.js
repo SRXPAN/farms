@@ -50,6 +50,22 @@
       button.removeAttribute('aria-busy');
     }
   };
+  // A control is off together with the reason and what to do. An empty reason switches it on again.
+  FW.off = (control, why) => {
+    if (control.title !== control.why) control.usual = control.title;
+    control.why = why || '';
+    control.disabled = Boolean(why);
+    control.title = why || control.usual;
+    if (why) control.setAttribute('aria-description', why);
+    else control.removeAttribute('aria-description');
+    return control;
+  };
+  // A tooltip needs a mouse that waits. A press on a control that is off says the same on the screen.
+  document.addEventListener('pointerdown', e => {
+    const hit = document.elementFromPoint(e.clientX, e.clientY), control = hit?.closest('button, input, select, textarea') || hit?.closest('label')?.control;
+    if (control?.disabled && control.why) FW.toast(control.why, 'warn');
+  }, true);
+  FW.whyBusy = () => FW.run?.running ? 'Програма зараз працює: ' + FW.job(FW.run) + '. Спробуйте, щойно вона закінчить' : '';
   FW.btn = (title, fn, glyph, style = '', attrs = {}) =>
     el('button', { type: 'button', class: ('btn ' + style).trim(), ...attrs,
       onclick: e => FW.busy(e.currentTarget, fn) }, glyph && icon(glyph, 16), title);
@@ -80,13 +96,13 @@
   // Database keys: one quiet monospace line at the very end of a panel.
   FW.ids = (...values) => box('ids', values.filter(Boolean).map(value =>
     el('button', { type: 'button', title: 'Скопіювати', onclick: () => FW.copy(value) }, value)));
-  FW.switcher = (name, on, fn, disabled = false) => FW.btn(null, async button => {
+  FW.switcher = (name, on, fn, why = '') => FW.btn(null, async button => {
     const changed = await fn(!on);
     if (changed !== false) {
       on = !on;
       button.setAttribute('aria-checked', String(on));
     }
-  }, null, 'switch', { role: 'switch', 'aria-label': name, 'aria-checked': String(!!on), disabled });
+  }, null, 'switch', { role: 'switch', 'aria-label': name, 'aria-checked': String(!!on), why });
 
   FW.drawer = (title, style = '') => {
     const dialog = el('dialog', { class: 'drawer ' + style, 'aria-label': title });
@@ -96,6 +112,8 @@
     const panel = {
       dialog, body, foot,
       cleanup: fn => cleanups.push(fn),
+      ask: null, // asked before the ways out that a person may hit by accident. A button «Скасувати» does not ask
+      leave: async () => { if (!panel.ask || await panel.ask()) panel.close(); },
       close: () => {
         if (!dialog.open) return;
         while (panels.at(-1) !== panel) panels.at(-1).close();
@@ -107,24 +125,34 @@
       }
     };
     panels.push(panel);
-    dialog.append(el('header', { class: 'drawer-head' }, el('h2', { class: 'ellipsis' }, title), FW.ib('Закрити', 'close', panel.close)), body, foot);
-    dialog.addEventListener('cancel', e => { e.preventDefault(); panel.close(); });
+    dialog.append(el('header', { class: 'drawer-head' }, el('h2', { class: 'ellipsis' }, title), FW.ib('Закрити', 'close', () => panel.leave())), body, foot);
+    dialog.addEventListener('cancel', e => { if (e.target !== dialog) return; e.preventDefault(); panel.leave(); });
+    // A second Escape in a row closes a dialog past «cancel», so the key itself is taken while there is something to lose.
+    dialog.addEventListener('keydown', e => {
+      if (e.key !== 'Escape' || !panel.ask || e.defaultPrevented) return;
+      e.preventDefault();
+      if (panels.at(-1) === panel) panel.leave();
+    });
     let outside = false;
     const beyond = e => {
       const r = dialog.getBoundingClientRect();
       return e.clientX < r.left || e.clientX > r.right || e.clientY < r.top || e.clientY > r.bottom;
     };
-    dialog.addEventListener('pointerdown', e => { outside = beyond(e); });
-    dialog.addEventListener('click', e => { if (outside && beyond(e)) panel.close(); });
+    // Messages lie inside the dialog and are drawn outside of it: a press on one is not a press beside the panel.
+    dialog.addEventListener('pointerdown', e => { outside = e.target === dialog && beyond(e); });
+    dialog.addEventListener('click', e => { if (outside && beyond(e)) panel.leave(); });
     document.body.append(dialog);
     dialog.showModal();
     dialog.append(by('toasts'));
     return panel;
   };
+  FW.unsaved = (panel, dirty) => {
+    panel.ask = () => !dirty() || FW.confirm('Закрити без збереження?', 'Те, що ви змінили в цьому вікні, зникне.', 'Закрити', true);
+  };
   FW.closeAll = () => { while (panels.length) panels.at(-1).close(); };
   FW.confirm = (title, text, accept, danger = false) => new Promise(resolve => {
     const d = FW.drawer(title, 'confirm');
-    if (text) d.body.append(el('p', {}, text));
+    if (text) d.body.append(text instanceof Node ? text : el('p', {}, text));
     const cancel = FW.btn('Скасувати', d.close);
     d.foot.append(cancel, FW.btn(accept, () => { resolve(true); d.close(); }, null, danger ? 'danger solid' : 'primary'));
     d.cleanup(() => resolve(false));

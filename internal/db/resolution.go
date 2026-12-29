@@ -47,8 +47,12 @@ func PostURL(platform, handle, raw string) (string, error) {
 	return "https://" + host + path, nil
 }
 
+// ErrPlanChanged tells a running pass that somebody changed the post after the pass had read it.
+var ErrPlanChanged = errors.New("план цієї публікації щойно змінили, оновіть календар")
+
 // ClaimDelivery snapshots the operator's visibility before the adapter starts.
-// A crash must never promote a private attempt to the account's default public audience.
+// A crash must never promote a private attempt to the account's default public audience. The caller read the post before a
+// long pass: a post that was moved, taken out or given another text meanwhile is not claimed.
 func (s *Store) ClaimDelivery(ctx context.Context, p Publication, visibility, boot string, now time.Time) (bool, error) {
 	if !ValidVisibility(p.Platform, visibility) || (p.Status != "EXPORTED" && p.Status != "SCHEDULED") || boot == "" {
 		return false, errors.New("некоректний слот публікації")
@@ -57,8 +61,8 @@ func (s *Store) ClaimDelivery(ctx context.Context, p Publication, visibility, bo
 	err := s.WithWriteTx(ctx, func(c *sql.Conn) error {
 		ts := FormatTime(now)
 		res, err := c.ExecContext(ctx, `UPDATE publications AS p SET status='PUBLISHING',studio_visibility=?,worker_boot_id=?,locked_at=?,updated_at=?
- WHERE id=? AND account_id=? AND platform=? AND status=? AND commit_point_reached=0 AND (next_retry_at IS NULL OR next_retry_at<=?)
- AND `+geoQueued, visibility, boot, ts, ts, p.ID, p.AccountID, p.Platform, p.Status, ts)
+ WHERE id=? AND account_id=? AND platform=? AND status=? AND scheduled_at=? AND caption_text=? AND commit_point_reached=0 AND (next_retry_at IS NULL OR next_retry_at<=?)
+ AND `+geoQueued, visibility, boot, ts, ts, p.ID, p.AccountID, p.Platform, p.Status, p.ScheduledAt, p.CaptionText, ts)
 		if err != nil {
 			return err
 		}

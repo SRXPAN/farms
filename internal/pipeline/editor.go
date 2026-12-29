@@ -58,7 +58,7 @@ type StoryEditor struct {
 
 // StoryRevision is empty once a render or a publication owns the variant.
 func StoryRevision(v db.VariantView) string {
-	if v.RecipeID != db.TopicRecipeID || v.PubID != "" || (v.Status != "MUTATED" && v.Status != "REVIEW_BUFFER" && v.Status != "READY") {
+	if v.RecipeID != db.TopicRecipeID || v.PostHeld || (v.Status != "MUTATED" && v.Status != "REVIEW_BUFFER" && v.Status != "READY") {
 		return ""
 	}
 	return fmt.Sprintf("%x", sha256.Sum256([]byte(v.ID+v.UpdatedAt+v.Status+v.ScriptJSON)))

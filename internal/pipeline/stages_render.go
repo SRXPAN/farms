@@ -23,6 +23,7 @@ type captionLLMOutput struct {
 }
 
 func (e *Engine) processPendingVariants(ctx context.Context, bootID string, sum *RunSummary) error {
+	ctx = db.Leased(ctx, bootID)
 	vars, err := e.Store.ListVariantsByStatus(ctx, string(models.VariantPending), e.now())
 	if err != nil {
 		return err
@@ -33,7 +34,7 @@ func (e *Engine) processPendingVariants(ctx context.Context, bootID string, sum 
 	}
 
 	for _, v := range vars {
-		if !e.inScope(v.ID) {
+		if !e.inScope(v.ID, v.BrandID) {
 			continue
 		}
 		if err := e.checkSpace(ctx); err != nil {
@@ -89,6 +90,7 @@ func (e *Engine) processPendingVariants(ctx context.Context, bootID string, sum 
 }
 
 func (e *Engine) processMutatedVariants(ctx context.Context, bootID string, sum *RunSummary) error {
+	ctx = db.Leased(ctx, bootID)
 	vars, err := e.Store.ListVariantsByStatus(ctx, string(models.VariantMutated), e.now())
 	if err != nil {
 		return err
@@ -101,7 +103,7 @@ func (e *Engine) processMutatedVariants(ctx context.Context, bootID string, sum 
 	sourcesMap := e.loadSourceMap(ctx)
 
 	for _, v := range vars {
-		if !e.inScope(v.ID) {
+		if !e.inScope(v.ID, v.BrandID) {
 			continue
 		}
 		if err := e.checkSpace(ctx); err != nil {

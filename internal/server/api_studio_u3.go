@@ -292,6 +292,15 @@ func (s *Server) handleStudioQCCheck(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusBadRequest, err)
 		return
 	}
+	if body.BrandID == "" && body.VariantID == "" {
+		writeErr(w, http.StatusBadRequest, errors.New("виберіть відео або бренд для перевірки"))
+		return
+	}
+	if body.BrandID == "" { // «Уся ферма»: the video itself knows its brand
+		if v, err := s.opts.Store.GetVariantView(r.Context(), body.VariantID); err == nil {
+			body.BrandID = v.BrandID
+		}
+	}
 	list, err := s.studioVideos(r.Context(), body.BrandID, body.VariantID, 1, false)
 	if err != nil || len(list) == 0 {
 		writeErr(w, http.StatusNotFound, errors.New("немає готового відео для перевірки"))

@@ -48,8 +48,8 @@
       reject.hidden = key === 'rejected';
       // A shot without a verdict needs both answers and cannot be pinned yet.
       pin.hidden = key === 'pending';
-      pin.disabled = !s.pin_hook && (key !== 'accepted' || s.usage_count >= 3);
-      pin.title = s.pin_hook ? 'Зняти з початку відео' : key === 'rejected' ? 'На старт: спершу прийміть кадр' : 'На старт';
+      pin.title = s.pin_hook ? 'Зняти з початку відео' : 'На старт';
+      FW.off(pin, s.pin_hook ? '' : key !== 'accepted' ? 'На старт: спершу прийміть кадр' : s.usage_count >= 3 ? 'На старт: кадр уже використано тричі' : '');
       pin.setAttribute('aria-label', pin.title);
       pin.setAttribute('aria-pressed', String(Boolean(s.pin_hook)));
       marks.replaceChildren(...[

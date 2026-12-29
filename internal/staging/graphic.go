@@ -30,7 +30,7 @@ const (
 var Kinds = []string{Fact, Number, Compare, Bars, Timeline, Title, Quote, Object, Route}
 
 // Shapes are the silhouettes the renderer can draw from plain geometry.
-var Shapes = []string{"bus", "car", "house", "person", "phone", "book", "clock", "coin", "tree", "bridge", "document", "bulb"}
+var Shapes = []string{"bus", "car", "house", "person", "phone", "book", "clock", "coin", "tree", "bridge", "document", "bulb", "lever", "drop"}
 
 // Tints are the colours of the marks. The words always stay in the ink of the frame.
 var Tints = []string{"blue", "teal", "green", "amber", "red", "violet"}

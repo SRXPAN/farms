@@ -3,13 +3,14 @@
 (() => {
   const { el, box, btn, icon, data: D } = FW;
   const STUCK = new Set(['FAILED', 'QUARANTINE', 'NEEDS_HUMAN']);
-  const LIVE_OR_QUEUED = new Set(['PUBLISHED', 'DRAFT_UPLOADED', 'SCHEDULED', 'EXPORTED', 'PUBLISHING']);
+  const TAKEN = new Set(['PUBLISHED', 'DRAFT_UPLOADED', 'SCHEDULED', 'EXPORTED', 'PUBLISHING']);
+  const DISK = { saved: 'Збережено на ПК', outdated: 'На ПК попередня версія', changed: 'Файл на ПК змінено', moved: 'Файл переміщено', checking: 'Перевіряємо файл на ПК' };
   const BADGE_LABELS = {
     READY: 'Готове', REVIEW_BUFFER: 'На перевірці', storyboard_hold: 'Чернетка',
     PENDING: 'Чернетка', MUTATING: 'Робиться', MUTATED: 'Чернетка',
     RENDERING: 'Робиться', RENDERED: 'Робиться', VALIDATING: 'Робиться',
     SCHEDULED: 'У розкладі', EXPORTED: 'У розкладі', PUBLISHING: 'Публікується',
-    PUBLISHED: 'Опубліковане', DRAFT_UPLOADED: 'Опубліковане',
+    PUBLISHED: 'Опубліковане', DRAFT_UPLOADED: 'Чернетка на платформі',
     ACTION_REQUIRED: 'Потрібна дія', NEEDS_HUMAN: 'Потрібна дія', FAILED: 'Потрібна дія',
     QUARANTINE: 'Відхилене'
   };
@@ -38,12 +39,13 @@
 
   // ---------- card: separate disk, editorial, and delivery states (UX3/F01) ----------
   FW.exportOf = id => (D.exports?.exports || []).find(e => e.variant_id === id) || null;
+  FW.diskState = exp => DISK[exp?.state] || '';
   FW.hasBrandChannel = brandId => (D.accounts || []).some(a => a.brand_id === brandId);
   FW.videoCard = (v, posts = [], views = 0) => {
     const title = FW.videoName(v), failed = v.qc_status === 'FAILED', state = FW.videoState(v, posts);
     const exp = FW.exportOf(v.id);
-    const diskLabel = exp?.state === 'saved' ? 'Збережено на ПК' : exp?.state === 'moved' ? 'Файл переміщено' : '';
-    const pubLabel = !posts.length && v.has_video ? 'Не публікувалось' : posts.some(p => p.status === 'VERIFY_IF_PUBLISHED') ? 'Потрібна звірка' : '';
+    const diskLabel = FW.diskState(exp);
+    const pubLabel = !posts.length && v.has_video ? 'Не публікувалось' : posts.some(FW.unresolved) ? 'Потрібна звірка' : '';
     const facts = [!FW.brand && v.brand_name, diskLabel, pubLabel, views > 0 ? FW.count(views, 'перегляд', 'перегляди', 'переглядів')
       : FW.date(v.created_at, { day: 'numeric', month: 'short' })].filter(Boolean).join(' · ');
     return el('button', { type: 'button', class: 'video-card', 'data-video': v.id, onclick: e => FW.gallery.press(e, v) || FW.studio(v.id, posts[0]?.id || v.publication_id) },
@@ -58,7 +60,8 @@
   FW.videoActions = (v, posts, deletable) => {
     const hasChannel = FW.hasBrandChannel(v.brand_id);
     const exp = FW.exportOf(v.id);
-    const ready = v.status === 'READY' && !posts.some(p => LIVE_OR_QUEUED.has(p.status));
+    const doubt = posts.find(FW.unresolved); // nobody knows whether it is out: a second post waits for the answer
+    const ready = v.status === 'READY' && !doubt && !v.post_held && !posts.some(p => TAKEN.has(p.status));
     const draft = FW.isDraft(v) && !v.has_video;
     const path = 'variants/' + encodeURIComponent(v.id);
     const openStudio = () => FW.studio(v.id, posts[0]?.id || v.publication_id);
@@ -71,11 +74,13 @@
     const remove = async () => await FW.deleteVideo(v) && FW.refresh();
     const [name, run, glyph, title] = v.status === 'REVIEW_BUFFER' && hasChannel ? ['Схвалити', () => FW.approve(v), 'check']
       : exp?.state === 'saved' && !hasChannel ? ['Показати в папці', showSaved, 'folder', exp.file_name]
-        : STUCK.has(v.status) ? ['Повторити', retry, 'refresh']
-          : ready && hasChannel ? ['Запланувати', FW.exportAll, 'calendar', 'Запланувати готові відео']
-            : v.has_video ? ['Дивитися', watch, 'play'] : draft ? ['Продовжити', () => FW.go('videos/' + v.id), 'edit'] : ['Відкрити', openStudio];
+        : doubt && hasChannel ? ['Перевірити пост', () => FW.resolveDrawer(doubt), 'send', 'Чи вийшов він на каналі?']
+          : STUCK.has(v.status) ? ['Повторити', retry, 'refresh']
+            : ready && hasChannel ? ['Запланувати', () => FW.planVideos([v.id]), 'calendar', 'Запланувати це відео']
+              : v.has_video ? ['Дивитися', watch, 'play'] : draft ? ['Продовжити', () => FW.go('videos/' + v.id), 'edit'] : ['Відкрити', openStudio];
     const icons = [v.has_video && run !== watch && FW.ib('Дивитися', 'play', watch), !draft && run !== openStudio && FW.ib('Змінити', 'edit', openStudio),
-      (v.status === 'REVIEW_BUFFER' || ready) && hasChannel && FW.ib('У брак', 'close', reject), deletable && FW.ib('Видалити', 'trash', remove)].filter(Boolean);
+      (v.status === 'REVIEW_BUFFER' || ready) && !v.post_held && hasChannel && FW.ib('У брак', 'close', reject),
+      !ready && FW.plannable(v, posts) && FW.ib('Запланувати в інший канал', 'calendar', () => FW.planVideos([v.id])), deletable && FW.ib('Видалити', 'trash', remove)].filter(Boolean);
     return [icons.length > 0 && box('video-actions', icons), btn(name, run, glyph, 'video-main', { title })];
   };
 })();

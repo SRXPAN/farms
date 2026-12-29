@@ -264,6 +264,9 @@ dialog.drawer.vr-drawer {
   margin: 0;
 }
 
+.vr-bars { fill: var(--muted); }
+.vr-bars.past { fill: var(--brand); }
+
 .vr-wave input {
   appearance: none;
   background: transparent;

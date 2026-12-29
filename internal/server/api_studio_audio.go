@@ -11,11 +11,13 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"time"
 
 	"farms/internal/db"
 	"farms/internal/models"
 	"farms/internal/pipeline"
+	"farms/internal/regions"
 	"farms/internal/speech"
 	"farms/internal/toolchain"
 )
@@ -116,6 +118,8 @@ func (s *Server) handleStudioAudio(w http.ResponseWriter, r *http.Request) {
 
 type ttsPreviewRequest struct {
 	BrandID        string  `json:"brand_id"`
+	Language       string  `json:"language"` // a brand that is not made yet: the voice of this language with the usual settings
+	Saved          bool    `json:"saved"`    // the voice the brand has, without the settings of a form
 	TTSEngine      string  `json:"tts_engine"`
 	VoiceID        string  `json:"voice_id"`
 	VoiceRatePct   int     `json:"voice_rate_pct"`
@@ -166,10 +170,22 @@ func (s *Server) speakSample(ctx context.Context, req ttsPreviewRequest) (ttsPre
 	if err != nil {
 		return out, err
 	}
-	if sc.Brand.ID == "" {
+	if req.BrandID == "" && req.Language != "" {
+		if !slices.ContainsFunc(firstRunMarkets(), func(m regions.Region) bool { return m.Locale == req.Language }) {
+			return out, errors.New("для цієї мови немає голосу")
+		}
+		sc.Brand = db.Brand{Language: req.Language}
+	} else if sc.Brand.ID == "" {
 		return out, errors.New("спершу додайте бренд")
 	}
 	opts := db.DefaultStudioBrand()
+	if req.Saved && sc.Brand.ID != "" {
+		if opts, err = s.opts.Store.GetStudioBrand(ctx, sc.Brand.ID); err != nil {
+			return out, err
+		}
+		req.TTSEngine, req.VoiceID, req.VoiceRatePct = opts.TTSEngine, opts.VoiceID, opts.VoiceRatePct
+		req.VADPauseMs, req.VADKeepPauseMs, req.VoiceLUFS = opts.VADPauseMs, opts.VADKeepPauseMs, opts.VoiceLUFS
+	}
 	opts.TTSEngine, opts.VoiceID, opts.VoiceRatePct, opts.VADPauseMs = req.TTSEngine, req.VoiceID, req.VoiceRatePct, req.VADPauseMs
 	if opts.VADPauseMs == 0 {
 		opts.VADPauseMs = db.DefaultStudioBrand().VADPauseMs

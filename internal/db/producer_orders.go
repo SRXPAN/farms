@@ -125,10 +125,13 @@ func (s *Store) CancelProducerOrder(ctx context.Context, brand, id string) error
 		if err != nil || o.State == "cancelled" {
 			return err
 		}
-		if o.State != "queued" {
-			return errors.New("Робота вже почалася. Скасувати можна тільки завдання в черзі.")
+		switch o.State {
+		case "queued", "failed":
+			return orderCAS(ctx, c, brand, id, o.State, "cancelled", "")
+		case "draft":
+			return errors.New("Сценарій уже написано. Відхилити його можна у списку відео.")
 		}
-		return orderCAS(ctx, c, brand, id, "queued", "cancelled", "")
+		return errors.New("Сценарій саме пишеться. Скасувати завдання можна після завершення.")
 	})
 }
 
@@ -145,7 +148,8 @@ func orderCAS(ctx context.Context, c *sql.Conn, brand, id, from, to, variant str
 }
 
 // BeginProducerOrder runs under the exclusive StageProduce lease. A writing
-// receipt without a committed variant can be resumed after a process crash.
+// receipt without a committed variant can be resumed after a process crash. A failed one, for example after the
+// model did not answer, may be tried again while its plan is the current one: every check of a new order applies.
 func (s *Store) BeginProducerOrder(ctx context.Context, brand, id string, now time.Time) (ProducerOrder, PlanRow, error) {
 	var o ProducerOrder
 	var r PlanRow
@@ -156,7 +160,17 @@ func (s *Store) BeginProducerOrder(ctx context.Context, brand, id string, now ti
 		if err != nil || o.State == "draft" {
 			return err
 		}
-		if o.State != "queued" && o.State != "writing" {
+		switch o.State {
+		case "queued", "writing":
+		case "failed":
+			var current int64
+			if err := c.QueryRowContext(ctx, "SELECT coalesce(max(revision),0) FROM producer_plans WHERE brand_id=?", brand).Scan(&current); err != nil {
+				return err
+			}
+			if current != o.Revision {
+				return ErrPlanConflict
+			}
+		default:
 			return ErrPlanConflict
 		}
 		r, err = checkProducerOrder(ctx, c, brand, &o, now)

@@ -68,7 +68,7 @@
     };
     const file = FW.input('reference', '', { type: 'file', accept: 'image/png,image/jpeg', hidden: true });
     const add = btn('Додати зображення', () => file.click(), 'plus', 'tonal');
-    add.disabled = refs.length >= 3;
+    FW.off(add, refs.length >= 3 ? 'Не більше трьох зображень' : '');
     file.onchange = ctx.attempt(async () => {
       const picked = file.files[0];
       if (!picked) return;
@@ -102,7 +102,7 @@
     return box('art-choice', O.trials(o).map((c, i) => {
       if (c.state !== 'DONE') return box('art-card', O.placeholder(c));
       const label = 'Варіант ' + (i + 1);
-      return el('button', { type: 'button', class: 'art-card', disabled: !choose, 'aria-pressed': String(o.base === c.sha256),
+      return el('button', { type: 'button', class: 'art-card', why: !choose && 'Основу вже обрано', 'aria-pressed': String(o.base === c.sha256),
         onclick: ctx.attempt(() => ctx.act('pick', { call: c.id })) }, O.image(o, c.sha256, label), el('span', {}, label));
     }));
   }
@@ -118,7 +118,7 @@
     for (const group of [...new Set(o.parts.filter(p => p.group !== 'Одяг').map(p => p.group))]) {
       groups.append(box('stack', el('strong', {}, group), o.parts.filter(p => p.group === group && !made.has(p.name)).map(p => {
         const check = FW.check(p.name, p.label + (p.must ? ' · потрібно' : ''), p.must || start && p.basic), input = check.querySelector('input');
-        input.disabled = p.must;
+        FW.off(input, p.must ? 'Без цієї частини персонаж не зберегти' : '');
         boxes.push(input);
         return check;
       })));

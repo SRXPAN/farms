@@ -138,7 +138,7 @@ def main() -> None:
     shutil.rmtree(OUT, ignore_errors=True)
     OUT.mkdir(parents=True)
     topic = copy.deepcopy(pilot.topics("N1")[0])
-    model = Model([topic], OUT / "model.jsonl")
+    model = Model([topic], OUT / "model.jsonl", vouch=True)
 
     def say(*text) -> None:
         print(f"{time.monotonic() - began:5.0f}s", *text, flush=True)
@@ -168,9 +168,9 @@ def main() -> None:
 
             plain = pilot_clips.footage
 
-            def picture(root_: Path, brand_: str, topic_id: str, topic_: dict) -> int:
+            def picture(root_: Path, brand_: str, topic_id: str, topic_: dict, look: str) -> int:
                 """The scene about the park gets no footage of its own, only the drawing of the pack."""
-                count = plain(root_, brand_, topic_id, topic_)
+                count = plain(root_, brand_, topic_id, topic_, look)
                 with database(root) as db:
                     db.execute("DELETE FROM topic_shots WHERE id=?", (f"shot_n1_{PARK - 1}",))
                 ask = {"brand_id": brand, "topic_id": topic_id, "key": first, "files": ["park.png"], "scenes": [PARK]}

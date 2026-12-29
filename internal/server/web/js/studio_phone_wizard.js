@@ -82,9 +82,11 @@
         el('strong', {}, done + ' / ' + target),
         ready ? FW.pill('Готово до автопілота', 'ok')
           : FW.btn('Прогріти зараз', () => act('warmup-now'), 'play', 'small',
-            { 'data-phone-action': 'warmup-now', disabled: !canRun })),
+            { 'data-phone-action': 'warmup-now', why: !canRun && (online ? 'Прогрів почнеться після входу в застосунок на телефоні' : OFFLINE) })),
       K.note('Щоденний тест готовності' + (o.last_warmup_at ? ' · ' + FW.when(o.last_warmup_at) : ' · без лайків і підписок')));
   }
+
+  const OFFLINE = 'Телефон не на зв’язку. Підключіть кабель і натисніть «Сканувати»';
 
   FW.phoneWizard = (ctx, keyPattern, cleanMessage) => {
     const { body, dialog } = ctx.panel, grid = body.querySelector('.ns-grid');
@@ -171,7 +173,7 @@
         return act('provision', { region, proxy_env_key: key });
       };
       return box('sd-wizard-row', market, proxy, FW.btn('Підготувати телефон', prepare, 'bolt', 'tonal',
-        { 'data-phone-action': 'provision', disabled: !online }),
+        { 'data-phone-action': 'provision', why: !online && OFFLINE }),
       editing && FW.btn('Скасувати', () => { editing = false; draw(); }, null, 'small ghost'));
     }
 
@@ -180,7 +182,7 @@
       const login = o.onboarding_stage === 'awaiting_login';
       return box('sd-wizard-row',
         login ? FW.btn('Вхід виконано, почати прогрів', () => act('confirm-login'), 'check', 'tonal',
-          { 'data-phone-action': 'confirm-login', disabled: !online })
+          { 'data-phone-action': 'confirm-login', why: !online && OFFLINE })
           : FW.pill('Вхід підтверджено · ' + o.region, 'ok'),
         FW.btn('Налаштувати знову', () => { editing = true; draw(); }, 'reset', 'small ghost'));
     }

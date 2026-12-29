@@ -260,7 +260,7 @@
         el('span', {}, { saving: 'Зберігаємо…', dirty: 'Є незбережені зміни', saved: 'Збережено' }[mode]));
     }
     reset.hidden = !ctx.dirty;
-    save.disabled = ctx.saving || !ctx.dirty || !ctx.valid;
+    FW.off(save, ctx.saving ? 'Зберігаємо зміни' : !ctx.dirty ? 'Усе вже збережено: змін немає' : !ctx.valid ? 'Спершу виправте позначені поля' : '');
   }
 
   function head(ctx) {
@@ -273,7 +273,7 @@
       if (ctx.dirty && !await FW.confirm('Змінити бренд без збереження?', '', 'Змінити', true)) { picker.value = node.brand_id; return; }
       ctx.reload({ brand: picker.value, topic: '', variant: '', feed: '', donor: '' });
     };
-    title.replaceChildren(...[el('span', { class: 'node-icon' }, icon(r.icon || 'sliders', 20)), el('span', { class: 'ns-title' }, r.title),
+    title.replaceChildren(...[el('span', { class: 'node-icon' }, icon(r.icon || 'sliders', 20)), el('span', { class: 'ns-title' }, r.name?.(ctx) || r.title),
       !picker && ctx.brand && el('small', { class: 'ellipsis' }, ctx.brand.name), picker].filter(Boolean));
   }
 
@@ -293,6 +293,7 @@
     // Renderers register their save handlers while drawing, so the header is painted last.
     for (const [key] of COLUMNS) drawColumn(ctx, key);
     paintFoot(ctx);
+    ctx.renderer.drawn?.(ctx, grid);
   }
 
   function drawColumn(ctx, key) {
@@ -314,7 +315,7 @@
     out.replaceChildren(...[
       ctx.test && !running && FW.pill(ctx.test.ok ? 'Усе гаразд' : 'Є проблеми', ctx.test.ok ? 'ok' : 'bad'),
       testable && FW.btn(running ? 'Перевіряємо…' : 'Перевірити', () => ctx.runTest(), 'play', 'tonal',
-        { disabled: running || !ctx.valid, 'aria-busy': running ? 'true' : null })
+        { why: running ? 'Перевірка вже триває' : !ctx.valid && 'Спершу виправте позначені поля', 'aria-busy': running ? 'true' : null })
     ].filter(Boolean));
   }
 

@@ -91,7 +91,7 @@ func TestStudioU2Operations(t *testing.T) {
 		after.RenderManifest != "{}" || after.VideoPath != nil || after.CoverPath != nil || after.DurationSec != nil || after.TTSDurationSec != nil {
 		t.Fatalf("unsafe draft: %+v %v", after, err)
 	}
-	if save() == nil || store.ApproveVariantWithForce(ctx, v.ID, now, true) == nil {
+	if save() == nil || store.ApproveReviewed(ctx, v.ID, now, true, 0) == nil {
 		t.Fatal("stale edit or unrendered approval accepted")
 	}
 	if ok, err := store.ClaimJob(ctx, TableVariants, v.ID, "MUTATED", "RENDERING", "old-pass", now); ok || err != nil {
@@ -104,7 +104,7 @@ func TestStudioU2Operations(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, force := range []bool{false, true} {
-		if store.ApproveVariantWithForce(ctx, v.ID, now, force) == nil {
+		if store.ApproveReviewed(ctx, v.ID, now, force, 0) == nil {
 			t.Fatal("PENDING review approved", force)
 		}
 	}

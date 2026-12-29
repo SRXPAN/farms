@@ -44,6 +44,8 @@ body[data-ux-mode="simple"] #side-queue {
   display: none;
 }
 
+:root #brand-menu .ux-mode-switch span { display: inline; }
+
 .ux-ready-card {
   display: flex;
   align-items: center;
@@ -126,3 +128,8 @@ body[data-ux-mode="simple"] #side-queue {
 }
 .ux-route-card:hover { background: var(--hover); border-color: var(--stroke); }
 .ux-route-card small { color: var(--muted); }
+
+/* Four long names of the simple menu share the width by their length, so two of them never touch. */
+@media (max-width: 720px) {
+  body[data-ux-mode="simple"] #nav { grid-auto-columns: auto; }
+}

@@ -21,6 +21,7 @@
 .cr-message { justify-items: center; gap: 12px; padding-block: 56px; text-align: center; }
 .cr-message > .icon { color: var(--muted); }
 .cr-message p { max-width: 56ch; }
+.cr-kept { max-width: 72ch; white-space: pre-wrap; user-select: text; }
 
 .cr-split { display: grid; grid-template-columns: minmax(0, 1fr) 260px; align-items: start; gap: 32px; }
 .cr-phone { position: sticky; top: 0; display: grid; justify-items: center; gap: 12px; }

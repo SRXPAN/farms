@@ -3,8 +3,6 @@
 .video-grid > .empty { grid-column: 1 / -1; }
 .video-tile { position: relative; display: flex; flex-direction: column; min-width: 0; }
 .video-card { display: grid; flex: 1; grid-template-columns: minmax(0, 1fr); align-content: start; gap: 2px; width: 100%; border-radius: var(--card); text-align: left; }
-.video-card:focus-visible { outline: none; }
-.video-card:focus-visible .thumb { outline: 2px solid var(--focus); outline-offset: 2px; }
 .video-card > strong { font-weight: 600; }
 
 .thumb { position: relative; overflow: hidden; aspect-ratio: 9 / 16; margin-bottom: 8px; border-radius: var(--card); background: var(--soft); }

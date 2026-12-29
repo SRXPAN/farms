@@ -49,22 +49,23 @@
 
     const visField = FW.field('Видимість', visSel), phoneField = FW.field('Телефон', devSel);
 
+    const allow = (opt, on) => FW.off(opt, on ? '' : 'На цій платформі недоступно');
     const sync = () => {
       const platform = getPlatform();
       for (const opt of modeSel.options) {
-        if (opt.value === 'camoufox') opt.disabled = !['youtube', 'tiktok'].includes(platform);
-        else if (opt.value === 'adb_android') opt.disabled = !['youtube', 'tiktok', 'instagram'].includes(platform);
-        else if (opt.value === 'official_api') opt.disabled = !['instagram', 'threads'].includes(platform);
+        if (opt.value === 'camoufox') allow(opt, ['youtube', 'tiktok'].includes(platform));
+        else if (opt.value === 'adb_android') allow(opt, ['youtube', 'tiktok', 'instagram'].includes(platform));
+        else if (opt.value === 'official_api') allow(opt, ['instagram', 'threads'].includes(platform));
       }
       if (modeSel.selectedOptions[0]?.disabled) modeSel.value = 'manual_outbox';
 
       const mode = modeSel.value;
       manualHint.hidden = mode !== 'manual_outbox';
-      keyInput.disabled = mode !== 'camoufox';
+      FW.off(keyInput, mode === 'camoufox' ? '' : 'Потрібен лише для входу через браузер');
       if (mode !== 'camoufox') keyInput.value = '';
 
       const isAdb = mode === 'adb_android';
-      devSel.disabled = pkgInput.disabled = !isAdb;
+      for (const x of [devSel, pkgInput]) FW.off(x, isAdb ? '' : 'Потрібно лише для публікації з телефону');
       devSel.required = isAdb;
       phoneField.hidden = !isAdb;
       visField.hidden = mode === 'manual_outbox';
@@ -75,14 +76,13 @@
         pkgInput.value = DEFAULT_PACKAGES[platform] || '';
       }
 
-      visSel.disabled = mode === 'manual_outbox';
+      FW.off(visSel, mode === 'manual_outbox' ? 'Видимість ви виберете самі під час публікації' : mode === 'official_api' ? 'Через цей спосіб відео завжди виходить відкрито' : '');
       for (const opt of visSel.options) {
-        opt.disabled = (opt.value === 'unlisted' && platform !== 'youtube') ||
-          (opt.value === 'draft' && !['tiktok', 'instagram'].includes(platform));
+        allow(opt, !(opt.value === 'unlisted' && platform !== 'youtube' || opt.value === 'draft' && !['tiktok', 'instagram'].includes(platform)));
       }
       if (mode === 'manual_outbox' || visSel.selectedOptions[0]?.disabled) visSel.value = 'private';
       // The Graph API publishes openly, there is nothing to choose.
-      if (mode === 'official_api') { visSel.disabled = true; visSel.value = 'public'; }
+      if (mode === 'official_api') visSel.value = 'public';
     };
 
     modeSel.addEventListener('change', sync);

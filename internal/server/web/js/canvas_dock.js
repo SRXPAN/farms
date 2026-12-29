@@ -64,7 +64,7 @@
     const stateDot = consoleHost.querySelector('.schema-console-dot');
     stateDot.className = 'dot schema-console-dot ' + (running ? 'pulse blue' : failed ? 'bad' : 'ok');
     const stateText = consoleHost.querySelector('.schema-console-state');
-    consoleHost.querySelector('.schema-console-run').disabled = running;
+    FW.off(consoleHost.querySelector('.schema-console-run'), FW.whyBusy());
     stateText.textContent = running ? FW.job(run) : failed ? 'Помилка запуску' : 'Очікує';
 
     const queueEl = consoleHost.querySelector('.schema-console-queue');
@@ -132,7 +132,7 @@
           el('span', { class: 'schema-console-prio', hidden: true }),
           el('small', { class: 'schema-console-breakdown ellipsis', hidden: true }),
           el('small', { class: 'schema-console-review ellipsis', hidden: true })),
-        FW.btn('Обробити чергу', () => FW.act('run', { dry_run: false }, 'Обробку запущено'), 'play', 'small schema-console-run'),
+        FW.btn('Обробити чергу', () => FW.runQueue(), 'play', 'small schema-console-run'),
         toggle);
       const column = (cls, title) => box('schema-console-col ' + cls,
         el('small', { class: 'schema-console-head' }, title), box('schema-console-list'));

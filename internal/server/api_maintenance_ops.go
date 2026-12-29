@@ -199,8 +199,17 @@ func (s *Server) handleBackupRestore(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	message := "Відновлено з " + name
-	if held > 0 {
-		message += fmt.Sprintf(". Перевірте на платформі пости, які могли вийти після копії: %d", held)
+	if held.Posts > 0 {
+		message += fmt.Sprintf(". Перевірте на платформі пости, які могли вийти після копії: %d", held.Posts)
+	}
+	if held.Drawings > 0 {
+		message += fmt.Sprintf(". Хмарні малюнки без результату: %d. Надіслані звіряємо з fal.ai, нові потребують вашої згоди", held.Drawings)
+	}
+	if held.Gone > 0 {
+		message += fmt.Sprintf(". У цій копії немає місця для новіших публікацій і замовлень: %d. Їхні відео чи бренди створено пізніше, повні записи лишилися в копії, зробленій перед відновленням", held.Gone)
+	}
+	if held.Budget {
+		message += ". Витрати платної моделі після копії невідомі: впишіть їх в «Економіці», доти вона не працює в межах місячного ліміту"
 	}
 	if s.loop != nil { // the queue of the copy may hold posts that have gone out since: a person looks at it first
 		if err := s.setAutopilot(r.Context(), false); err != nil {

@@ -164,11 +164,12 @@ func runPublish(args []string, stdout, stderr io.Writer, logger *slog.Logger) in
 func runApprove(args []string, stdout, stderr io.Writer, logger *slog.Logger) int {
 	fs := flag.NewFlagSet("approve", flag.ContinueOnError)
 	force := fs.Bool("force", false, "явно схвалити навіть QC FAILED")
+	seen := fs.Int64("check", 0, "номер перевірки, результат якої ви бачили")
 	fs.SetOutput(stderr)
 
 	root := fs.String("root", ".", "коренева директорія")
 	dbPath := fs.String("db", "data/factory.db", "шлях до factory.db")
-	reordered := reorderFlagsBeforePositional(args, map[string]bool{"root": true, "db": true})
+	reordered := reorderFlagsBeforePositional(args, map[string]bool{"root": true, "db": true, "check": true})
 	if err := fs.Parse(reordered); err != nil {
 		return 2
 	}
@@ -186,7 +187,16 @@ func runApprove(args []string, stdout, stderr io.Writer, logger *slog.Logger) in
 	defer func() { _ = store.Close() }()
 
 	varID := fs.Arg(0)
-	if err := store.ApproveVariantWithForce(ctx, varID, time.Now(), *force); err != nil {
+	decision, err := store.VideoDecision(ctx, varID)
+	if err != nil {
+		logger.Error("помилка читання перевірки", "variant_id", varID, "err", err)
+		return 1
+	}
+	if decision != nil && *seen == 0 {
+		_, _ = fmt.Fprintf(stderr, "Остання перевірка цього файла має номер %d, оцінка %d зі 100. Перегляньте відео й повторіть команду з --check %d\n", decision.ID, decision.Score, decision.ID)
+		return 1
+	}
+	if err := store.ApproveReviewed(ctx, varID, time.Now(), *force, *seen); err != nil {
 		logger.Error("помилка схвалення варіанта", "variant_id", varID, "err", err)
 		return 1
 	}

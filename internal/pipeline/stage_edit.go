@@ -37,6 +37,7 @@ type StageView struct {
 	Motion   string         `json:"motion"`
 	Side     string         `json:"side"`
 	Size     int            `json:"size_pct"`
+	Talks    bool           `json:"talks"`            // there is a voice for a second character
 	Layers   []artpack.File `json:"layers,omitempty"` // drawings of the library the author may pick
 	Scenes   []StageScene   `json:"scenes"`
 }
@@ -83,7 +84,7 @@ func OpenStage(ctx context.Context, s *db.Store, root, id string) (StageView, er
 	if err != nil {
 		return StageView{}, err
 	}
-	out := StageView{Revision: StoryRevision(v), Style: set.order.Style, Side: style.Side, Size: style.SizePct}
+	out := StageView{Revision: StoryRevision(v), Style: set.order.Style, Side: style.Side, Size: style.SizePct, Talks: set.order.Talk}
 	if set.order.Host {
 		out.Host, out.Motion = who.Name, who.Motion
 		if out.Host == "" {
@@ -138,7 +139,7 @@ func (c *casting) draft(i int, show staging.Show, set stageSet) (*staging.Show, 
 		show.Emotion = staging.Neutral
 	}
 	if show.Type != staging.Dialogue {
-		show.Turns = nil
+		show.Turns, show.Guest = nil, ""
 	}
 	if show.Type == staging.Scheme && show.Graphic == nil {
 		show.Graphic = staging.Derive(sc.Narration, c.sb.needOf(i).Kind, set.proofs)

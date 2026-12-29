@@ -14,6 +14,8 @@
       world.style.transform = `translate(${view.x}px, ${view.y}px) scale(${view.k})`;
       if (view.k !== painted) {
         painted = view.k;
+        world.style.setProperty('--k', view.k); // the run button keeps its size on the screen, see nodes.css
+        world.classList.toggle('far', view.k < 0.8); world.classList.toggle('tiny', view.k < 0.7);
         const cell = 32 * view.k * (view.k < 0.6 ? 2 : 1); // two steps of the 16px grid
         viewport.style.backgroundSize = `${cell}px ${cell}px`;
       }

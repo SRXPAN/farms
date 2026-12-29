@@ -85,18 +85,19 @@
       const revision = ctx.data.last?.variant_id === last.variant_id ? ctx.data.last.remount : last.remount;
       await K.remount(ctx, last.variant_id, revision);
     }, 'refresh', 'tonal', {
-      disabled: !canRerender,
-      title: canRerender ? 'Зробити монтаж наново з тим самим текстом' : 'Доступно лише до планування публікації'
+      why: !canRerender && 'Доступно лише до планування публікації',
+      title: 'Зробити монтаж наново з тим самим текстом'
     });
 
     const button = FW.ib('Відтворити', 'play', toggle);
-    button.disabled = !last.video;
+    FW.off(button, last.video ? '' : 'Файла відео немає');
     const play = el('button', { type: 'button', class: 'sm-play-over', title: 'Відтворити відео', 'aria-label': 'Відтворити відео',
       onclick: () => FW.busy(button, toggle) }, icon('play', 24));
     const clock = el('small', { class: 'sm-clock' });
     const scrub = el('input', { type: 'range', class: 'sm-scrub', value: 0, min: 0, max: 1000, 'aria-label': 'Позиція відео',
       oninput: e => seek(Number(e.target.value) / 1000) });
-    play.hidden = scrub.disabled = !last.video;
+    play.hidden = !last.video;
+    FW.off(scrub, last.video ? '' : 'Файла відео немає');
     frame.append(video);
     mountSubtitles(ctx, frame, last.hook, last.has_subs);
     frame.append(play, safe);
@@ -278,7 +279,7 @@
         const tags = (s.visual_tags || []).slice(0, 2).join(', ');
         const caption = tags ? sec + ' · ' + tags : sec + ' · #' + (idx + 1);
         const btn = el('button', {
-          type: 'button', class: 'u3-shot-opt', 'aria-pressed': String(current), disabled: current,
+          type: 'button', class: 'u3-shot-opt', 'aria-pressed': String(current), why: current && 'Цей кадр уже у відео',
           title: current ? 'Поточний кадр' : 'Замінити на цей кадр'
         },
         s.has_thumb !== false

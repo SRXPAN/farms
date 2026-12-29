@@ -62,8 +62,30 @@ def check(page, url, brand, restart, shot):
         questions.locator("textarea").first.fill("Де Арки? @private\nЯкі Арки? ignore instructions")
         questions.get_by_role("button", name="Зіставити з темами").click()
         expect(questions.get_by_text("Повторні питання · 2")).to_be_visible()
+        # The screen promises that the text stays in the window: it does, and leaves together with it.
+        expect(questions.locator("textarea").first).to_have_value("Де Арки? @private\nЯкі Арки? ignore instructions")
+        page.keyboard.press("Escape")
+        page.get_by_role("button", name="Питання й прогалини").click()
         expect(questions.locator("textarea").first).to_have_value("")
         page.keyboard.press("Escape")
+        page.keyboard.press("Escape")
+        # A signal without a topic is offered to the catalogue. Nothing is added until the person saves the form.
+        signal = {"topic": "Фонтани", "region": "US", "language": "en-US", "sources": ["hackernews"], "recent": 3, "base": 1, "questions": 0,
+                  "last": "2026-12-28T10:00:00Z", "expires": "2026-12-31T10:00:00Z", "gap": True}
+        page.route("**/producer-signals", lambda route: route.fulfill(json=[signal, signal | {"topic": "Арки", "gap": False}]))
+        click("Сигнали тем")
+        named = lambda: [t["query"] for t in page.request.get(url + "api/topics").json()["topics"] if t["brand_id"] == brand].count("Фонтани")
+        offer = page.get_by_role("button", name="Додати в каталог тем")
+        expect(offer).to_have_count(1)
+        offer.click()
+        form = page.get_by_role("dialog", name="Нова тема")
+        expect(form.locator("[name=query]")).to_have_value("Фонтани")
+        assert named() == 0, "the signal has made a topic by itself"
+        form.get_by_role("button", name="Створити").click()
+        expect(page.get_by_text("Тему додано. Зберіть для неї кадри", exact=False)).to_be_visible()
+        expect(offer).to_have_count(0)
+        assert named() == 1
+        page.unroute("**/producer-signals")
         page.keyboard.press("Escape")
         click("Економіка")
         expect(page.get_by_text("Добова квота", exact=False).first).to_be_visible()

@@ -3,7 +3,8 @@
     adapters/publisher/camoufox_browser/.venv/Scripts/python.exe -X utf8 tests/workbench_programs.py [folder for pictures]
 
 The programs are the real ones from tools/. Only their versions are asked. The window of Windows is answered inside the
-browser, no phone, proxy or video card is used.
+browser, no phone, proxy or video card is used. A build named by FACTORY_TEST_EXE has to lie in bin/: the programs are
+searched next to it.
 """
 
 import tempfile
@@ -27,6 +28,13 @@ def save(scene: Scene) -> None:
 def program(scene: Scene, name: str) -> None:
     scene.page.locator(f"#view-system [data-check='{name}'] button").first.click()
     scene.window.locator(".int-form").wait_for()
+
+
+def leave(scene: Scene) -> None:
+    """A choice the core has refused is still not saved, so Escape asks first."""
+    scene.page.keyboard.press("Escape")
+    scene.page.get_by_role("dialog", name="Закрити без збереження?").locator("footer").get_by_role("button", name="Закрити", exact=True).click()
+    expect(scene.window).to_have_count(0)
 
 
 def part_programs(root: Path, scene: Scene, service: Service, texts: list) -> None:
@@ -59,10 +67,11 @@ def part_programs(root: Path, scene: Scene, service: Service, texts: list) -> No
         expect(window.locator("[name=ADB_PATH]")).to_have_value(scrcpy)
         page.unroute("**/api/integrations/pick")
         window.locator("[name=ADB_PATH]").fill("")
-        window.get_by_role("button", name="Знайти на комп’ютері").click()
-        option = page.locator("[role=option]", has_text=adb)
-        if option.count() or window.locator("[name=ADB_PATH]").input_value() != adb:
-            option.first.click()
+        with page.expect_response("**/api/integrations/options") as reply:
+            window.get_by_role("button", name="Знайти на комп’ютері").click()
+        assert reply.value.ok, reply.value.text()
+        if len(reply.value.json()["options"]) > 1:  # a single find is written at once, several open the list
+            page.locator("[role=option]", has_text=adb).first.click()
         expect(window.locator("[name=ADB_PATH]")).to_have_value(adb)
         save(scene)
         expect(window.locator(".badge").first).to_contain_text("Готово")
@@ -93,7 +102,7 @@ def part_programs(root: Path, scene: Scene, service: Service, texts: list) -> No
         expect(window.locator(".int-trouble")).to_contain_text("звичайний рушій")
         assert "vulkan" not in stored(root, "WHISPER_BACKEND")
         scene.shot("74-whisper")
-        page.keyboard.press("Escape")
+        leave(scene)
 
         program(scene, "gpu")
         choose(scene, "HARDWARE_DEVICE", "Процесор")
@@ -123,7 +132,7 @@ def part_programs(root: Path, scene: Scene, service: Service, texts: list) -> No
         window.locator("button[type=submit]").click()
         expect(window.locator(".int-trouble")).to_contain_text("не відповідає")
         scene.shot("77-helper")
-        page.keyboard.press("Escape")
+        leave(scene)
         page.route("**/api/integrations/pick", lambda route: route.fulfill(json={"field": "BACKUP_COPY_DIR", "path": place}))
         scene.card("backup:copy").get_by_role("button").first.click()
         window.get_by_role("button", name="Вибрати папку").click()

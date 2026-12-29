@@ -218,6 +218,9 @@ func (s *Store) UpdateSourceTriage(
 	}
 
 	return s.WithWriteTx(ctx, func(conn *sql.Conn) error {
+		if err := stillMine(ctx, conn, TableSources, id); err != nil {
+			return err
+		}
 		const q = `
 UPDATE sources
 SET title = ?, duration_sec = ?, width = ?, height = ?, source_type = ?, triage_json = ?,

@@ -30,6 +30,7 @@ type stageCut struct {
 	Facts   []string         `json:"facts,omitempty"`
 	Reused  bool             `json:"reused,omitempty"` // taken from the render before this one
 	Problem string           `json:"problem,omitempty"`
+	Hides   float64          `json:"hides,omitempty"` // the share of the main thing of the shot behind the host
 }
 
 // stageAnswer is the part of the renderer's answer about the drawn scenes.
@@ -42,6 +43,7 @@ type stageAnswer struct {
 	Pose     string   `json:"pose"`
 	Reused   bool     `json:"reused"`
 	Problem  string   `json:"problem"`
+	Hides    float64  `json:"hides"`
 }
 
 // stageExtras adds the plan of the show to a render request. Every value is one of the short lists of the
@@ -86,7 +88,12 @@ func (e *Engine) stageExtras(extras map[string]any, who mascots.Choice, hosted b
 			scenes[i]["art"] = sel
 		}
 	}
-	if partner, ok := mascots.Partner(e.Root, who); ok && slices.ContainsFunc(shows, func(s *staging.Show) bool { return s != nil && s.Type == staging.Dialogue }) {
+	talks := func(guest string) bool {
+		return slices.ContainsFunc(shows, func(s *staging.Show) bool {
+			return s != nil && s.Type == staging.Dialogue && (guest == "" || s.Guest == guest)
+		})
+	}
+	if partner, ok := mascots.Partner(e.Root, who, talks(staging.Twin)); ok && talks("") { // one guest for the whole video
 		mascot["partner"] = map[string]any{"path": partner.Path, "hue": partner.Hue}
 	}
 }
@@ -125,7 +132,7 @@ func (m *renderManifest) staged(sb topicStoryboard, data map[string]any) string 
 			continue
 		}
 		a := byScene[i+1]
-		cut := stageCut{Scene: i + 1, Type: show.Type, Emotion: show.Emotion, Host: a.Host, Must: show.NeedsHost(), Reused: a.Reused, Problem: a.Problem}
+		cut := stageCut{Scene: i + 1, Type: show.Type, Emotion: show.Emotion, Host: a.Host, Must: show.NeedsHost(), Reused: a.Reused, Problem: a.Problem, Hides: a.Hides}
 		if a.Host {
 			cut.Pose, cut.Prop, cut.Side = a.Pose, show.Prop, a.Side
 			if show.Type == staging.Corner {

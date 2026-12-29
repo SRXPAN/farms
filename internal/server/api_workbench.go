@@ -244,6 +244,10 @@ func (s *Server) reply(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) calendar(w http.ResponseWriter, r *http.Request) {
+	if day := r.URL.Query().Get("from"); day != "" {
+		s.calendarWeek(w, r, day)
+		return
+	}
 	start, e := time.Parse(time.RFC3339, r.URL.Query().Get("start"))
 	end, f := time.Parse(time.RFC3339, r.URL.Query().Get("end"))
 	if e != nil || f != nil || end.Sub(start) < 166*time.Hour || end.Sub(start) > 170*time.Hour {

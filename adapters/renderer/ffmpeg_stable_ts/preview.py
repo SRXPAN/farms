@@ -20,7 +20,7 @@ from host import Voice, picture
 from layout import card, corner, subtitle_top
 from multi_scene import relative_subs, scene_filter
 from smart_crop import detect_framing
-from stage import SHOWS, Span, _choose, acts_of, bare, choice, faces_of, floor_under
+from stage import SHOWS, Span, _choose, acts_of, bare, choice, floor_under
 
 AT = 45  # frames after the start: the gesture is up, the entrance is over
 
@@ -94,7 +94,7 @@ def compose(p: dict[str, Any], scene: dict[str, Any], spec: dict[str, Any] | Non
         sides = [side] if side else ["left"] if show != "corner" else [str(spec.get("side") or "left")]
         if show == "corner" and not side:
             sides.append("left" if sides[0] == "right" else "right")
-        found, side, data["problem"] = _choose(at, sides, place, faces_of(scene, framing, root) if show == "corner" else [])
+        found, side, data["problem"], data["hides"] = _choose(at, sides, place, [(scene, framing)], root)
         if data["problem"] and not at.spec.get("side"):
             found = []
     elif show not in ("shot", "scheme"):

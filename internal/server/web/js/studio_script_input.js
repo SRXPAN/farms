@@ -126,7 +126,7 @@
         : (ctx.data.topics || []).find(t => t.id === raw.topic_id)?.query || '',
       words: scenes.reduce((n, s) => n + S.words(s.text), 0) };
     if (donor) story.fragment = { start_ms: v.clip_start_ms, end_ms: v.clip_end_ms, text: '' };
-    else if (!v.publication_id && ['MUTATED', 'REVIEW_BUFFER', 'READY'].includes(v.status)) {
+    else if (!v.post_held && ['MUTATED', 'REVIEW_BUFFER', 'READY'].includes(v.status)) {
       try {
         const { edit, media = {} } = await FW.get(FW.scriptEditor.storyPath(id));
         story.revision = edit?.revision || '';
@@ -190,7 +190,7 @@
     const meta = src.type === 'topic' ? [src.accepted + ' прийн.', src.sec > 0 && src.sec + ' с'].filter(Boolean).join(' · ')
       : [src.duration_sec > 0 && FW.duration(src.duration_sec),
         src.free_clips > 0 ? FW.count(src.free_clips, 'вільний фрагмент', 'вільні фрагменти', 'вільних фрагментів') : 'Усі фрагменти використано'].filter(Boolean).join(' · ');
-    const row = item(src.id, src === now, pick, src.title, meta, { disabled: !usable(src) });
+    const row = item(src.id, src === now, pick, src.title, meta, { why: !usable(src) && (src.type === 'topic' ? 'У теми немає прийнятих кадрів' : 'Усі фрагменти цього відео використано') });
     row.classList.add('sc-source');
     row.prepend(el('i', { class: 'sc-radio', 'aria-hidden': 'true' }));
     return row;
@@ -210,7 +210,7 @@
   };
   const orderBox = (ctx, src) => {
     const busy = S.busy(ctx), need = src?.type === 'topic' && lengthOf(ctx, src)?.min_shots || 0, short = need > (src?.accepted || 0);
-    const button = FW.btn(busy?.label || 'Згенерувати сценарій', () => order(ctx, src), 'bolt', 'tonal', { disabled: Boolean(busy || !src), 'data-key': 'order' });
+    const button = FW.btn(busy?.label || 'Згенерувати сценарій', () => order(ctx, src), 'bolt', 'tonal', { why: busy ? busy.note || 'Сценарій уже пишеться' : !src && 'Немає прийнятих тем і вільних фрагментів', 'data-key': 'order' });
     const waiting = Object.keys(ctx.changes()).length > 0;
     return box('sc-order', button,
       busy ? K.note(busy.note) : !src ? K.note('Немає прийнятих тем і вільних фрагментів')

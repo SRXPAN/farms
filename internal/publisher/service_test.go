@@ -263,7 +263,11 @@ func TestProxy(t *testing.T) {
 func TestCrashAfterCommitNeverReplays(t *testing.T) {
 	ctx := context.Background()
 	s, id, pub := fixture(t, "youtube")
-	p := db.Publication{ID: pub, AccountID: id, Platform: "youtube", Status: "SCHEDULED"}
+	due, err := s.Store.ListDueAutoPublications(ctx, id, pub)
+	if err != nil || len(due) != 1 {
+		t.Fatal(due, err)
+	}
+	p := due[0].Detail.Publication
 	ok, err := s.Store.ClaimDelivery(ctx, p, "unlisted", "lost", s.now())
 	if err != nil || !ok {
 		t.Fatal(err)
@@ -303,7 +307,7 @@ func TestCrashAfterCommitNeverReplays(t *testing.T) {
 func TestExportedOnlyWithExplicitSelection(t *testing.T) {
 	ctx := context.Background()
 	s, id, pub := fixture(t, "youtube")
-	if err := s.Store.MarkPublicationExported(ctx, pub, s.now()); err != nil {
+	if err := s.Store.AdvanceStatus(ctx, db.TablePublications, pub, "SCHEDULED", "EXPORTED", s.now()); err != nil {
 		t.Fatal(err)
 	}
 	rows, err := s.Store.ListBrowserPublications(ctx, "EXPORTED")

@@ -24,7 +24,7 @@
     const host = el('div', { class: 'chips', role: 'group', 'aria-label': label });
     const mark = key => [...host.children].forEach(b => b.setAttribute('aria-pressed', String(b.dataset.key === key)));
     for (const c of choices) {
-      host.append(el('button', { type: 'button', class: 'chip', 'data-key': c.key, disabled: !c.count && c.key !== selected,
+      host.append(el('button', { type: 'button', class: 'chip', 'data-key': c.key, why: !c.count && c.key !== selected && 'Тут поки порожньо',
         onclick: () => { mark(c.key); onPick(c.key); } }, c.label, el('small', {}, FW.num(c.count))));
     }
     mark(selected);

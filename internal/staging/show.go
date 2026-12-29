@@ -57,6 +57,7 @@ type Show struct {
 	Must    bool     `json:"must,omitempty"` // the scene makes no sense without its host
 	Graphic *Graphic `json:"graphic,omitempty"`
 	Turns   []Turn   `json:"turns,omitempty"`
+	Guest   string   `json:"guest,omitempty"`  // Twin when both characters of a talk are of one kind
 	Layers  []string `json:"layers,omitempty"` // drawings an author has picked from the library of the host
 	By      string   `json:"by,omitempty"`     // «author» is never replaced by a rule
 }
@@ -67,6 +68,9 @@ type Turn struct {
 	Who  string `json:"who"`
 	Text string `json:"text"`
 }
+
+// Twin is a guest that looks like the host in another colour: two robots, two cats.
+const Twin = "twin"
 
 // ByAuthor marks a scene a person has set.
 const ByAuthor = "author"
@@ -85,7 +89,7 @@ func (s *Show) HasHost() bool { return s != nil && s.Type != Shot }
 // Footage returns the plan of a scene that has got a shot by the choice of its author.
 func (s *Show) Footage(host bool) *Show {
 	next := *s
-	next.Type, next.Turns, next.Prop, next.Pose, next.Must, next.Layers, next.By = Shot, nil, "", "", false, nil, ByAuthor
+	next.Type, next.Turns, next.Guest, next.Prop, next.Pose, next.Must, next.Layers, next.By = Shot, nil, "", "", "", false, nil, ByAuthor
 	if host {
 		next.Type = Corner
 	}
@@ -107,6 +111,8 @@ func (s Show) Check() error {
 		return errors.New("ведучий стоїть ліворуч або праворуч")
 	case s.Size != 0 && (s.Size < MinSize || s.Size > MaxSize):
 		return errors.New("розмір ведучого має бути 20–45%")
+	case s.Guest != "" && s.Guest != Twin:
+		return errors.New("невідомий співрозмовник")
 	case !slices.Contains(Props, s.Prop):
 		return errors.New("невідомий предмет")
 	case len(s.Layers) > 4 || slices.ContainsFunc(s.Layers, func(n string) bool { return !layer.MatchString(n) }):
@@ -146,6 +152,13 @@ func Speaks(turns []Turn, narration string) bool {
 		all = append(all, strings.Fields(t.Text)...)
 	}
 	return slices.Equal(all, strings.Fields(narration))
+}
+
+// both reports a talk where each of the two characters says something.
+func both(turns []Turn) bool {
+	a := slices.ContainsFunc(turns, func(t Turn) bool { return t.Who == "a" })
+	b := slices.ContainsFunc(turns, func(t Turn) bool { return t.Who == "b" })
+	return a && b && !slices.ContainsFunc(turns, func(t Turn) bool { return t.Who != "a" && t.Who != "b" })
 }
 
 // Style decides how a video of this genre is shown. The order comes first, then the brand, then the genre.

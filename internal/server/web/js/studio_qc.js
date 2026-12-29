@@ -67,8 +67,9 @@
     if (item.status !== 'REVIEW_BUFFER' || item.variant_id === ctx.data.selected?.variant_id) return null;
     const mk = (label, action, body, msg, cls = '') =>
       FW.btn(label, () => actVariant(ctx, item.variant_id, action, body, msg), null, ('small ' + cls).trim());
-    if (item.qc_status === 'PASSED') return box('u3-q-actions', mk('Схвалити', 'approve', {}, 'Відео схвалено'), mk('На переробку', 'reject', {}, 'Відправлено на переробку', 'danger'));
-    if (item.qc_status === 'FAILED') return box('u3-q-actions', mk('Схвалити попри брак', 'approve', { force: true }, 'Схвалено примусово'), mk('На переробку', 'reject', {}, 'Відправлено на переробку', 'danger'));
+    const back = !FW.postHeld(item.variant_id) && mk('На переробку', 'reject', {}, 'Відправлено на переробку', 'danger');
+    if (item.qc_status === 'PASSED') return box('u3-q-actions', mk('Схвалити', 'approve', {}, 'Відео схвалено'), back);
+    if (item.qc_status === 'FAILED') return box('u3-q-actions', mk('Схвалити попри брак', 'approve', { force: true }, 'Схвалено примусово'), back);
     return box('u3-q-actions', FW.btn('Перевірити знову', () => checkVideo(ctx, item.variant_id), 'refresh', 'small'));
   }
 
@@ -105,7 +106,7 @@
         const stateText = item.status !== 'REVIEW_BUFFER' ? FW.label(item.status, '') : '';
         const metaText = [stateText, FW.when(item.updated_at)].filter(Boolean).join(' · ');
         const playBtn = FW.ib('Відтворити відео', 'play', () => openQcPlayer(item), 'small u3-qc-play');
-        if (v && v.has_video === false) playBtn.disabled = true;
+        if (v && v.has_video === false) FW.off(playBtn, 'Файла цього відео вже немає');
         return el('li', {}, box('u3-qc-item-row',
           el('button', { type: 'button', class: 'sm-qitem', 'aria-current': item.variant_id === current ? 'true' : null, title: name,
             onclick: () => pick(ctx, item.variant_id) },
@@ -181,7 +182,7 @@
     const syncErr = () => { const m = thresholdError(); errNote.textContent = m; errNote.hidden = !m; };
     syncErr();
     return K.group('Межі перевірки', ...THRESHOLDS.map(([key, label, min, max, step, format]) =>
-      K.slider({ label, value: u3.draft[key], min, max, step, format, disabled: u3.saving, onInput: v => {
+      K.slider({ label, value: u3.draft[key], min, max, step, format, why: u3.saving && 'Зберігаємо попередню зміну', onInput: v => {
         u3.draft[key] = v; syncErr(); ctx.markExtraDirty?.(isU3Dirty());
       } })), errNote);
   }
@@ -288,7 +289,7 @@
     const review = sel.review, stopped = review?.decision?.state === 'stop';
     const waiting = sel.status === 'REVIEW_BUFFER', force = waiting && (sel.qc_status === 'FAILED' || stopped);
     const canApprove = !review?.stale && (force || waiting && Boolean(sel.video) && qcPassed);
-    const canReject = sel.status === 'REVIEW_BUFFER' || sel.status === 'READY';
+    const held = FW.postHeld(sel.variant_id), canReject = !held && (sel.status === 'REVIEW_BUFFER' || sel.status === 'READY');
     const approveBtn = FW.btn(force ? 'Схвалити попри брак' : 'Схвалити',
       async () => {
         if (!await FW.approveReviewed(sel.variant_id, review, sel.qc_status === 'FAILED')) return;
@@ -296,13 +297,14 @@
         await ctx.reload();
       },
       'check', force ? '' : 'tonal', {
-        disabled: !canApprove,
-        title: canApprove ? 'Перевести відео в чергу публікації' : review?.stale ? 'Спершу звірте нову версію' : 'Спочатку пройдіть перевірку QC'
+        why: canApprove ? '' : review?.stale ? 'Спершу звірте нову версію' : waiting ? 'Спочатку пройдіть перевірку QC' : 'Схвалюють відео, яке чекає перевірки. Зараз: ' + FW.label(sel.status, 'інший стан'),
+        title: 'Перевести відео в чергу публікації'
       });
-    const holdBtn = review?.revision && sel.status === 'READY' && FW.btn('Залишити на перевірці', async () => { await FW.holdVideo(sel.variant_id); await ctx.reload(); },
+    const holdBtn = review?.revision && sel.status === 'READY' && !held && FW.btn('Залишити на перевірці', async () => { await FW.holdVideo(sel.variant_id); await ctx.reload(); },
       'pause', '', { title: 'Забрати схвалення: без вас відео не потрапить у розклад' });
     const rejectBtn = FW.btn('На переробку', () => actVariant(ctx, sel.variant_id, 'reject', {}, 'Відправлено на переробку'),
-      'refresh', 'danger', { disabled: !canReject, title: canReject ? 'Відхилити поточний варіант на перезбірку' : 'Доступно лише до планування публікації' });
+      'refresh', 'danger', { title: 'Відхилити поточний варіант на перезбірку',
+        why: canReject ? '' : held ? 'Допис цього відео заплановано або він уже міг вийти' : 'Доступно лише до планування публікації' });
     return box('u3-qc-verdict-actions', approveBtn, holdBtn, rejectBtn, !canApprove && !canReject ? K.note(FW.label(sel.status, '')) : null);
   }
 

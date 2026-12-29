@@ -40,6 +40,7 @@
   };
   FW.scriptChanged = async job => {
     // The end of a job arrives together with its draft: the old hook must not flash in between.
+    if (!job) FW.changed();
     if (!job) await FW.load('script/state').catch(() => {});
     D['script/state'] = { ...read(), active_job: job };
     FW.emit('script', job);

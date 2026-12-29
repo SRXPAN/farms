@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"farms/internal/config"
+	"farms/internal/db"
 	"farms/internal/scheduler"
 )
 
@@ -26,6 +27,9 @@ func (s *Server) prepareLoop() {
 		if saved, ok, err := s.opts.Store.GetRuntimeState(context.Background(), "autopilot_enabled"); err == nil && ok {
 			g.Enabled = saved == "true"
 		}
+	}
+	if saved, ok, err := s.opts.Store.GetRuntimeState(context.Background(), db.RestoredQueue); err != nil || ok && saved == "true" {
+		g.Enabled = false // a person has not looked at the restored queue yet
 	}
 	loop := scheduler.New(opts, g, func(text string) { s.feed.add("warn", text); s.opts.Logger.Warn(text) })
 	loop.Reload = s.usableConfig
@@ -115,6 +119,11 @@ func (s *Server) setAutopilot(ctx context.Context, on bool) error {
 			val = "true"
 		}
 		if err := s.opts.Store.SetRuntimeState(ctx, "autopilot_enabled", val, time.Now()); err != nil {
+			return errors.New("не вдалося зберегти стан автопілота, перемикач не змінено")
+		}
+	}
+	if on { // the owner has decided, the restored queue may go on
+		if err := s.opts.Store.SetRuntimeState(ctx, db.RestoredQueue, "false", time.Now()); err != nil {
 			return errors.New("не вдалося зберегти стан автопілота, перемикач не змінено")
 		}
 	}

@@ -29,7 +29,8 @@ func TestDeleteVideoRemovesFilesAndRespectsRunningWork(t *testing.T) {
 		t.Fatal(err)
 	}
 	mine, other := filepath.Join(root, "temp", clip.SourceID, id), filepath.Join(root, "temp", clip.SourceID, "var_other")
-	for _, dir := range []string{mine, other} {
+	kept, foreign := filepath.Join(root, "data", "revisions", id, "rev_1"), filepath.Join(root, "data", "revisions", "var_other", "rev_1")
+	for _, dir := range []string{mine, other, kept, foreign} {
 		if err := os.MkdirAll(dir, 0o755); err != nil {
 			t.Fatal(err)
 		}
@@ -54,8 +55,13 @@ func TestDeleteVideoRemovesFilesAndRespectsRunningWork(t *testing.T) {
 	if _, err := os.Stat(mine); !os.IsNotExist(err) {
 		t.Fatalf("files stay: %v", err)
 	}
-	if _, err := os.Stat(other); err != nil {
-		t.Fatal("a neighbour video lost its files")
+	if _, err := os.Stat(filepath.Dir(kept)); !os.IsNotExist(err) {
+		t.Fatalf("kept versions stay: %v", err)
+	}
+	for _, dir := range []string{other, foreign} {
+		if _, err := os.Stat(filepath.Join(dir, "video.mp4")); err != nil {
+			t.Fatal("a neighbour video lost its files")
+		}
 	}
 	if rec := do(t, srv.Handler(), "DELETE", "/api/variants/"+id, nil, nil); rec.Code != http.StatusNotFound {
 		t.Fatalf("second delete: %d", rec.Code)

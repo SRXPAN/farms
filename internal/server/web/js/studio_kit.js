@@ -30,8 +30,8 @@
   };
 
   // Range with a filled track and the value beside its label. onInput fires on every move.
-  K.slider = ({ label, value, min, max, step = 1, format = v => String(v), onInput, disabled = false, marks = null }) => {
-    const input = el('input', { type: 'range', min, max, step, value, id: id('range'), disabled, 'aria-label': label });
+  K.slider = ({ label, value, min, max, step = 1, format = v => String(v), onInput, why = '', marks = null }) => {
+    const input = el('input', { type: 'range', min, max, step, value, id: id('range'), why, 'aria-label': label });
     const out = el('output', { for: input.id, class: 'ns-value' }, format(Number(value)));
     input.addEventListener('input', () => { K.paintRange(input); out.textContent = format(Number(input.value)); onInput?.(Number(input.value)); });
     K.paintRange(input);
@@ -59,14 +59,14 @@
   };
 
   // On/off switch with a short label. onChange(next) is synchronous: the draft changes, nothing saves.
-  K.toggle = (label, on, onChange, { disabled = false, hint = '' } = {}) => {
-    const sw = el('button', { type: 'button', class: 'btn switch', role: 'switch', 'aria-checked': String(Boolean(on)), 'aria-label': label, disabled, title: hint || null });
+  K.toggle = (label, on, onChange, { why = '', hint = '' } = {}) => {
+    const sw = el('button', { type: 'button', class: 'btn switch', role: 'switch', 'aria-checked': String(Boolean(on)), 'aria-label': label, why, title: hint || null });
     sw.addEventListener('click', () => {
       const next = sw.getAttribute('aria-checked') !== 'true';
       sw.setAttribute('aria-checked', String(next));
       onChange?.(next);
     });
-    return el('label', { class: 'ns-toggle' + (disabled ? ' off' : '') + (hint.length > 24 ? ' noted' : '') }, el('span', { class: 'ns-label' }, label), hint && el('small', {}, hint), sw);
+    return el('label', { class: 'ns-toggle' + (why ? ' off' : '') + (hint.length > 24 ? ' noted' : '') }, el('span', { class: 'ns-label' }, label), hint && el('small', {}, hint), sw);
   };
 
   // Segmented choice: [[value, label, glyph?], ...].
@@ -90,16 +90,16 @@
     return host;
   };
 
-  // Large choice cards: [{ value, title, note, glyph, disabled, badge }].
+  // Large choice cards: [{ value, title, note, glyph, why, badge }].
   K.choices = (label, cards, value, onChange, { columns = 0 } = {}) => {
     const name = id('card');
     const host = el('div', { class: 'ns-cards', role: 'radiogroup', 'aria-label': label });
     if (columns) host.style.setProperty('--cols', columns);
     host.append(...cards.map(c => {
       const input = el('input', { type: 'radio', name, value: c.value, checked: c.value === value,
-        'aria-label': c.title, disabled: Boolean(c.disabled) });
+        'aria-label': c.title, why: c.why });
       input.addEventListener('change', () => onChange?.(c.value));
-      return el('label', { class: 'ns-card' + (c.disabled ? ' off' : ''), title: c.hint || null }, input,
+      return el('label', { class: 'ns-card' + (c.why ? ' off' : ''), title: c.why || c.hint || null }, input,
         c.glyph && el('span', { class: 'ns-card-icon' }, icon(c.glyph, 20)),
         el('strong', { class: 'ellipsis' }, c.title), c.note && el('small', { class: 'ellipsis' }, c.note), c.badge);
     }));

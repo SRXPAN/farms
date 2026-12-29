@@ -151,7 +151,7 @@
     const image = still && el('img', { src: still, alt: sel.first_frame ? 'Перший кадр' : 'Обкладинка', decoding: 'async',
       onerror: e => e.target.remove() });
     const v = variants().find(item => item.id === sel.variant_id);
-    const canReject = ['REVIEW_BUFFER', 'READY'].includes(sel.status);
+    const canReject = ['REVIEW_BUFFER', 'READY'].includes(sel.status) && !FW.postHeld(sel.variant_id);
     return box('quick-content', box('split', status, meta(v ? FW.videoName(v) : FW.brandName(res.brand_id))),
       box('quick-qc', image, box('quick-lights', lights)),
       FW.row(
@@ -167,7 +167,7 @@
       return [mediaResult(node, pick, 'Останнє відео', qcPreview),
         review.length ? section('На перевірці', FW.videoDeck(review) || FW.none('Відео недоступне'),
           FW.row(review[0].has_video && btn('Перевірити ролик', () => checkVideo(review[0].id, review[0].brand_id), 'refresh', 'small'),
-            btn('На переробку', () => rejectVideo(review[0].id), 'close', 'small danger')))
+            !review[0].post_held && btn('На переробку', () => rejectVideo(review[0].id), 'close', 'small danger')))
           : FW.none('Нічого на перевірку')];
     }
   };
@@ -247,7 +247,7 @@
         geoSection,
         section('Хіти', hits.length ? lines(hits.map(h => line(h.platform, h.angle_title || h.brand_name,
           [h.brand_name, FW.num(h.views) + ' · ' + (h.age_hours ?? 0) + 'г'].join(' · '),
-          btn('Клонувати', () => cloneDrawer(h), null, 'small', { disabled: !canClone(h) })))) : FW.none()),
+          btn('Клонувати', () => cloneDrawer(h), null, 'small', { why: !canClone(h) && 'Потрібен ще один активний бренд' })))) : FW.none()),
         reps.length > 0 && FW.detail('Клони · ' + reps.length, lines(reps.map(r =>
           line(null, FW.brandName(r.target_brand_id), FW.label(r.target_language, r.target_language), repBadge(r))))),
         ruleSection(rules)

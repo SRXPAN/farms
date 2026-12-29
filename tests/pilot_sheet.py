@@ -4,13 +4,16 @@
   pilot_sheet.py temp/pilot --answers answers.json   the same with the answers saved from that page
 
 The denominator is always the thirty topics: a topic without a video is counted and never replaced. What only a person may
-say stays empty until the answers come: nobody has watched is not the same as good.
+say stays empty until the answers come: nobody has watched is not the same as good. A state or a score the test has prepared
+for itself is refused, and "measured" holds only what the program has counted: it does not say that a picture is right.
 """
 
 import argparse
 import html
 import json
-from collections import defaultdict
+import sys
+from collections import Counter, defaultdict
+from itertools import groupby
 from pathlib import Path
 
 import editorial_pilot as pilot
@@ -32,7 +35,26 @@ def rows_of(folder: Path) -> list:
     return out
 
 
+def measured(some: list) -> dict:
+    """Counts of the finished scenes: how they are shown, what the host hides and who speaks."""
+    films = [r.get("stage") or [] for r in some if r["mp4"]]
+    scenes, longest = [s for f in films for s in f], []
+    for f in films:
+        views = [f"{s['type']}:{s.get('graphic') or ''}" if s["type"] != "shot" else f"shot:{s['shot']}" for s in f]
+        longest.append(max((len(list(g)) for _, g in groupby(views)), default=0))
+    corners, scores = [s for s in scenes if s["type"] == "corner"], [s["score"] for s in scenes if s.get("shot") and s.get("score") is not None]
+    return {
+        "views": dict(Counter(s["type"] for s in scenes)), "only_host": sum(bool(f) and all(s["type"] == "host" for s in f) for f in films), "longest_same_view": max(longest, default=0),
+        "corners": len(corners), "host_left_a_corner": sum(not s["host"] for s in corners), "most_hidden": max((s["hides"] for s in corners if s["host"]), default=0),
+        "lowest_likeness": min(scores, default=None), "pictures_nobody_looked_at": sum(bool(s.get("shot")) for s in scenes),
+        "second_voice": sum(bool((r.get("speech") or {}).get("guest_voice")) for r in some), "voice_problems": sum(len((r.get("speech") or {}).get("problems") or []) for r in some),
+    }
+
+
 def count(rows: list, answers: dict) -> dict:
+    if praised := [r["id"] for r in rows if r.get("vouched")]:
+        sys.exit(f"Оцінки цих роликів тест поставив собі сам, рахувати їх не можна: {', '.join(praised)}")
+
     def part(some: list) -> dict:
         watched = [r for r in some if r["id"] in answers]
         said = {q: sum(answers[r["id"]].get(q) == "yes" for r in watched) for q in QUESTIONS}
@@ -42,7 +64,7 @@ def count(rows: list, answers: dict) -> dict:
             "accepted_by_rules": sum(r.get("approval") == "auto" for r in some), "repairs": sum(r.get("repairs") or 0 for r in some),
             "scenes": sum(len(r.get("parts") or []) for r in some), "minutes_of_work": round(sum(r.get("sec") or 0 for r in some) / 60, 1),
             "seconds_of_video": round(sum(r.get("length_sec") or 0 for r in some), 1), "paid_micro": sum((r.get("usage") or {}).get("cost_micro") or 0 for r in some),
-            "watched": len(watched), **{f"person_{q}": said[q] if watched else None for q in QUESTIONS},
+            "measured": measured(some), "watched": len(watched), **{f"person_{q}": said[q] if watched else None for q in QUESTIONS},
             "scenes_fit": scenes.count("yes"), "scenes_watched": len(scenes), "fit_share": round(scenes.count("yes") / len(scenes), 3) if scenes else None,
         }
 

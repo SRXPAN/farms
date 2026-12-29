@@ -130,7 +130,34 @@ def _bulb(g: Grid) -> None:
     g.line((100, 100), (100, 136), w=6, hole=True)
 
 
-SHAPES = {"bus": _bus, "car": _car, "house": _house, "person": _person, "phone": _phone, "book": _book, "clock": _clock, "coin": _coin,
+def _lever(g: Grid) -> None:
+    """A long arm with a hand pushing down, a short arm with a stone. The marks divide the arms two to one."""
+    left, right, pivot = (6, 66), (196, 142), (132, 117)
+    g.poly((pivot[0], pivot[1] + 4), (pivot[0] + 30, 186), (pivot[0] - 30, 186))
+    g.line(left, right, w=13)
+    for x, y in ((69, 91), (left[0] + 6, left[1] + 3), (right[0] - 8, right[1] - 3)):
+        g.line((x - 5, y + 14), (x + 5, y - 14), w=5)
+    g.poly((160, 118), (164, 84), (182, 76), (198, 92), (198, 134))
+    g.line((22, 8), (22, 40), w=10)  # the push of the hand
+    g.poly((6, 36), (38, 36), (22, 58))
+    g.line((184, 64), (184, 48), w=6)  # the stone goes up, and less
+    g.poly((174, 50), (194, 50), (184, 34))
+
+
+def _drop(g: Grid) -> None:
+    """The way of a ray in a rain drop: it bends, comes back from the far wall and leaves in separate colours."""
+    g.dot(120, 100, 74)
+    g.dot(120, 100, 66, True)
+    # The points come from the law of refraction: the ray bends to the normal and leaves at about 138 degrees.
+    into, back = (94, 39), (186, 94)
+    g.line((4, 17), into, w=9)
+    g.line(into, back, w=7)
+    for inside, outside in (((114, 166), (46, 208)), ((107, 165), (34, 199)), ((100, 163), (24, 189))):
+        g.line(back, inside, w=3)
+        g.line(inside, outside, w=6)
+
+
+SHAPES = {"lever": _lever, "drop": _drop, "bus": _bus, "car": _car, "house": _house, "person": _person, "phone": _phone, "book": _book, "clock": _clock, "coin": _coin,
           "tree": _tree, "bridge": _bridge, "document": _document, "bulb": _bulb}
 
 

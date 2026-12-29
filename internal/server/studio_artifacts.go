@@ -78,6 +78,8 @@ func (s *Server) studioVideos(ctx context.Context, brand, id string, limit int, 
 type voiceScript struct {
 	VariantID string   `json:"variant_id"`
 	Lines     []string `json:"lines"`
+	// The person of the donor speaks: there is nothing to say again.
+	Author bool `json:"author_voice"`
 }
 
 func scriptLines(v db.VariantView) *voiceScript {
@@ -98,7 +100,7 @@ func scriptLines(v db.VariantView) *voiceScript {
 	if len(lines) == 0 {
 		return nil
 	}
-	return &voiceScript{v.ID, lines}
+	return &voiceScript{v.ID, lines, v.RecipeID != db.TopicRecipeID}
 }
 
 // A script can be newer than the last audio. Report both IDs, and never

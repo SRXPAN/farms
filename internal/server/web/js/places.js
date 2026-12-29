@@ -13,26 +13,6 @@
   FW.creations = () => [...FW.createItems(), ['bulb', 'Тема', () => FW.topicForm()], ['layers', 'Бренд', () => FW.brandForm()],
     ...(FW.absent('adb_android') ? [] : [['phone', 'Телефон', () => FW.scanForm()]])];
 
-  // Visual two-route chooser for buyers and empty libraries (UX2/F07).
-  FW.creationChooser = () => {
-    const modelOff = Boolean(D.info?.model_off);
-    const localCard = el('button', { type: 'button', class: 'ux-route-card', onclick: () => FW.go('videos/start') },
-      el('strong', {}, icon('script', 16), ' З мого тексту'),
-      small('Працює на цьому ПК. Публікації й платних запитів не буде'));
-    const aiCard = el('button', { type: 'button', class: 'ux-route-card', onclick: () => {
-      if (modelOff) FW.openSystemTab('integrations', 'llm');
-      else FW.videoForm();
-    } },
-    el('strong', {}, icon('bolt', 16), ' З теми за допомогою ШІ'),
-    small(modelOff ? 'Потрібна локальна або хмарна модель тексту' : 'Сценарій і добір кадрів через налаштовану модель'));
-    return FW.box('ux-route-cards', localCard, aiCard);
-  };
-
-  FW.openCreationChooser = () => {
-    const d = FW.drawer('Створити відео');
-    d.body.append(el('p', {}, 'Оберіть спосіб створення ролика:'), FW.creationChooser());
-  };
-
   const PLACES = {
     brand: () => FW.brandMenu.open(by('brand-new')),
     topic: () => FW.canvas.point('add:topic'),

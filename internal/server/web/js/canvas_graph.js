@@ -202,7 +202,7 @@
     // A banned channel keeps its card: the ban badge and the way out live there (mission_nodes.js).
     const all = list('accounts').filter(own);
     const mine = all.filter(a => a.account_status !== 'BANNED');
-    const post = ids => { const p = FW.nextPost(ids); return p ? FW.when(p.scheduled_at) : ''; };
+    const post = ids => { const p = FW.nextPost(ids); return p ? FW.postTime(p) : ''; };
     const allocChannels = D.allocator?.channels || [];
 
     const out = all.filter(a => FW.accountNode(a.id) === 'acc:' + a.id).map(a => {
@@ -210,7 +210,7 @@
       const days = a.warmup_days || 4, started = Date.parse(a.warmup_started_at);
       const day = Math.min(days, Math.max(1, started ? Math.floor((Date.now() - started) / 86400000) + 1 : 1));
       const next = FW.nextPost([a.id]);
-      const line = (next ? FW.when(next.scheduled_at) : '') ||
+      const line = (next ? FW.postTime(next) : '') ||
         (a.account_status === 'WARMING_UP' ? 'Прогрів · день ' + day + '/' + days : 'Без розкладу');
       const brand = brandOf(a.brand_id);
       const alloc = allocChannels.find(c => c.account_id === a.id);

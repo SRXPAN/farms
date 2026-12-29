@@ -6,6 +6,7 @@
   const KEYS = ['mascot', 'mascot_hue', 'mascot_size_pct', 'mascot_side', 'pace_sec', 'sub_key_color', 'auto_sfx', 'show_style'];
   const pace = v => v === 0 ? 'Вимкнено' : v.toFixed(1).replace('.', ',') + ' с';
 
+  const COLOUR = 'Спершу увімкніть «Кольорові ключові слова»';
   const MOTION = { basic: 'Мало поз: частину емоцій покаже лише обличчя', flat: 'Одне зображення рухається цілим, без міміки, жестів і рота' };
 
   // Several settings blocks share the footer, so each reports its own unsaved state.
@@ -76,9 +77,10 @@
       const saved = st.view.now, automatic = st.base.mascot === 'auto' && saved;
       const missing = s.mascot.startsWith('file:') && !st.files.some(f => 'file:' + f.name === s.mascot);
       const on = s.mascot !== '';
-      const side = el('select', { 'aria-label': 'Де стоїть маскот', disabled: !on, onchange: e => set('mascot_side', e.target.value) },
+      const none = !on && 'Спершу оберіть ведучого';
+      const side = el('select', { 'aria-label': 'Де стоїть маскот', why: none, onchange: e => set('mascot_side', e.target.value) },
         [['left', 'Ліворуч'], ['right', 'Праворуч']].map(([v, text]) => el('option', { value: v, selected: v === s.mascot_side }, text)));
-      const colour = el('input', { type: 'color', value: s.sub_key_color || '#FFB020', 'aria-label': 'Колір ключових слів', disabled: !s.sub_key_color,
+      const colour = el('input', { type: 'color', value: s.sub_key_color || '#FFB020', 'aria-label': 'Колір ключових слів', why: !s.sub_key_color && COLOUR,
         oninput: e => set('sub_key_color', e.target.value.toUpperCase()) });
       const motion = s.mascot.startsWith('file:') ? 'flat' : (all.find(m => m.id === s.mascot) || (s.mascot === 'auto' && saved) || {}).motion;
       const style = el('select', { 'aria-label': 'Чим пояснювати сцени', onchange: e => set('show_style', e.target.value) },
@@ -104,15 +106,15 @@
           FW.toast('Початковий образ повернуто офлайн');
         }, 'refresh', 'link small'),
         FW.btn('Своє зображення', () => ctx.smFocusAssetTab?.('mascots'), 'plus', 'link small'),
-        K.slider({ label: 'Відтінок', value: s.mascot_hue, min: 0, max: 359, format: v => v + '°', disabled: !on, onInput: v => {
+        K.slider({ label: 'Відтінок', value: s.mascot_hue, min: 0, max: 359, format: v => v + '°', why: none, onInput: v => {
           set('mascot_hue', v);
           for (const b of host.querySelectorAll('.mc-option:not([data-mascot="auto"]) img')) b.style.filter = 'hue-rotate(' + v + 'deg)';
         } }),
-        K.slider({ label: 'Розмір', value: s.mascot_size_pct, min: 20, max: 45, format: v => v + '%', disabled: !on, onInput: v => set('mascot_size_pct', v) }),
+        K.slider({ label: 'Розмір', value: s.mascot_size_pct, min: 20, max: 45, format: v => v + '%', why: none, onInput: v => set('mascot_size_pct', v) }),
         box('field', el('span', { class: 'ns-label' }, 'Місце'), side),
         K.slider({ label: 'Зміна плану кожні', value: s.pace_sec || 1.4, min: 1.4, max: 6, step: .1, format: v => pace(v < 1.5 ? 0 : v),
           onInput: v => set('pace_sec', v < 1.5 ? 0 : Math.round(v * 10) / 10) }),
-        K.toggle('Кольорові ключові слова', Boolean(s.sub_key_color), v => { set('sub_key_color', v ? '#FFB020' : ''); colour.disabled = !v; }),
+        K.toggle('Кольорові ключові слова', Boolean(s.sub_key_color), v => { set('sub_key_color', v ? '#FFB020' : ''); FW.off(colour, v ? '' : COLOUR); }),
         box('u3-color-row', el('span', { class: 'ns-label' }, 'Колір ключових слів'), colour),
         K.toggle('Звук на переходах', s.auto_sfx, v => set('auto_sfx', v))
       ].flat(Infinity).filter(Boolean));

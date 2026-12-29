@@ -91,17 +91,17 @@
     const add = el('button', { type: 'submit', class: 'btn' + (choice ? '' : ' icon-only'), title: 'Додати відео', 'aria-label': 'Додати відео' }, choice ? 'Додати' : icon('plus', 16));
     const check = choice && el('input', { type: 'checkbox', checked: now || null, onchange: () => choice(check.checked) });
     const closed = FW.absent('source_link');
-    field.disabled = add.disabled = closed;
+    for (const x of [field, add]) FW.off(x, closed && FW.NO_DOWNLOADER);
     const form = el('form', { class: 'source-link-form' }, box('source-link-row', field, add), closed && FW.small(FW.NO_DOWNLOADER),
       check && !closed && el('label', { class: 'check' }, check, el('span', {}, 'Одразу обробити')));
     form.addEventListener('submit', e => {
       e.preventDefault();
       FW.busy(add, async () => {
-        await FW.send('sources', { url: field.value.trim() }, reply => reply?.existed ? 'Це відео вже є у списку' : 'Відео додано в чергу');
+        const added = await FW.send('sources', { url: field.value.trim() }, reply => reply?.existed ? 'Це відео вже є у списку' : 'Відео додано в чергу');
         field.value = '';
         // A busy farm refuses to start: the video is already in the list, so the panel redraws first.
         const start = check ? check.checked : now;
-        if (start) await FW.send('run', { dry_run: false }, 'Обробку запущено').catch(error => FW.toast(FW.errorText(error), 'bad'));
+        if (start) await FW.send('run', { dry_run: false, source_id: added.source.id }, 'Обробку запущено').catch(error => FW.toast(FW.errorText(error), 'bad'));
         await done?.();
         await FW.refresh();
       });

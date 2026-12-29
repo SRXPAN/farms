@@ -147,6 +147,9 @@ func (s *Store) UpdateClipReady(ctx context.Context, id, clipPath, transcriptPat
 		tp = transcriptPath
 	}
 	return s.WithWriteTx(ctx, func(conn *sql.Conn) error {
+		if err := stillMine(ctx, conn, TableSourceClips, id); err != nil {
+			return err
+		}
 		const q = `
 UPDATE source_clips
 SET clip_path = ?, transcript_path = COALESCE(?, transcript_path), status = 'READY',

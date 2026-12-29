@@ -81,7 +81,7 @@
           : shared.length ? 'Ключ уже використовує ' + shared.join(', ') + ': акаунти буде пов’язано однією IP'
             : info?.last_ip ? 'Остання IP-адреса ' + info.last_ip : '';
       hint.hidden = !hint.textContent;
-      burn.disabled = !current || same;
+      FW.off(burn, !current ? 'У каналу немає поточного проксі' : same ? 'Оберіть інший проксі, щоб спалити старий' : '');
       burn.checked = !burn.disabled && wantBurn;
       burnBox.title = !current ? 'У каналу немає поточного проксі' : same ? 'Оберіть інший проксі, щоб спалити старий' : BURN_HINT;
       state.onChange?.();
@@ -144,7 +144,7 @@
       d.close();
       opts.onDone?.(res);
     }, 'check');
-    state.onChange = () => { apply.disabled = Boolean(state.proxyBlocked); };
+    state.onChange = () => { FW.off(apply, state.proxyBlocked ? 'Оберіть активний проксі або поверніть цей у роботу' : ''); };
     const content = box('br-form stack',
       statusBlock(p, path, reload),
       proxyBlock(p, reply.proxies || [], state),

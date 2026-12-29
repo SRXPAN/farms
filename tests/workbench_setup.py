@@ -18,7 +18,7 @@ import tempfile
 from pathlib import Path
 
 from playwright.sync_api import expect, sync_playwright
-from workbench_farm import BASE, watch
+from workbench_farm import BASE, EXE, watch
 
 DEAD = "http://127.0.0.1:9"  # nothing listens here: every request of the program fails like a pulled cable
 LONG = 150000
@@ -153,7 +153,7 @@ def main() -> None:
         home = Path(tmp).resolve() / "Користувач Іван"
         program, root = home / "Моя програма", home / "Моя програма-data"
         subprocess.run(["go", "run", "./cmd/release", "pack", "-dir", program, "-version", "0.0.0-test"], cwd=BASE, check=True)
-        shutil.copyfile(BASE / "bin/factory.exe", program / "factory.exe")
+        shutil.copyfile(EXE, program / "factory.exe")
         proc = subprocess.Popen(
             [program / "factory.exe", "ui", "--root", root, "--package", program, "--addr", "127.0.0.1:0", "--no-browser"],
             cwd=program, env=environment(home), stdout=subprocess.PIPE, encoding="utf8",

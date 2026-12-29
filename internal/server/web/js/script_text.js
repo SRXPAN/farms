@@ -71,7 +71,7 @@
     const scene = text?.scenes?.[idx];
     if (!scene) return null;
     const facts = text.facts || [], linked = new Set(scene.facts);
-    const chip = f => el('button', { type: 'button', class: 'tx-fact', title: f.text, 'aria-label': f.id + '. ' + f.text, 'aria-pressed': String(linked.has(f.id)), disabled: !save,
+    const chip = f => el('button', { type: 'button', class: 'tx-fact', title: f.text, 'aria-label': f.id + '. ' + f.text, 'aria-pressed': String(linked.has(f.id)), why: !save && f.text + ' · Докази можна змінити, доки сценарій не затверджено',
       onclick: e => FW.busy(e.currentTarget, () => save({ facts: facts.map(x => x.id).filter(id => linked.has(id) !== (id === f.id)) })) }, f.id);
     const stance = save ? FW.select(null, STANCES, scene.stance || 'fact', { 'aria-label': 'Як розуміти сцену ' + (idx + 1), onchange: e => FW.busy(e.target, () => save({ stance: e.target.value })) })
       : el('small', {}, name(scene.stance));

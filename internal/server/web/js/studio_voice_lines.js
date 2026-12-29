@@ -8,6 +8,10 @@
     answer: 'Відповідь', ending: 'Фінал', dialogue: 'Діалог' };
   const variantOf = ctx => ctx.data.script?.variant_id || ctx.data.last?.variant_id || '';
 
+  // A video from a donor keeps the voice of its author: there are no lines to say again and nothing to ask.
+  const spoken = ctx => ctx.data.script ? !ctx.data.script.author_voice
+    : (FW.data.variants || []).find(v => v.id === variantOf(ctx))?.recipe_id !== 'long_talking_basic';
+
   // The plan for the settings on the screen. An answer to older settings is dropped.
   function ask(ctx, state, key, settings) {
     state.key = key;
@@ -28,6 +32,7 @@
 
   FW.voiceLines = ctx => {
     if (!variantOf(ctx)) return null;
+    if (!spoken(ctx)) return K.note('В останньому відео звучить голос автора, тому реплік для озвучки немає. Налаштування діятимуть для відео за темою.');
     if (ctx.voicePlan?.node !== ctx.node) ctx.voicePlan = { node: ctx.node };
     const state = ctx.voicePlan, settings = ctx.changes();
     const key = JSON.stringify(settings);

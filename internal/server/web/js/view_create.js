@@ -128,7 +128,7 @@
       const empty = !st.edit.hook_text.trim() || !st.edit.caption_text.trim() || st.edit.scenes.some(s => !s.narration.trim());
       note.firstElementChild.textContent = bad || (empty ? 'Заповніть усі поля' : FW.count(n, 'слово', 'слова', 'слів') + ', довжина підходить');
       note.dataset.tone = bad || empty ? 'warn' : 'ok';
-      next.disabled = Boolean(bad || empty);
+      FW.off(next, bad || empty && 'Заповніть усі поля');
     };
     const bind = (field, set) => {
       field.addEventListener('input', () => { set(field.value); measure(); view.show(); });
@@ -193,7 +193,7 @@
       value => { look.voice.voice_rate_pct = Number(value); });
 
     const go = primary('Зробити відео', () => make(v, st));
-    go.disabled = Boolean(FW.run?.running);
+    FW.off(go, FW.whyBusy());
     return box('cr-split', box('cr-card cr-form',
       box('cr-intro', el('h3', {}, 'Хто розповідатиме?'), el('p', {}, 'Послухайте й виберіть голос. Вибір збережеться для бренду ' + FW.brandName(v.brand_id) + '.')),
       list, FW.field('Швидкість', pace),
@@ -241,7 +241,7 @@
     return node;
   }
   function result(v) {
-    const bad = v.qc_status === 'FAILED', wait = v.status === 'REVIEW_BUFFER', ready = v.status === 'READY' && !v.publication_id;
+    const bad = v.qc_status === 'FAILED', wait = v.status === 'REVIEW_BUFFER', ready = v.status === 'READY' && !v.post_held;
     const live = FW.videoGroup(v, FW.deliveries(D.publications).get(v.id)) === 'live';
     const channel = (D.accounts || []).some(a => a.brand_id === v.brand_id);
     const title = bad ? 'Є зауваження до відео' : wait ? 'Відео готове' : ready ? 'Відео схвалено' : live ? 'Відео опубліковано' : 'Відео вже в розкладі';
@@ -249,7 +249,7 @@
     const again = () => { drafts.set(v.id, { reopen: true, step: 1 }); return FW.refresh(); };
     const shown = player(v), brief = FW.verdictBrief(v, at => shown.showAt(at));
     return box('cr-split', box('cr-card cr-form', box('cr-intro', el('h3', {}, title), text && el('p', {}, text)), brief,
-      box('cr-actions', wait ? primary('Схвалити', async () => FW.approve(v, null, await brief.ready), 'check') : ready && (channel ? primary('Поставити в розклад', FW.exportAll, 'calendar') : FW.placeButton('channel')),
+      box('cr-actions', wait ? primary('Схвалити', async () => FW.approve(v, null, await brief.ready), 'check') : ready && (channel ? primary('Поставити в розклад', () => FW.planVideos([v.id]), 'calendar') : FW.placeButton('channel')),
         (wait || ready) && btn('Змінити текст або голос', again, 'edit'), (wait || ready) && btn('Видалити', () => remove(v), 'trash', 'ghost'),
         !wait && !ready && btn('Усі відео', () => FW.go('videos')))), shown);
   }
@@ -258,12 +258,16 @@
     const title = FW.videoName(v), run = FW.run;
     if (run?.running && run.kind === 'Кадрівка ' + v.id) return frame(3, title, working('Робимо відео', [...(FW.json(v.script_json).genre && !FW.json(v.script_json).shot_ids ? [['scout', 'Шукаємо кадри']] : []), ['voice', 'Озвучуємо текст'], ['render', 'Монтуємо відео'], ['qc', 'Перевіряємо якість']]));
     if (v.has_video && !drafts.get(v.id)?.reopen) return frame(v.status === 'REVIEW_BUFFER' ? 3 : 4, title, result(v));
-    if (v.publication_id || !['MUTATED', 'REVIEW_BUFFER', 'READY'].includes(v.status)) {
+    if (v.post_held || !['MUTATED', 'REVIEW_BUFFER', 'READY'].includes(v.status)) {
       return frame(3, title, message('alert', 'Відео не вийшло', v.error_reason ? FW.errorText(v.error_reason) : FW.label(v.status), FW.retryButton('variant', v), btn('Видалити', () => remove(v), 'trash')));
     }
     let st;
     try { st = await load(v); } catch (error) {
-      return frame(1, title, message('alert', 'Текст не відкрився', FW.errorText(error), btn('Видалити чернетку', () => remove(v), 'trash')));
+      // What was written is still in the video itself. It can be taken away before the draft is deleted.
+      const s = FW.json(v.script_json), words = [s.hook_text, ...(s.scenes || []).map(x => x.narration)].filter(Boolean).join('\n\n');
+      return frame(1, title, box('stack', message('alert', 'Текст не відкрився', FW.errorText(error), btn('Спробувати ще раз', () => FW.refresh(), 'refresh', 'tonal'),
+        words && btn('Скопіювати текст', () => FW.copy(words), 'copy'), btn('Видалити чернетку', () => remove(v), 'trash', 'ghost')),
+      words && FW.detail('Збережений текст', el('p', { class: 'cr-kept' }, words))));
     }
     return frame(st.step, title, st.step === 1 ? textStep(v, st) : await voiceStep(v, st));
   }

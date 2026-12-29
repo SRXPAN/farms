@@ -23,6 +23,16 @@ def open_page(page, route: str) -> None:
     page.locator(f"#view-{mode}:not([aria-busy]):visible").wait_for()
 
 
+def leave_filled(page, form) -> None:
+    """Escape asks before a filled form is lost. «Скасувати» keeps the words, «Закрити» ends it."""
+    ask = page.get_by_role("dialog", name="Закрити без збереження?")
+    for answer in ("Скасувати", "Закрити"):
+        page.keyboard.press("Escape")
+        ask.get_by_role("button", name=answer, exact=True).last.click()
+        expect(ask).to_have_count(0)
+        expect(form).to_have_count(1 if answer == "Скасувати" else 0)
+
+
 def check_first_brand(page) -> None:
     """Without a brand every way in leads to the one place where a brand is made."""
     for start in ("compass", "topic", "channel"):
@@ -181,8 +191,7 @@ def check_video_form(page, errors: list) -> None:
     assert (orders[0]["genre"], orders[0]["show_style"]) == ("myths", "host"), orders[0]
     assert orders[1]["topic_id"] and "topic_query" not in orders[1]
     check_research_refusal(page, form, topic, start)
-    page.keyboard.press("Escape")
-    expect(form).to_have_count(0)
+    leave_filled(page, form)
     print("Video form: topic, direction, mode and number in one order OK", flush=True)
 
 

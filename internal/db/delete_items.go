@@ -12,7 +12,7 @@ import (
 
 // ErrKeepHistory and ErrItemBusy separate "never" from "not now" for the UI.
 var (
-	ErrKeepHistory = errors.New("опубліковане відео не видаляється: на ньому тримаються перегляди, дохід і захист від повторів")
+	ErrKeepHistory = errors.New("відео, яке опубліковано або яке могло вийти, не видаляється: на ньому тримаються перегляди, дохід і захист від повторів")
 	ErrItemBusy    = errors.New("відео зараз обробляється, повторіть за хвилину")
 	ErrItemMissing = errors.New("уже видалено")
 )
@@ -84,6 +84,7 @@ func deleteVideo(ctx context.Context, c *sql.Conn, id string) (DeletedVideo, err
 		// A finished render counted its shots as used. The video is gone, so the use is returned.
 		`UPDATE topic_shots SET usage_count=max(0,usage_count-1) WHERE id IN (SELECT shot_id FROM shot_slots WHERE variant_id=?1 AND rendered=1)`,
 		`UPDATE topic_angles SET variant_id=NULL WHERE variant_id=?1`,
+		`UPDATE producer_orders SET state='cancelled',variant_id=NULL WHERE variant_id=?1`, // its day is free again
 		`DELETE FROM semantic_embeddings WHERE entity_type='variant' AND entity_id=?1`,
 		`DELETE FROM publication_snapshot WHERE publication_id IN (SELECT id FROM publications WHERE variant_id=?1)`,
 		`UPDATE variants SET geo_source_publication=NULL WHERE geo_source_publication IN (SELECT id FROM publications WHERE variant_id=?1)`,
@@ -175,6 +176,7 @@ func (s *Store) DeleteTopic(ctx context.Context, id string) (DeletedItems, error
 			`DELETE FROM semantic_embeddings WHERE entity_type='angle' AND entity_id IN (SELECT id FROM topic_angles WHERE topic_id=?1)`,
 			`DELETE FROM semantic_embeddings WHERE entity_type='topic' AND entity_id=?1`,
 			`DELETE FROM sources WHERE id='src_'||?1`,
+			`UPDATE producer_orders SET state='cancelled' WHERE topic_id=?1 AND state IN ('queued','writing')`,
 			`DELETE FROM topics WHERE id=?1`,
 		} {
 			if _, err := c.ExecContext(ctx, q, id); err != nil {

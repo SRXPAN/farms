@@ -18,7 +18,6 @@ type infoResponse struct {
 	Version        string   `json:"version"`
 	Instance       string   `json:"workbench_instance,omitempty"`
 	Root           string   `json:"root"`
-	EnvPath        string   `json:"env_path"`
 	ConfigErrors   []string `json:"config_errors"`
 	LLMProvider    string   `json:"llm_provider"`
 	LLMModel       string   `json:"llm_model"`
@@ -38,7 +37,7 @@ type infoResponse struct {
 
 // handleInfo reports the active configuration (never the API key itself).
 func (s *Server) handleInfo(w http.ResponseWriter, r *http.Request) {
-	resp := infoResponse{Version: s.opts.Version, Instance: s.opts.Instance, Root: s.opts.Root, EnvPath: s.opts.EnvPath, Providers: config.LLMProviders, Absent: s.absent()}
+	resp := infoResponse{Version: s.opts.Version, Instance: s.opts.Instance, Root: s.opts.Root, Providers: config.LLMProviders, Absent: s.absent()}
 	resp.BuildInfo = Build()
 	migration, err := s.opts.Store.LatestMigration(r.Context())
 	if err != nil {
@@ -80,6 +79,9 @@ func (s *Server) handleDoctor(w http.ResponseWriter, r *http.Request) {
 	defer cancel()
 	checks := doctor.Run(ctx, doctor.DefaultDepsForRoot(s.opts.Root), s.opts.Root, s.opts.EnvPath)
 	checks = s.withConnections(r, checks)
+	for i := range checks {
+		checks[i].Detail = s.withoutRoot(checks[i].Detail)
+	}
 	writeJSON(w, http.StatusOK, map[string]any{"checks": checks, "has_failures": doctor.HasFailures(checks),
 		"env_hints": configurableIntegrationKeys, "tts": voiceMatrix(checks)})
 }

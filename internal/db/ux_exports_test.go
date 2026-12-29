@@ -86,10 +86,10 @@ func TestMigration0049OnCopyOf0048AndCRUD(t *testing.T) {
 	}
 
 	// Verify review notes scoped to brand+variant+revision.
-	if err := store.SaveVariantReviewNote(ctx, VariantReviewNote{
+	if err := store.SaveReviewNoteOver(ctx, VariantReviewNote{
 		BrandID: b.ID, VariantID: "var_one", Revision: "r1",
-		CuesJSON: `[{"start":0,"end":2,"text":"Привіт"}]`, BookmarksJSON: `[0]`, ChecksJSON: `[true,false,true]`,
-	}); err != nil {
+		CuesJSON: `[{"start":0,"end":2,"text":"Привіт"}]`, BookmarksJSON: `[0]`, ChecksJSON: `[true,false,true]`, UpdatedAt: "2026-12-29T00:00:00Z",
+	}, ""); err != nil {
 		t.Fatal(err)
 	}
 	got, ok, err := store.GetVariantReviewNote(ctx, b.ID, "var_one", "r1")

@@ -8,7 +8,7 @@
     const usedAt = new Map(scenes.map((s, i) => [s.shot_id, i + 1]).filter(([, i]) => i !== index + 1));
     picker.body.append(box('shot-picker-grid', choices.map(c => {
       const used = usedAt.get(c.id);
-      return el('button', { type: 'button', class: 'shot-choice' + (c.id === current ? ' active' : used ? ' used' : ''), disabled: !!used || !c.has_video,
+      return el('button', { type: 'button', class: 'shot-choice' + (c.id === current ? ' active' : used ? ' used' : ''), why: used ? 'Цей кадр уже є у сцені ' + used : !c.has_video && 'Файла цього кадру вже немає',
         title: (c.tags || []).join(', '), onclick: () => { onSelect(c); picker.close(); } },
       FW.preview(c, 'Кадр', 'shot'), small(used ? 'Сцена ' + used : FW.duration((c.duration_ms || 0) / 1000)));
     })));
@@ -27,7 +27,7 @@
     function renderMedia() {
       const shotId = sc.shot_id;
       const info = choices.find(c => c.id === shotId);
-      playBtn.disabled = !info?.has_video;
+      FW.off(playBtn, info?.has_video ? '' : shotId ? 'Файла цього кадру вже немає' : 'Спершу виберіть кадр');
       if (!shotId || !info?.has_video) {
         preview.replaceChildren(box('thumb-placeholder', icon('film', 24)));
         return;
@@ -74,7 +74,8 @@
       ));
   }
 
-  FW.openStory = async v => {
+  // narrations: the texts of the scenes to start from, when they were changed somewhere else.
+  FW.openStory = async (v, narrations = null) => {
     if (!v?.id) return;
     document.querySelectorAll('video').forEach(vid => vid.pause());
     const d = FW.drawer('Текст і кадри', 'wide');
@@ -86,7 +87,8 @@
       const edit = res.edit || {};
       const choices = (res.choices || []).map(c => ({ ...c, ...res.media?.[c.id] }));
       const available = new Set(choices.filter(c => c.has_video).map(c => c.id));
-      const scenes = (edit.scenes || []).map(s => ({ shot_id: s.shot_id, narration: s.narration || '' }));
+      const scenes = (edit.scenes || []).map((s, i) => ({ shot_id: s.shot_id, narration: narrations?.[i] ?? s.narration ?? '' }));
+      const drawn = new Set((edit.scenes || []).flatMap((s, i) => s.shot_id ? [] : [i])); // told by the drawn host, no footage
       const notice = box('stack');
       notice.setAttribute('role', 'alert');
       function warn(message) {
@@ -104,12 +106,14 @@
       };
       drawScenes();
       FW.form(d, 'Зробити відео', async data => {
-        const missing = res.text?.text_only ? -1 : scenes.findIndex(s => !available.has(s.shot_id));
+        const missing = res.text?.text_only ? -1 : scenes.findIndex((s, i) => !available.has(s.shot_id) && (s.shot_id || !drawn.has(i)));
         if (missing >= 0) return warn('Немає кадру · сцена ' + (missing + 1));
-        if (!res.text?.text_only && new Set(scenes.map(s => s.shot_id)).size !== scenes.length) {
+        const used = scenes.map(s => s.shot_id).filter(Boolean);
+        if (!res.text?.text_only && new Set(used).size !== used.length) {
           return warn('Кадри в сценах повторюються');
         }
         notice.replaceChildren();
+        if (v.has_video) await FW.keepRevision(v);
         await FW.send('variants/' + encodeURIComponent(v.id) + '/storyboard', {
           revision: edit.revision,
           hook_text: data.hook_text,
@@ -120,11 +124,13 @@
       notice, res.text && FW.textSummary(res.text), FW.field('Напис на початку відео', FW.input('hook_text', edit.hook_text || '', { required: true, maxlength: 300 })),
       FW.field('Підпис до публікації', FW.area('caption_text', edit.caption_text || '', 2, { required: true, maxlength: 2200 })),
       sceneHost);
+      const form = d.body.querySelector('form'), now = () => JSON.stringify([FW.readForm(form), scenes]), opened = now();
+      FW.unsaved(d, () => Boolean(narrations) || now() !== opened);
     } catch (err) {
-      if (d.dialog.open) d.body.replaceChildren(FW.failure(err, () => { d.close(); FW.openStory(v); }));
+      if (d.dialog.open) d.body.replaceChildren(FW.failure(err, () => { d.close(); FW.openStory(v, narrations); }));
     }
   };
 
-  FW.editButton = (v, style = 'small') => v?.recipe_id === 'topic_autopilot' && !v.publication_id && ['MUTATED', 'REVIEW_BUFFER', 'READY'].includes(v.status)
+  FW.editButton = (v, style = 'small') => v?.recipe_id === 'topic_autopilot' && !v.post_held && ['MUTATED', 'REVIEW_BUFFER', 'READY'].includes(v.status)
     ? btn('Змінити текст', () => FW.openStory(v), null, style) : null;
 })();

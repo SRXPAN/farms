@@ -109,6 +109,9 @@ ORDER BY ` + VariantPrioritySQL + `, v.created_at ASC, v.id ASC`
 // SaveVariantMutation persists the LLM script with its CTA decision and transitions MUTATING -> MUTATED.
 func (s *Store) SaveVariantMutation(ctx context.Context, id, hookType, scriptJSON string, cta VideoCTA, now time.Time) error {
 	return s.WithWriteTx(ctx, func(conn *sql.Conn) error {
+		if err := stillMine(ctx, conn, TableVariants, id); err != nil {
+			return err
+		}
 		var brandID string
 		err := conn.QueryRowContext(ctx, `
 UPDATE variants
@@ -136,6 +139,9 @@ func (s *Store) SaveRenderManifest(ctx context.Context, id, videoPath, coverPath
 		cov = coverPath
 	}
 	return s.WithWriteTx(ctx, func(conn *sql.Conn) error {
+		if err := stillMine(ctx, conn, TableVariants, id); err != nil {
+			return err
+		}
 		var brand string
 		err := conn.QueryRowContext(ctx, `
 UPDATE variants
@@ -152,15 +158,6 @@ WHERE id = ? AND status = 'RENDERING' RETURNING brand_id`, manifest, manifest, m
 		}
 		return touchTopicShots(ctx, conn, brand, id, shots, now)
 	})
-}
-
-// ApproveVariant transitions a variant from REVIEW_BUFFER -> READY.
-func (s *Store) ApproveVariant(ctx context.Context, id string, now time.Time) error {
-	return s.ApproveVariantWithForce(ctx, id, now, false)
-}
-
-func (s *Store) ApproveVariantWithForce(ctx context.Context, id string, now time.Time, force bool) error {
-	return s.ApproveReviewed(ctx, id, now, force, 0)
 }
 
 var errVariantState = errors.New("варіант у потрібному статусі не знайдено")

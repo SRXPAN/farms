@@ -28,8 +28,8 @@
       grid.replaceChildren();
       for (const f of files.filter(f => !active || f.role === active)) {
         const name = f.name.replace(/\.png$/, '').replaceAll('_', ' ');
-        const card = el('button', { type: 'button', class: 'art-file', disabled: !suits(f),
-          title: suits(f) ? [f.name, ...(f.tags || []), ...(f.poses || [])].join(' · ') : 'Не підходить до вибраної пози',
+        const card = el('button', { type: 'button', class: 'art-file', why: !suits(f) && 'Не підходить до вибраної пози',
+          title: [f.name, ...(f.tags || []), ...(f.poses || [])].join(' · '),
           'aria-pressed': String(f.role === 'illustration' ? checked.has(f.name) : picked.includes(f)) }, image(f), el('span', { class: 'ellipsis' }, name));
         card.onclick = () => {
           if (f.role === 'illustration') {
@@ -139,7 +139,7 @@
           focus = choice(a); changed = true; d.close();
           FW.toast(newer ? 'Попередню версію обрано. Збережіть зміни в студії' : 'Набір обрано. Збережіть зміни в студії');
         });
-        use.disabled = choice(a) === current;
+        FW.off(use, choice(a) === current ? 'Цей набір уже обрано для бренду' : '');
         const revoke = btn('Відкликати права', attempt(async () => {
           if (await FW.confirm('Відкликати права?', 'Залежні відео не можна буде опублікувати. Для виправлення знадобиться нова версія.', 'Відкликати')) await decide({ kind: 'denied' });
         }), null, 'ghost');

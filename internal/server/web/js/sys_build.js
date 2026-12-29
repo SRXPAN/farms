@@ -7,6 +7,7 @@
   const STEP_STATE = { pending: 'очікує', active: 'триває', done: 'готово', failed: 'помилка' };
   const rtf = new Intl.RelativeTimeFormat('uk', { numeric: 'auto' });
 
+  const WINDOW = 'Доступно у вікні Frankenstein.exe, а не в браузері', SOURCE = 'На цьому комп’ютері немає вихідного коду програми';
   const opts = { tests: false, adapters: false, adaptersTouched: false };
   let logOpen = false;
 
@@ -27,10 +28,10 @@
     return el('span', { class: 'build-file-val' }, FW.ids(path), when && small(when));
   }
 
-  function optRow(title, desc, checked, onToggle, disabled) {
+  function optRow(title, desc, checked, onToggle, why) {
     return box('build-opt',
       box('build-opt-text', el('strong', {}, title), small(desc)),
-      FW.switcher(title, checked, onToggle, disabled));
+      FW.switcher(title, checked, onToggle, why));
   }
 
   function stepItem(step) {
@@ -137,6 +138,7 @@
       const stale = (dInfo?.adapters || []).filter(a => a.stale);
       if (tauri && dInfo && !opts.adaptersTouched) opts.adapters = stale.length > 0;
       const canUpdate = Boolean(tauri && dInfo?.source && dInfo?.owns_core);
+      const why = !tauri ? WINDOW : running ? 'Оновлення вже триває' : !dInfo ? 'Чекаємо відповіді оболонки' : !dInfo.source ? SOURCE : canUpdate ? '' : 'Ядро запустила інша програма. Закрийте її та відкрийте Frankenstein.exe';
 
       const badgeKey = running ? 'run' : !tauri ? 'web' : !dInfo ? 'load' + (problem?.text || '') : !dInfo.source ? 'nosrc'
         : dInfo.code_changed ? 'code' : dInfo.build_newer ? 'newer' : 'ok';
@@ -171,9 +173,9 @@
 
       const optsKey = [tauri, canUpdate, running, opts.tests, opts.adapters, stale.length];
       sys.keep(coreOpts, optsKey, () => box('build-opts',
-        optRow('Перевірити тестами', 'Go-тести перед заміною', opts.tests, on => { opts.tests = on; }, !canUpdate || running),
+        optRow('Перевірити тестами', 'Go-тести перед заміною', opts.tests, on => { opts.tests = on; }, why),
         optRow('Середовища адаптерів', stale.length ? 'Потрібно оновити: ' + stale.length : 'Усі актуальні',
-          opts.adapters, on => { opts.adaptersTouched = true; opts.adapters = on; }, !canUpdate || running || !stale.length)));
+          opts.adapters, on => { opts.adaptersTouched = true; opts.adapters = on; }, why || !stale.length && 'Усі середовища вже актуальні')));
 
       const actKey = [tauri, canUpdate, running, Boolean(dInfo?.prev)];
       sys.keep(coreActions, actKey, () => [
@@ -186,7 +188,7 @@
         !tauri && el('small', { class: 'build-note' }, 'Доступно у вікні Frankenstein.exe')
       ].filter(Boolean));
       const btns = coreActions.querySelectorAll('.btn');
-      btns.forEach(b => { b.disabled = !canUpdate || running; });
+      btns.forEach(b => FW.off(b, why));
     }
 
     function paintShell(tauri, dInfo, running, problem) {
@@ -211,7 +213,7 @@
       const actKey = [tauri, Boolean(dInfo?.installer), canBuildShell];
       sys.keep(shellActions, actKey, () => box('build-actions',
         tauri && dInfo?.installer && FW.btn('Встановити оновлення', () => desk().invoke('open_installer'), 'download'),
-        FW.btn('Зібрати інсталятор', () => desk().act('update_shell'), 'layers', '', { disabled: !canBuildShell })));
+        FW.btn('Зібрати інсталятор', () => desk().act('update_shell'), 'layers', '', { why: canBuildShell ? '' : !tauri ? WINDOW : running ? 'Збірка вже триває' : SOURCE })));
 
       const rootPath = dInfo?.root || serverInfo.root || '';
       const corePath = dInfo?.core_path || '';
@@ -229,12 +231,12 @@
           const saved = await desk().invoke('set_autostart', { on });
           if (desk().info) desk().info.autostart = Boolean(saved);
           return Boolean(saved) === on;
-        }, !tauri)));
+        }, !tauri && WINDOW)));
 
       sys.keep(appActions, [tauri], () => [
         box('build-actions',
-          FW.btn('Відкрити логи', () => desk().invoke('open_folder', { which: 'logs' }), 'script', 'small', { disabled: !tauri }),
-          FW.btn('Відкрити папку ферми', () => desk().invoke('open_folder', { which: 'root' }), 'folder', 'small', { disabled: !tauri })),
+          FW.btn('Відкрити логи', () => desk().invoke('open_folder', { which: 'logs' }), 'script', 'small', { why: !tauri && WINDOW }),
+          FW.btn('Відкрити папку ферми', () => desk().invoke('open_folder', { which: 'root' }), 'folder', 'small', { why: !tauri && WINDOW })),
         !tauri && el('small', { class: 'build-note' }, 'Доступно у вікні Frankenstein.exe')
       ].filter(Boolean));
     }

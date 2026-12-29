@@ -49,7 +49,7 @@ func TestPlanByStyle(t *testing.T) {
 		{Order{Style: Shots, Host: true}, "shot shot shot shot"},
 		{Order{Style: Mixed, Host: true}, "corner shot host corner"},
 		{Order{Style: Mixed}, "shot shot shot shot"}, // a switched-off host stays off
-		{Order{Style: Hosted, Host: true}, "host host host host"},
+		{Order{Style: Hosted, Host: true}, "host scheme host reaction"},
 	} {
 		if got := types(Plan(l, c.o, city)); got != c.want {
 			t.Errorf("%+v: %s, want %s", c.o, got, c.want)
@@ -57,13 +57,90 @@ func TestPlanByStyle(t *testing.T) {
 	}
 	l[1].Text = "Він іде інакше з 09:00 до 12:00."
 	got := Plan(l, Order{Style: Hosted, Host: true}, city)
-	if types(got) != "host scheme host host" || got[1].Graphic.Value != "09:00–12:00" || got[1].Graphic.Text != "Він іде інакше" || !got[1].NeedsHost() {
+	if types(got) != "host scheme host reaction" || got[1].Graphic.Value != "09:00–12:00" || got[1].Graphic.Text != "Він іде інакше" || !got[1].NeedsHost() {
 		t.Fatalf("%s %+v", types(got), got[1].Graphic)
 	}
 	own := &Show{Type: Host, Emotion: Humor, By: ByAuthor, Pose: "wave"}
 	l[0].Offer = own
 	if got := Plan(l, Order{Style: Shots, Sober: true}, city)[0]; got.Type != Host || got.Emotion != Humor || got.Pose != "wave" {
 		t.Fatalf("the author was overruled: %+v", got)
+	}
+}
+
+// Nine scenes of a host who stands the same way are one long picture.
+func TestTheHostDoesNotStandStill(t *testing.T) {
+	l := lines(slices.Repeat([]string{direction.Host}, 9)...)
+	l[3].Text = "Ні." // nothing to write on a card
+	o := Order{Style: Hosted, Host: true}
+	got := Plan(l, o, city)
+	if types(got) != "host scheme host reaction host scheme host reaction host" {
+		t.Fatal(types(got))
+	}
+	if g := got[1].Graphic; g.Kind != Title || g.Text != "Автобус іде іншою вулицею" || got[3].Graphic != nil || !got[1].Must {
+		t.Fatalf("%+v %+v", g, got[3])
+	}
+	before := types(got)
+	if Vary(got, l, o, city); types(got) != before {
+		t.Fatalf("a second pass has changed the plan: %s", types(got))
+	}
+	for i := range l { // a person may want exactly that
+		l[i].Offer = &Show{Type: Host, Emotion: Neutral, By: ByAuthor}
+	}
+	if got := types(Plan(l, o, city)); strings.Trim(strings.ReplaceAll(got, Host, ""), " ") != "" {
+		t.Fatal(got)
+	}
+	for line, want := range map[string]string{"Отже, важіль міняє шлях руки на силу.": "Важіль міняє шлях руки на силу", "Рейс о 17:45 скасували зранку.": "", "Так.": "",
+		"Чому дошкою можна зрушити камінь?": "Чому дошкою можна зрушити камінь?"} {
+		text := ""
+		if g := Thought(line, direction.Host, city); g != nil {
+			text = g.Text
+		}
+		if text != want {
+			t.Errorf("%s: %q", line, text)
+		}
+	}
+}
+
+// The writer may offer a talk. It is kept only when two voices can say exactly the words of the scene.
+func TestAnOfferedTalkNeedsTwoVoices(t *testing.T) {
+	l := lines(direction.Host, direction.Host)
+	l[1].Text = "Ти бачив борошно? Воно на тобі!"
+	turns := []Turn{{"a", "Ти бачив борошно?"}, {"b", "Воно на тобі!"}}
+	for name, c := range map[string]struct {
+		talk  bool
+		turns []Turn
+		want  string
+	}{
+		"both can speak":    {true, turns, Dialogue},
+		"one voice":         {false, turns, ""},
+		"other words":       {true, []Turn{{"a", "Ти бачив цукор?"}, {"b", "Воно на тобі!"}}, ""},
+		"one speaks alone":  {true, []Turn{{"a", "Ти бачив борошно?"}, {"a", "Воно на тобі!"}}, ""},
+		"a third character": {true, []Turn{{"a", "Ти бачив борошно?"}, {"b", "Воно на"}, {"c", "тобі!"}}, ""},
+		"nobody":            {true, nil, ""},
+	} {
+		l[1].Offer = &Show{Type: Dialogue, Turns: c.turns}
+		got := Plan(l, Order{Style: Hosted, Host: true, Talk: c.talk}, city)[1]
+		if (got.Type == Dialogue) != (c.want == Dialogue) || got.Type != Dialogue && got.Turns != nil || got.Check() != nil {
+			t.Errorf("%s: %+v %v", name, got, got.Check())
+		}
+	}
+}
+
+func TestOnlyATalkHasAGuest(t *testing.T) {
+	l := lines(direction.Host, direction.Host)
+	l[1].Text = "Ти бачив борошно? Воно на тобі!"
+	turns := []Turn{{"a", "Ти бачив борошно?"}, {"b", "Воно на тобі!"}}
+	for _, c := range []struct {
+		kind, guest, want string
+		talk              bool
+	}{{Dialogue, Twin, Twin, true}, {Dialogue, "../neko", "", true}, {Dialogue, Twin, "", false}, {Host, Twin, "", true}} {
+		l[1].Offer = &Show{Type: c.kind, Turns: turns, Guest: c.guest}
+		if got := Plan(l, Order{Style: Hosted, Host: true, Talk: c.talk}, city)[1]; got.Guest != c.want || got.Check() != nil {
+			t.Errorf("%+v: %+v %v", c, got, got.Check())
+		}
+	}
+	if (Show{Type: Dialogue, Emotion: Neutral, Turns: turns, Guest: "neko"}).Check() == nil {
+		t.Error("an unknown guest was accepted")
 	}
 }
 

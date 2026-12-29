@@ -44,7 +44,7 @@
     if (sel.disabled) return;
     if (openMenu?.btn === btn) { closeOpen(true); return; }
     closeOpen(false);
-    const opts = Array.from(sel.options).map((o, idx) => ({ value: o.value, label: o.textContent, disabled: o.disabled, idx }));
+    const opts = Array.from(sel.options).map((o, idx) => ({ value: o.value, label: o.textContent, disabled: o.disabled, why: o.why, idx }));
     if (!opts.length) return;
 
     const menu = el('div', { class: 'ui-select-menu', role: 'listbox', 'aria-label': sel.getAttribute('aria-label') || 'Список' });
@@ -62,7 +62,7 @@
       const selected = sel.selectedIndex === opt.idx;
       const b = el('button', {
         type: 'button', role: 'option', class: 'ui-select-opt' + (selected ? ' is-selected' : '') + (opt.value.startsWith('+') ? ' is-action' : ''), // «+…» adds a thing: it stays in sight
-        'aria-selected': String(selected), disabled: opt.disabled || null,
+        'aria-selected': String(selected), disabled: opt.disabled || null, why: opt.why,
         onclick: () => pick(opt)
       }, el('span', { class: 'ellipsis' }, opt.label), selected && icon('check', 18));
       b.dataset.idx = String(opt.idx);
@@ -144,6 +144,8 @@
       }
     }, text, icon('down', 18));
 
+    btn.why = sel.why;
+
     const wrap = el('div', { class: 'ui-select' + (sel.className ? ' ' + sel.className : '') });
     if (sel.hidden) wrap.hidden = true;
     const parent = sel.parentNode;
@@ -155,6 +157,7 @@
     const sync = () => {
       text.textContent = labelFor(sel);
       btn.disabled = Boolean(sel.disabled);
+      btn.why = sel.why;
       wrap.hidden = Boolean(sel.hidden);
       btn.title = sel.title || text.textContent;
       if (openMenu?.btn === btn) closeOpen(false);

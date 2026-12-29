@@ -56,7 +56,7 @@
       const got = await FW.send('studio/art/orders/' + o.id + '/library');
       ctx.library(got.key);
     }));
-    save.disabled = o.state !== 'REVIEW' || Boolean(o.lack);
+    FW.off(save, o.lack || (o.state !== 'REVIEW' ? 'Спершу завершіть малювання' : ''));
     const redo = (o.note || o.state === 'STOPPED') && btn('Скласти ще раз', ctx.attempt(() => ctx.act('neck', { neck: o.neck || 0 })), 'refresh', 'tonal');
     return [
       o.state === 'DONE' ? FW.callout('Набір у бібліотеці. Права на нього схвалюють там', 'ok', 'check') : null,

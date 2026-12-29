@@ -170,3 +170,47 @@ func TestRealRestic(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+// A copy that opens may still be of no use: the trial finds records that point nowhere and says which films are gone.
+func TestTrialLooksAtLinksAndFilms(t *testing.T) {
+	ctx := context.Background()
+	root, _ := farmWithCopy(t)
+	film := filepath.Join(root, "temp", "film.mp4")
+	_ = os.MkdirAll(filepath.Dir(film), 0o700)
+	if err := os.WriteFile(film, []byte("film"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	s, err := db.Open(filepath.Join(root, "data", "factory.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.Close()
+	run := func(q string, args ...any) {
+		t.Helper()
+		if _, err := s.Writer().Exec(q, args...); err != nil {
+			t.Fatal(err)
+		}
+	}
+	again := func() (Trial, error) {
+		t.Helper()
+		_ = os.RemoveAll(filepath.Join(root, "backups")) // names go by the second
+		if _, err := Create(ctx, s, root, 5); err != nil {
+			t.Fatal(err)
+		}
+		return Try(ctx, with(), root, Local)
+	}
+	run(`INSERT INTO sources(id,url,origin_platform,external_id,created_at,updated_at) VALUES('s1','u','youtube','k','x','x')`)
+	for n, path := range []string{film, filepath.Join(root, "temp", "gone.mp4"), ""} {
+		id := string(rune('a' + n))
+		run(`INSERT INTO source_clips(id,source_id,start_ms,end_ms,recipe_id,created_at,updated_at) VALUES(?,'s1',?,?,'r','x','x')`, id, n*1000, n*1000+900)
+		run(`INSERT INTO variants(id,clip_id,brand_id,recipe_id,language,status,video_path,created_at,updated_at) VALUES(?,?,'b1','r','uk-UA','READY',?,'x','x')`, id, id, path)
+	}
+	if got, err := again(); err != nil || got.Videos != 3 || got.Gone != 1 {
+		t.Fatal(got, err)
+	}
+	run("PRAGMA foreign_keys=OFF")
+	run("DELETE FROM source_clips WHERE id='a'")
+	if _, err := again(); err == nil || !strings.Contains(err.Error(), "розірвано") {
+		t.Fatal(err)
+	}
+}

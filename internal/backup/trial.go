@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"time"
@@ -20,6 +21,7 @@ type Trial struct {
 	Topics int64  `json:"topics"`
 	Videos int64  `json:"videos"`
 	Posts  int64  `json:"posts"`
+	Gone   int64  `json:"gone"` // finished videos whose file is not on this PC: a copy holds the base, not the films
 }
 
 // Local is the folder of the farm itself.
@@ -97,5 +99,35 @@ func Try(ctx context.Context, cfg config.Config, root, place string) (Trial, err
 	if err != nil {
 		return t, errors.New("у копії немає даних ферми")
 	}
-	return t, nil
+	var torn int
+	if err := copyDB.QueryRowContext(ctx, "SELECT count(*) FROM pragma_foreign_key_check").Scan(&torn); err != nil {
+		return t, err
+	}
+	if torn > 0 {
+		return t, fmt.Errorf("копія читається, але в ній розірвано зв’язки між записами: %d. Збережіть її та зробіть нову", torn)
+	}
+	t.Gone, err = missingFilms(ctx, copyDB, root)
+	return t, err
+}
+
+func missingFilms(ctx context.Context, copyDB *sql.DB, root string) (int64, error) {
+	rows, err := copyDB.QueryContext(ctx, `SELECT video_path FROM variants WHERE coalesce(video_path,'')!='' AND status IN ('REVIEW_BUFFER','READY')`)
+	if err != nil {
+		return 0, err
+	}
+	defer rows.Close()
+	var gone int64
+	for rows.Next() {
+		var path string
+		if err := rows.Scan(&path); err != nil {
+			return 0, err
+		}
+		if !filepath.IsAbs(path) {
+			path = filepath.Join(root, path)
+		}
+		if st, err := os.Stat(path); err != nil || !st.Mode().IsRegular() {
+			gone++
+		}
+	}
+	return gone, rows.Err()
 }

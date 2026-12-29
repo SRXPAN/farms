@@ -61,7 +61,7 @@
         box('fr-text', el('strong', { class: 'ellipsis', title: c.title }, c.title), el('small', { class: state }, where || c.reason || 'підходить'),
           el('small', {}, [sec(c.sec), c.score != null && 'збіг ' + FW.num(Math.round(c.score * 100) / 100)].filter(Boolean).join(' · '))),
         box('fr-acts', FW.footageRights.button(c.shot_id, c.rights, after),
-          now ? FW.pill('У відео', 'ok') : FW.btn('Взяти', () => put(c.shot_id), 'check', 'small', { disabled: !view.revision || !c.usable || c.scene > 0 || Boolean(FW.run?.running) })));
+          now ? FW.pill('У відео', 'ok') : FW.btn('Взяти', () => put(c.shot_id), 'check', 'small', { why: !view.revision ? 'Кадр змінюють у незмонтованому тексті' : c.scene > 0 ? 'Кадр уже в сцені ' + c.scene : !c.usable ? c.reason || 'Кадр не підходить цій сцені' : FW.whyBusy() })));
     };
     function draw() {
       if (!view || !d.dialog.open) return;
@@ -77,8 +77,8 @@
         K.group('Інші кадри', rest.length ? el('ul', { class: 'fr-list' }, rest.map(choice)) : K.note('Інших кадрів немає')),
         view.need?.kind !== 'illustration' && rest.length > 0 && el('label', { class: 'check' }, mark, 'Кадр, який я беру, показує саму подію')
       ].filter(Boolean));
-      d.foot.replaceChildren(FW.btn('Вигляд сцени', () => FW.stageEditor({ variant, scene, changed: after }), 'user', '', { title: 'Кадр, ведучий, схема або реакція' }), FW.btn(busy && mine ? 'Шукаємо…' : 'Знайти інший', find, 'search', 'tonal', { disabled: busy || !view.revision,
-        title: busy ? 'Ферма зайнята: ' + FW.job(FW.run) : 'Один додатковий пошук лише для цієї сцени' }));
+      d.foot.replaceChildren(FW.btn('Вигляд сцени', () => FW.stageEditor({ variant, scene, changed: after }), 'user', '', { title: 'Кадр, ведучий, схема або реакція' }), FW.btn(busy && mine ? 'Шукаємо…' : 'Знайти інший', find, 'search', 'tonal', {
+        why: busy ? 'Ферма зайнята: ' + FW.job(FW.run) : !view.revision && 'Відео вже заплановане або монтується, кадр змінити не можна', title: 'Один додатковий пошук лише для цієї сцени' }));
     }
     d.body.append(K.note('Завантаження…'));
     d.cleanup(FW.on('run', async run => {

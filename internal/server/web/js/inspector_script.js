@@ -71,12 +71,12 @@
     if (!topic) {
       return [
         btn('Додати тему', () => FW.topicForm(), 'plus', 'primary', { 'data-key': 'topic' }),
-        btn('Запустити чергу', () => FW.act('run', { dry_run: false }, 'Обробку запущено'), 'play', '', { 'data-key': 'queue', disabled: Boolean(reason), title: reason || null }),
+        btn('Запустити чергу', () => FW.runQueue(), 'play', '', { 'data-key': 'queue', why: reason }),
         job ? writing(job) : el('small', { class: 'script-wide' }, reason || 'Тем ще немає. Додайте тему або напишіть текст за відео донора в студії.')
       ];
     }
     const start = btn('Нова чернетка', () => FW.generate(topic, 1, true), 'play', 'primary',
-      { 'data-key': 'draft', disabled: Boolean(reason), title: reason || 'Написати чернетку · ' + topic.query });
+      { 'data-key': 'draft', why: reason, title: 'Написати чернетку · ' + topic.query });
     // The running text may be about something else, so the topic of the next one waits.
     const about = job ? null : list.length > 1 ? topicChoice(list, topic)
       : el('span', { class: 'script-topic ellipsis', title: topic.query }, el('small', {}, 'Тема '), el('strong', {}, topic.query));

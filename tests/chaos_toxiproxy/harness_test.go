@@ -28,6 +28,8 @@ const (
 	metaUser    = "17841400000000000"
 	pullToken   = "chaos-pull-token-0123456789abcdef-x"
 	trackerHost = "tracker.chaos.test"
+	mediaHost   = "media.chaos.test"
+	mediaBody   = "video"
 	createPath  = "/v24.0/" + metaUser + "/media"
 	submitPath  = "/v24.0/" + metaUser + "/media_publish"
 	statusPath  = "/v24.0/9"
@@ -47,6 +49,16 @@ func (u *platforms) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	u.mu.Lock()
 	defer u.mu.Unlock()
 	reply := func(v any) { _ = json.NewEncoder(w).Encode(v) }
+	// The production preflight reads the first byte without a platform credential.
+	if r.Method == http.MethodGet && strings.HasSuffix(r.URL.Path, "/video.mp4") {
+		if r.Header.Get("Authorization") != "" || r.Header.Get("Range") != "bytes=0-0" {
+			http.Error(w, "unexpected media probe", http.StatusBadRequest)
+			return
+		}
+		w.Header().Set("Content-Type", "video/mp4")
+		http.ServeContent(w, r, "video.mp4", time.Time{}, strings.NewReader(mediaBody))
+		return
+	}
 	want := metaToken
 	if r.URL.Path == "/events" {
 		want = pullToken
@@ -56,6 +68,8 @@ func (u *platforms) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	switch {
+	case r.Method == http.MethodGet && r.URL.Path == "/v24.0/"+metaUser && r.URL.Query().Get("fields") == "username":
+		reply(map[string]string{"username": "chaos_local"})
 	case r.Method == http.MethodPost && r.URL.Path == createPath:
 		u.created++
 		reply(map[string]string{"id": fmt.Sprintf("9%03d", u.created)})
@@ -107,7 +121,7 @@ type detour struct {
 }
 
 func (d detour) RoundTrip(r *http.Request) (*http.Response, error) {
-	if r.URL.Host != "graph.facebook.com" && r.URL.Host != trackerHost {
+	if r.URL.Host != "graph.facebook.com" && r.URL.Host != trackerHost && r.URL.Host != mediaHost {
 		return nil, errors.New("chaos: only loopback is allowed, got " + r.URL.Host)
 	}
 	out := r.Clone(r.Context())
@@ -149,7 +163,7 @@ func newWorld(t *testing.T) *world {
 	t.Cleanup(func() { http.DefaultTransport = original; next.CloseIdleConnections() })
 
 	w.cfg = config.Config{DiskMinFreeGB: 1, Extras: map[string]string{
-		"META_ACCESS_TOKEN": metaToken, "IG_USER_ID": metaUser, "META_MEDIA_BASE_URL": "https://media.chaos.test",
+		"META_ACCESS_TOKEN": metaToken, "IG_USER_ID": metaUser, "META_MEDIA_BASE_URL": "https://" + mediaHost,
 		"TRACKER_ORIGIN": "https://" + trackerHost, "TRACKER_PULL_TOKEN": pullToken,
 	}}
 	for k, v := range w.cfg.Extras { // LookupSecret prefers a variable of the shell that runs the tests
@@ -160,7 +174,7 @@ func newWorld(t *testing.T) *world {
 	t.Cleanup(func() { _ = w.store.Close() })
 	w.check(w.store.MigrateFS(ctx, migrations.FS))
 	w.check(os.MkdirAll(filepath.Join(w.root, "temp"), 0o700))
-	w.check(os.WriteFile(filepath.Join(w.root, "temp", "video.mp4"), []byte("video"), 0o600))
+	w.check(os.WriteFile(filepath.Join(w.root, "temp", "video.mp4"), []byte(mediaBody), 0o600))
 	w.brand, err = w.store.CreateBrand(ctx, db.Brand{Slug: "chaos", Name: "Chaos", Niche: "tech", Language: "en-US", MarketCountry: "US", TargetTimezone: "UTC"}, now)
 	w.check(err)
 	w.account, err = w.store.CreateAccount(ctx, db.PlatformAccount{BrandID: w.brand.ID, Platform: "instagram", Handle: "@chaos_local",

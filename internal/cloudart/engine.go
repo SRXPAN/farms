@@ -357,13 +357,17 @@ func (e *Engine) search(ctx context.Context, o Order, c *Call) error {
 		c.Provider = id
 		return e.receive(ctx, o, c, Unknown, raw, err)
 	}
-	if e.Now().Sub(c.SentAt) > lostAfter {
+	if !errors.Is(err, ErrGone) {
+		return err // no answer from the provider is not an answer that it knows nothing
+	}
+	last := c.SentAt
+	if c.EndedAt.After(last) { // a restored copy: the request may have been sent up to that moment
+		last = c.EndedAt
+	}
+	if e.Now().Sub(last) > lostAfter {
 		delete(e.asked, c.ID)
 		c.State, c.Reason = Lost, "fal.ai не показує цього запиту. Він порахований як витрачений і сам не повториться"
 		return e.end(ctx, c, Unknown)
 	}
-	if errors.Is(err, ErrGone) {
-		return nil
-	}
-	return err
+	return nil
 }

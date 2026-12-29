@@ -127,7 +127,7 @@ func TestHistoryFeedbackAndShield(t *testing.T) {
 		if e != nil {
 			t.Fatal(e)
 		}
-		if e = s.MarkPublicationExported(ctx, p.ID, old); e != nil {
+		if e = s.MarkPublicationExported(ctx, p, old); e != nil {
 			t.Fatal(e)
 		}
 		if e = s.ConfirmExport(ctx, p.ID, fmt.Sprintf("https://www.youtube.com/shorts/dQw4w9WgXc%d", i), "public", old); e != nil {
@@ -232,7 +232,7 @@ func seedPub(t *testing.T, s *db.Store, topic db.Topic, acc db.PlatformAccount, 
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := s.MarkPublicationExported(ctx, p.ID, pubAt); err != nil {
+	if err := s.MarkPublicationExported(ctx, p, pubAt); err != nil {
 		t.Fatal(err)
 	}
 	if err := s.ConfirmExport(ctx, p.ID, url, vis, pubAt); err != nil {

@@ -141,6 +141,8 @@ func TestPollAllPerFeedAutoDraftAndManualOverride(t *testing.T) {
 				fmt.Fprint(w, `[{"id":301,"title":"GP Deal One","description":"d1","open_giveaway_url":"https://gp.example/301","published_date":"2026-12-16"},{"id":302,"title":"GP Deal Two","description":"d2","open_giveaway_url":"https://gp.example/302","published_date":"2026-12-16"}]`)
 			case 2:
 				fmt.Fprint(w, `[{"id":303,"title":"GP Deal Three","description":"d3","open_giveaway_url":"https://gp.example/303","published_date":"2026-12-16"}]`)
+			case 4:
+				fmt.Fprint(w, `[{"id":305,"title":"GP Deal Five","description":"d5","open_giveaway_url":"https://gp.example/305","published_date":"2026-12-16"}]`)
 			default:
 				fmt.Fprint(w, `[{"id":304,"title":"GP Deal Four","description":"d4","open_giveaway_url":"https://gp.example/304","published_date":"2026-12-16"}]`)
 			}
@@ -203,6 +205,14 @@ func TestPollAllPerFeedAutoDraftAndManualOverride(t *testing.T) {
 	repManNoDraft, err := poller.PollAll(ctx, store, true, false)
 	if err != nil || repManNoDraft.Polled != 2 || repManNoDraft.Added != 1 || repManNoDraft.Promoted != 0 {
 		t.Fatalf("manual poll (autoDraft=false) unexpected: %+v err=%v", repManNoDraft, err)
+	}
+
+	// The button of one feed asks this feed only and keeps to its own switch.
+	gpRound = 4
+	one := *poller
+	one.PerFeed, one.Only = true, gpFeed.ID
+	if got, err := one.PollAll(ctx, store, true, true); err != nil || got.Polled != 1 || got.Added != 1 || got.Promoted != 0 {
+		t.Fatalf("one feed: %+v err=%v", got, err)
 	}
 
 	// Manual poll with autoDraft=true promotes explicitly even for AutoDraft=false feed.

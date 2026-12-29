@@ -15,8 +15,8 @@ func Recheck(ctx context.Context, o PassOptions, id, revision string) (RunSummar
 	if err != nil {
 		return sum, err
 	}
-	if revision == "" || RemountRevision(v) != revision {
-		return sum, ErrScriptChanged
+	if err = CanRemake(v, revision); err != nil {
+		return sum, err
 	}
 	err = withLockedEngine(ctx, o, func(e *Engine, boot string) error { return e.recheck(ctx, boot, v.Variant) })
 	return sum, err

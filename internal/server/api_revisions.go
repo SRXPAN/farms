@@ -1,29 +1,19 @@
 package server
 
 import (
-	"encoding/json"
+	"context"
 	"errors"
-	"fmt"
+	"log/slog"
 	"net/http"
 	"os"
 	"path/filepath"
-	"sort"
 	"strings"
 	"time"
 
+	"farms/internal/db"
 	"farms/internal/models"
+	"farms/internal/pipeline"
 )
-
-type variantRevisionRecord struct {
-	ID         string `json:"id"`
-	VariantID  string `json:"variant_id"`
-	CreatedAt  string `json:"created_at"`
-	Actor      string `json:"actor"`
-	Summary    string `json:"summary"`
-	HasVideo   bool   `json:"has_video"`
-	HasSRT     bool   `json:"has_srt"`
-	ScriptJSON string `json:"script_json,omitempty"`
-}
 
 func (s *Server) revisionRoutes() {
 	s.mux.HandleFunc("GET /api/variants/{id}/revisions", s.handleListRevisions)
@@ -31,45 +21,16 @@ func (s *Server) revisionRoutes() {
 	s.mux.HandleFunc("POST /api/variants/{id}/revisions/{rev}/restore", s.handleRestoreRevision)
 }
 
-func (s *Server) variantRevDir(id string) string {
-	return filepath.Join(s.opts.Root, "data", "revisions", id)
-}
-
-func (s *Server) snapshotVariant(id, actor, summary string, r *http.Request) (variantRevisionRecord, error) {
-	v, err := s.opts.Store.GetVariantView(r.Context(), id)
-	if err != nil {
-		return variantRevisionRecord{}, err
-	}
-	revID := fmt.Sprintf("rev_%d", time.Now().UTC().UnixNano())
-	dir := filepath.Join(s.variantRevDir(id), revID)
-	if err := os.MkdirAll(dir, 0o755); err != nil {
-		return variantRevisionRecord{}, err
-	}
-	rec := variantRevisionRecord{
-		ID:         revID,
-		VariantID:  id,
-		CreatedAt:  time.Now().UTC().Format(time.RFC3339),
-		Actor:      actor,
-		Summary:    summary,
-		ScriptJSON: v.ScriptJSON,
-	}
-	if vp, err := s.safeProjectPath(s.mediaPath(r.Context(), v, deref(v.VideoPath), "video.mp4")); err == nil {
-		if sum, err := fileSum(vp); err == nil {
-			if copyFileExclusive(vp, filepath.Join(dir, "video.mp4"), sum) == nil {
-				rec.HasVideo = true
-			}
-		}
-	}
-	if srt := s.subtitles(r.Context(), v, "srt"); srt != "" {
-		if writeBytesExclusive(filepath.Join(dir, "subs.srt"), []byte(srt)) == nil {
-			rec.HasSRT = true
-		}
-	}
-	meta, _ := json.Marshal(rec)
-	if err := writeBytesExclusive(filepath.Join(dir, "meta.json"), meta); err != nil {
-		return variantRevisionRecord{}, err
-	}
-	return rec, nil
+// revisionCard is one kept version on the screen.
+type revisionCard struct {
+	ID        string `json:"id"`
+	CreatedAt string `json:"created_at"`
+	Actor     string `json:"actor"`
+	Summary   string `json:"summary"`
+	HasVideo  bool   `json:"has_video"`
+	Draft     bool   `json:"draft"`
+	Whole     bool   `json:"whole"`
+	Why       string `json:"why,omitempty"`
 }
 
 func (s *Server) handleListRevisions(w http.ResponseWriter, r *http.Request) {
@@ -78,27 +39,23 @@ func (s *Server) handleListRevisions(w http.ResponseWriter, r *http.Request) {
 		invalid(w)
 		return
 	}
-	entries, err := os.ReadDir(s.variantRevDir(id))
+	row, err := s.opts.Store.RevisionRow(r.Context(), id)
 	if err != nil {
-		writeJSON(w, http.StatusOK, map[string]any{"revisions": []variantRevisionRecord{}})
+		writeErr(w, http.StatusNotFound, errors.New("відео не знайдено"))
 		return
 	}
-	out := make([]variantRevisionRecord, 0, len(entries))
-	for _, e := range entries {
-		if !e.IsDir() || !strings.HasPrefix(e.Name(), "rev_") {
-			continue
-		}
-		raw, err := os.ReadFile(filepath.Join(s.variantRevDir(id), e.Name(), "meta.json"))
-		if err != nil {
-			continue
-		}
-		var rec variantRevisionRecord
-		if json.Unmarshal(raw, &rec) == nil {
-			out = append(out, rec)
-		}
+	kept, err := s.revisions(id)
+	if err != nil {
+		writeErr(w, http.StatusInternalServerError, errors.New("збережені версії недоступні"))
+		return
 	}
-	sort.Slice(out, func(i, j int) bool { return out[i].CreatedAt > out[j].CreatedAt })
-	writeJSON(w, http.StatusOK, map[string]any{"revisions": out})
+	cards := make([]revisionCard, 0, len(kept))
+	for _, rec := range kept {
+		why := rec.broken(filepath.Join(s.variantRevDir(id), rec.ID))
+		cards = append(cards, revisionCard{ID: rec.ID, CreatedAt: rec.CreatedAt, Actor: rec.Actor, Summary: rec.Summary, HasVideo: rec.HasVideo,
+			Draft: rec.Draft, Whole: why == "", Why: why})
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"revisions": cards, "seen": row.UpdatedAt, "replaceable": row.Replaceable()})
 }
 
 func (s *Server) handleSnapshotRevision(w http.ResponseWriter, r *http.Request) {
@@ -114,59 +71,154 @@ func (s *Server) handleSnapshotRevision(w http.ResponseWriter, r *http.Request) 
 	if body.Summary == "" {
 		body.Summary = "Збережена копія перед зміною"
 	}
-	rec, err := s.snapshotVariant(id, "Автор", body.Summary, r)
+	coverMu.Lock() // a cover may be changed without a new version of the video
+	defer coverMu.Unlock()
+	rec, _, err := s.keepRevision(r.Context(), id, "Автор", body.Summary)
 	if err != nil {
-		writeErr(w, http.StatusConflict, errors.New("не вдалося зберегти копію версії"))
+		slog.Warn("версію ролика не збережено", "variant_id", id, "err", err)
+		writeErr(w, http.StatusConflict, errors.New("не вдалося зберегти копію версії. Перевірте вільне місце на диску й повторіть"))
 		return
 	}
-	writeJSON(w, http.StatusCreated, rec)
+	if err := s.pruneRevisions(id, time.Now()); err != nil { // the new copy is safe, only the place on the disk is not free
+		slog.Warn("старі версії ролика не прибрано", "variant_id", id, "err", err)
+	}
+	writeJSON(w, http.StatusCreated, revisionCard{ID: rec.ID, CreatedAt: rec.CreatedAt, Actor: rec.Actor, Summary: rec.Summary, HasVideo: rec.HasVideo, Draft: rec.Draft, Whole: true})
 }
 
-// handleRestoreRevision non-destructively snapshots the current state and restores an older revision locally.
-// It never sends external requests or cancels prior external publications.
+// handleRestoreRevision brings a kept version back as a whole: the text, the film, the narration, the subtitles, the
+// cover and the settings of the montage. The present version is kept first. Its files stay in place until the base
+// has switched, so an error leaves it usable. Nothing is sent anywhere, and a published video is never changed.
 func (s *Server) handleRestoreRevision(w http.ResponseWriter, r *http.Request) {
-	id := r.PathValue("id")
-	rev := r.PathValue("rev")
-	if !models.IsValidSafeID(id) || !strings.HasPrefix(rev, "rev_") || !models.IsValidSafeID(rev) {
+	id, rev := r.PathValue("id"), r.PathValue("rev")
+	var body struct {
+		Seen string `json:"seen"`
+	}
+	if !models.IsValidSafeID(id) || !strings.HasPrefix(rev, "rev_") || !models.IsValidSafeID(rev) || decodeJSON(r, &body) != nil {
 		invalid(w)
 		return
 	}
-	dir := filepath.Join(s.variantRevDir(id), rev)
-	raw, err := os.ReadFile(filepath.Join(dir, "meta.json"))
-	if err != nil {
+	target, err := s.readRevision(id, rev)
+	if errors.Is(err, os.ErrNotExist) {
 		writeErr(w, http.StatusNotFound, errors.New("цю версію не знайдено"))
 		return
 	}
-	var target variantRevisionRecord
-	if json.Unmarshal(raw, &target) != nil {
-		writeErr(w, http.StatusInternalServerError, errors.New("пошкоджений опис версії"))
-		return
-	}
-	// Preserve current version before rolling back so rollback is always reversible.
-	backupRec, _ := s.snapshotVariant(id, "Система", "Знімок перед відкатом до "+rev, r)
-	v, err := s.opts.Store.GetVariantView(r.Context(), id)
 	if err != nil {
-		writeErr(w, http.StatusNotFound, errors.New("відео не знайдено"))
+		writeErr(w, http.StatusConflict, errors.New("опис версії пошкоджено, ролик не змінено"))
 		return
 	}
-	if target.HasVideo {
-		dst, err := s.safeProjectPath(s.mediaPath(r.Context(), v, deref(v.VideoPath), "video.mp4"))
-		if err == nil {
-			if data, err := os.ReadFile(filepath.Join(dir, "video.mp4")); err == nil {
-				_ = os.WriteFile(dst, data, 0o600)
-			}
+	// Browsers may leave while the files are being copied. The switch is finished or undone, never cut in the middle.
+	ctx := context.WithoutCancel(r.Context())
+	coverMu.Lock()
+	backup, err := s.restoreRevision(ctx, target, body.Seen)
+	coverMu.Unlock()
+	if err != nil {
+		slog.Warn("версію ролика не повернуто", "variant_id", id, "revision", rev, "err", err)
+		if !errors.Is(err, db.ErrRevisionChanged) {
+			err = errors.New("версію не повернуто, поточний ролик не змінено. Причина: " + err.Error())
+		}
+		writeErr(w, http.StatusConflict, err)
+		return
+	}
+	s.feed.add("info", "Повернуто збережену версію відео: "+id)
+	out := map[string]any{"ok": true, "restored": rev, "backup_rev": backup.ID, "draft": target.Draft}
+	if !target.Draft {
+		out["check"], out["check_note"] = "started", "Версію повернуто. Програма перевіряє файл заново."
+		if err := s.checkRestored(ctx, id); err != nil {
+			out["check"], out["check_note"] = "waiting", "Версію повернуто, але перевірка не почалася: "+err.Error()+". Запустіть її у вікні контролю якості."
 		}
 	}
-	if _, err := s.opts.Store.Writer().ExecContext(r.Context(),
-		`UPDATE variants SET script_json=?, status='REVIEW_BUFFER', updated_at=? WHERE id=?`,
-		target.ScriptJSON, time.Now().UTC().Format(time.RFC3339), id); err != nil {
-		writeErr(w, http.StatusInternalServerError, errors.New("не вдалося відновити версію"))
-		return
+	writeJSON(w, http.StatusOK, out)
+}
+
+var (
+	errRevisionKeep  = errors.New("не вдалося зберегти поточну версію")
+	errRevisionFiles = errors.New("не вдалося замінити файли на диску")
+)
+
+func (s *Server) restoreRevision(ctx context.Context, target variantRevisionRecord, seen string) (variantRevisionRecord, error) {
+	var none variantRevisionRecord
+	id := target.VariantID
+	present, err := s.opts.Store.RevisionRow(ctx, id)
+	if err != nil {
+		return none, errors.New("відео не знайдено")
 	}
-	writeJSON(w, http.StatusOK, map[string]any{
-		"ok":            true,
-		"restored":      rev,
-		"backup_rev":    backupRec.ID,
-		"external_note": "Відкат локального монтажу не скасовує попередньої зовнішньої публікації.",
+	if seen == "" || seen != present.UpdatedAt || !present.Replaceable() {
+		return none, db.ErrRevisionChanged
+	}
+	v, err := s.opts.Store.GetVariantView(ctx, id)
+	if err != nil {
+		return none, errors.New("відео не знайдено")
+	}
+	workdir := s.workdir(v)
+	dir, err := s.unpackRevision(target, workdir)
+	if err != nil {
+		return none, err
+	}
+	done := false
+	defer func() {
+		if !done {
+			_ = os.RemoveAll(dir)
+		}
+	}()
+	backup, before, err := s.keepRevision(ctx, id, "Система", "Збережено перед поверненням іншої версії")
+	if errors.Is(err, db.ErrRevisionChanged) || err == nil && before.UpdatedAt != seen {
+		return none, db.ErrRevisionChanged
+	}
+	if err != nil {
+		slog.Warn("поточну версію не збережено", "variant_id", id, "err", err)
+		return none, errRevisionKeep
+	}
+	next := *target.Row
+	next.Video, next.Cover = "", ""
+	for _, f := range target.Files {
+		switch f.Name {
+		case revisionVideo:
+			next.Video = filepath.Join(dir, f.Name)
+		case revisionCover:
+			next.Cover = filepath.Join(dir, f.Name)
+		}
+	}
+	voice, err := pipeline.PrepareVoice(workdir, dir, id, before.UpdatedAt)
+	if err != nil {
+		return none, errRevisionFiles
+	}
+	defer voice.Close()
+	err = s.opts.Store.SwitchRevision(ctx, id, before, next, time.Now(), voice.Apply)
+	if err != nil {
+		if undo := voice.Undo(); undo != nil {
+			slog.Error("озвучку поточної версії не повернуто", "variant_id", id, "err", undo)
+		}
+		if errors.Is(err, db.ErrRevisionChanged) {
+			return none, err
+		}
+		slog.Warn("версію не перемкнуто", "variant_id", id, "err", err)
+		return none, errRevisionFiles
+	}
+	done = true
+	voice.Done()
+	// The parts drawn for the other text and the unpacked files of the version before are of no use any more.
+	_ = os.RemoveAll(filepath.Join(workdir, "stage"))
+	if old := filepath.Dir(before.Video); filepath.Dir(old) == workdir && strings.HasPrefix(filepath.Base(old), "rev_") {
+		_ = os.RemoveAll(old)
+	}
+	return backup, nil
+}
+
+// checkRestored starts the usual check of a finished file. It never repairs and never approves a returned version
+// by the old answer.
+func (s *Server) checkRestored(ctx context.Context, id string) error {
+	v, err := s.opts.Store.GetVariantView(ctx, id)
+	if err != nil {
+		return err
+	}
+	opts, err := s.optionsFor(v.ScriptJSON)
+	if err != nil {
+		return err
+	}
+	revision := pipeline.RemountRevision(v)
+	_, err = s.startJob("Перевірка "+v.ID, false, func(ctx context.Context) (*pipeline.RunSummary, string, error) {
+		sum, err := pipeline.Recheck(ctx, opts, v.ID, revision)
+		return &sum, "Перевірку завершено", err
 	})
+	return err
 }

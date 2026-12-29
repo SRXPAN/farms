@@ -22,9 +22,23 @@ import (
 // ErrScriptChanged asks the author to reopen the script: somebody else has changed it.
 var ErrScriptChanged = errors.New("сценарій змінився, відкрийте його знову")
 
+// ErrPostHeld names the real reason: the file belongs to a post that is planned or may already be out.
+var ErrPostHeld = errors.New("допис цього відео заплановано або він уже міг вийти, тому файл не змінюється. Зніміть допис із розкладу або звірте його з платформою")
+
+// CanRemake lets a finished video be checked or mounted again only while the seen version is current.
+func CanRemake(v db.VariantView, revision string) error {
+	if v.PostHeld {
+		return ErrPostHeld
+	}
+	if revision == "" || RemountRevision(v) != revision {
+		return ErrScriptChanged
+	}
+	return nil
+}
+
 // IsDonorDraft reports a donor script that waits for its author.
 func IsDonorDraft(v db.VariantView) bool {
-	return v.RecipeID != db.TopicRecipeID && v.Status == "MUTATED" && v.StoryboardHold && v.PubID == ""
+	return v.RecipeID != db.TopicRecipeID && v.Status == "MUTATED" && v.StoryboardHold && !v.PostHeld
 }
 
 // DraftRevision is StoryRevision that also covers donor drafts.

@@ -5,7 +5,6 @@ import (
 	"errors"
 	"net/http"
 	"slices"
-	"strings"
 	"time"
 	"unicode/utf8"
 
@@ -56,12 +55,15 @@ func (s *Server) handleFirstRun(w http.ResponseWriter, r *http.Request) {
 // handleFirstRunNote keeps what the person has typed or chosen. Only the given fields change.
 func (s *Server) handleFirstRunNote(w http.ResponseWriter, r *http.Request) {
 	var b struct {
-		PCSeen  *bool     `json:"pc_seen"`
-		Hidden  *bool     `json:"hidden"`
-		Title   *string   `json:"title"`
-		Text    *string   `json:"text"`
-		Shots   *[]string `json:"shots"`
-		Restart bool      `json:"restart"` // another video: the brand and the folder stay
+		PCSeen *bool   `json:"pc_seen"`
+		Hidden *bool   `json:"hidden"`
+		Title  *string `json:"title"`
+		Text   *string `json:"text"`
+		// The words under the typed ones, as this window knows them. Another window may have written since.
+		WasTitle *string   `json:"was_title"`
+		WasText  *string   `json:"was_text"`
+		Shots    *[]string `json:"shots"`
+		Restart  bool      `json:"restart"` // another video: the brand and the folder stay
 	}
 	if decodeJSON(r, &b) != nil || b.Title != nil && utf8.RuneCountInString(*b.Title) > 300 || b.Text != nil && utf8.RuneCountInString(*b.Text) > 20000 {
 		invalid(w)
@@ -76,6 +78,9 @@ func (s *Server) handleFirstRunNote(w http.ResponseWriter, r *http.Request) {
 		}
 		if b.Hidden != nil {
 			d.Hidden = *b.Hidden
+		}
+		if stale(b.Title, b.WasTitle, d.Title) || stale(b.Text, b.WasText, d.Text) {
+			return errFirstRunTyped
 		}
 		if b.Title != nil {
 			d.Title = *b.Title
@@ -93,11 +98,22 @@ func (s *Server) handleFirstRunNote(w http.ResponseWriter, r *http.Request) {
 		}
 		return nil
 	})
+	if errors.Is(err, errFirstRunTyped) {
+		writeErr(w, http.StatusConflict, err)
+		return
+	}
 	if err != nil {
 		writeErr(w, http.StatusBadRequest, err)
 		return
 	}
 	s.firstRunReply(w, r, http.StatusOK)
+}
+
+var errFirstRunTyped = errors.New("текст уже змінили в іншому вікні")
+
+// stale tells that the kept words are neither the ones the window started from nor the ones it brings.
+func stale(next, was *string, kept string) bool {
+	return next != nil && was != nil && kept != *was && kept != *next
 }
 
 func (s *Server) handleFirstRunBrand(w http.ResponseWriter, r *http.Request) {
@@ -110,8 +126,8 @@ func (s *Server) handleFirstRunBrand(w http.ResponseWriter, r *http.Request) {
 		invalid(w)
 		return
 	}
-	if b.ID == "" && (strings.TrimSpace(b.Name) == "" || utf8.RuneCountInString(b.Name) > 80) {
-		writeErr(w, http.StatusBadRequest, errors.New("напишіть назву бренду, до 80 символів"))
+	if err := db.CheckBrandName(b.Name); b.ID == "" && err != nil {
+		writeErr(w, http.StatusBadRequest, err)
 		return
 	}
 	if _, err := s.firstRunBrand(r.Context(), b.ID, b.Name, b.Language); err != nil {

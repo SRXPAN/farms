@@ -17,12 +17,20 @@
       eye.setAttribute('aria-label', tip);
       eye.setAttribute('aria-pressed', String(shown));
     }, 'int-eye');
-    return box('int-secret-wrap', input, eye);
+    const wrap = box('int-secret-wrap', input, eye);
+    // A value typed for one service is never shown or sent under the name of another.
+    wrap.forget = () => {
+      const had = input.value !== '';
+      input.value = '';
+      if (shown) eye.click();
+      return had;
+    };
+    return wrap;
   }
 
   // The list opens in the field itself. find(entry) asks the core and may refuse with a reason.
   function found(f, changed, find) {
-    const combo = FW.combobox({ name: f.key, label: f.label, value: f.value, placeholder: hint(f), disabled: f.fixed,
+    const combo = FW.combobox({ name: f.key, label: f.label, value: f.value, placeholder: hint(f), why: f.fixed && FIXED,
       create: text => 'Залишити «' + text + '»', empty: '', onChange: changed });
     const look = btn(f.find, async () => {
       const reply = await find(entry);
@@ -34,7 +42,7 @@
       combo.input.focus({ preventScroll: true });
       if (options.length > 1) combo.input.click();
     }, 'search', 'small');
-    look.disabled = Boolean(f.fixed);
+    FW.off(look, f.fixed && FIXED);
     const entry = { combo, input: combo.input, control: box('int-find', combo.node, look) };
     return entry;
   }
@@ -47,7 +55,7 @@
       input.value = path;
       changed();
     }, 'folder', 'small');
-    open.disabled = Boolean(f.fixed);
+    FW.off(open, f.fixed && FIXED);
     return open;
   }
 
@@ -56,11 +64,11 @@
     let input, control, combo = null;
     if (f.find && !f.secret) ({ input, control, combo } = found(f, changed, () => find(f)));
     else if (f.choices) {
-      input = control = FW.select(f.key, [...f.choices.map(c => [c.value, c.label]), ...(f.value && !f.choices.some(c => c.value === f.value) ? [[f.value, 'Інше: ' + f.value]] : [])], now(), { id: 'int-field-' + (++seq), disabled: f.fixed });
+      input = control = FW.select(f.key, [...f.choices.map(c => [c.value, c.label]), ...(f.value && !f.choices.some(c => c.value === f.value) ? [[f.value, 'Інше: ' + f.value]] : [])], now(), { id: 'int-field-' + (++seq), why: f.fixed && FIXED });
       input.addEventListener('change', changed);
     } else {
       input = el('input', { id: 'int-field-' + (++seq), name: f.key, type: f.secret ? 'password' : 'text', value: f.secret ? '' : f.value, placeholder: hint(f),
-        autocomplete: f.secret ? 'new-password' : 'off', spellcheck: 'false', disabled: f.fixed });
+        autocomplete: f.secret ? 'new-password' : 'off', spellcheck: 'false', why: f.fixed && FIXED });
       input.addEventListener('input', changed);
       control = f.secret && !f.fixed ? secretInput(input) : input;
     }
@@ -70,7 +78,7 @@
       control.append(picker(f, input, changed));
     }
     const node = box('field int-field', el('label', { for: input.id }, f.label), control, f.fixed && small(FIXED));
-    return { f, input, node, combo, value: () => input.value.trim(),
+    return { f, input, node, combo, forget: () => Boolean(control.forget?.()), value: () => input.value.trim(),
       changed: () => !f.fixed && (f.secret ? input.value.trim() !== '' : input.value.trim() !== now()) };
   }
 

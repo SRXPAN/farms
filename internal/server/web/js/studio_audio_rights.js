@@ -64,7 +64,7 @@
         await FW.send('free-audio', { kind, title: track.title }, 'Додано: ' + track.name);
         await done();
         button.replaceChildren('Додано');
-        setTimeout(() => { button.disabled = true; }); // after FW.busy releases it
+        setTimeout(() => { FW.off(button, 'Цей запис уже у вашій бібліотеці'); }); // after FW.busy releases it
       }, 'plus', 'small');
       return box('ar-track', box('row', el('strong', { class: 'ellipsis', title: track.name }, track.name),
         el('small', { class: 'muted' }, time(track.seconds)), add),

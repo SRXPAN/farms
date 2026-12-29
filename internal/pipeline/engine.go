@@ -53,6 +53,9 @@ type Engine struct {
 	sourceScope   map[string]bool
 	scope         map[string]bool // non-nil: targeted run limited to these variant IDs (see runScoped)
 	script        *scriptTask     // the script order this engine is working on
+	brand         string          // only the work of this brand
+	noPlan        bool            // posts are planned by a person, not by this pass
+	sourcesOnly   bool            // sourceScope holds the videos a person has chosen, not the subscriptions of the autopilot
 }
 
 type transcriptFile struct {
@@ -161,7 +164,11 @@ func (e *Engine) RunOnce(ctx context.Context, bootID string, dryRun bool) (RunSu
 		return sum, err
 	}
 	if e.sourceScope != nil {
-		e.scope, err = e.Store.SubscribedVariants(ctx)
+		if e.sourcesOnly {
+			e.scope, err = e.Store.VariantsOfSources(ctx, e.sourceScope)
+		} else {
+			e.scope, err = e.Store.SubscribedVariants(ctx)
+		}
 		if err != nil {
 			return sum, err
 		}

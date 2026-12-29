@@ -16,6 +16,9 @@ func (s *Store) SaveScenePicks(ctx context.Context, id, before, script string) e
 // ParkVideo gives a video that lacks footage back to its author with the reason. The text and the voice stay.
 func (s *Store) ParkVideo(ctx context.Context, id, script, reason string, now time.Time) error {
 	return s.WithWriteTx(ctx, func(c *sql.Conn) error {
+		if err := stillMine(ctx, c, TableVariants, id); err != nil {
+			return err
+		}
 		var saved string
 		if err := c.QueryRowContext(ctx, `UPDATE variants SET status='MUTATED',storyboard_hold=1,script_json=?,error_reason=?,error_code=NULL,
  worker_boot_id=NULL,locked_at=NULL,next_retry_at=NULL,updated_at=? WHERE id=? AND status='RENDERING' RETURNING id`,

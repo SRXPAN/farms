@@ -31,8 +31,12 @@ OVERFLOW = """() => [...document.querySelectorAll('body *')].filter(e => {
   return style.overflowX === 'visible' || e.matches('html, body, main, .view, .drawer, .drawer-body, .inspector-body, button');
 }).map(e => [e.tagName, e.id || e.className, e.scrollWidth, e.clientWidth])"""
 
+# The round buttons of a card grow as the canvas shrinks, so on the screen they stay 28 or 32 px high.
 CONTROLS = """() => [...document.querySelectorAll('.btn:not(.switch, .link), select, input:not([type=checkbox], [type=file], [type=radio])')]
-  .filter(e => e.offsetParent).map(e => [e.offsetHeight, e.className, e.textContent.slice(0, 40)]).filter(([h]) => ![24, 28, 32, 36, 40, 48].includes(h))"""
+  .filter(e => e.offsetParent).map(e => {
+    const scale = e.matches('.world .node-actions > .btn') ? Math.min(1, e.getBoundingClientRect().height / e.offsetHeight) : 1;
+    return [Math.round(e.offsetHeight * scale), e.className, e.textContent.slice(0, 40)];
+  }).filter(([h]) => ![24, 28, 32, 36, 40, 48].includes(h))"""
 
 LABELS = """() => [...document.querySelectorAll('.btn, #nav a, h3, .badge, .node-text strong + .node-line, th, label > span')]
   .filter(e => e.offsetParent).map(e => e.innerText.trim())

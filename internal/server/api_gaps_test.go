@@ -88,6 +88,9 @@ func TestFeedPollRejectsABrokenBodyAndAcceptsNone(t *testing.T) {
 	if rec := do(t, h, "POST", "/api/feeds/poll", map[string]any{"auto_draft": "yes"}, nil); rec.Code != http.StatusBadRequest {
 		t.Errorf("a broken body must not poll with defaults, got %d", rec.Code)
 	}
+	if rec := do(t, h, "POST", "/api/feeds/poll", map[string]any{"feed_id": "feed_gone"}, nil); rec.Code != http.StatusNotFound {
+		t.Errorf("a feed that is gone must not poll the others, got %d", rec.Code)
+	}
 	if rec := do(t, h, "POST", "/api/feeds/poll", nil, nil); rec.Code != http.StatusOK {
 		t.Errorf("an empty body means defaults, got %d %s", rec.Code, rec.Body)
 	}

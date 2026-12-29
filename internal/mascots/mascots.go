@@ -146,13 +146,18 @@ func Preview(root, id string) string {
 	return filepath.Join(all[i].dir, "head.png")
 }
 
-// Partner is the second character of a talk: another one, or the same in another colour.
-func Partner(root string, c Choice) (Choice, bool) {
+// Partner is the second character of a talk: another one, or the same in another colour when the story wants two of
+// a kind. An own picture has no other colours, so its guest is always another character.
+func Partner(root string, c Choice, twin bool) (Choice, bool) {
 	all := builtIn(root)
 	if len(all) == 0 {
 		return Choice{}, false
 	}
-	m := all[(slices.IndexFunc(all, func(m Mascot) bool { return m.ID == c.ID })+1)%len(all)]
+	i := slices.IndexFunc(all, func(m Mascot) bool { return m.ID == c.ID })
+	if !twin || i < 0 {
+		i = (i + 1) % len(all)
+	}
+	m := all[i]
 	out := Choice{ID: m.ID, Name: m.Name, Host: m.Host, Path: m.dir, Motion: m.Motion}
 	if m.ID == c.ID {
 		out.Hue = (c.Hue + 150) % 360

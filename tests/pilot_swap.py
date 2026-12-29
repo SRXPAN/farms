@@ -117,7 +117,7 @@ def exercise(case: Case, model: Model, work: Path) -> None:
 
 def main() -> None:
     topic = pilot.topics("N1")[0]
-    model = Model([topic])
+    model = Model([topic], vouch=True)
     with tempfile.TemporaryDirectory(prefix="swap_", ignore_cleanup_errors=True) as tmp:
         root, work = Path(tmp).resolve() / "farm", Path(tmp).resolve() / "work"
         root.mkdir()

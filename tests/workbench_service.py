@@ -9,7 +9,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
 from workbench_dom import assert_layout
-from workbench_farm import BASE, HEADERS, environment
+from workbench_farm import EXE, HEADERS, environment
 
 WRONG, FIRST, SECOND, THIRD = (f"mark{n}er-{'x7' * 12}" for n in ("WRONG", "FIRST", "SECOND", "THIRD"))
 MODEL = "test-model"
@@ -66,7 +66,7 @@ def farm(root: Path, **extra: str):
     env = {k: v for k, v in environment().items() if not k.startswith(("LLM_", "TELEGRAM_", "TTS_", "PROXY_", "HARDWARE_", "DISK_"))}
     # A closed door instead of the internet: no request of a test can reach a real service.
     env |= {"HTTPS_PROXY": "http://127.0.0.1:9", "HTTP_PROXY": "http://127.0.0.1:9", "NO_PROXY": "127.0.0.1,localhost"} | extra
-    proc = subprocess.Popen([BASE / "bin/factory.exe", "ui", "--addr", "127.0.0.1:0", "--no-browser"], cwd=root, env=env,
+    proc = subprocess.Popen([EXE, "ui", "--addr", "127.0.0.1:0", "--no-browser"], cwd=root, env=env,
                             stdout=subprocess.PIPE, stderr=subprocess.STDOUT, encoding="utf8")
     lines = []
     try:

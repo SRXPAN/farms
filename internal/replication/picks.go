@@ -93,7 +93,7 @@ func carried(s *staging.Show, sameWords bool) *staging.Show {
 	}
 	next := *s
 	if s.Type == staging.Dialogue {
-		next.Type, next.Turns = staging.Host, nil
+		next.Type, next.Turns, next.Guest = staging.Host, nil, ""
 	}
 	if s.Graphic == nil || sameWords {
 		return &next

@@ -6,6 +6,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
@@ -68,6 +69,13 @@ func TestStudioThresholdsOnRealFile(t *testing.T) {
 	}
 	u := db.DefaultStudioU3()
 	base := check(u)
+	// «Уся ферма» has no brand: the video itself knows it. Nothing chosen at all is said plainly.
+	if out := call("POST", "/api/studio/qc-check", map[string]string{"variant_id": id}, 200); !strings.Contains(out, id) {
+		t.Fatalf("a check without a brand: %s", out)
+	}
+	if out := call("POST", "/api/studio/qc-check", map[string]string{}, 400); !strings.Contains(out, "виберіть") {
+		t.Fatalf("a check of nothing: %s", out)
+	}
 	if base.Status() != db.QCPassed || base.Measure == nil || base.Measure.LUFS == nil {
 		t.Fatalf("baseline: %+v %+v", base, base.Measure)
 	}

@@ -125,6 +125,15 @@
     const name = { 0: 'сьогодні ', 1: 'завтра ', '-1': 'учора ' }[Math.round((day - today) / 86400000)];
     return name ? name + FW.clock(at) : FW.date(at);
   };
+  // A post has the hour of its channel. Here the clock of this PC is shown, and it says so when the two differ.
+  FW.postTime = p => {
+    const at = new Date(p?.scheduled_at), brand = (FW.data?.brands || []).find(b => b.id === (p?.brand_id || FW.accountBrand?.(p?.account_id)));
+    if (isNaN(at) || !brand?.target_timezone) return FW.when(p?.scheduled_at);
+    const wall = timeZone => at.toLocaleString('sv-SE', { timeZone });
+    return FW.when(at) + (wall(brand.target_timezone) === wall(undefined) ? '' : ', час ПК');
+  };
+  // The real size of the shown frame, never the size it was ordered in.
+  FW.frameSize = video => video.videoWidth ? video.videoWidth + ' × ' + video.videoHeight : '';
   FW.plural = (n, one, few, many) => {
     const a = Math.abs(n) % 100, b = a % 10;
     return a > 10 && a < 20 ? many : b === 1 ? one : b > 1 && b < 5 ? few : many;

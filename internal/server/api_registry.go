@@ -51,6 +51,10 @@ func (s *Server) handleBrandCreate(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusBadRequest, err)
 		return
 	}
+	if err := db.CheckBrandName(f.Name); err != nil {
+		writeErr(w, http.StatusBadRequest, err)
+		return
+	}
 	policy := withDefaults(f.Policy, f.AutoApprove)
 	if err := policy.Validate(false); err != nil {
 		writeErr(w, http.StatusBadRequest, err)

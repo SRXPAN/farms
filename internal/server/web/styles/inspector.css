@@ -62,7 +62,7 @@ dialog .stack > .section + .section { padding-top: 20px; border-top: 1px solid v
 .sections { gap: 32px; }
 .narrow { max-width: 560px; }
 .policy-quick .ui-select { max-width: 208px; }
-.line-open { max-width: 100%; color: var(--ink); font-weight: 600; text-align: left; }
+.line-open { max-width: 100%; margin-block: -2px; padding-block: 2px; color: var(--ink); font-weight: 600; text-align: left; }
 .line-open:hover { text-decoration: underline; }
 .stack-tight { display: grid; min-width: 0; }
 .stack-tight .text-link { display: block; color: var(--ink); font-weight: 500; white-space: normal; }

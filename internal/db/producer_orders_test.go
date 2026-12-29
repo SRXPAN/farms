@@ -165,3 +165,50 @@ func TestProducerOrderGuards(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+// A model that did not answer leaves the order failed. The same order may be tried again or given up, and nothing
+// of an older plan comes back.
+func TestAFailedOrderIsTriedAgainOrCancelled(t *testing.T) {
+	f, at, a := approvalFarm(t)
+	ctx := t.Context()
+	jobs, err := f.ApproveProducerRows(ctx, f.brand, a, at)
+	if err != nil || len(jobs) != 2 {
+		t.Fatal(jobs, err)
+	}
+	state := func(id string) string {
+		t.Helper()
+		var s string
+		if err := f.reader.QueryRow("SELECT state FROM producer_orders WHERE id=?", id).Scan(&s); err != nil {
+			t.Fatal(err)
+		}
+		return s
+	}
+	fail := func(id string) {
+		t.Helper()
+		if _, _, err := f.BeginProducerOrder(ctx, f.brand, id, at); err != nil {
+			t.Fatal(err)
+		}
+		if err := f.CancelProducerOrder(ctx, f.brand, id); err == nil {
+			t.Fatal("an order being written is not cancelled")
+		}
+		if err := f.FailProducerOrder(ctx, f.brand, id); err != nil || state(id) != "failed" {
+			t.Fatal(state(id), err)
+		}
+	}
+	first, second := jobs[0].ID, jobs[1].ID
+	fail(first)
+	fail(first) // the second try starts from «failed»
+	fail(second)
+	if err := f.CancelProducerOrder(ctx, f.brand, second); err != nil || state(second) != "cancelled" {
+		t.Fatal(state(second), err)
+	}
+	if _, _, err := f.BeginProducerOrder(ctx, f.brand, second, at); !errors.Is(err, ErrPlanConflict) {
+		t.Fatal("a cancelled order was started", err)
+	}
+	if _, err := f.ChangeProducerPlan(ctx, f.brand, PlanChange{Action: "generate", Revision: a.Revision, GoalRevision: 1}, at); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := f.BeginProducerOrder(ctx, f.brand, first, at); !errors.Is(err, ErrPlanConflict) || state(first) != "failed" {
+		t.Fatal("an order of an old plan was started", err)
+	}
+}

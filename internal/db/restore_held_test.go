@@ -59,7 +59,7 @@ func TestRestoreHoldsPostsThatMayBeOnline(t *testing.T) {
 	}
 	for range 2 { // a second restore must not forget what the first one held
 		held, err := s.RestoreFromSnapshot(ctx, snap)
-		if err != nil || held < 1 {
+		if err != nil || held.Posts < 1 {
 			t.Fatal(held, err)
 		}
 	}
@@ -71,7 +71,7 @@ func TestRestoreHoldsPostsThatMayBeOnline(t *testing.T) {
 		}
 		got[name] = status
 	}
-	if got["overdue"] != "ACTION_REQUIRED" || got["sent early"] != "ACTION_REQUIRED" || got["later"] != "SCHEDULED" {
+	if got["overdue"] != "ACTION_REQUIRED" || got["sent early"] != "PUBLISHED" || got["later"] != "SCHEDULED" {
 		t.Fatal(got)
 	}
 	due, err := s.ListDueAutoPublications(ctx, "", "")

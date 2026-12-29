@@ -20,49 +20,49 @@ var validSQLIdent = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_]*$`)
 var ErrNewerCopy = errors.New("цю копію зробила новіша версія програми. Оновіть програму й повторіть")
 
 // RestoreFromSnapshot replaces every row of the database with the rows of a copy, all of them or none. A copy of an
-// older version is brought to the present schema aside first, so nothing of later work stays behind. held counts the posts
-// that may be online already and wait for a person.
-func (s *Store) RestoreFromSnapshot(ctx context.Context, snapshotPath string) (held int, err error) {
+// older version is brought to the present schema aside first, so nothing of later work stays behind. What has already left
+// this computer, posts and paid requests, is kept and waits for a person: see Restored.
+func (s *Store) RestoreFromSnapshot(ctx context.Context, snapshotPath string) (held Restored, err error) {
 	if strings.TrimSpace(snapshotPath) == "" {
-		return 0, errors.New("db: порожній шлях бекапу")
+		return Restored{}, errors.New("db: порожній шлях бекапу")
 	}
 	absSnap, err := filepath.Abs(snapshotPath)
 	if err != nil {
-		return 0, err
+		return Restored{}, err
 	}
 	info, err := os.Lstat(absSnap)
 	if err != nil || info.Mode()&os.ModeSymlink != 0 || !info.Mode().IsRegular() || info.Size() == 0 {
-		return 0, errors.New("db: некоректний файл бекапу")
+		return Restored{}, errors.New("db: некоректний файл бекапу")
 	}
 	if err := checkSnapshotIntegrity(ctx, absSnap); err != nil {
-		return 0, err
+		return Restored{}, err
 	}
 	dir, err := os.MkdirTemp(s.dir, "restore-")
 	if err != nil {
-		return 0, err
+		return Restored{}, err
 	}
 	defer os.RemoveAll(dir)
 	fresh := filepath.Join(dir, "factory.db")
 	if err := s.presentCopy(ctx, absSnap, fresh); err != nil {
-		return 0, err
+		return Restored{}, err
 	}
 	conn, err := s.writer.Conn(ctx)
 	if err != nil {
-		return 0, err
+		return Restored{}, err
 	}
 	defer func() { _ = conn.Close() }()
 	if _, err := conn.ExecContext(ctx, "PRAGMA foreign_keys = OFF"); err != nil {
-		return 0, err
+		return Restored{}, err
 	}
 	defer func() { _, _ = conn.ExecContext(context.Background(), "PRAGMA foreign_keys = ON") }()
 
 	if _, err := conn.ExecContext(ctx, "ATTACH DATABASE ? AS restore_src", fresh); err != nil {
-		return 0, fmt.Errorf("db: attach snapshot: %w", err)
+		return Restored{}, fmt.Errorf("db: attach snapshot: %w", err)
 	}
 	defer func() { _, _ = conn.ExecContext(context.Background(), "DETACH DATABASE restore_src") }()
 
 	if _, err := conn.ExecContext(ctx, "BEGIN IMMEDIATE"); err != nil {
-		return 0, err
+		return Restored{}, err
 	}
 	committed := false
 	defer func() {
@@ -71,10 +71,10 @@ func (s *Store) RestoreFromSnapshot(ctx context.Context, snapshotPath string) (h
 		}
 	}()
 	if held, err = replaceQueue(ctx, conn, time.Now()); err != nil {
-		return 0, err
+		return Restored{}, err
 	}
 	if _, err := conn.ExecContext(ctx, "COMMIT"); err != nil {
-		return 0, err
+		return Restored{}, err
 	}
 	committed = true
 	return held, nil

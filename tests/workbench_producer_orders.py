@@ -68,6 +68,31 @@ def check(page, url, brand, restart, shot):
     return page.request.get(path.replace("producer-orders", "producer-plan"), headers=HEADERS).json()["orders"]
 
 
+def recover(page, url, brand, farm):
+    """The model does not answer: the order says so, may be tried again and may be given up."""
+    page.goto(url)
+    page.evaluate("brand => { FW.producerPlan('brands/' + brand + '/producer-plan'); }", brand)
+    plan = page.get_by_role("dialog", name="План на тиждень")
+    plan.get_by_role("button", name="Написати сценарій").first.click()
+    # The end of the work shows by itself, nobody presses «Оновити стан».
+    expect(plan.get_by_text("Не вдалося написати", exact=False).first).to_be_visible(timeout=60000)
+    with database(farm) as db:
+        states = [r[0] for r in db.execute("SELECT state FROM producer_orders ORDER BY state")]
+    assert states == ["failed", "queued"], states
+    with page.expect_response(lambda r: r.url.endswith("/write")) as again:
+        plan.get_by_role("button", name="Спробувати ще раз").click()
+    assert again.value.ok, again.value.text()
+    expect(plan.get_by_role("button", name="Спробувати ще раз")).to_be_visible(timeout=60000)
+    card = plan.locator(".stack", has=page.get_by_role("button", name="Спробувати ще раз")).last
+    with page.expect_response(lambda r: r.request.method == "DELETE") as gone:
+        card.get_by_role("button", name="Скасувати завдання").click()
+    assert gone.value.ok, gone.value.text()
+    expect(plan.get_by_role("button", name="Спробувати ще раз")).to_have_count(0)
+    with database(farm) as db:
+        states = [r[0] for r in db.execute("SELECT state FROM producer_orders ORDER BY state")]
+    assert states == ["cancelled", "queued"], states
+
+
 if __name__ == "__main__":
     exe = Path(sys.argv[1]).resolve() if len(sys.argv) > 1 else BASE / "bin/factory.exe"
     (BASE / "temp").mkdir(exist_ok=True)
@@ -75,7 +100,10 @@ if __name__ == "__main__":
     try:
         farm = Path(tmp.name)
         shutil.copytree(BASE / "config", farm / "config")
-        shutil.copyfile(BASE / ".env.example", farm / ".env")
+        env = (BASE / ".env.example").read_text(encoding="utf8")
+        # Nobody listens there: a model running on this PC takes no part in the check.
+        env += "\nLLM_PROVIDER=lmstudio\nLLM_BASE_URL=http://127.0.0.1:9/v1\nLLM_MODEL=qwen\nLOCAL_LLM_BASE_URL=\n"
+        (farm / ".env").write_text(env, encoding="utf8")
         with sync_playwright() as pw:
             browser = pw.chromium.launch(channel="msedge", headless=True)
             with serve(exe, farm) as base:
@@ -87,6 +115,9 @@ if __name__ == "__main__":
             with serve(exe, farm) as base:
                 page = browser.new_page()
                 assert check(page, base, brand, True, sys.argv[2] if len(sys.argv) > 2 else None) == orders
+                page.close()
+                page = browser.new_page()
+                recover(page, base, brand, farm)
                 page.close()
             browser.close()
             with database(farm) as db:

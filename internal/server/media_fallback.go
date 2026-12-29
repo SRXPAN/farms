@@ -3,6 +3,7 @@ package server
 import (
 	"context"
 	"path/filepath"
+	"strings"
 
 	"farms/internal/db"
 	"farms/internal/outbox"
@@ -49,7 +50,30 @@ func (s *Server) previews(ctx context.Context, list []db.VariantView) ([]variant
 			out[i].Cover = out[i].Cover || s.available(filepath.Join(dir, "cover.jpg"))
 		}
 	}
+	for i := range out {
+		for _, p := range []**string{&out[i].VideoPath, &out[i].CoverPath} {
+			if *p != nil {
+				short := s.withoutRoot(**p)
+				*p = &short
+			}
+		}
+	}
 	return out, nil
+}
+
+// withoutRoot leaves the place inside the farm. Where the farm itself lies tells the name of the Windows account,
+// and only «Збірка» shows it.
+func (s *Server) withoutRoot(text string) string {
+	root := filepath.Clean(s.opts.Root)
+	if len(root) < 4 { // a drive letter would cut every path
+		return text
+	}
+	for _, form := range []string{root, filepath.ToSlash(root)} {
+		text = strings.ReplaceAll(text, form+string(filepath.Separator), "")
+		text = strings.ReplaceAll(text, form+"/", "")
+		text = strings.ReplaceAll(text, form, "папка ферми")
+	}
+	return text
 }
 
 // mediaPath returns the rendered file of a variant, or its copy in the Outbox package.

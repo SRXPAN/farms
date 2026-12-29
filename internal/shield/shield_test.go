@@ -65,7 +65,7 @@ func seedPublicPost(t *testing.T, s *db.Store, topic db.Topic, acc db.PlatformAc
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := s.MarkPublicationExported(ctx, p.ID, pubAt); err != nil {
+	if err := s.MarkPublicationExported(ctx, p, pubAt); err != nil {
 		t.Fatal(err)
 	}
 	url := fmt.Sprintf("https://www.youtube.com/shorts/shield%05d", idx)

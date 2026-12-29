@@ -112,6 +112,15 @@ func TestCanvasAndVoiceChooseSeparateDraftAndRecording(t *testing.T) {
 	if err != nil || active == nil || active.ID != latest || active.Stage != "voice" {
 		t.Fatalf("busy HUD: %+v %v", active, err)
 	}
+	// A video from a donor has its text too, but its author speaks: the studio is told before it asks for a plan.
+	for recipe, author := range map[string]bool{db.TopicRecipeID: false, "long_talking_basic": true} {
+		if _, err := store.Writer().Exec("UPDATE variants SET recipe_id=? WHERE id=?", recipe, latest); err != nil {
+			t.Fatal(err)
+		}
+		if script, _, err := s.latestVoice(ctx, brand); err != nil || script == nil || script.VariantID != latest || script.Author != author {
+			t.Fatalf("%s: %+v %v", recipe, script, err)
+		}
+	}
 }
 
 func TestCanvasInFlightPublicationBeatsNewerReadyItem(t *testing.T) {

@@ -4,11 +4,14 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"farms/internal/db"
+
 	"os"
 	"path/filepath"
 	"regexp"
 	"strings"
+
+	"farms/internal/audioassets"
+	"farms/internal/db"
 )
 
 var links = map[string]*regexp.Regexp{
@@ -51,6 +54,14 @@ func (s Service) prepareContent(ctx context.Context, a db.PublisherAccount, p db
 	return uploadContent{video: video, title: title, description: description}, nil
 }
 
+// unlessChanged drops the word about a post that a person moved during the pass: nothing is wrong, it waits for its new time.
+func (o Options) unlessChanged(err error) error {
+	if o.Publication == "" && errors.Is(err, db.ErrPlanChanged) {
+		return nil
+	}
+	return err
+}
+
 func (s Service) publish(ctx context.Context, a db.PublisherAccount, p db.PublicationDetail, vis string) (string, error) {
 	q, err := s.makeRequest(a, p.ID, "publish")
 	if err != nil {
@@ -65,19 +76,13 @@ func (s Service) publish(ctx context.Context, a db.PublisherAccount, p db.Public
 	q.title = content.title
 	q.description = content.description
 	claimed, err := s.Store.ClaimDelivery(ctx, p.Publication, vis, "browser-"+p.ID, s.now())
-	if err != nil || !claimed {
-		return "", errors.New("публікація вже зайнята або чекає повтору")
+	if err != nil {
+		return "", err
 	}
-	q.commit = func(ctx context.Context) error {
-		current, err := s.Store.PublisherAccount(ctx, a.ID)
-		if err != nil {
-			return err
-		}
-		if err = s.allowed(ctx, current, p.Publication, 0); err != nil {
-			return err
-		}
-		return s.Store.MarkPublicationCommitPoint(ctx, p.ID, s.now())
+	if !claimed {
+		return "", db.ErrPlanChanged
 	}
+	q.commit = func(ctx context.Context) error { return s.lastLook(ctx, a.ID, p, content.video) }
 	result, runErr := s.execute(ctx, s.Root, q)
 	_, urlErr := db.PostURL(p.Platform, a.Handle, result.link)
 	ok := urlErr == nil && result.state == "PUBLISHED" && vis != "draft" && links[p.Platform].MatchString(result.link)
@@ -93,6 +98,25 @@ func (s Service) publish(ctx context.Context, a db.PublisherAccount, p db.Public
 	}
 	s.notify(ctx, "posted:"+p.ID, result.state+" · "+a.ID+" · "+p.ID+" "+result.link)
 	return result.state, nil
+}
+
+// lastLook repeats right before the button of the platform what was true before the upload, because an upload takes minutes:
+// the channel may publish, the rights and the approval stand, and the file on the disk is still the approved one.
+func (s Service) lastLook(ctx context.Context, account string, p db.PublicationDetail, video string) error {
+	current, err := s.Store.PublisherAccount(ctx, account)
+	if err != nil {
+		return err
+	}
+	if err = s.allowed(ctx, current, p.Publication, 0); err != nil {
+		return err
+	}
+	if err = audioassets.Check(s.Root, p.RenderManifest, p.Platform); err != nil {
+		return err
+	}
+	if err = s.Store.CheckDelivery(ctx, db.Delivery{VariantID: p.VariantID, VideoPath: video, Platform: p.Platform}, s.now()); err != nil {
+		return err
+	}
+	return s.Store.MarkPublicationCommitPoint(ctx, p.ID, s.now())
 }
 
 func validVideo(root, path string) bool {

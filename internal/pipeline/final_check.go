@@ -19,6 +19,8 @@ type FinalReport struct {
 	Frames int    `json:"frames"` // how many full pictures were compared
 	Fixes  int    `json:"fixes"`  // automatic attempts before this answer
 	Usage  string `json:"usage"`  // cost of the model calls of this video so far
+	// Series is what the video repeats from the earlier ones of its brand, nil in the checks made before it.
+	Series *SeriesReport `json:"series,omitempty"`
 }
 
 var errFileMoved = errors.New("файл ролика змінився під час перевірки")
@@ -41,6 +43,7 @@ func (e *Engine) examine(ctx context.Context, v db.Variant, m renderManifest, re
 	cards, bad := in.graphicFindings()
 	found = append(found, bad...)
 	found = append(found, in.shotFindings()...)
+	found = append(found, in.varietyFindings()...)
 	found = append(found, in.pointingFindings()...)
 	found = append(found, in.wornFindings()...)
 	found = append(found, in.readingFindings()...)
@@ -91,6 +94,7 @@ func (e *Engine) examine(ctx context.Context, v db.Variant, m renderManifest, re
 		return out, nil, errFileMoved
 	}
 	out.Fixes = len(repairsOf(v).Repairs)
+	out.Series = e.series(ctx, in)
 	if usage, err := e.Store.VideoUsage(ctx, v.ID); err == nil {
 		out.Usage = usage.String()
 	}

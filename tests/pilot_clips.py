@@ -9,19 +9,23 @@ from concurrent.futures import ThreadPoolExecutor
 from datetime import UTC, datetime
 from pathlib import Path
 
+import pilot_drawn
 from PIL import Image, ImageDraw, ImageFilter, ImageFont, ImageOps
 from workbench_farm import BASE, database, ffmpeg, insert, stamp
 
 PHOTOS = BASE / "adapters/renderer/ffmpeg_stable_ts/.venv/Lib/site-packages/skimage/data"
 SIGNS = Path("C:/Windows/Fonts/seguiemj.ttf")
-# What the vision model would say about these pictures: they are made for their scene and hold nothing foreign.
-LOOK = '{"crop": true, "related": true}'
+# Nobody has looked at these pictures: the program must say so and never count them as fitting. A test of the mechanics
+# that needs a finished approval says it openly with Model(vouch=True) and proves nothing about the content.
+UNSEEN, VOUCHED = "{}", '{"crop": true, "related": true}'
 W, H, SEC = 1296, 2304, 9
 GROUNDS = ("gravel.png", "grass.png", "brick.png")
 TINTS = (((38, 58, 74), (196, 216, 226)), ((70, 52, 32), (232, 214, 186)), ((34, 62, 40), (196, 220, 186)))
 
 
 def picture(kind: str, seed: int) -> Image.Image:
+    if kind.startswith("drawn:"):
+        return pilot_drawn.draw(kind[6:], seed)
     if kind.startswith("photo:"):
         img = Image.open(next(PHOTOS.glob(kind[6:] + ".*"))).convert("RGB")
         scale = max(W / img.width, H / img.height)
@@ -72,7 +76,7 @@ def clip(folder: Path, name: str, kind: str, seed: int) -> dict:
     return {"file_path": str(video), "thumb_path": str(thumb), "duration_ms": SEC * 1000, "sha256": hashlib.sha256(video.read_bytes()).hexdigest()}
 
 
-def footage(root: Path, brand: str, topic_id: str, topic: dict) -> int:
+def footage(root: Path, brand: str, topic_id: str, topic: dict, look: str = UNSEEN) -> int:
     """Stores a shot for every scene that asks for a picture, with the owner's permission for exactly these files."""
     folder = root / "data/assets/topics" / topic_id / "shots"
     folder.mkdir(parents=True, exist_ok=True)
@@ -92,5 +96,5 @@ def footage(root: Path, brand: str, topic_id: str, topic: dict) -> int:
         for name, text, made, tags in rows:
             url = f"https://pilot.invalid/{name}"
             insert(db, "topic_shots", id="shot_" + name, topic_id=topic_id, source_url=url, source_title=text, author="Пілот",
-                   license_terms="", visual_tags=json.dumps(tags), is_clean=1, created_at=ts, look=LOOK, **made)
+                   license_terms="", visual_tags=json.dumps(tags), is_clean=1, created_at=ts, look=look, **made)
     return len(rows)

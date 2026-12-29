@@ -182,11 +182,14 @@ func (s *Store) CheckedClone(ctx context.Context, id string) (found bool, err er
 }
 
 func mayApprove(ctx context.Context, conn *sql.Conn, id string, d *Decision) (bool, error) {
-	var edited, permitted bool
-	err := conn.QueryRowContext(ctx, `SELECT
+	var edited, permitted, returned bool
+	err := conn.QueryRowContext(ctx, `SELECT `+returnedByHand+`,
  EXISTS(SELECT 1 FROM variant_research WHERE variant_id=v.id) OR EXISTS(SELECT 1 FROM variant_editorial WHERE variant_id=v.id)
   OR coalesce(json_extract(v.script_json,'$.genre'),'')!='' OR `+checkedClone+`,
- coalesce((SELECT auto_editor FROM studio_brand_settings WHERE brand_id=v.brand_id),0) FROM variants v WHERE v.id=?`, id).Scan(&edited, &permitted)
+ coalesce((SELECT auto_editor FROM studio_brand_settings WHERE brand_id=v.brand_id),0) FROM variants v WHERE v.id=?`, id).Scan(&returned, &edited, &permitted)
+	if returned {
+		return false, err
+	}
 	if err != nil || !edited {
 		return err == nil && (d == nil || d.State == verdict.Ready), err
 	}
@@ -203,13 +206,16 @@ func backToCheck(ctx context.Context, conn *sql.Conn, id, boot string, now time.
 	return err
 }
 
+// returnedByHand marks an earlier version that a person has put back (SwitchRevision).
+const returnedByHand = `coalesce(iif(json_valid(qc_report),json_extract(qc_report,'$.returned'),0),0)`
+
 // finishQC writes the verdict of the file. A failed video never permanently consumes a brand CTA rotation slot.
 func finishQC(ctx context.Context, conn *sql.Conn, id, target string, c Completion, now time.Time) error {
 	var brandID string
 	var ctaRotate, ctaCounted int
 	err := conn.QueryRowContext(ctx, `
 UPDATE variants
-SET status = ?1, qc_status = ?2, qc_report = ?3, duration_sec = COALESCE(NULLIF(?4, 0), duration_sec),
+SET status = ?1, qc_status = ?2, qc_report = iif(`+returnedByHand+`,json_set(?3,'$.returned',json('true')),?3), duration_sec = COALESCE(NULLIF(?4, 0), duration_sec),
     worker_boot_id = NULL, locked_at = NULL, error_code = NULL, error_reason = NULL, updated_at = ?5
 WHERE id = ?6 AND status = 'VALIDATING' AND (?7='' OR worker_boot_id=?7)
 RETURNING brand_id, cta_rotate, cta_slot_counted`,
@@ -228,7 +234,7 @@ RETURNING brand_id, cta_rotate, cta_slot_counted`,
 }
 
 // ApproveReviewed is the decision of a person. It is bound to the check the person has seen: a newer version needs
-// another look. A stopped video needs an explicit confirmation, and no confirmation replaces the rights.
+// another look, and an approval that names no check is refused once there is one. A stopped video needs an explicit confirmation, and no confirmation replaces the rights.
 func (s *Store) ApproveReviewed(ctx context.Context, id string, now time.Time, force bool, seen int64) error {
 	err := s.WithWriteTx(ctx, func(conn *sql.Conn) error {
 		d, err := latestDecision(ctx, conn, id)
@@ -240,7 +246,7 @@ func (s *Store) ApproveReviewed(ctx context.Context, id string, now time.Time, f
 			if err != nil {
 				return err
 			}
-			if script != d.Script || evidence != d.Evidence || seen != 0 && seen != d.ID {
+			if script != d.Script || evidence != d.Evidence || seen != d.ID {
 				return ErrDecisionStale
 			}
 			if d.State == verdict.Stop && !force {

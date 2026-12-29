@@ -34,6 +34,7 @@ type Poller struct {
 	GoogleTrendsBase string
 	Extract          ExtractFunc // nil: promoted items keep only their headline
 	PerFeed          bool        // a manual poll also honors the AutoDraft flag of every feed
+	Only             string      // the ID of the single feed to ask, empty for all of them
 }
 
 // PollReport summarizes one polling pass across active brand feeds.
@@ -116,7 +117,7 @@ func (p *Poller) PollAll(ctx context.Context, store *db.Store, manual, autoDraft
 		if ctx.Err() != nil {
 			return rep, ctx.Err()
 		}
-		if f.Status != "ACTIVE" || !f.BrandActive {
+		if f.Status != "ACTIVE" || !f.BrandActive || p.Only != "" && f.ID != p.Only {
 			continue
 		}
 		if !manual && f.PollIntervalMin == 0 {

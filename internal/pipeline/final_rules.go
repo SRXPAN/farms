@@ -164,7 +164,7 @@ func (in *finalInput) shotFindings() (out []verdict.Finding) {
 			say(verdict.Block, "foreign_shot", "У кадрі є чуже: "+strings.Join(look.Found, ", "), "Заміни кадр")
 		case look.Related != nil && !*look.Related:
 			say(verdict.Must, "unrelated", "Кадр не стосується теми", "Заміни кадр")
-		case look.Related == nil && look.Crop == nil:
+		case look.Related == nil: // a frame that fits the screen may still show something else
 			say(verdict.Unknown, "unlooked", "Зміст кадру ніхто не переглядав", "Переглянь сцену або повтори аналіз кадрів")
 		case pick != nil && pick.Shot == c.Shot && pick.By == byTags:
 			say(verdict.Unknown, "only_tags", "Кадр підібрано лише за тегами, зображення не порівнювали", "Переглянь сцену або повтори підбір")

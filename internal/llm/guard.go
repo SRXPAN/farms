@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"math"
 	"net"
 	"strconv"
 	"sync"
@@ -126,7 +127,13 @@ func (c *Client) reserve(ctx context.Context, ep config.LLMEndpoint, l tokenLimi
 	if j, _ := ctx.Value(jobKey{}).(*jobState); j != nil {
 		job = j.id
 	}
-	id, err := c.ledger.ReserveTokens(ctx, c.now(), job, estimateTokens(prompt)+int64(images)*imageTokens+l.output, l.daily, l.video)
+	asked := estimateTokens(prompt) + int64(images)*imageTokens
+	var money []db.MoneyCap
+	if limit, ok := c.price("LLM_MONTHLY_CAP_USD"); ok { // checkBudget has made sure that the prices are known
+		in, out, _ := c.rates(ep.Model)
+		money = append(money, db.MoneyCap{Micro: int64(math.Round(limit * 1e6)), Input: in, Output: out, Prompt: asked})
+	}
+	id, err := c.ledger.ReserveTokens(ctx, c.now(), job, asked+l.output, l.daily, l.video, money...)
 	if err != nil {
 		c.shieldStop(ctx, ep, err)
 	}
@@ -197,7 +204,7 @@ func (c *Client) circuitResult(ctx context.Context, key string, ok bool) {
 // shieldStop leaves one clear line in the journal and alerts the owner.
 func (c *Client) shieldStop(ctx context.Context, ep config.LLMEndpoint, err error) {
 	c.log().Warn("LLM: платний запит зупинено", "model", ep.Model, "reason", err.Error())
-	if c.OnBudgetExceeded != nil && (errors.Is(err, db.ErrDailyTokens) || errors.Is(err, db.ErrVideoTokens)) {
+	if c.OnBudgetExceeded != nil && (errors.Is(err, db.ErrDailyTokens) || errors.Is(err, db.ErrVideoTokens) || errors.Is(err, db.ErrMonthlyCap)) {
 		c.OnBudgetExceeded(ctx, err.Error())
 	}
 }

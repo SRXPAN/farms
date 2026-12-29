@@ -81,6 +81,24 @@ func TestVerdictStudioOverHTTP(t *testing.T) {
 		t.Fatal(got)
 	}
 	request("GET", "/api/variants/none/review", nil, 404)
+	// A question of the bot and a list keep the check they were built on.
+	list := func() int64 {
+		t.Helper()
+		got, err := s.opts.Store.GetVariantView(context.Background(), v.ID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return got.CheckID
+	}
+	if list() != last.ID {
+		t.Fatal("the list names another check", list(), last.ID)
+	}
+	if q, _, problem := s.telegramBind(context.Background(), "/approve", []string{v.ID}); q != "" || problem == "" {
+		t.Fatal("the bot offered to approve a stopped video", q)
+	}
+	for _, blind := range []any{nil, map[string]any{}, map[string]any{"force": true}, map[string]any{"seen": 0, "force": true}} {
+		request("POST", path+"/approve", blind, 409)
+	}
 	request("POST", path+"/approve", map[string]any{"seen": first.ID, "force": true}, 409)
 	request("POST", path+"/approve", map[string]any{"seen": last.ID}, 409)
 	request("POST", path+"/approve", map[string]any{"seen": last.ID, "force": true}, 200)

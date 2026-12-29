@@ -107,6 +107,9 @@ LIMIT 15`
 	return report, pRows.Err()
 }
 
+// ErrBannedMaybeOnline refuses to rewrite a post that may be online in a banned channel into a post of another one.
+var ErrBannedMaybeOnline = errors.New("канал заблоковано, а цей пост міг у ньому вийти. Його запис лишається. Для іншого каналу заплануйте це відео окремо")
+
 // ManualRetry resets a FAILED, QUARANTINE, or NEEDS_HUMAN job back to the latest
 // valid calm checkpoint while preserving expensive artifacts already on disk.
 func (s *Store) ManualRetry(ctx context.Context, entity, id string, forceReupload bool, now time.Time) (string, error) {
@@ -174,14 +177,14 @@ func (s *Store) ManualRetry(ctx context.Context, entity, id string, forceReuploa
 			return err
 
 		case "publication":
-			var cur, accID, platform, brandID, accStatus string
+			var cur, accID, platform, brandID, accStatus, variantID string
 			var commitPoint int
 			const q = `
-SELECT p.status, p.commit_point_reached, p.account_id, p.platform, pa.brand_id, pa.account_status
+SELECT p.status, p.commit_point_reached, p.account_id, p.platform, pa.brand_id, pa.account_status, p.variant_id
 FROM publications p
 JOIN platform_accounts pa ON pa.id = p.account_id
 WHERE p.id = ?`
-			err := conn.QueryRowContext(ctx, q, id).Scan(&cur, &commitPoint, &accID, &platform, &brandID, &accStatus)
+			err := conn.QueryRowContext(ctx, q, id).Scan(&cur, &commitPoint, &accID, &platform, &brandID, &accStatus, &variantID)
 			if err != nil {
 				return wrapNotFound(entity, id, err)
 			}
@@ -191,16 +194,24 @@ WHERE p.id = ?`
 			if commitPoint == 1 && !forceReupload {
 				return fmt.Errorf("publication/%s вже дійшла до точки відправки (commit_point_reached=1): перевірте платформу вручну або передайте --force-reupload", id)
 			}
+			if accStatus == "BANNED" && commitPoint == 1 {
+				return ErrBannedMaybeOnline // the row is the only memory of that channel
+			}
 			if accStatus == "BANNED" {
 				var repID string
 				rErr := conn.QueryRowContext(
 					ctx,
-					"SELECT id FROM platform_accounts WHERE brand_id = ? AND platform = ? AND account_status = 'ACTIVE' LIMIT 1",
-					brandID, platform,
+					`SELECT id FROM platform_accounts a WHERE brand_id = ? AND platform = ? AND account_status = 'ACTIVE'
+ AND NOT EXISTS (SELECT 1 FROM publications WHERE variant_id = ? AND account_id = a.id AND status <> 'SUPERSEDED') LIMIT 1`,
+					brandID, platform, variantID,
 				).Scan(&repID)
-				if rErr == nil {
-					accID = repID
+				if errors.Is(rErr, sql.ErrNoRows) {
+					return errors.New("канал заблоковано, а вільного каналу цього бренду для відео немає. Відновіть канал або додайте інший")
 				}
+				if rErr != nil {
+					return rErr
+				}
+				accID = repID
 			}
 			targetStatus = "SCHEDULED"
 			_, err = conn.ExecContext(
@@ -212,6 +223,9 @@ SET status = ?, account_id = ?, commit_point_reached = 0, retry_count = 0,
 WHERE id = ?`,
 				targetStatus, accID, ts, id,
 			)
+			if err == nil { // the refused container of Meta never becomes ready, the next try makes a new one
+				_, err = conn.ExecContext(ctx, "DELETE FROM meta_containers WHERE publication_id=?", id)
+			}
 			return err
 
 		default:

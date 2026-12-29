@@ -60,7 +60,8 @@ def check_verdict(page, root: Path) -> None:
     expect(keep).to_be_visible(timeout=20000)
     assert state(root)[0] == "READY" and state(root)[1][0][2] == "manual"
     keep.click()
-    expect(studio.get_by_role("button", name=re.compile("^Схвалити"))).to_be_visible(timeout=20000)
+    # The button is already visible but disabled while the film is approved.
+    expect(studio.get_by_role("button", name=re.compile("^Схвалити"))).to_be_enabled(timeout=20000)
     assert state(root)[0] == "REVIEW_BUFFER"
     page.keyboard.press("Escape")
     print("The film is compared with its plan: gaps named once, second look, approval and back OK", flush=True)

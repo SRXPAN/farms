@@ -8,9 +8,9 @@ from pathlib import Path
 from typing import Any
 
 import cv2
-import numpy as np
 
 import backdrop
+import gaze
 import lipsync
 import mascot
 from art_layers import dress
@@ -18,9 +18,12 @@ from ass_builder import HOOK_DURATION_MS
 from host import Act, digest, track, voice_of
 from layout import BARE, Box, Spot, card, corner, covered, spots, subtitle_top
 from lipsync import FPS
-from smart_crop import PATH_POINTS, PATH_POINTS_SHORT, _detect_face_boxes, _resolve_yunet_path
+from smart_crop import _detect_face_boxes, _resolve_yunet_path
 
 HIDDEN = 0.3  # a face hidden by more than this is lost for the viewer
+MAIN = 0.1  # more of the main thing behind the host is lost: below it he only touches the edge (28 scenes of the pilot)
+HABIT = 0.05  # the other side must be better by this much to change the side of the brand
+SMALLER = 0.7
 SHOWS = ("shot", "corner", *BARE)
 POSES = ("idle", "wave", "point", "cheer", "think", "shrug", "hold")
 FACES = ("open", "closed", "happy", "wide", "left", "right", "up", "squint", "sad", "angry")
@@ -81,42 +84,39 @@ def spans(scenes: list[dict[str, Any]], spec: dict[str, Any] | None) -> list[Spa
 def faces_of(s: dict[str, Any], framing: dict[str, Any], root: Path) -> list[tuple[float, float, float, float]]:
     """Faces of a shot in pixels of the finished frame, where the same crop puts them. A single sighting is not
     trusted: the small detector sees faces in clouds and windows."""
-    cap = cv2.VideoCapture(str(s["shot_path"]))
     model, found = _resolve_yunet_path(project_root=root), []
-    path = [float(x) for x in framing.get("path") or [0.5]]
-    points = {len(PATH_POINTS): PATH_POINTS, len(PATH_POINTS_SHORT): PATH_POINTS_SHORT}.get(len(path))
-    try:
-        length = min(int(s.get("frames") or 0) or 1 << 30, int(cap.get(cv2.CAP_PROP_FRAME_COUNT) or 1))
-        for frac in (0.1, 0.35, 0.65, 0.9):
-            cap.set(cv2.CAP_PROP_POS_FRAMES, int(length * frac))
-            ok, img = cap.read()
-            if not ok or img is None:
-                continue
-            h, w = img.shape[:2]
-            focus = float(np.interp(frac, points, path)) if points else path[len(path) // 2]
-            small = cv2.resize(img, (480, max(1, round(h * 480 / w)))) if w > 480 else img
-            if framing.get("mode") == "blur_fill":
-                k, dx, dy = 1080 / w, 0.0, 960 - h * 540 / w
-            else:
-                cw, ch = min(w, h * 9 / 16), min(h, w * 16 / 9)
-                k = 1080 / cw
-                dx, dy = -max(0.0, min(w - cw, w * focus - cw / 2)) * k, -(h - ch) / 2 * k
-            found.append([(b[0] * w * k + dx, b[1] * h * k + dy, b[2] * w * k, b[3] * h * k) for b in _detect_face_boxes(cv2, small, model)])
-    finally:
-        cap.release()
+    for img, k, dx, dy in gaze.seen(s, framing):
+        h, w = img.shape[:2]
+        small = cv2.resize(img, (480, max(1, round(h * 480 / w)))) if w > 480 else img
+        found.append([(b[0] * w * k + dx, b[1] * h * k + dy, b[2] * w * k, b[3] * h * k) for b in _detect_face_boxes(cv2, small, model)])
     big = [[f for f in shot if f[2] * f[3] > 0.004 * 1080 * 1920] for shot in found]
     return [f for shot in big for f in shot] if sum(map(bool, big)) > 1 else []
 
 
-def _choose(at: Span, sides: list[str], place: dict[str, Any], faces: list[Any]) -> tuple[list[Spot], str, str]:
-    """The first side where the host hides no face."""
-    for side in sides:
-        found = spots(at.show, side, **place)
-        if not found:
-            return [], side, "замало місця для ведучого поруч зі схемою"
-        if not any(covered(f, found[0].box()) > HIDDEN for f in faces):
-            return found, side, ""
-    return spots(at.show, sides[0], **place), sides[0], "ведучий закриває обличчя в кадрі"
+def _choose(at: Span, sides: list[str], place: dict[str, Any], shots: list[tuple[dict[str, Any], dict[str, Any]]],
+            root: Path) -> tuple[list[Spot], str, str, float]:
+    """Where the host hides no face and the least of what the shot is about: the usual side or the other one,
+    then without the large greeting, then smaller."""
+    if at.show != "corner":
+        found = spots(at.show, sides[0], **place)
+        return found, sides[0], "" if found else "замало місця для ведучого поруч зі схемою", 0.0
+    faces, maps = [f for s in shots for f in faces_of(*s, root)], [gaze.map_of(*s) for s in shots]
+    pct = float(place.get("size_pct") or 38)
+    tries = [(pct, bool(place.get("greet"))), (pct, False)]
+    if not at.spec.get("size_pct"):  # the size the author gave to a scene stays
+        tries.append((pct * SMALLER, False))
+
+    def stand(side: str, size: float, greet: bool) -> tuple[bool, float, list[Spot], str]:
+        found = spots(at.show, side, **(place | {"size_pct": size, "greet": greet}))
+        box = found[0].box()
+        return any(covered(f, box) > HIDDEN for f in faces), max(gaze.hidden(m, box) for m in maps), found, side
+
+    for one in dict.fromkeys(tries):
+        for face, share, found, side in sorted((stand(s, *one) for s in sides), key=lambda x: (x[0], x[1] + HABIT * (x[3] != sides[0]))):
+            if not face and share <= MAIN:
+                return found, side, "", share
+    face, share, found, side = min((stand(s, pct, False) for s in sides), key=lambda x: x[0])
+    return found, side, f"ведучий закриває {'обличчя' if face else 'головний предмет'} в кадрі", share
 
 
 def floor_under(found: list[Spot]) -> list[tuple[int, int, int]]:
@@ -171,13 +171,12 @@ def prepare(payload: dict[str, Any], scenes: list[dict[str, Any]], framings: lis
                 place = {"size_pct": at.spec.get("size_pct") or spec.get("size_pct"), "words": top, "hook": hook, "greet": greets}
                 fixed = choice(at.spec.get("side"), ("left", "right"), "")
                 side = fixed or ("left" if at.show != "corner" else str(spec.get("side") or "left"))
-                faces = [f for i in at.segments for f in faces_of(scenes[i], framings[i], root)] if at.show == "corner" else []
                 sides = [side] if fixed or at.show != "corner" else [side, "left" if side == "right" else "right"]
-                found, side, entry["problem"] = _choose(at, sides, place, faces)
+                found, side, entry["problem"], share = _choose(at, sides, place, [(scenes[i], framings[i]) for i in at.segments], root)
                 if entry["problem"] and not fixed:
                     found = []  # an optional host leaves the picture instead of hiding it
                 if found:
-                    entry |= {"host": True, "side": side, "box": found[0].box(), "boxes": [s.box() for s in found], "floor": floor_under(found)}
+                    entry |= {"host": True, "side": side, "box": found[0].box(), "boxes": [s.box() for s in found], "floor": floor_under(found), "hides": round(share, 2)}
         if at.show in BARE:
             graphic = scenes[at.segments[0]].get("graphic") if at.show == "scheme" else None
             box: Box | None = card(top, hook, found[0] if found else None) if graphic else None

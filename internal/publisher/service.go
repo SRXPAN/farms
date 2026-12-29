@@ -240,7 +240,7 @@ func (s Service) Run(ctx context.Context, o Options) (Report, error) {
 			state, mErr := s.publishMeta(ctx, a, p)
 			if mErr != nil {
 				r.Blocked++
-				problems = append(problems, mErr)
+				problems = append(problems, o.unlessChanged(mErr))
 				continue
 			}
 			if state == "IN_PROGRESS" {
@@ -308,7 +308,7 @@ func (s Service) Run(ctx context.Context, o Options) (Report, error) {
 		}
 		if err != nil {
 			r.Blocked++
-			problems = append(problems, err)
+			problems = append(problems, o.unlessChanged(err))
 			continue
 		}
 		recentPosts[a.ID] = append(recentPosts[a.ID], s.now().UTC())

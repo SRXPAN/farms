@@ -98,36 +98,6 @@ func (s *Store) ListVariantExports(ctx context.Context, brandID string) ([]Varia
 	return out, rows.Err()
 }
 
-// SaveVariantReviewNote stores user bookmarks/cue edits/checks for one brand+variant+revision.
-func (s *Store) SaveVariantReviewNote(ctx context.Context, note VariantReviewNote) error {
-	if note.Revision == "" {
-		note.Revision = "v1"
-	}
-	if note.CuesJSON == "" {
-		note.CuesJSON = "[]"
-	}
-	if note.BookmarksJSON == "" {
-		note.BookmarksJSON = "[]"
-	}
-	if note.ChecksJSON == "" {
-		note.ChecksJSON = "[]"
-	}
-	if note.UpdatedAt == "" {
-		note.UpdatedAt = FormatTime(time.Now())
-	}
-	return s.WithWriteTx(ctx, func(c *sql.Conn) error {
-		_, err := c.ExecContext(ctx, `INSERT INTO variant_review_notes(brand_id, variant_id, revision, cues_json, bookmarks_json, checks_json, updated_at)
- VALUES(?,?,?,?,?,?,?)
- ON CONFLICT(brand_id, variant_id, revision) DO UPDATE SET
-  cues_json=excluded.cues_json,
-  bookmarks_json=excluded.bookmarks_json,
-  checks_json=excluded.checks_json,
-  updated_at=excluded.updated_at`,
-			note.BrandID, note.VariantID, note.Revision, note.CuesJSON, note.BookmarksJSON, note.ChecksJSON, note.UpdatedAt)
-		return err
-	})
-}
-
 // GetVariantReviewNote reads saved review notes for a brand+variant+revision.
 func (s *Store) GetVariantReviewNote(ctx context.Context, brandID, variantID, revision string) (VariantReviewNote, bool, error) {
 	if revision == "" {

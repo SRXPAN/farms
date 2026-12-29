@@ -3,6 +3,9 @@ package db
 import (
 	"context"
 	"database/sql"
+	"encoding/json"
+	"maps"
+	"slices"
 	"time"
 )
 
@@ -45,6 +48,25 @@ func (s *Store) SubscribedWork(ctx context.Context, now time.Time) (map[string]b
  AND (c.status='PENDING' OR v.status IN ('PENDING','MUTATED','RENDERED') OR (v.status='READY' AND EXISTS(
  SELECT 1 FROM platform_accounts p WHERE p.brand_id=v.brand_id AND p.account_status='ACTIVE'
  AND NOT EXISTS(SELECT 1 FROM publications pub WHERE pub.variant_id=v.id AND pub.platform=p.platform AND pub.status!='SUPERSEDED'))))))))`, FormatTime(now))
+}
+
+// VariantsOfSources lists the unfinished videos made of the given donor videos.
+func (s *Store) VariantsOfSources(ctx context.Context, sources map[string]bool) (map[string]bool, error) {
+	ids, err := json.Marshal(slices.Collect(maps.Keys(sources)))
+	if err != nil {
+		return nil, err
+	}
+	return s.idSet(ctx, `SELECT v.id FROM source_clips c JOIN variants v ON v.clip_id=c.id
+ WHERE c.source_id IN (SELECT value FROM json_each(?)) AND v.status IN ('PENDING','MUTATED','RENDERED','READY')`, string(ids))
+}
+
+// SourceOf names the donor video of a source or of one of its clips.
+func (s *Store) SourceOf(ctx context.Context, entity, id string) (source string, err error) {
+	if entity == "source" {
+		return id, nil
+	}
+	err = s.reader.QueryRowContext(ctx, "SELECT source_id FROM source_clips WHERE id=?", id).Scan(&source)
+	return source, err
 }
 
 func (s *Store) SubscribedVariants(ctx context.Context) (map[string]bool, error) {

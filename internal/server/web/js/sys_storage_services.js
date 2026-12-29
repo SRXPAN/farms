@@ -116,7 +116,7 @@
       dot.className = 'dot' + (s.on ? ' ok' : '');
       if (note.textContent !== s.note) note.textContent = s.note;
       toggle.setAttribute('aria-checked', String(Boolean(s.on)));
-      if (!toggle.hasAttribute('aria-busy')) toggle.disabled = Boolean(s.locked);
+      if (!toggle.hasAttribute('aria-busy')) FW.off(toggle, s.locked ? s.note : '');
       if (path) path.hidden = !s.missing;
     };
     return node;

@@ -35,7 +35,7 @@ def made(root: Path) -> list:
 
 def killed(work: Path) -> dict:
     topic = pilot.topics(TOPIC)[0]
-    model, root = Model([topic]), work / "farm"
+    model, root = Model([topic], vouch=True), work / "farm"
     root.mkdir()
     env = environment() | pilot.environment(model)
 
@@ -89,7 +89,7 @@ def killed(work: Path) -> dict:
 
 def without(work: Path, case: str) -> dict:
     topic = pilot.topics(TOPIC)[0]
-    model, root = Model([topic]), work / "farm"
+    model, root = Model([topic], vouch=True), work / "farm"
     root.mkdir()
     extra = pilot.environment(model)
 

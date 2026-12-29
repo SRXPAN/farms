@@ -14,7 +14,8 @@
     return String(text || '').split(/\r?\n/).filter(l => l.startsWith('Dialogue:')).map(line => {
       const p = line.slice(9).split(',');
       const body = p.slice(9).join(',').replace(/\{[^}]*\}/g, '').replace(/\\[Nn]/g, ' ').trim();
-      return { start: toSec(p[1]?.trim()), end: toSec(p[2]?.trim()), style: (p[3] || '').trim(), text: body };
+      const style = (p[3] || '').trim();
+      return { start: toSec(p[1]?.trim()), end: toSec(p[2]?.trim()), style, spoken: style !== 'Note', text: body };
     }).filter(c => c.text && c.style !== 'Hook').sort((a, b) => a.start - b.start);
   }
 
@@ -38,32 +39,40 @@
     return scenes.map((s, i) => ({ start: i * step, end: (i + 1) * step, text: String(s.narration || s.text || '').trim() })).filter(c => c.text);
   }
 
-  FW.videoReview = async (v, { exportInfo = null, posts = [], onAfterSave = null, onAnother = null, hostCleanup = null } = {}) => {
+  FW.videoReview = async (v, { exportInfo = null, posts = [], onAfterSave = null, onAnother = null, onReload = null, hostCleanup = null } = {}) => {
     const id = v.id;
     let cues = [], original = [], marked = new Set(), checks = [false, false, false];
     let current = -1, onlyMarked = false, manualScroll = false, searchText = '', videoUrl = '';
 
     const [subsText, savedNotes] = await Promise.all([
       v.has_subs ? fetch('/media/variant/' + enc(id) + '/subs').then(r => r.ok ? r.text() : '').catch(() => '') : Promise.resolve(''),
-      FW.get('variants/' + enc(id) + '/notes?revision=' + enc(v.updated_at || 'v1')).catch(() => null),
+      FW.get('variants/' + enc(id) + '/notes').catch(() => null),
     ]);
     cues = parseASS(subsText);
-    if (!cues.length) cues = fallbackCues(v);
+    const rough = !cues.length; // without subtitles nobody knows when a phrase sounds
+    if (rough) cues = fallbackCues(v);
     original = cues.map(c => c.text);
-    if (savedNotes) {
-      const edited = FW.json(savedNotes.cues_json, []);
+    const applyNotes = note => {
+      cues.forEach((c, i) => { c.text = original[i]; });
+      marked = new Set();
+      checks = [false, false, false];
+      if (!note) return;
+      const edited = FW.json(note.cues_json, []);
       if (Array.isArray(edited) && edited.length === cues.length) {
-        cues = edited.map((c, i) => ({ start: Number(c.start ?? cues[i].start), end: Number(c.end ?? cues[i].end), text: String(c.text || cues[i].text) }));
+        edited.forEach((c, i) => { cues[i].text = String(c.text || original[i]); });
       }
-      const bm = FW.json(savedNotes.bookmarks_json, []);
+      const bm = FW.json(note.bookmarks_json, []);
       if (Array.isArray(bm)) marked = new Set(bm.filter(i => Number.isInteger(i) && i >= 0 && i < cues.length));
-      const ck = FW.json(savedNotes.checks_json, []);
+      const ck = FW.json(note.checks_json, []);
       if (Array.isArray(ck) && ck.length === 3) checks = ck.map(Boolean);
-    }
-
-    const persistNotes = () => FW.send('variants/' + enc(id) + '/notes', {
-      revision: v.updated_at || 'v1', cues, bookmarks: [...marked].sort((a, b) => a - b), checks
-    }, null, 'PUT').catch(() => {});
+    };
+    const cut = original.join('\n'), draft = FW.reviewNotes.draft(id, savedNotes?.revision, cut);
+    applyNotes(draft ? { cues_json: draft.cues, bookmarks_json: draft.bookmarks, checks_json: draft.checks } : savedNotes);
+    const notes = FW.reviewNotes(id, draft && savedNotes ? { ...savedNotes, updated_at: draft.base } : savedNotes, {
+      cut,
+      read: () => ({ cues: cues.map(({ start, end, text }) => ({ start, end, text })), bookmarks: [...marked].sort((a, b) => a - b), checks }),
+      reload: () => onReload?.()
+    });
 
     // ---- Player ----
     const videoEl = el('video', {
@@ -81,7 +90,7 @@
     const guide = box('vr-guide', box('vr-guide-box', el('span', { class: 'vr-guide-label' }, 'Орієнтовні поля кадру')));
     guide.hidden = true;
     const progFill = el('i');
-    const nowEl = el('span', {}, '0:00');
+    const nowEl = el('span', {}, '0:00'), sizeEl = el('span');
     const totalEl = el('span', { class: 'muted' }, v.duration_sec ? '/ ' + fmt(v.duration_sec) : '');
     const playBtn = el('button', { type: 'button', class: 'vr-cue-act', 'aria-label': 'Відтворити', title: 'Відтворити' }, icon('play', 18));
     const speedBtn = el('button', { type: 'button', class: 'btn small ghost', title: 'Швидкість відтворення' }, '1×');
@@ -100,25 +109,14 @@
     const searchToggle = el('button', { type: 'button', class: 'vr-cue-act vr-end', 'aria-expanded': 'false', title: 'Знайти фразу', 'aria-label': 'Знайти фразу' }, icon('search', 16));
     const filterInput = el('input', { type: 'search', class: 'vr-filter', placeholder: 'Знайти фразу в субтитрах', hidden: true });
     const listEl = box('vr-list');
-    const seekInput = el('input', { type: 'range', min: 0, max: Math.max(1, Number(v.duration_sec) || 30), step: 0.01, value: 0, 'aria-label': 'Позиція відтворення' });
-    const ticksEl = box('vr-ticks');
-    const timesEl = box('vr-times');
-    const waveSvg = FW.svg('svg', { viewBox: '0 0 960 100', preserveAspectRatio: 'none', 'aria-hidden': 'true' });
-    const clipRect = FW.svg('rect', { width: 0, height: 100 });
-    const barsD = Array.from({ length: 120 }, (_, i) => {
-      const h = 10 + Math.round(Math.abs(Math.sin(i * 0.45) * Math.cos(i * 0.13)) * 34);
-      return `M${i * 8 + 4} ${50 - h}v${2 * h}`;
-    }).join('');
-    waveSvg.append(
-      FW.svg('defs', {}, FW.svg('clipPath', { id: 'vr-past-' + id }, clipRect)),
-      FW.svg('path', { stroke: 'var(--wire)', 'stroke-width': 3, d: barsD }),
-      FW.svg('path', { stroke: 'var(--brand)', 'stroke-width': 3, 'clip-path': `url(#vr-past-${id})`, d: barsD }));
+    const wave = FW.reviewWave(id, sec => { manualScroll = false; videoEl.currentTime = sec; updateTime(); });
+    wave.setDuration(Math.max(1, Number(v.duration_sec) || 30));
     const followBtn = btn('До поточної фрази', () => { manualScroll = false; setTab(false); centerCurrent(true); }, 'target', 'small ghost');
 
     const readerWrap = box('vr-reader',
-      box('vr-tabs', allTab, markTab, searchToggle), filterInput, listEl,
-      box('vr-seek', box('vr-seektop', small('Звукова доріжка'), followBtn),
-        box('vr-wave', waveSvg, ticksEl, seekInput), timesEl));
+      box('vr-tabs', allTab, markTab, searchToggle), filterInput, notes.node,
+      rough && small('Субтитрів немає, тому час фраз приблизний'), listEl,
+      box('vr-seek', box('vr-seektop', small('Звукова доріжка'), wave.note, followBtn), wave.strip, wave.times));
 
     const modified = () => cues.some((c, i) => c.text !== original[i]);
     const subMeta = small(cues.length + ' фраз');
@@ -137,28 +135,23 @@
       markCount.textContent = String(marked.size);
       notesBtn.hidden = !marked.size;
       subMeta.textContent = modified() ? 'SRT · зі змінами, MP4 без змін' : `SRT · ${cues.length} фраз`;
-      ticksEl.replaceChildren();
-      const maxDur = Math.max(1, Number(seekInput.max) || 1);
+      wave.marks([...marked].map(i => cues[i].start), Math.max(1, Number(wave.seek.max) || 1));
       const rows = [];
       cues.forEach((c, i) => {
         const pinned = marked.has(i);
-        if (pinned) {
-          const dot = el('i');
-          dot.style.left = Math.min(99, (c.start / maxDur) * 100) + '%';
-          ticksEl.append(dot);
-        }
         if ((onlyMarked && !pinned) || (q && !c.text.toLowerCase().includes(q))) return;
         const jump = el('button', { type: 'button', class: 'vr-jump', onclick: () => jumpTo(i, true) },
-          el('time', {}, fmt(c.start)),
+          el('time', { title: rough ? 'Приблизний час' : null }, (rough ? '≈ ' : '') + fmt(c.start)),
           el('span', {}, c.text, c.text !== original[i] && el('span', { class: 'vr-cue-note' }, 'Зміна у SRT')));
         const editBtn = el('button', { type: 'button', class: 'vr-cue-act', title: 'Редагувати фразу SRT', 'aria-label': 'Редагувати фразу ' + fmt(c.start),
           onclick: () => {
             videoEl.pause();
-            FW.videoReviewEdit.editCue(c, original[i], val => {
+            FW.videoReviewEdit.editCue(c, original[i], async val => {
               cues[i].text = val;
               renderList();
-              persistNotes();
-              FW.toast('Фразу оновлено в SRT. Відео MP4 не змінилося.');
+              focusAct(i);
+              if (await notes.save()) FW.toast('Фразу збережено для окремого SRT. Відео MP4 не змінилося.');
+              else FW.toast('Фразу ще не збережено, вона лишилася в списку', 'bad');
             });
           } }, icon('edit', 15));
         const flagBtn = el('button', { type: 'button', class: 'vr-cue-act', 'aria-pressed': String(pinned),
@@ -166,7 +159,8 @@
           onclick: () => {
             if (pinned) marked.delete(i); else marked.add(i);
             renderList();
-            persistNotes();
+            focusAct(i, 1);
+            notes.save();
           } }, icon('star', 15));
         rows.push(el('div', { class: 'vr-cue' + (current === i ? ' current' : ''), 'data-cue': String(i) }, jump, editBtn, flagBtn));
       });
@@ -177,6 +171,9 @@
       listEl.replaceChildren(...rows);
     }
 
+    // The list is drawn anew after a change: the keyboard goes on from the same phrase, or from the tab when it left the list.
+    const focusAct = (i, n = 0) => (listEl.querySelectorAll(`[data-cue="${i}"] .vr-cue-act`)[n] || markTab).focus();
+
     function centerCurrent(force = false) {
       const row = listEl.querySelector(`[data-cue="${current}"]`);
       if (!row || (manualScroll && !force)) return;
@@ -185,12 +182,11 @@
     }
 
     function updateTime() {
-      const dur = Number.isFinite(videoEl.duration) && videoEl.duration > 0 ? videoEl.duration : Number(seekInput.max) || 1;
+      const dur = Number.isFinite(videoEl.duration) && videoEl.duration > 0 ? videoEl.duration : Number(wave.seek.max) || 1;
       const t = videoEl.currentTime || 0;
-      seekInput.value = String(t);
       nowEl.textContent = fmt(t);
       progFill.style.width = Math.min(100, (t / dur) * 100) + '%';
-      clipRect.setAttribute('width', String(Math.min(960, 960 * (t / dur))));
+      wave.at(t, dur);
       const idx = cues.findLastIndex(c => c.start <= t + 0.05);
       if (idx !== current) {
         listEl.querySelector(`[data-cue="${current}"]`)?.classList.remove('current');
@@ -217,9 +213,9 @@
 
     videoEl.addEventListener('loadedmetadata', () => {
       const d = videoEl.duration || 1;
-      seekInput.max = String(d);
+      wave.setDuration(d);
       totalEl.textContent = '/ ' + fmt(d);
-      timesEl.replaceChildren(...[0, 0.25, 0.5, 0.75, 1].map(f => el('span', {}, fmt(d * f))));
+      sizeEl.textContent = FW.frameSize(videoEl);
       renderList();
       updateTime();
     });
@@ -229,7 +225,6 @@
     videoEl.addEventListener('pause', () => playBtn.replaceChildren(icon('play', 18)));
     videoEl.addEventListener('click', togglePlay);
     playBtn.onclick = togglePlay;
-    seekInput.oninput = () => { manualScroll = false; videoEl.currentTime = Number(seekInput.value); updateTime(); };
     muteBtn.onclick = () => { videoEl.muted = !videoEl.muted; muteBtn.replaceChildren(icon(videoEl.muted ? 'close' : 'volume', 16)); };
     speedBtn.onclick = () => {
       const rates = [1, 1.25, 1.5, 0.75];
@@ -270,10 +265,7 @@
     });
 
     // ---- Right side: 3 separate states + self-check + files ----
-    const diskState = exportInfo?.state === 'saved' ? ['Збережено на ПК', 'ok'] : exportInfo?.state === 'moved' ? ['Файл переміщено', 'warn'] : ['Ще не збережено', ''];
-    const pubState = !posts.length ? 'Не публікувалось'
-      : posts.some(p => p.status === 'PUBLISHED') ? 'Опубліковано'
-        : posts.some(p => ['VERIFY_IF_PUBLISHED', 'ACTION_REQUIRED'].includes(p.status)) ? 'Потрібна звірка' : 'У розкладі';
+    const disk = exportInfo?.state, diskName = FW.diskState(exportInfo) || 'Ще не збережено';
     const checkHint = small('');
     const updateHint = () => {
       const n = checks.filter(Boolean).length;
@@ -283,7 +275,7 @@
     const checkLabels = ['Голос звучить природно', 'Текст легко прочитати', 'Кадри відповідають змісту'];
     const checkBoxes = checkLabels.map((txt, idx) => {
       const inp = el('input', { type: 'checkbox', checked: checks[idx] });
-      inp.onchange = () => { checks[idx] = inp.checked; updateHint(); persistNotes(); };
+      inp.onchange = () => { checks[idx] = inp.checked; updateHint(); notes.save(); };
       return el('label', { class: 'vr-check' }, inp, txt);
     });
 
@@ -295,7 +287,7 @@
     };
     const exportSubs = async format => {
       const res = await fetch('/api/variants/' + enc(id) + '/subs-export', {
-        method: 'POST', headers: { 'X-Factory-UI': '1', 'Content-Type': 'application/json' }, body: JSON.stringify({ format, cues })
+        method: 'POST', headers: { 'X-Factory-UI': '1', 'Content-Type': 'application/json' }, body: JSON.stringify({ format, cues: cues.map(({ start, end, text }) => ({ start, end, text })) })
       });
       if (!res.ok) return FW.toast('Не вдалося сформувати субтитри', 'bad');
       downloadBlob(await res.blob(), `${FW.videoName(v)}.${format}`);
@@ -309,11 +301,11 @@
     const side = el('aside', { class: 'vr-side' },
       box('vr-group', el('h3', {}, 'Стан відео'),
         FW.lines(
-          FW.line(diskState[1] === 'ok' ? 'good' : 'folder', diskState[0], exportInfo?.file_name || 'Натисніть «Зберегти MP4»'),
+          FW.line(disk === 'saved' ? 'good' : 'folder', diskName, exportInfo?.file_name || 'Натисніть «Зберегти MP4»'),
           FW.line('quality', 'Редакційна перевірка', v.status === 'READY' ? 'Схвалено для публікації' : 'Не потрібно для збереження на ПК'),
-          FW.line('send', pubState, posts.length ? '' : 'Канали не підключено')),
-        exportInfo?.state === 'saved' && btn('Показати в папці', () => FW.send('variants/' + enc(id) + '/show-export', {}), 'folder', 'small'),
-        exportInfo?.state === 'moved' && btn('Вибрати іншу папку', () => saveMp4(true), 'folder', 'small')),
+          FW.line('send', FW.postsState(posts), posts.length || FW.hasBrandChannel(v.brand_id) ? '' : 'Канал не підключено')),
+        ['saved', 'outdated', 'changed', 'checking'].includes(disk) && btn('Показати в папці', () => FW.send('variants/' + enc(id) + '/show-export', {}), 'folder', 'small'),
+        disk === 'moved' && btn('Вибрати іншу папку', () => saveMp4(true), 'folder', 'small')),
       box('vr-group', el('h3', {}, 'Моя перевірка'), checkHint, ...checkBoxes),
       box('vr-group', el('h3', {}, 'Додаткові файли'),
         el('button', { type: 'button', class: 'vr-file', onclick: () => exportSubs('srt') }, box('stack', el('strong', {}, 'Окремі субтитри SRT'), subMeta), icon('download', 16)),
@@ -325,13 +317,14 @@
 
     const head = box('vr-head',
       box('stack', el('h2', {}, FW.videoName(v)),
-        box('vr-info', el('span', {}, v.brand_name || 'Проєкт'), v.duration_sec > 0 && el('span', {}, fmt(v.duration_sec)), el('span', {}, '1080 × 1920'))),
+        box('vr-info', el('span', {}, v.brand_name || 'Бренд'), v.duration_sec > 0 && el('span', {}, fmt(v.duration_sec)), sizeEl)),
       box('row', onAnother && btn('Ще одне відео', onAnother, 'plus', 'small'), FW.primary('Зберегти MP4', () => saveMp4(false), 'download')));
 
     const root = box('vr-wrap', head, box('vr-grid', playerWrap, readerWrap, side),
       box('vr-keys', el('kbd', {}, 'Пробіл'), 'Пуск і пауза ·', el('kbd', {}, '←'), el('kbd', {}, '→'), 'Сусідня фраза'));
 
     renderList();
+    if (draft) notes.save();
     return root;
   };
 })();

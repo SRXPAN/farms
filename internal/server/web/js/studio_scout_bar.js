@@ -18,7 +18,7 @@
       rows.map(([label, value, tone = '']) => box('u2-summary-row', el('dt', {}, label), el('dd', { class: tone || null }, value))));
     const scout = FW.btn('Шукати кадри', async () => { await FW.scout(topic); syncScout(); }, 'search', 'tonal', { title: 'Запустити пошук кадрів для теми' });
     // The press itself unlocks the button in the end, so the running search locks it once more.
-    const syncScout = () => queueMicrotask(() => { if (!scout.hasAttribute('aria-busy')) scout.disabled = searching(topic); });
+    const syncScout = () => queueMicrotask(() => { if (!scout.hasAttribute('aria-busy')) FW.off(scout, searching(topic) ? 'Пошук кадрів цієї теми вже триває' : ''); });
     syncScout();
     return { nodes: K.group(null, card, box('u2-actions', scout)), syncScout };
   };
@@ -133,8 +133,8 @@
       acts.replaceChildren(...[
         ctx.caps.ppocr && missing > 0 && FW.btn('Знайти текст · ' + missing, () => runScan(false), 'search', 'small', { title: 'Перевірити PP-OCR кадри без оцінки' }),
         ctx.caps.ppocr && checked > 0 && FW.btn('Знайти текст знову', () => runScan(true), 'refresh', 'small', { title: 'Перевірити всі кадри PP-OCR знову' }),
-        shots.length > 0 && FW.btn('Очистити брак', clearRejected, 'trash', 'small danger', { disabled: rejected === 0,
-          title: rejected ? 'Видалити відхилені кадри (' + rejected + ')' : 'Відхилених кадрів немає' }),
+        shots.length > 0 && FW.btn('Очистити брак', clearRejected, 'trash', 'small danger', { why: rejected === 0 && 'Відхилених кадрів немає',
+          title: 'Видалити відхилені кадри (' + rejected + ')' }),
         drop
       ].filter(Boolean));
     };
@@ -172,7 +172,7 @@
         nothing.hidden = ids.length > 0;
         return ids;
       },
-      syncAll(complete, empty) { all.disabled = complete || empty; }
+      syncAll(complete, empty) { FW.off(all, empty ? 'Кадрів ще немає' : complete ? 'Усі кадри вже вибрано' : ''); }
     };
   };
 

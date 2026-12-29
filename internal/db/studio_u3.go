@@ -162,11 +162,15 @@ func (s *Store) RejectVariantToQuarantine(ctx context.Context, variantID string,
 			return errors.New("відхилити можна лише відео на перевірці або готове до планування")
 		}
 		var active int
-		_ = conn.QueryRowContext(ctx, `SELECT COUNT(1) FROM publications WHERE variant_id=? AND status NOT IN ('CANCELLED','SUPERSEDED')`, variantID).Scan(&active)
-		if active > 0 {
-			return errors.New("відео вже має активну публікацію")
+		if err := conn.QueryRowContext(ctx, `SELECT COUNT(1) FROM publications WHERE variant_id=? AND `+takenPost, variantID).Scan(&active); err != nil {
+			return err
 		}
-		_, err = conn.ExecContext(ctx, `UPDATE variants SET status='QUARANTINE', updated_at=? WHERE id=?`, FormatTime(now), variantID)
-		return err
+		if active > 0 {
+			return errors.New("відео вже має активну публікацію або могло вже вийти")
+		}
+		if _, err = conn.ExecContext(ctx, `UPDATE variants SET status='QUARANTINE', updated_at=? WHERE id=?`, FormatTime(now), variantID); err != nil {
+			return err
+		}
+		return dropFailed(ctx, conn, variantID, now)
 	})
 }

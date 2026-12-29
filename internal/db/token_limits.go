@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"math"
 	"time"
 )
 
@@ -16,10 +17,33 @@ var (
 	ErrUnknownCost = errors.New("ліміт LLM: уточніть невідомі витрати")
 )
 
+// MoneyCap is the monthly limit in the terms of one request. A price is millionths of a dollar for one token.
+type MoneyCap struct {
+	Micro         int64 // the limit of the month
+	Input, Output float64
+	Prompt        int64 // the tokens of the request that are its text, the rest is the longest answer
+}
+
+// room refuses a request whose worst case does not fit. A request that is under way, or was cut off, costs its worst case too:
+// two windows cannot spend the last dollar twice.
+func (m MoneyCap) room(ctx context.Context, c *sql.Conn, now time.Time, tokens int64) error {
+	var used, open int64
+	start, end := monthBounds(now)
+	if err := c.QueryRowContext(ctx, `SELECT (SELECT coalesce(sum(cost_micro),0) FROM llm_usage WHERE at>=?1 AND at<?2 AND local=0),
+   (SELECT coalesce(sum(tokens),0) FROM llm_reservations WHERE usage_id IS NULL AND day>=substr(?1,1,10) AND day<substr(?2,1,10))`, start, end).Scan(&used, &open); err != nil {
+		return err
+	}
+	worst := float64(open)*max(m.Input, m.Output) + float64(m.Prompt)*m.Input + float64(max(0, tokens-m.Prompt))*m.Output
+	if float64(used)+math.Ceil(worst) > float64(m.Micro) {
+		return ErrMonthlyCap
+	}
+	return nil
+}
+
 // ReserveTokens is one BEGIN IMMEDIATE transaction, including across UI and CLI.
 // Both ceilings cover one UTC day, so a job that keeps failing stops today and may try tomorrow.
 // An interrupted or unmetered request keeps its full reservation, even on restart.
-func (s *Store) ReserveTokens(ctx context.Context, now time.Time, job string, tokens, daily, video int64) (id int64, err error) {
+func (s *Store) ReserveTokens(ctx context.Context, now time.Time, job string, tokens, daily, video int64, money ...MoneyCap) (id int64, err error) {
 	day := now.UTC().Format("2006-01-02")
 	if job == "" || tokens < 1 || daily < 0 || video < 0 {
 		return 0, ErrVideoTokens
@@ -36,6 +60,11 @@ func (s *Store) ReserveTokens(ctx context.Context, now time.Time, job string, to
 		}
 		if tokens > video-jobUsed {
 			return ErrVideoTokens
+		}
+		for _, m := range money {
+			if err := m.room(ctx, c, now, tokens); err != nil {
+				return err
+			}
 		}
 		return c.QueryRowContext(ctx, `INSERT INTO llm_reservations(day,job,tokens) VALUES(?,?,?) RETURNING id`, day, job, tokens).Scan(&id)
 	})

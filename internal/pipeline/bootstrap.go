@@ -15,6 +15,7 @@ import (
 	"farms/internal/events"
 	"farms/internal/llm"
 	"farms/internal/orchestrator"
+	"farms/internal/outbox"
 	"farms/internal/recipes"
 	"farms/internal/runner"
 	"farms/internal/sanity"
@@ -33,6 +34,11 @@ type PassOptions struct {
 	StageLock bool // scheduler has no manual factory.lock. All producers share stage_produce.lock.
 	DryRun    bool
 	Logger    *slog.Logger
+
+	// A pass started by a person makes videos and folders for the posts of the plan. New posts are a separate decision.
+	NoPlan  bool
+	Brand   string          // only the work of this brand, empty: of every brand
+	Sources map[string]bool // only these donor videos and what is made of them
 }
 
 // RunPass takes the single-instance daemon lock, recovers stuck jobs, runs one pass and prunes
@@ -87,6 +93,9 @@ func withLockedEngine(ctx context.Context, o PassOptions, fn func(eng *Engine, b
 
 	bootID := fmt.Sprintf("run-%d-%d", os.Getpid(), time.Now().UnixNano())
 	if !o.DryRun {
+		if err := RecoverVoice(ctx, o.Store, o.Root); err != nil {
+			return fmt.Errorf("озвучка після перерваного повернення версії: %w", err)
+		}
 		if err := o.Store.RecoverProduction(ctx, bootID, time.Now()); err != nil {
 			return fmt.Errorf("відновлення перерваних задач: %w", err)
 		}
@@ -95,6 +104,7 @@ func withLockedEngine(ctx context.Context, o PassOptions, fn func(eng *Engine, b
 	if err != nil {
 		return err
 	}
+	eng.noPlan, eng.brand, eng.sourceScope, eng.sourcesOnly = o.NoPlan, o.Brand, o.Sources, o.Sources != nil
 	eng.alert = func(ctx context.Context, key, msg string) { o.Bot.Notify(ctx, key, msg, "") }
 	eng.LLM.OnFallback = func(ctx context.Context, prompt string) { eng.alert(ctx, "llm", "LLM fallback · "+prompt) }
 	eng.LLM.OnBudgetExceeded = func(ctx context.Context, msg string) {
@@ -146,6 +156,19 @@ func RecoverStartup(ctx context.Context, o PassOptions) (db.StartupReport, error
 		return db.StartupReport{}, err
 	}
 	root := absRoot(o.Root)
+	if err := RecoverVoice(ctx, o.Store, root); err != nil {
+		return db.StartupReport{}, err
+	}
+	if err := outbox.Recover(ctx, o.Store, root); err != nil && o.Logger != nil {
+		o.Logger.Warn("папки публікацій після перерваної роботи", "err", err)
+	}
+	// A copy of a version gets its name only when it is whole. An hour later nobody is writing an unnamed one.
+	unnamed, _ := filepath.Glob(filepath.Join(root, "data", "revisions", "*", "new-*"))
+	for _, dir := range unnamed {
+		if st, err := os.Stat(dir); err == nil && time.Since(st.ModTime()) > time.Hour {
+			_ = os.RemoveAll(dir)
+		}
+	}
 	return recoverLocked(ctx, o, fmt.Sprintf("start-%d-%d", os.Getpid(), time.Now().UnixNano()),
 		filepath.Join(root, "temp"), filepath.Join(root, "data", "cache"))
 }

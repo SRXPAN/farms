@@ -156,11 +156,11 @@ func (j *journal) desk() Desk {
 			j.ran = append(j.ran, strings.Join(append([]string{cmd}, args...), " "))
 			return "готово"
 		},
-		Ask: func(_ context.Context, cmd string, args []string) (string, string) {
+		Ask: func(_ context.Context, cmd string, args []string) (string, []string, string) {
 			if cmd == "/approve" && len(args) != 1 {
-				return "", "/approve <номер>"
+				return "", nil, "/approve <номер>"
 			}
-			return "Виконати " + strings.Join(append([]string{cmd}, args...), " ") + "?", ""
+			return "Виконати " + strings.Join(append([]string{cmd}, args...), " ") + "?", args, ""
 		}}
 }
 

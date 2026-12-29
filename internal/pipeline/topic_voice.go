@@ -21,6 +21,7 @@ const (
 	minSegmentMs  = 400
 	maxRatePct    = 15  // a larger tempo change is audible
 	voiceSpareSec = 2.5 // distance kept from a preset bound after the correction
+	voiceNoiseSec = 1.0 // the least of it: two readings of one text differ by less
 )
 
 type ttsWord struct {
@@ -164,14 +165,19 @@ func (e *Engine) reportVoiceFallback(ctx context.Context, variant string, data m
 }
 
 // fitRate returns the tempo change in percent that moves a narration inside the preset, or 0 when
-// the script itself has the wrong length.
+// the script itself has the wrong length. When the comfortable distance from the bound needs too much, the largest
+// allowed change is enough as long as the voice still fits: a synthetic voice reads one text a little differently each time.
 func fitRate(sec float64, p monetize.Preset) int {
 	target := p.MinVoiceSec + voiceSpareSec
 	if sec > p.MaxVoiceSec {
 		target = p.MaxVoiceSec - voiceSpareSec
 	}
 	rate := int(math.Round((sec/target - 1) * 100))
-	if rate < -maxRatePct || rate > maxRatePct {
+	if rate >= -maxRatePct && rate <= maxRatePct {
+		return rate
+	}
+	rate = min(maxRatePct, max(-maxRatePct, rate))
+	if after := sec / (1 + float64(rate)/100); after < p.MinVoiceSec+voiceNoiseSec || after > p.MaxVoiceSec-voiceNoiseSec {
 		return 0
 	}
 	return rate

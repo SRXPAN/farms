@@ -37,7 +37,7 @@
     const name = a.handle || FW.label(a.platform, 'Канал');
     const info = [FW.label(a.platform, ''), name, a.brand_name].filter(Boolean).join(' · ');
     const open = () => FW.openNodeStudio({ type: 'channel', id: a.account_id });
-    return el('button', { type: 'button', class: 'sd-chip', disabled: !a.account_id, title: info,
+    return el('button', { type: 'button', class: 'sd-chip', why: !a.account_id && 'Акаунт є на телефоні, але каналу у програмі ще немає', title: info,
       'aria-label': 'Відкрити канал ' + info, onclick: open }, icon(a.platform || 'channels', 16),
       el('strong', {}, name), el('small', {}, a.brand_name || ''));
   }
@@ -69,8 +69,8 @@
     const d = ctx.data.device || {}, accounts = ctx.data.accounts || [];
     FW.phoneWizard(ctx, KEY, cleanMessage);
     const actions = box('u3-deliv-row',
-      FW.btn('Екран (scrcpy)', () => openScreen(ctx), 'play', 'small', { disabled: !ctx.target.id }),
-      FW.btn('UI Dump', () => dumpUI(ctx), 'download', 'small', { disabled: !ctx.target.id }));
+      FW.btn('Екран (scrcpy)', () => openScreen(ctx), 'play', 'small', { why: !ctx.target.id && 'Спершу підключіть телефон' }),
+      FW.btn('UI Dump', () => dumpUI(ctx), 'download', 'small', { why: !ctx.target.id && 'Спершу підключіть телефон' }));
     return [
       box('sd-head', el('span', { class: 'sd-head-icon' }, icon('phone', 20)),
         box('sd-head-text', el('strong', {}, d.label || d.model || 'Телефон'), el('small', {}, d.geo_tag || '')),
@@ -143,7 +143,7 @@
     const ui = routeUI(ctx);
     if (!ui.control) return;
     const { on, why, status } = state;
-    ui.control.disabled = !!why;
+    FW.off(ui.control, why);
     ui.control.classList.toggle('sd-unknown', on === null);
     ui.control.setAttribute('aria-checked', String(on === true));
     ui.control.setAttribute('aria-busy', String(!!ui.pending));

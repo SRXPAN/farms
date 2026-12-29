@@ -116,7 +116,8 @@ func weekAt(ctx context.Context, q goalReader, brand string, at time.Time, calen
 	}
 	rows, err = q.QueryContext(ctx, `SELECT o.row_key,o.slot_at,
  EXISTS(SELECT 1 FROM producer_events e WHERE e.order_id=o.id AND e.state='cancelled' AND e.at<?3),
- EXISTS(SELECT 1 FROM producer_events e WHERE e.order_id=o.id AND e.state='failed' AND e.at<?3),
+ EXISTS(SELECT 1 FROM producer_events e WHERE e.order_id=o.id AND e.state='failed' AND e.at<?3)
+  AND NOT EXISTS(SELECT 1 FROM producer_events d WHERE d.order_id=o.id AND d.state='draft' AND d.at<?3),
  (SELECT count(*) FROM publications p WHERE p.variant_id=o.variant_id AND p.account_id=o.account_id AND p.published_at>=?2 AND p.published_at<?3 AND p.status='PUBLISHED' AND p.studio_visibility='public')
  FROM producer_orders o WHERE o.brand_id=?1 AND o.created_at<?3 AND o.slot_at>=?2 AND o.slot_at<?3`, brand, lo, hi)
 	if err != nil {

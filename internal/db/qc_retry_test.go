@@ -43,6 +43,9 @@ func TestQCRebuildLeaseAndLimit(t *testing.T) {
 	if ok, err := s.QueueQCRebuild(ctx, v.ID, "stale", "{}", "{}", now, QCRepair{}); err != errVariantState || ok {
 		t.Fatal(err, ok)
 	}
+	execSeed(t, s, `UPDATE variants SET qc_report='{"returned":true}'`)
+	queue("worker", false) // a person has chosen this film
+	execSeed(t, s, "UPDATE variants SET qc_report='{}'")
 	queue("worker", true)
 	if ok, err := s.QueueQCRebuild(ctx, v.ID, "worker", "{}", "{}", now, QCRepair{}); err != errVariantState || ok {
 		t.Fatal(err, ok)

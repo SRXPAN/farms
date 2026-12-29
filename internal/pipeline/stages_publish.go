@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"log/slog"
 	"slices"
 	"strings"
@@ -20,25 +21,66 @@ import (
 // (Staggered Drip-Feed: a donor's variants are spread over several days).
 const maxBrandsPerSourcePerDay = 2
 
-// ScheduleAndExport schedules READY variants (e.g. just approved in the Workbench) and exports
-// due manual_outbox packages without running the heavy pipeline stages.
-func ScheduleAndExport(ctx context.Context, root string, cfg config.Config, store *db.Store, logger *slog.Logger) (RunSummary, error) {
-	eng := &Engine{Root: root, Config: cfg, Store: store, Logger: logger}
-	var sum RunSummary
-	err := eng.scheduleAndExportReady(ctx, &sum)
-	return sum, err
+// PostFor writes the post of one video for one channel: the caption with the credits of its footage and the
+// tracked link. Nothing is saved, the caller gives it a time.
+func PostFor(ctx context.Context, cfg config.Config, store *db.Store, v db.Variant, acc db.PublisherAccount) (db.Publication, error) {
+	e := &Engine{Config: cfg, Store: store}
+	tracking, offer, resolved, err := e.trackingOf(ctx, v)
+	if err != nil {
+		return db.Publication{}, err
+	}
+	return e.postFor(ctx, v, acc, tracking, offer, resolved)
+}
+
+// ExportPosts prepares the manual packages of exactly these posts.
+func ExportPosts(ctx context.Context, root string, cfg config.Config, store *db.Store, logger *slog.Logger, ids []string) (outbox.DueResult, error) {
+	e := &Engine{Root: root, Config: cfg, Store: store, Logger: logger}
+	if err := e.checkSpace(ctx); err != nil {
+		return outbox.DueResult{}, err
+	}
+	keep := func(p db.PublicationDetail) bool { return slices.Contains(ids, p.ID) }
+	return outbox.ExportDueFor(ctx, store, root, false, e.now, logger, keep, e.refreshEvidence)
+}
+
+func (e *Engine) trackingOf(ctx context.Context, v db.Variant) (tracking tracker.Client, offer, resolved string, err error) {
+	if tracking, err = tracker.New(e.Config); err != nil {
+		return tracking, "", "", fmt.Errorf("налаштування трекера: %w", err)
+	}
+	if tracking.Origin != "" {
+		if offer, resolved, err = e.Store.VariantOffer(ctx, v.ID); err != nil {
+			return tracking, "", "", fmt.Errorf("не вдалося прочитати офер: %w", err)
+		}
+	}
+	return tracking, offer, resolved, nil
+}
+
+func (e *Engine) postFor(ctx context.Context, v db.Variant, acc db.PublisherAccount, tracking tracker.Client, offer, resolved string) (db.Publication, error) {
+	var written captionLLMOutput
+	_ = json.Unmarshal([]byte(v.ScriptJSON), &written)
+	caption, err := e.withCredits(ctx, v, written.CaptionText)
+	if err != nil {
+		return db.Publication{}, fmt.Errorf("не вдалося прочитати права на кадри: %w", err)
+	}
+	pub := db.Publication{VariantID: v.ID, AccountID: acc.ID, Platform: acc.Platform, CaptionText: caption}
+	if err := tracking.Attach(&pub, v.BrandID, offer, resolved); err != nil {
+		return db.Publication{}, fmt.Errorf("не вдалося прив'язати офер: %w", err)
+	}
+	return pub, nil
 }
 
 // scheduleAndExportReady creates manual_outbox publications for READY variants that are not
-// queued yet, then exports due packages. Scheduling and export errors are isolated per item.
+// queued yet, unless the planning belongs to a person, then exports due packages. Scheduling and export errors are isolated per item.
 func (e *Engine) scheduleAndExportReady(ctx context.Context, sum *RunSummary) error {
 	vars, err := e.Store.ListVariantsByStatus(ctx, string(models.VariantReady), e.now())
 	if err != nil {
 		return err
 	}
+	if e.noPlan {
+		vars = nil
+	}
 	ranks := make(map[string][]db.Variant) // source_id -> variants of that donor (created_at order)
 	for _, v := range vars {
-		if !e.inScope(v.ID) {
+		if !e.inScope(v.ID, v.BrandID) {
 			continue
 		}
 		if err := e.checkSpace(ctx); err != nil {
@@ -51,8 +93,8 @@ func (e *Engine) scheduleAndExportReady(ctx context.Context, sum *RunSummary) er
 		return err
 	}
 	var keep func(db.PublicationDetail) bool
-	if e.scope != nil { // targeted run: export only the packages of its own variants
-		keep = func(p db.PublicationDetail) bool { return e.scope[p.VariantID] }
+	if e.scope != nil || e.brand != "" { // targeted run: export only the packages of its own variants
+		keep = func(p db.PublicationDetail) bool { return e.inScope(p.VariantID, p.BrandID) }
 	}
 	res, err := outbox.ExportDueFor(ctx, e.Store, e.Root, false, e.now, e.Logger, keep, e.refreshEvidence)
 	if err != nil {
@@ -70,26 +112,10 @@ func (e *Engine) scheduleVariant(ctx context.Context, v db.Variant, cache map[st
 		e.warn(sum, "не вдалося прочитати акаунти бренду", "variant_id", v.ID, "err", err)
 		return
 	}
-	brand, err := e.Store.GetBrandByID(ctx, v.BrandID)
+	tracking, offer, resolved, err := e.trackingOf(ctx, v)
 	if err != nil {
-		e.warn(sum, "бренд варіанта не знайдено", "variant_id", v.ID, "err", err)
+		e.warn(sum, "офер відео недоступний", "variant_id", v.ID, "err", err)
 		return
-	}
-	var capOut captionLLMOutput
-	_ = json.Unmarshal([]byte(v.ScriptJSON), &capOut)
-
-	tracking, err := tracker.New(e.Config)
-	if err != nil {
-		e.warn(sum, "налаштування трекера", "err", err)
-		return
-	}
-	var offer, resolved string
-	if tracking.Origin != "" {
-		offer, resolved, err = e.Store.VariantOffer(ctx, v.ID)
-		if err != nil {
-			e.warn(sum, "не вдалося прочитати офер", "err", err)
-			return
-		}
 	}
 	destinations, err := e.Store.GeoDestinations(ctx, v.ID)
 	if err != nil {
@@ -128,35 +154,25 @@ func (e *Engine) scheduleVariant(ctx context.Context, v db.Variant, cache map[st
 				return
 			}
 		}
-		dayCounts, _ := e.Store.AccountScheduledCountsByLocalDate(ctx, acc.ID, brand.TargetTimezone)
-		hours, hoursErr := e.Store.GetPostingHours(ctx, acc.ID)
-		if hoursErr != nil {
-			e.warn(sum, "не вдалося прочитати сітку годин", "account_id", acc.ID, "err", hoursErr)
+		slots, slotsErr := e.Store.ChannelSlots(ctx, acc.ID)
+		if slotsErr != nil {
+			e.warn(sum, "не вдалося прочитати розклад каналу", "account_id", acc.ID, "err", slotsErr)
 			continue
 		}
-		sched, sErr := orchestrator.ComputeScheduleSlot(orchestrator.ScheduleInput{
-			Now: e.now(), TargetTimezone: brand.TargetTimezone,
-			WindowStart: acc.PostingWindowStart, WindowEnd: acc.PostingWindowEnd,
-			MaxPostsPerDay: wp.MaxPerDay, MinGapDays: wp.MinGapDays, BrandOrderIndex: rank, PlatformOrderIndex: platIdx,
-			MaxBrandsPerDay: maxBrandsPerSourcePerDay, JitterMin: e.Config.JitterMinMinutes, JitterMax: e.Config.JitterMaxMinutes,
-			ExistingDayCounts: dayCounts, WeekHours: hours,
-		}, nil)
+		sched, sErr := slots.Free(orchestrator.ScheduleInput{
+			BrandOrderIndex: rank, PlatformOrderIndex: platIdx, MaxBrandsPerDay: maxBrandsPerSourcePerDay,
+			JitterMin: e.Config.JitterMinMinutes, JitterMax: e.Config.JitterMaxMinutes,
+		}, e.now())
 		if sErr != nil {
 			e.warn(sum, "слот розкладу не знайдено, варіант лишається READY", "variant_id", v.ID, "account_id", acc.ID, "err", sErr)
 			continue
 		}
-		pub := db.Publication{
-			VariantID: v.ID, AccountID: acc.ID, Platform: acc.Platform,
-			CaptionText: capOut.CaptionText, ScheduledAt: db.FormatTime(sched),
-		}
-		if pub.CaptionText, err = e.withCredits(ctx, v, pub.CaptionText); err != nil {
-			e.warn(sum, "не вдалося прочитати права на кадри", "variant_id", v.ID, "err", err)
+		pub, err := e.postFor(ctx, v, acc, tracking, offer, resolved)
+		if err != nil {
+			e.warn(sum, "не вдалося скласти публікацію", "variant_id", v.ID, "err", err)
 			continue
 		}
-		if err = tracking.Attach(&pub, v.BrandID, offer, resolved); err != nil {
-			e.warn(sum, "не вдалося прив'язати офер", "variant_id", v.ID, "err", err)
-			continue
-		}
+		pub.ScheduledAt = db.FormatTime(sched)
 		if _, _, cErr := e.Store.ScheduleReadyPublication(ctx, pub, v, e.now()); cErr != nil {
 			e.warn(sum, "не вдалося створити публікацію", "variant_id", v.ID, "account_id", acc.ID, "err", cErr)
 			continue

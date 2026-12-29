@@ -4,8 +4,8 @@
   const { el, box, btn } = FW;
 
   FW.sceneReorderControls = (index, total, onMove) => {
-    const up = btn('Вгору', () => onMove(index, index - 1), 'up', 'small ghost', { disabled: index <= 0, 'aria-label': `Перемістити сцену ${index + 1} вище` });
-    const down = btn('Вниз', () => onMove(index, index + 1), 'down', 'small ghost', { disabled: index >= total - 1, 'aria-label': `Перемістити сцену ${index + 1} нижче` });
+    const up = btn('Вгору', () => onMove(index, index - 1), 'up', 'small ghost', { why: index <= 0 && 'Це вже перша сцена', 'aria-label': `Перемістити сцену ${index + 1} вище` });
+    const down = btn('Вниз', () => onMove(index, index + 1), 'down', 'small ghost', { why: index >= total - 1 && 'Це вже остання сцена', 'aria-label': `Перемістити сцену ${index + 1} нижче` });
     return box('row story-reorder-btns', up, down);
   };
 

@@ -35,20 +35,17 @@
     return 'draft';
   }
 
-  FW.exportAll = async () => {
-    if (!await FW.confirm('Запланувати готові відео?', 'Відео розподіляться за каналами. Увімкнений автопілот опублікує їх за розкладом.', 'Запланувати')) return;
-    const s = await FW.send('outbox/export', {});
-    FW.toast('Пакетів: ' + (s.publications_exported || 0) + (s.publications_failed ? ', збоїв: ' + s.publications_failed : ''), s.publications_failed ? 'bad' : 'ok');
-    const warnings = s.warnings || [];
-    if (warnings.length) FW.drawer('Застереження').body.append(...warnings.map(w => FW.callout(FW.human(w), 'warn')));
-    await FW.refresh();
-  };
   FW.approve = async (v, onDone, review) => {
     const force = v.qc_status === 'FAILED';
     if (force && !await FW.confirm('Схвалити брак?', FW.qcReasons(v).join(' · '), 'Схвалити', true)) return;
-    // The list does not know the check of the file: it is read now, so the approval names what was checked.
-    const seen = review || await FW.get('variants/' + encodeURIComponent(v.id) + '/review').catch(() => null);
-    if (!await FW.approveReviewed(v.id, seen, force)) return;
+    // The approval names the check that was on the screen. A video assembled since then has another one and is refused.
+    const now = review || await FW.get('variants/' + encodeURIComponent(v.id) + '/review').catch(() => null);
+    try {
+      if (!await FW.approveReviewed(v.id, { ...now, id: v.check_id }, force)) return;
+    } catch (error) { // another version is ready: the page shows it before the next press
+      await FW.refresh();
+      throw error;
+    }
     await onDone?.();
     await FW.refresh();
   };
@@ -60,7 +57,10 @@
     await Promise.all([FW.load('variants publications brands accounts topics first-run'), FW.load('exports').catch(() => {}), FW.load('analytics').catch(() => {})]);
     const list = FW.newest((D.variants || []).filter(v => FW.inBrand(v.brand_id)));
     const deliveries = FW.deliveries(D.publications);
-    const savedIds = new Set((D.exports?.exports || []).filter(e => e.state === 'saved').map(e => e.variant_id));
+    const savedIds = new Set((D.exports?.exports || []).filter(e => ['saved', 'outdated', 'checking'].includes(e.state)).map(e => e.variant_id));
+    if ((D.exports?.exports || []).some(e => e.state === 'checking')) setTimeout(() => { // the files are read in portions
+      if (location.hash === '#videos' && !document.querySelector('dialog[open]') && !document.querySelector('.picking')) FW.refresh();
+    }, 1500);
     const viewsByPub = new Map((D.analytics?.videos || []).map(x => [x.id, Number(x.views) || 0]));
     const viewsOf = v => (deliveries.get(v.id) || []).reduce((acc, p) => acc + (viewsByPub.get(p.id) || 0), 0);
     const needsAttention = v => {
@@ -110,7 +110,7 @@
     draw();
     return {
       nav,
-      tools: list.length ? [search, choose, btn('Запланувати готові', FW.exportAll, 'calendar')] : [],
+      tools: list.length ? [search, choose, btn('Запланувати обрані', () => FW.gallery.planPicked() || FW.planReady(), 'calendar')] : [],
       body: box('pg-stack', ...[resumeCard, list.length > 0 && filterBar, grid, bar].filter(Boolean))
     };
   };

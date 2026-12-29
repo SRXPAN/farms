@@ -111,9 +111,10 @@ var variantTransitions = map[VariantStatus][]VariantStatus{
 
 var publicationTransitions = map[PublicationStatus][]PublicationStatus{
 	PubActionRequired: {PubPublished, PubScheduled, PubCancelled},
-	PubScheduled:      {PubPublishing, PubExported, PubFailed, PubNeedsHuman, PubSuperseded},
+	PubScheduled:      {PubPublishing, PubExported, PubFailed, PubNeedsHuman, PubSuperseded, PubCancelled},
 	PubPublishing:     {PubDraft, PubActionRequired, PubPublished, PubScheduled, PubFailed, PubNeedsHuman, PubQuarantine},
-	PubExported:       {PubPublishing, PubPublished, PubSuperseded},
+	PubExported:       {PubPublishing, PubPublished, PubSuperseded, PubCancelled},
+	PubCancelled:      {PubSuperseded},
 	PubPublished:      {PubSuperseded},
 	PubFailed:         {PubSuperseded},
 	PubNeedsHuman:     {PubScheduled, PubPublished, PubSuperseded},

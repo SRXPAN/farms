@@ -53,8 +53,8 @@ func (s *Server) handleRecheck(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusNotFound, errors.New("відео не знайдено"))
 		return
 	}
-	if body.Revision == "" || pipeline.RemountRevision(v) != body.Revision {
-		writeErr(w, http.StatusConflict, pipeline.ErrScriptChanged)
+	if err := pipeline.CanRemake(v, body.Revision); err != nil {
+		writeErr(w, http.StatusConflict, err)
 		return
 	}
 	opts, err := s.optionsFor(v.ScriptJSON)

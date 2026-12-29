@@ -9,8 +9,12 @@
   const SENT = new Set(['PUBLISHED', 'DRAFT_UPLOADED', 'PUBLISHING', 'ACTION_REQUIRED']);
   const BUSY = new Set(['MUTATING', 'RENDERING', 'VALIDATING']);
   const postsOf = new Map();
-  const deletable = v => Boolean(v) && !BUSY.has(v.status) && !(postsOf.get(v.id) || []).some(p => SENT.has(p.status));
-  const selectable = v => approvable(v) || retryable(v) || deletable(v);
+  // Every post has ended, and one still keeps its film: it may have come out before it failed.
+  const ENDED = new Set(['FAILED', 'QUARANTINE', 'CANCELLED', 'SUPERSEDED']);
+  const maybeOut = v => Boolean(v.post_held) && (postsOf.get(v.id) || []).every(p => ENDED.has(p.status));
+  const deletable = v => Boolean(v) && !BUSY.has(v.status) && !maybeOut(v) && !(postsOf.get(v.id) || []).some(p => SENT.has(p.status));
+  const plannable = v => Boolean(v) && FW.plannable(v, postsOf.get(v.id));
+  const selectable = v => approvable(v) || retryable(v) || deletable(v) || plannable(v);
   const packed = v => (postsOf.get(v.id) || []).some(p => p.status === 'EXPORTED');
   const removal = list => 'Файли й незавершені публікації зникнуть назавжди.'
     + (list.some(packed) ? ' Пакет для ручної публікації теж буде видалено: якщо ви вже виклали відео самі, спершу підтвердьте публікацію.' : '');
@@ -141,12 +145,13 @@
     pick.tools?.setAttribute('aria-pressed', String(pick.on));
     if (!pick.bar) return;
     const chosen = [...pick.ids].map(byId).filter(Boolean);
-    const approve = chosen.filter(approvable).length, retry = chosen.filter(retryable).length,
+    const approve = chosen.filter(approvable).length, retry = chosen.filter(retryable).length, plan = chosen.filter(plannable).length,
       gone = chosen.filter(deletable).length;
     pick.bar.hidden = !pick.on;
     pick.bar.replaceChildren(...[el('strong', {}, chosen.length ? 'Вибрано ' + chosen.length : 'Позначте відео'),
       btn('Усі', () => { pick.items.filter(selectable).forEach(v => pick.ids.add(v.id)); sync(); }, null, 'small'),
       approve > 0 && btn('Схвалити ' + approve, () => batch('approve'), 'check', 'small primary', { 'aria-keyshortcuts': 'A' }),
+      plan > 0 && btn('Запланувати ' + plan, () => FW.gallery.planPicked(), 'calendar', 'small'),
       retry > 0 && btn('Повторити ' + retry, () => batch('retry'), 'refresh', 'small'),
       gone > 0 && btn('Видалити ' + gone, () => batch('remove'), 'trash', 'small danger'),
       FW.ib('Скасувати вибір', 'close', () => FW.gallery.toggle(false), 'small')].filter(Boolean));
@@ -159,13 +164,15 @@
     }[kind];
     const ids = [...pick.ids].filter(id => fits(byId(id)));
     if (!ids.length) return;
+    // The approval names the check that was on the screen when the person pressed the button.
+    const seen = new Map(ids.map(id => [id, byId(id).check_id]));
     const title = verb + ' ' + FW.count(ids.length, 'відео', 'відео', 'відео') + '?';
     if (!await FW.confirm(title, text(ids.map(byId)), verb, kind === 'remove')) return;
     stop();
     let done = 0, failed = 0;
     for (const id of ids) {
       try {
-        if (kind === 'approve') await FW.send('variants/' + encodeURIComponent(id) + '/approve', { force: false });
+        if (kind === 'approve') await FW.send('variants/' + encodeURIComponent(id) + '/approve', { force: false, seen: seen.get(id) });
         else if (kind === 'remove') await FW.send('variants/' + encodeURIComponent(id), undefined, null, 'DELETE');
         else await FW.send('retry', { entity: 'variant', id, force: false });
         pick.ids.delete(id);
@@ -191,6 +198,12 @@
 
   FW.gallery = {
     stop, selectable,
+    // Only the marked videos that can be planned. False when none is marked.
+    planPicked() {
+      const ids = [...pick.ids].filter(id => plannable(byId(id)));
+      if (pick.on && ids.length) FW.planVideos(ids);
+      return pick.on && ids.length > 0;
+    },
     mount(grid, items) {
       pick.grid = grid;
       pick.items = items;
@@ -203,7 +216,7 @@
       return pick.bar;
     },
     switch(count) {
-      pick.tools = count > 0 ? el('button', { type: 'button', class: 'btn', 'aria-pressed': String(pick.on), title: 'Схвалити, повторити або видалити кілька відео',
+      pick.tools = count > 0 ? el('button', { type: 'button', class: 'btn', 'aria-pressed': String(pick.on), title: 'Схвалити, запланувати, повторити або видалити кілька відео',
         onclick: () => FW.gallery.toggle() }, icon('check', 16), 'Вибрати') : null;
       if (!count) pick.on = false;
       return pick.tools;

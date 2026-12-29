@@ -30,6 +30,7 @@ from playwright.sync_api import expect, sync_playwright
 from workbench_canvas import node, open_node
 from workbench_farm import (
     BASE,
+    EXE,
     database,
     environment,
     ffmpeg,
@@ -296,7 +297,7 @@ def check_reopen(root: Path, url: str) -> None:
     """The second start of the same build finds the first one, whatever address it is given."""
     for addr in (url.split("/")[2], "127.0.0.1:0"):
         again = subprocess.run(
-            [BASE / "bin/factory.exe", "ui", "--addr", addr, "--no-browser"],
+            [EXE, "ui", "--addr", addr, "--no-browser"],
             cwd=root, env=environment(), capture_output=True, encoding="utf8", timeout=10, check=False,
         )
         if addr.endswith(":0"):

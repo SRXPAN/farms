@@ -128,7 +128,7 @@
     const keep = FW.btn('Зберегти', () => save(ctx, edit).catch(() => {}), null, 'small');
     const paint = () => {
       count.textContent = wordCount(S.words(edit.text));
-      keep.disabled = Boolean(edit.busy) || !S.isDirty(edit) || !edit.text.trim();
+      FW.off(keep, edit.busy ? 'Пишеться інший варіант' : !S.isDirty(edit) ? 'Змін немає' : !edit.text.trim() ? 'Текст порожній' : '');
       state.replaceChildren(...[edit.busy && FW.scriptBar({ title: 'Пишеться інший варіант' }), edit.error && K.note(edit.error, 'bad'), edit.note && K.note(edit.note),
         edit.base !== part.text && K.note('Цю частину вже змінено в іншому місці. Збереження замінить її', 'warn'),
         !story.storyboard_hold && K.note(RETURNS, 'warn')].filter(Boolean));
@@ -140,7 +140,7 @@
     });
     paint();
     return box('sc-edit', area, state, box('u2-actions', keep, FW.btn('Скасувати', () => cancel(ctx, edit), null, 'small ghost'),
-      part.rewrite && FW.btn(edit.busy ? 'Пишемо…' : 'Перегенерувати', () => rewrite(ctx, story, part), 'refresh', 'small ghost', { disabled: Boolean(edit.busy) }), count));
+      part.rewrite && FW.btn(edit.busy ? 'Пишемо…' : 'Перегенерувати', () => rewrite(ctx, story, part), 'refresh', 'small ghost', { why: edit.busy && 'Варіант уже пишеться' }), count));
   };
 
   // ---------- the shot of a scene ----------
@@ -162,7 +162,7 @@
     });
     const grid = box('u2-script-shots', list.map((sh, n) => {
       const now = sh.id === part.shot.shot_id, taken = used.has(sh.id), tags = sh.tags?.slice(0, 2).join(', ') || '#' + (n + 1);
-      return el('button', { type: 'button', class: 'u3-shot-opt', 'aria-pressed': String(now), disabled: now || taken, onclick: () => put(sh.id),
+      return el('button', { type: 'button', class: 'u3-shot-opt', 'aria-pressed': String(now), why: now ? 'Цей кадр уже в сцені' : taken && 'Кадр уже в іншій сцені', onclick: () => put(sh.id),
         title: now ? 'Поточний кадр' : taken ? 'Використано в іншій сцені' : tags },
       media[sh.id].has_thumb ? el('img', { src: '/media/shot/' + encodeURIComponent(sh.id) + '/thumb', alt: '', loading: 'lazy' }) : box('u3-shot-empty', icon('film', 16)),
       el('small', { class: 'ellipsis' }, (sh.duration_ms / 1000).toFixed(1) + ' с · ' + tags));
@@ -314,8 +314,8 @@
     const trouble = failed?.id === story.variant_id && K.note('Монтаж не завершено. ' + failed.text, 'bad');
     if (story.storyboard_hold && story.revision) {
       const why = S.dirty(ctx, story.variant_id).length ? 'Спершу збережіть або скасуйте правки' : run?.running ? 'Ферма зайнята: ' + FW.job(run) : story.text?.blocked ? 'Спершу виправте непідтверджене' : '';
-      const back = story.text?.can_restore && FW.btn('Повернути попередню', async () => { await FW.textRestore(story.variant_id, story.revision); await S.refresh(ctx); }, 'refresh', 'ghost small', { disabled: Boolean(run?.running) });
-      return [trouble || why && K.note(why), back, FW.btn(story.text?.text_only ? 'Схвалити → Кадри' : 'Схвалити → в Озвучку', () => approve(ctx, story), null, 'tonal', { disabled: Boolean(why) })];
+      const back = story.text?.can_restore && FW.btn('Повернути попередню', async () => { await FW.textRestore(story.variant_id, story.revision); await S.refresh(ctx); }, 'refresh', 'ghost small', { why: FW.whyBusy() });
+      return [trouble || why && K.note(why), back, FW.btn(story.text?.text_only ? 'Схвалити → Кадри' : 'Схвалити → в Озвучку', () => approve(ctx, story), null, 'tonal', { why })];
     }
     const video = ['RENDERED', 'REVIEW_BUFFER', 'READY'].includes(story.status);
     return [trouble, FW.pill(FW.label(story.status), FW.tone(story.status)), video && FW.btn('Відкрити відео', () => FW.studio(story.variant_id), 'play', 'small')];

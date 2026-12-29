@@ -129,7 +129,7 @@
     const measured = data.videos.some(v => v.views != null);
     const pickBrandPrompt = !FW.brand && (D.brands || []).length > 1
       ? FW.panel({ title: 'Мій тиждень' }, box('stack',
-        el('p', {}, 'У вас кілька проєктів. Виберіть бренд у меню зліва, щоб побачити його тижневі рішення, економіку й витрачений час без змішування даних.'),
+        el('p', {}, 'У вас кілька брендів. Виберіть бренд у меню зліва, щоб побачити його тижневі рішення, економіку й витрачений час без змішування даних.'),
         box('row', ...(D.brands || []).slice(0, 6).map(b => btn(b.name, () => FW.setBrand(b.id), null, 'small')))))
       : null;
     const emptyWhy = !data.videos.length ? FW.panel({ title: 'Чому даних ще немає' },

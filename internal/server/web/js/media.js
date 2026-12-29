@@ -102,7 +102,7 @@
 
   // A variant may be published on one channel while another needs help.
   // Show the most actionable channel first, never hide the rest in the studio.
-  const priority = ['ACTION_REQUIRED', 'FAILED', 'PUBLISHING', 'EXPORTED', 'SCHEDULED', 'PUBLISHED'];
+  const priority = ['ACTION_REQUIRED', 'NEEDS_HUMAN', 'FAILED', 'PUBLISHING', 'EXPORTED', 'SCHEDULED', 'PUBLISHED'];
   const rank = p => priority.indexOf(p.status) < 0 ? priority.length : priority.indexOf(p.status);
   FW.deliveries = (list = []) => {
     const byVideo = new Map();
@@ -113,6 +113,11 @@
     for (const entries of byVideo.values()) entries.sort((a,b) => rank(a) - rank(b));
     return byVideo;
   };
+  // What happened to the posts of a video, every outcome once. A failed post is never called planned.
+  const OUTCOMES = [['Потрібна звірка', p => FW.unresolved(p)], ['Пост не вийшов', p => p.status === 'FAILED'], ['Публікується', p => p.status === 'PUBLISHING'],
+    ['Опубліковано', p => p.status === 'PUBLISHED'], ['Чернетка на платформі', p => p.status === 'DRAFT_UPLOADED'],
+    ['У розкладі', p => p.status === 'SCHEDULED'], ['Файли в папці публікації', p => p.status === 'EXPORTED'], ['Пост відхилено', p => p.status === 'QUARANTINE']];
+  FW.postsState = (posts = []) => OUTCOMES.filter(([, is]) => posts.some(is)).map(([name]) => name).join(' · ') || 'Не публікувалось';
   FW.videoState = (v, posts = []) => {
     if (v.storyboard_hold) return 'storyboard_hold';
     if (['REVIEW_BUFFER', 'FAILED', 'NEEDS_HUMAN', 'QUARANTINE'].includes(v.status)) return v.status;

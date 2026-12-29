@@ -73,6 +73,8 @@ type Report struct {
 	DurationSec float64 `json:"duration_sec"`
 	// Measure keeps the raw numbers behind the checks for the QC dashboard.
 	Measure *Measure `json:"measure,omitempty"`
+	// Video is the fingerprint of the checked file: another one is not delivered (db.CheckDelivery).
+	Video string `json:"video_sha256,omitempty"`
 	// Hints never change the verdict (hints.go).
 	Hints []Check `json:"hints,omitempty"`
 }

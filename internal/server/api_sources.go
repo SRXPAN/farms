@@ -112,6 +112,7 @@ func (s *Server) refreshSources(ctx context.Context, o pipeline.PassOptions) (*p
 		return nil, "", err
 	}
 	maps.Copy(due, fresh)
+	o.NoPlan = true // the button is about sources, not about posts
 	sum, err := pipeline.RunSources(ctx, o, due)
 	if err != nil {
 		problems = append(problems, err)
@@ -151,6 +152,10 @@ func (s *Server) handleSourcesRetryFailed(w http.ResponseWriter, r *http.Request
 	reply := map[string]any{"retried": n, "started": false}
 	if run && n > 0 {
 		if opts, err := s.passOptions(true, false); err == nil {
+			opts.NoPlan, opts.Sources = true, map[string]bool{}
+			for _, id := range ids {
+				opts.Sources[id] = true
+			}
 			snap, err := s.startJob("Run", false, func(ctx context.Context) (*pipeline.RunSummary, string, error) {
 				sum, rErr := pipeline.RunPass(ctx, opts)
 				return &sum, runMessage(sum), rErr

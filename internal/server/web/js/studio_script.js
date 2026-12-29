@@ -94,9 +94,9 @@
   const engines = c => [
     { value: 'auto', title: 'Автовибір', note: FW.label(c.routing), glyph: 'sliders' },
     { value: 'local', title: 'Локальна', note: c.local ? '$0 за API' : 'Недоступна', glyph: 'bolt',
-      disabled: !c.local, hint: c.local ? c.local_model : 'Локальну модель не налаштовано' },
+      why: !c.local && 'Локальну модель не підключено. Її додають у «Налаштування → Підключення»', hint: c.local_model },
     { value: 'cloud', title: 'Хмарна', note: c.cloud ? 'Без резерву' : 'Недоступна', glyph: 'send',
-      disabled: !c.cloud, hint: c.cloud ? c.cloud_model : 'Хмарний рушій не налаштовано' }
+      why: !c.cloud && 'Хмарну модель не підключено. Її додають у «Налаштування → Підключення»', hint: c.cloud_model }
   ];
   const route = ctx => {
     const c = ctx.caps;

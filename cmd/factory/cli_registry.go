@@ -57,6 +57,10 @@ func runBrandAdd(args []string, stdout, stderr io.Writer, logger *slog.Logger) i
 	if err := fs.Parse(args); err != nil {
 		return 2
 	}
+	if err := db.CheckBrandName(*name); err != nil {
+		logger.Error("не вдалося створити бренд", "err", err)
+		return 2
+	}
 	ctx := context.Background()
 	store, _, err := openMigratedStore(ctx, *root, *dbPath, wasFlagSet(fs, "db"))
 	if err != nil {

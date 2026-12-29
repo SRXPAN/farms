@@ -63,8 +63,8 @@
       if (!poorest) return [];
       return [
         btn('Шукати кадри', () => FW.scout(poorest), 'play', 'primary', { title: 'Тема з найменшим запасом · ' + poorest.query, 'data-key': 'scout' }),
-        btn('Скан тексту', () => scan(shown), 'search', '', { disabled: model === false, 'data-key': 'scan',
-          title: model === false ? 'Немає моделі PP-OCR. Встановіть її: scripts/ensure_ppocr.py' : 'Знайти текст на кадрах · ' + shown.query })
+        btn('Скан тексту', () => scan(shown), 'search', '', { 'data-key': 'scan', title: 'Знайти текст на кадрах · ' + shown.query,
+          why: model === false && 'Немає моделі PP-OCR. Встановіть її: scripts/ensure_ppocr.py' })
       ];
     },
     async body(node) {

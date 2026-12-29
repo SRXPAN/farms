@@ -117,7 +117,7 @@ func (e *Engine) ownVideo(ctx context.Context, in OwnText) (string, error) {
 	if err != nil {
 		return "", nil // it was deleted meanwhile, so the order makes a new one
 	}
-	if !IsOwnText(v.ScriptJSON) || v.SourceID != db.TopicSourceID(in.TopicID) || v.PubID != "" {
+	if !IsOwnText(v.ScriptJSON) || v.SourceID != db.TopicSourceID(in.TopicID) || v.PostHeld {
 		return e.Store.OwnStory(ctx, in.key())
 	}
 	return v.ID, nil

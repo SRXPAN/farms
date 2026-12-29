@@ -58,6 +58,23 @@
       el('span', { class: 'ellipsis', title: m.title }, m.title), el('b', {}, m.checked ? m.points + ' / ' + m.weight : 'не перевірено'), el('span', { class: 'fv-bar', 'aria-hidden': 'true' }, fill));
   }));
 
+  // What the film shares with the earlier ones of its brand. It is advice: the score never reads it.
+  const series = (d, play) => {
+    const s = d.series;
+    if (!s) return null;
+    const row = m => el('li', { class: 'fv-reason' },
+      play ? el('button', { type: 'button', class: 'btn small fv-time', title: 'Показати у відео', 'aria-label': 'Показати у відео ' + K.time(m.at_ms), onclick: () => play(m.at_ms) }, icon('play', 14), K.time(m.at_ms))
+        : el('span', { class: 'fv-mark' }, icon('info', 16)),
+      box('fv-text', el('strong', {}, FW.human(m.what)),
+        el('small', {}, `Було у «${m.with.title}», ${K.time(m.with.at_ms)}` + (m.seen > 1 ? ` · усього в ${m.seen} роликах` : '')),
+        m.try && el('small', {}, 'Порада: ' + FW.human(m.try))));
+    const list = items => el('ul', { class: 'fv-reasons' }, items.map(row));
+    return box('fv-series', el('strong', {}, 'Порівняння з роликами бренду'),
+      K.note(s.note || (s.repeats.length ? 'Це порада, на оцінку вона не впливає. Порівняно роликів: ' + s.works : 'Повторів не знайдено. Порівняно роликів: ' + s.works)),
+      s.repeats.length > 0 && list(s.repeats),
+      s.habits.length > 0 && FW.detail('Постійні риси бренду · ' + s.habits.length, list(s.habits)));
+  };
+
   // ---------- versions ----------
   const compare = r => {
     const d = FW.drawer('Версії відео');
@@ -66,7 +83,7 @@
       box('fv-head', pill(h.state), el('strong', {}, scoreOf(h)), el('small', {}, FW.when(h.at))),
       el('small', {}, [i === 0 ? 'Поточна версія' : '', h.new_text && 'змінено текст', h.new_file ? 'новий файл' : i + 1 < r.history.length && 'той самий файл', APPROVED[h.approval]].filter(Boolean).join(' · ')),
       list('Виправлено', h.gone, 'ok'), list('З’явилося', h.added, 'warn')))),
-    K.note('Файли попередніх версій не зберігаються: після перемонтажу лишаються їхні оцінки й причини.'));
+    K.note('Тут оцінки й причини. Самі файли зберігає «Історія версій» у вікні відео, якщо копію зроблено перед перемонтажем.'));
   };
 
   // The montage or the check is a job of the farm: the window reads the answer when it ends.
@@ -89,8 +106,8 @@
   // The button waits while the farm works and comes back by itself.
   const follow = (ctx, button) => {
     const show = run => {
-      button.disabled = Boolean(run?.running);
-      button.title = button.disabled ? 'Програма зараз працює' : 'Нічого не монтується й не озвучується';
+      button.title = 'Нічого не монтується й не озвучується';
+      FW.off(button, run?.running ? 'Програма зараз працює' : '');
     };
     const off = FW.on('run', run => (ctx.panel.dialog.contains(button) ? show(run) : off()));
     ctx.cleanup(off);
@@ -114,7 +131,7 @@
       r.stale && FW.callout(r.stale + '. Оцінка стосується попередньої версії', 'warn'),
       known.length > 0 ? el('ul', { class: 'fv-reasons' }, known.map(line)) : K.note('Зауважень до змісту немає', unknown.length ? '' : 'ok'),
       unknown.length > 0 && box('fv-unknown', el('strong', {}, 'Не перевірялось автоматично'), el('ul', { class: 'fv-reasons' }, unknown.map(line))),
-      marks(d), attempts(r),
+      marks(d), attempts(r), series(d, play),
       box('fv-tools', again, FW.btn('Вигляд 9:16', () => FW.publishPreview?.({ id: sel.variant_id, has_video: Boolean(sel.video), brand_name: ctx.node.brand_name || '' }), 'eye', 'small'),
         !known.some(f => f.criterion === 'facts') && FW.btn('Переглянути джерело', () => evidence(sel.variant_id), 'chain', 'small'),
         r.history.length > 1 && FW.btn('Порівняти версії', () => compare(r), 'layers', 'small')),

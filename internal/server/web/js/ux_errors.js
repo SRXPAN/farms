@@ -79,8 +79,9 @@
     };
   };
 
-  FW.uxErrorCard = (raw, { language = 'uk-UA', onRetry = null, extraActions = [] } = {}) => {
+  FW.uxErrorCard = (raw, { language = 'uk-UA', title = '', onRetry = null, extraActions = [] } = {}) => {
     const info = FW.uxError(raw, language);
+    if (title && info.code === 'FR-GENERIC') info.title = title; // a failure is not a pause the person asked for
     return box('ux-err-box',
       box('row', icon('alert', 18), el('strong', {}, info.title)),
       el('p', {}, info.message),

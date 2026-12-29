@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"os"
 	"time"
 
 	"farms/internal/db"
@@ -98,7 +99,12 @@ func ExportDueFor(
 			continue
 		}
 		if !dryRun {
-			if mErr := store.MarkPublicationExported(ctx, pub.ID, now()); mErr != nil {
+			if mErr := store.MarkPublicationExported(ctx, pub.Publication, now()); errors.Is(mErr, db.ErrPlanChanged) {
+				_ = os.RemoveAll(pkgDir) // the folder of the old plan. The next pass makes one for the new plan
+				res.Held++
+				logWarn(logger, "план публікації змінили під час експорту, пакет буде зібрано знову", "pub_id", pub.ID)
+				continue
+			} else if mErr != nil {
 				res.Failed++
 				res.Errors = append(res.Errors, fmt.Sprintf("%s: %v", pub.ID, mErr))
 				logWarn(logger, "не вдалося позначити публікацію EXPORTED", "pub_id", pub.ID, "err", mErr)
